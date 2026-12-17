@@ -9,6 +9,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
+use crate::agent::acp_session_flush::AcpSessionEmitter;
 use crate::agent::agent_event_broadcaster::AgentEventBroadcaster;
 use crate::agent::antigravity_streaming::argv::{
     build_antigravity_acp_args, ANTIGRAVITY_FALLBACK_BINARY,
@@ -24,7 +25,7 @@ use crate::agent::antigravity_streaming::session_control::{
 use crate::agent::antigravity_streaming::session_runtime::{
     attach_transport_handlers, begin_prompt_turn_runtime, cancel_active_turn_runtime,
     canonical_cwd, drain_ended_subagent_events, emit, now_ms, resolve_permission_request,
-    steer_active_turn_runtime, timeline_event, SessionState,
+    steer_active_turn_runtime, SessionState,
 };
 use crate::agent::antigravity_streaming::subagent_watcher::{SubagentTracker, SubagentWatcher};
 use crate::agent::antigravity_streaming::transient_retry::{
@@ -83,6 +84,7 @@ pub struct AntigravitySessionConfig {
 pub struct AntigravitySessionHandle {
     transport: Mutex<Option<AntigravityStreamingTransport>>,
     state: Arc<Mutex<SessionState>>,
+    emitter: AcpSessionEmitter<SessionState>,
     watcher: Arc<SubagentWatcher>,
     retry: Arc<RetryCoordinator>,
     config: AntigravitySessionConfig,
@@ -168,35 +170,44 @@ impl AntigravitySessionHandle {
             detached: DetachedContinuationState::default(),
             pending_permissions: HashMap::new(),
             subagents,
+            watcher: None,
         }));
+        let emitter = AcpSessionEmitter::new(
+            Arc::clone(&state),
+            config.broadcaster.clone(),
+            config.project_id,
+            config.session_id,
+            #[cfg(test)]
+            Some(Arc::clone(&config.event_log)),
+        );
 
         let retry = Arc::new(RetryCoordinator::default());
         let watcher = Arc::new(SubagentWatcher::start(
             session_id.clone(),
             transport.clone(),
             Arc::clone(&state),
+            emitter.clone(),
             config.clone(),
             initial_has_running,
         ));
-        attach_transport_handlers(&transport, &state, &config, &watcher, &retry);
+        if let Ok(mut guard) = state.lock() {
+            guard.watcher = Some(Arc::downgrade(&watcher));
+        }
+        attach_transport_handlers(&transport, &state, &emitter, &config, &watcher, &retry);
         let early_slash_commands = backfill_early_commands(&early_commands, &state, &session_id);
 
-        emit(
-            &config,
-            AgentStreamEvent::ThreadStarted {
-                thread_id: session_id,
-            },
-        );
-        for event in startup.events {
-            emit(&config, event);
-        }
+        emitter.emit_event(AgentStreamEvent::ThreadStarted {
+            thread_id: session_id,
+        });
+        emitter.emit_events(startup.events);
         if let Some(event) = early_slash_commands {
-            emit(&config, event);
+            emitter.emit_event(event);
         }
 
         Ok(Self {
             transport: Mutex::new(Some(transport)),
             state,
+            emitter,
             watcher,
             retry,
             config,
@@ -219,24 +230,18 @@ impl AntigravitySessionHandle {
         let prompt = build_prompt_blocks(&wire_text, &attachments, self.images_supported)?;
         let seq = TURN_SEQUENCE.fetch_add(1, Ordering::Relaxed);
         let local_turn_id = format!("antigravity-turn-{}-{seq}", now_ms());
-        let (pending, started, prompt_gen) =
-            begin_prompt_turn_runtime(&self.state, &transport, prompt, &local_turn_id)?;
+        let (pending, prompt_gen) = begin_prompt_turn_runtime(
+            &self.emitter,
+            &transport,
+            prompt,
+            display_text,
+            &local_turn_id,
+        )?;
 
-        emit(
-            &self.config,
-            timeline_event(
-                Some(local_turn_id.clone()),
-                AgentTimelineItem::UserMessage {
-                    text: display_text,
-                    message_id: Some(format!("user-{local_turn_id}")),
-                },
-            ),
-        );
-        emit(&self.config, started);
         self.watcher.notify_turn_started();
         spawn_prompt_waiter(
             pending,
-            Arc::clone(&self.state),
+            self.emitter.clone(),
             self.config.clone(),
             transport,
             Arc::clone(&self.watcher),
@@ -284,16 +289,13 @@ impl AntigravitySessionHandle {
             }
         }
         self.watcher.stop_and_join();
-        let ended_events = if let Ok(mut state) = self.state.lock() {
+        self.emitter.stop_and_flush_with(|state, now| {
             state.pending_permissions.clear();
             state.detached.clear();
-            drain_ended_subagent_events(&mut state)
-        } else {
-            Vec::new()
-        };
-        for event in ended_events {
-            emit(&self.config, event);
-        }
+            let mut events = state.mapper.flush_pending_at(now);
+            events.extend(drain_ended_subagent_events(state));
+            events
+        });
         self.config
             .broadcaster
             .unregister_session(self.config.session_id);
@@ -386,6 +388,7 @@ impl AgentSessionHandle for AntigravitySessionHandle {
         let wire_text = append_skill_instructions(&text, &context.resolved_skills);
         steer_active_turn_runtime(
             &self.state,
+            &self.emitter,
             &self.config,
             &transport,
             &self.watcher,
@@ -399,13 +402,7 @@ impl AgentSessionHandle for AntigravitySessionHandle {
 
     fn cancel_turn(&self) -> Result<(), AgentSessionError> {
         let transport = self.current_transport().map_err(AgentSessionError::from)?;
-        cancel_active_turn_runtime(
-            &self.state,
-            &self.config,
-            &transport,
-            &self.watcher,
-            &self.retry,
-        )
+        cancel_active_turn_runtime(&self.emitter, &transport, &self.watcher, &self.retry)
     }
 
     fn respond_permission(
@@ -413,14 +410,15 @@ impl AgentSessionHandle for AntigravitySessionHandle {
         request_id: &str,
         decision: AgentPermissionDecision,
     ) -> Result<(), AgentSessionError> {
-        resolve_permission_request(&self.state, &self.config, request_id, decision)
+        resolve_permission_request(&self.state, &self.emitter, request_id, decision)
     }
 
     fn set_model(&self, model_id: String) -> Result<(), AgentSessionError> {
         let transport = self.current_transport().map_err(AgentSessionError::from)?;
         let session_id = self.active_session_id()?;
         let model_id = update_session_model(&transport, &self.state, &session_id, &model_id)?;
-        emit(&self.config, AgentStreamEvent::ModelChanged { model_id });
+        self.emitter
+            .emit_event(AgentStreamEvent::ModelChanged { model_id });
         Ok(())
     }
 
@@ -429,10 +427,8 @@ impl AgentSessionHandle for AntigravitySessionHandle {
         let session_id = self.active_session_id()?;
         let normalized =
             update_session_effort(&transport, &self.state, &session_id, effort.as_deref())?;
-        emit(
-            &self.config,
-            AgentStreamEvent::EffortChanged { effort: normalized },
-        );
+        self.emitter
+            .emit_event(AgentStreamEvent::EffortChanged { effort: normalized });
         Ok(())
     }
 
@@ -441,13 +437,10 @@ impl AgentSessionHandle for AntigravitySessionHandle {
         let session_id = self.active_session_id()?;
         let (current_mode_id, available_modes) =
             update_session_mode(&transport, &self.state, &session_id, mode_id)?;
-        emit(
-            &self.config,
-            AgentStreamEvent::ModeChanged {
-                current_mode_id,
-                available_modes,
-            },
-        );
+        self.emitter.emit_event(AgentStreamEvent::ModeChanged {
+            current_mode_id,
+            available_modes,
+        });
         Ok(())
     }
 

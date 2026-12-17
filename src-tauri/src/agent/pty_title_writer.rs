@@ -1,21 +1,58 @@
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+#[cfg(test)]
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
-use std::thread;
+use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use crate::agent::broadcaster_persistence::BroadcasterDbPool;
 use crate::agent::session_title::{sanitize_auto_session_title, OscTitleScanner};
 use crate::db::agent_session_standalone_repository::AgentSessionStandaloneRepository;
-use crate::db::connection::DatabaseConfig;
 
 const TITLE_DEBOUNCE_MS: u64 = 800;
+const FINISH_SESSION_WAIT_SECS: u64 = 2;
 
 pub type PtyTitleSink = Arc<dyn Fn(i64, i64, String) + Send + Sync>;
 
 #[derive(Clone)]
 pub struct PtyTitleWriter {
-    sender: mpsc::Sender<TitleUpdate>,
+    // 声明顺序重要：sender 必须在 _shutdown_guard 之前释放以断开通道唤醒后台线程退出。
+    sender: mpsc::Sender<TitleCommand>,
+    #[cfg(test)]
+    db_pool: Arc<BroadcasterDbPool>,
+    #[cfg(test)]
+    data_dir: PathBuf,
+    #[cfg(test)]
+    worker_exited: Arc<AtomicBool>,
+    #[cfg(test)]
+    finish_dispatch_count: Arc<AtomicUsize>,
+    _shutdown_guard: Arc<TitleShutdownGuard>,
+}
+
+struct TitleShutdownGuard {
+    worker: Mutex<Option<JoinHandle<()>>>,
+}
+
+impl Drop for TitleShutdownGuard {
+    fn drop(&mut self) {
+        if let Ok(mut worker) = self.worker.lock() {
+            if let Some(handle) = worker.take() {
+                if handle.thread().id() != std::thread::current().id() {
+                    let _ = handle.join();
+                }
+            }
+        }
+    }
+}
+
+enum TitleCommand {
+    Update(TitleUpdate),
+    FinishSession {
+        session_id: i64,
+        done: mpsc::SyncSender<()>,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -51,8 +88,34 @@ impl PtyTitleWriter {
     {
         let (sender, receiver) = mpsc::channel();
         let callback: Arc<dyn Fn(i64, i64) + Send + Sync> = Arc::new(on_updated);
-        thread::spawn(move || run_writer(data_dir, debounce, callback, receiver));
-        Self { sender }
+        let db_pool = Arc::new(BroadcasterDbPool::default());
+        #[cfg(test)]
+        let data_dir_for_test = data_dir.clone();
+        #[cfg(test)]
+        let worker_exited = Arc::new(AtomicBool::new(false));
+        #[cfg(test)]
+        let worker_exited_for_thread = Arc::clone(&worker_exited);
+        #[cfg(test)]
+        let db_pool_for_test = Arc::clone(&db_pool);
+        let handle = thread::spawn(move || {
+            run_writer(data_dir, debounce, callback, db_pool, receiver);
+            #[cfg(test)]
+            worker_exited_for_thread.store(true, Ordering::SeqCst);
+        });
+        Self {
+            sender,
+            #[cfg(test)]
+            db_pool: db_pool_for_test,
+            #[cfg(test)]
+            data_dir: data_dir_for_test,
+            #[cfg(test)]
+            worker_exited,
+            #[cfg(test)]
+            finish_dispatch_count: Arc::new(AtomicUsize::new(0)),
+            _shutdown_guard: Arc::new(TitleShutdownGuard {
+                worker: Mutex::new(Some(handle)),
+            }),
+        }
     }
 
     pub fn record_title(&self, project_id: i64, session_id: i64, title: String) {
@@ -62,11 +125,50 @@ impl PtyTitleWriter {
         let Some(clean) = sanitize_auto_session_title(&title) else {
             return;
         };
-        let _ = self.sender.send(TitleUpdate {
+        let _ = self.sender.send(TitleCommand::Update(TitleUpdate {
             project_id,
             session_id,
             title: clean,
-        });
+        }));
+    }
+
+    pub fn finish_session(&self, session_id: i64) {
+        if session_id <= 0 {
+            return;
+        }
+        #[cfg(test)]
+        self.finish_dispatch_count.fetch_add(1, Ordering::SeqCst);
+        let (done_tx, done_rx) = mpsc::sync_channel(1);
+        if self
+            .sender
+            .send(TitleCommand::FinishSession {
+                session_id,
+                done: done_tx,
+            })
+            .is_ok()
+        {
+            let _ = done_rx.recv_timeout(Duration::from_secs(FINISH_SESSION_WAIT_SECS));
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn db_open_count(&self) -> usize {
+        self.db_pool.open_count()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn invalidate_db_connection_for_test(&self) {
+        self.db_pool.invalidate_connection_for_test(&self.data_dir);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn finish_dispatch_count(&self) -> usize {
+        self.finish_dispatch_count.load(Ordering::SeqCst)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn worker_exited_flag(&self) -> Arc<AtomicBool> {
+        Arc::clone(&self.worker_exited)
     }
 }
 
@@ -106,53 +208,54 @@ fn run_writer(
     data_dir: PathBuf,
     debounce: Duration,
     on_updated: Arc<dyn Fn(i64, i64) + Send + Sync>,
-    receiver: mpsc::Receiver<TitleUpdate>,
+    db_pool: Arc<BroadcasterDbPool>,
+    receiver: mpsc::Receiver<TitleCommand>,
 ) {
     let mut pending: HashMap<i64, PendingTitle> = HashMap::new();
     let mut last_submitted: HashMap<i64, String> = HashMap::new();
 
     loop {
         let next_due = pending.values().map(|entry| entry.due_at).min();
-        match next_due {
-            None => match receiver.recv() {
-                Ok(update) => record_pending(&mut pending, update, debounce),
-                Err(_) => break,
-            },
-            Some(due) => {
-                let wait = due.saturating_duration_since(Instant::now());
-                match receiver.recv_timeout(wait) {
-                    Ok(update) => {
-                        record_pending(&mut pending, update, debounce);
-                        flush_due_titles(
-                            &data_dir,
-                            &mut pending,
-                            &mut last_submitted,
-                            &on_updated,
-                            false,
-                        );
-                    }
-                    Err(RecvTimeoutError::Timeout) => {
-                        flush_due_titles(
-                            &data_dir,
-                            &mut pending,
-                            &mut last_submitted,
-                            &on_updated,
-                            false,
-                        );
-                    }
-                    Err(RecvTimeoutError::Disconnected) => {
-                        flush_due_titles(
-                            &data_dir,
-                            &mut pending,
-                            &mut last_submitted,
-                            &on_updated,
-                            true,
-                        );
-                        break;
-                    }
-                }
+        let recv_result = match next_due {
+            None => receiver.recv().map_err(|_| RecvTimeoutError::Disconnected),
+            Some(due) => receiver.recv_timeout(due.saturating_duration_since(Instant::now())),
+        };
+        match recv_result {
+            Ok(TitleCommand::Update(update)) => {
+                record_pending(&mut pending, update, debounce);
+            }
+            Ok(TitleCommand::FinishSession { session_id, done }) => {
+                finish_pending_session(
+                    &data_dir,
+                    &db_pool,
+                    &mut pending,
+                    &mut last_submitted,
+                    &on_updated,
+                    session_id,
+                );
+                let _ = done.send(());
+            }
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => {
+                flush_due_titles(
+                    &data_dir,
+                    &db_pool,
+                    &mut pending,
+                    &mut last_submitted,
+                    &on_updated,
+                    true,
+                );
+                break;
             }
         }
+        flush_due_titles(
+            &data_dir,
+            &db_pool,
+            &mut pending,
+            &mut last_submitted,
+            &on_updated,
+            false,
+        );
     }
 }
 
@@ -172,8 +275,23 @@ fn record_pending(
     );
 }
 
+fn finish_pending_session(
+    data_dir: &Path,
+    db_pool: &BroadcasterDbPool,
+    pending: &mut HashMap<i64, PendingTitle>,
+    last_submitted: &mut HashMap<i64, String>,
+    on_updated: &Arc<dyn Fn(i64, i64) + Send + Sync>,
+    session_id: i64,
+) {
+    if let Some(item) = pending.remove(&session_id) {
+        persist_pending_items(data_dir, db_pool, vec![item], last_submitted, on_updated);
+    }
+    last_submitted.remove(&session_id);
+}
+
 fn flush_due_titles(
-    data_dir: &PathBuf,
+    data_dir: &Path,
+    db_pool: &BroadcasterDbPool,
     pending: &mut HashMap<i64, PendingTitle>,
     last_submitted: &mut HashMap<i64, String>,
     on_updated: &Arc<dyn Fn(i64, i64) + Send + Sync>,
@@ -189,31 +307,51 @@ fn flush_due_titles(
         return;
     }
 
-    let mut to_write = Vec::new();
-    for session_id in due_ids {
-        if let Some(item) = pending.remove(&session_id) {
-            if last_submitted.get(&session_id) != Some(&item.title) {
-                to_write.push(item);
-            }
-        }
-    }
+    let items: Vec<PendingTitle> = due_ids
+        .into_iter()
+        .filter_map(|session_id| pending.remove(&session_id))
+        .collect();
+    persist_pending_items(data_dir, db_pool, items, last_submitted, on_updated);
+}
+
+fn persist_pending_items(
+    data_dir: &Path,
+    db_pool: &BroadcasterDbPool,
+    items: Vec<PendingTitle>,
+    last_submitted: &mut HashMap<i64, String>,
+    on_updated: &Arc<dyn Fn(i64, i64) + Send + Sync>,
+) {
+    let to_write: Vec<PendingTitle> = items
+        .into_iter()
+        .filter(|item| last_submitted.get(&item.session_id) != Some(&item.title))
+        .collect();
     if to_write.is_empty() {
         return;
     }
 
-    let Ok(database) = DatabaseConfig::new(data_dir).open() else {
+    let updated_at = current_epoch_millis();
+    let Ok(updated) = db_pool.with_connection(data_dir, |conn| {
+        let tx = conn.unchecked_transaction()?;
+        let mut emitted = Vec::new();
+        {
+            let repo = AgentSessionStandaloneRepository::new(&tx);
+            for item in &to_write {
+                if repo.update_auto_title_if_unlocked(item.session_id, &item.title, updated_at)? {
+                    emitted.push((item.project_id, item.session_id));
+                }
+            }
+        }
+        tx.commit()?;
+        Ok(emitted)
+    }) else {
         return;
     };
-    let updated_at = current_epoch_millis();
-    let repo = AgentSessionStandaloneRepository::new(&database.connection);
+
     for item in to_write {
-        last_submitted.insert(item.session_id, item.title.clone());
-        if repo
-            .update_auto_title_if_unlocked(item.session_id, &item.title, updated_at)
-            .unwrap_or(false)
-        {
-            on_updated(item.project_id, item.session_id);
-        }
+        last_submitted.insert(item.session_id, item.title);
+    }
+    for (project_id, session_id) in updated {
+        on_updated(project_id, session_id);
     }
 }
 
@@ -225,207 +363,5 @@ fn current_epoch_millis() -> i64 {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::sync::{Arc, Mutex};
-    use std::time::{Duration, Instant};
-
-    use rusqlite::{params, Connection};
-
-    use super::PtyTitleWriter;
-    use crate::db::agent_session_repository::AgentSessionRepository;
-    use crate::db::agent_session_standalone_repository::{
-        AgentSessionStandaloneRepository, StandaloneSessionInsert,
-    };
-    use crate::db::connection::DatabaseConfig;
-    use crate::db::migrations::MigrationRunner;
-    use crate::types::agent_session::{SessionTitleSource, WorkspaceMode, WorktreeOwner};
-
-    fn seed_db(data_dir: &std::path::Path) -> (Connection, i64, i64, i64) {
-        let db = DatabaseConfig::new(data_dir).open().expect("open db");
-        MigrationRunner::default()
-            .run(&db.connection)
-            .expect("migrate");
-        db.connection
-            .execute(
-                "INSERT INTO projects (id, name, repo_path, created_at, last_opened_at)
-                 VALUES (1, 'RedWhisk', '/tmp/redwhisk', 1, 1)",
-                [],
-            )
-            .expect("project");
-        db.connection
-            .execute(
-                "INSERT INTO agent_profiles (
-                   id, name, agent_type, command, scope, project_id, mode, dangerous,
-                   default_skill, prompt_template, del, display_mode, enabled
-                 ) VALUES (
-                   10, 'Codex', 'codex', 'codex', 'project', 1, 'full-access', 1,
-                   '', '', 0, 'tui', 1
-                 )",
-                [],
-            )
-            .expect("profile");
-        db.connection
-            .execute(
-                "INSERT INTO issues (
-                   id, project_id, number, title, description, status, created_at, updated_at, del
-                 ) VALUES (50, 1, 1, 'Issue 1', '', 'running', 1, 1, 0)",
-                [],
-            )
-            .expect("issue");
-
-        let mut conn = db.connection;
-        let tx = conn.transaction().expect("tx");
-        let standalone_unlocked =
-            AgentSessionStandaloneRepository::insert_standalone_v2_in_transaction(
-                &tx,
-                StandaloneSessionInsert {
-                    project_id: 1,
-                    title: None,
-                    title_source: SessionTitleSource::Placeholder,
-                    agent_profile_id: 10,
-                    working_dir: "/tmp/redwhisk",
-                    command_snapshot: "codex",
-                    prompt_snapshot: "",
-                    workspace_mode: &WorkspaceMode::CurrentBranch,
-                    target_branch: Some("main"),
-                    workspace_branch: Some("main"),
-                    workspace_path: Some("/tmp/redwhisk"),
-                    origin_branch: Some("main"),
-                    worktree_owner: WorktreeOwner::External,
-                    worktree_root_path: None,
-                    worktree_setup_command: None,
-                    log_path: "/tmp/s1.log",
-                    display_mode: "tui",
-                    startup_model: None,
-                    started_at: 100,
-                },
-            )
-            .expect("unlocked");
-        let standalone_locked =
-            AgentSessionStandaloneRepository::insert_standalone_v2_in_transaction(
-                &tx,
-                StandaloneSessionInsert {
-                    project_id: 1,
-                    title: Some("Locked By User"),
-                    title_source: SessionTitleSource::User,
-                    agent_profile_id: 10,
-                    working_dir: "/tmp/redwhisk",
-                    command_snapshot: "codex",
-                    prompt_snapshot: "",
-                    workspace_mode: &WorkspaceMode::CurrentBranch,
-                    target_branch: Some("main"),
-                    workspace_branch: Some("main"),
-                    workspace_path: Some("/tmp/redwhisk"),
-                    origin_branch: Some("main"),
-                    worktree_owner: WorktreeOwner::External,
-                    worktree_root_path: None,
-                    worktree_setup_command: None,
-                    log_path: "/tmp/s2.log",
-                    display_mode: "tui",
-                    startup_model: None,
-                    started_at: 101,
-                },
-            )
-            .expect("locked");
-        tx.execute(
-            "INSERT INTO agent_sessions (
-               id, project_id, number, issue_id, title, title_source, agent_profile_id,
-               status, attention, working_dir, command_snapshot, prompt_snapshot,
-               log_path, last_active_at, started_at, del
-             ) VALUES (
-               999, 1, 99, 50, 'Linked Issue Title', 'auto', 10,
-               'running', 'none', '/tmp/redwhisk', 'codex', '', '/tmp/s3.log', 102, 102, 0
-             )",
-            params![],
-        )
-        .expect("linked issue session");
-        tx.commit().expect("commit");
-        (conn, standalone_unlocked.id, standalone_locked.id, 999)
-    }
-
-    fn wait_until<F: Fn() -> bool>(timeout: Duration, predicate: F) -> bool {
-        let deadline = Instant::now() + timeout;
-        while Instant::now() < deadline {
-            if predicate() {
-                return true;
-            }
-            std::thread::sleep(Duration::from_millis(15));
-        }
-        predicate()
-    }
-
-    #[test]
-    fn debounce_coalesces_titles_and_respects_user_lock_and_issue_guard() {
-        let temp = tempfile::tempdir().expect("tempdir");
-        let (conn, unlocked_id, locked_id, issue_session_id) = seed_db(temp.path());
-        let emitted: Arc<Mutex<Vec<(i64, i64)>>> = Arc::new(Mutex::new(Vec::new()));
-        let emitted_clone = Arc::clone(&emitted);
-
-        let writer = PtyTitleWriter::with_debounce(
-            temp.path().to_path_buf(),
-            Duration::from_millis(80),
-            move |project_id, session_id| {
-                emitted_clone
-                    .lock()
-                    .expect("lock emitted")
-                    .push((project_id, session_id));
-            },
-        );
-
-        writer.record_title(1, unlocked_id, "First draft".to_string());
-        writer.record_title(1, unlocked_id, "⠋ Working...".to_string());
-        writer.record_title(1, unlocked_id, "✳ Final clean title".to_string());
-        writer.record_title(1, locked_id, "Overwrite attempt".to_string());
-        writer.record_title(1, issue_session_id, "Issue overwrite attempt".to_string());
-
-        assert!(
-            wait_until(Duration::from_secs(2), || {
-                emitted.lock().expect("lock emitted").len() == 1
-            }),
-            "expected single debounced emit for unlocked standalone session"
-        );
-        // Allow any trailing flush window to settle before checking locked/issue guards.
-        std::thread::sleep(Duration::from_millis(150));
-
-        assert_eq!(
-            *emitted.lock().expect("lock emitted"),
-            vec![(1, unlocked_id)]
-        );
-        let session_repo = AgentSessionRepository::new(&conn);
-        let standalone_repo = AgentSessionStandaloneRepository::new(&conn);
-        assert_eq!(
-            session_repo
-                .find_by_id(unlocked_id)
-                .unwrap()
-                .unwrap()
-                .title
-                .as_deref(),
-            Some("Final clean title")
-        );
-        assert_eq!(
-            standalone_repo
-                .title_source_for_session(unlocked_id)
-                .unwrap()
-                .as_deref(),
-            Some("auto")
-        );
-        assert_eq!(
-            session_repo
-                .find_by_id(locked_id)
-                .unwrap()
-                .unwrap()
-                .title
-                .as_deref(),
-            Some("Locked By User")
-        );
-        assert_eq!(
-            session_repo
-                .find_by_id(issue_session_id)
-                .unwrap()
-                .unwrap()
-                .title
-                .as_deref(),
-            Some("Linked Issue Title")
-        );
-    }
-}
+#[path = "pty_title_writer_tests.rs"]
+mod tests;

@@ -1,9 +1,8 @@
 //! DeepSeek ACP `session/update` → `AgentStreamEvent`。
 //!
 //! `agent_message_chunk` / `agent_thought_chunk` 是已提交块。同一 messageId
-//! 的正文本拼成一条助手消息；思考单独成推理块。`tool_call` 打开通用工具卡，
-//! `tool_call_update` 把它收成完成或失败。不解析 shell / edit。`usage_update`
-//! 的 used/size 是上下文窗口占用，不产生用量事件。未知字段与未知 sessionUpdate 忽略。
+//! 的正文本拼成一条助手消息；思考单独成推理块。接入 `AcpTextAccumulator` 做前置 80ms
+//! 累积并在边界/停机前刷出尾帧。
 
 use std::collections::HashMap;
 use std::time::Instant;
@@ -11,6 +10,7 @@ use std::time::Instant;
 use serde_json::Value;
 
 use crate::agent::acp_commands::parse_acp_available_commands_update;
+use crate::agent::acp_text_accumulator::AcpTextAccumulator;
 use crate::types::agent_session_stream::{
     AgentStreamEvent, AgentTimelineItem, ToolCallDetail, ToolCallStatus,
 };
@@ -18,12 +18,17 @@ use crate::types::agent_slash_command::AgentSlashCommand;
 
 const METHOD_SESSION_UPDATE: &str = "session/update";
 
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+enum DeepSeekTextKey {
+    Message(String),
+    Thought(String),
+}
+
 /// 一轮 prompt 的已提交块归一状态。
 pub struct DeepSeekStreamMapper {
     turn_id: Option<String>,
     turn_open: bool,
-    messages: HashMap<String, String>,
-    thoughts: HashMap<String, String>,
+    text_accumulator: AcpTextAccumulator<DeepSeekTextKey>,
     tools: HashMap<String, DeepSeekToolCard>,
     seq: u64,
     started_at: Option<Instant>,
@@ -50,8 +55,7 @@ impl DeepSeekStreamMapper {
         Self {
             turn_id: None,
             turn_open: false,
-            messages: HashMap::new(),
-            thoughts: HashMap::new(),
+            text_accumulator: AcpTextAccumulator::new(),
             tools: HashMap::new(),
             seq: 0,
             started_at: None,
@@ -73,18 +77,27 @@ impl DeepSeekStreamMapper {
         self.has_commands_update = true;
     }
 
-    /// 接受 prompt：记下 turn，并给出轮次开始事件。
-    pub fn begin_turn(&mut self, local_turn_id: String) -> AgentStreamEvent {
+    /// 接受 prompt：先刷出前序残余尾帧，再清空缓冲并给出轮次开始事件。
+    pub fn begin_turn_at(&mut self, local_turn_id: String, now: Instant) -> Vec<AgentStreamEvent> {
+        let mut events = self.flush_pending_at(now);
         self.turn_id = Some(local_turn_id.clone());
         self.turn_open = true;
-        self.messages.clear();
-        self.thoughts.clear();
+        self.text_accumulator.clear();
         self.tools.clear();
         self.seq = 0;
         self.started_at = Some(Instant::now());
-        AgentStreamEvent::TurnStarted {
+        events.push(AgentStreamEvent::TurnStarted {
             turn_id: Some(local_turn_id),
-        }
+        });
+        events
+    }
+
+    #[cfg(test)]
+    pub fn begin_turn(&mut self, local_turn_id: String) -> AgentStreamEvent {
+        self.begin_turn_at(local_turn_id, Instant::now())
+            .into_iter()
+            .rfind(|event| matches!(event, AgentStreamEvent::TurnStarted { .. }))
+            .expect("begin_turn_at always emits TurnStarted")
     }
 
     pub fn is_turn_active(&self) -> bool {
@@ -96,15 +109,24 @@ impl DeepSeekStreamMapper {
     }
 
     pub fn on_notification(&mut self, method: &str, params: &Value) -> Vec<AgentStreamEvent> {
+        self.on_notification_at(method, params, Instant::now())
+    }
+
+    pub fn on_notification_at(
+        &mut self,
+        method: &str,
+        params: &Value,
+        now: Instant,
+    ) -> Vec<AgentStreamEvent> {
         if method != METHOD_SESSION_UPDATE {
             return Vec::new();
         }
         let update = params.get("update").unwrap_or(&Value::Null);
         match string_field(update, "sessionUpdate").as_deref() {
-            Some("agent_message_chunk") => self.push_message(update),
-            Some("agent_thought_chunk") => self.push_thought(update),
-            Some("tool_call") => self.push_tool(update, true),
-            Some("tool_call_update") => self.push_tool(update, false),
+            Some("agent_message_chunk") => self.push_message(update, now),
+            Some("agent_thought_chunk") => self.push_thought(update, now),
+            Some("tool_call") => self.push_tool(update, true, now),
+            Some("tool_call_update") => self.push_tool(update, false, now),
             Some("available_commands_update") => {
                 if let Some(commands) = parse_acp_available_commands_update(params) {
                     self.set_available_slash_commands(commands.clone());
@@ -117,79 +139,106 @@ impl DeepSeekStreamMapper {
         }
     }
 
-    /// prompt 正常返回：只结束发起该 prompt 的那一轮。
-    /// 不从 used/size 或其它窗口占用写用量。
+    pub fn flush_pending_at(&mut self, now: Instant) -> Vec<AgentStreamEvent> {
+        let items = self.text_accumulator.flush_all(now);
+        self.into_timeline_events(items)
+    }
+
+    pub fn flush_due_at(&mut self, now: Instant) -> (Vec<AgentStreamEvent>, Option<Instant>) {
+        let (items, next_due) = self.text_accumulator.flush_due(now);
+        (self.into_timeline_events(items), next_due)
+    }
+
+    pub fn next_flush_deadline(&self) -> Option<Instant> {
+        self.text_accumulator.next_deadline()
+    }
+
+    #[cfg(test)]
     pub fn on_prompt_result(&mut self, turn_id: &str, result: &Value) -> Vec<AgentStreamEvent> {
+        self.on_prompt_result_at(turn_id, result, Instant::now())
+    }
+
+    /// prompt 正常返回：先刷尾帧，再结束发起该 prompt 的那一轮。
+    pub fn on_prompt_result_at(
+        &mut self,
+        turn_id: &str,
+        result: &Value,
+        now: Instant,
+    ) -> Vec<AgentStreamEvent> {
         if !self.owns_turn(turn_id) {
             return Vec::new();
         }
+        let mut events = self.flush_pending_at(now);
         self.turn_open = false;
         let stop_reason = result
             .get("stopReason")
             .and_then(Value::as_str)
             .map(str::to_string);
         if stop_reason.as_deref() == Some("cancelled") {
-            return vec![AgentStreamEvent::TurnCanceled {
+            self.text_accumulator.clear();
+            events.push(AgentStreamEvent::TurnCanceled {
                 turn_id: self.turn_id.clone(),
                 reason: "cancelled".into(),
-            }];
+            });
+            return events;
         }
-        vec![AgentStreamEvent::TurnCompleted {
+        events.push(AgentStreamEvent::TurnCompleted {
             turn_id: self.turn_id.clone(),
             usage: None,
             stop_reason,
             subtype: None,
-        }]
+        });
+        events
     }
 
+    #[cfg(test)]
     pub fn on_prompt_error(&mut self, turn_id: &str, error: String) -> Vec<AgentStreamEvent> {
+        self.on_prompt_error_at(turn_id, error, Instant::now())
+    }
+
+    pub fn on_prompt_error_at(
+        &mut self,
+        turn_id: &str,
+        error: String,
+        now: Instant,
+    ) -> Vec<AgentStreamEvent> {
         if !self.owns_turn(turn_id) {
             return Vec::new();
         }
+        let mut events = self.flush_pending_at(now);
         self.turn_open = false;
-        vec![AgentStreamEvent::TurnFailed {
+        events.push(AgentStreamEvent::TurnFailed {
             turn_id: self.turn_id.clone(),
             error,
             code: None,
-        }]
+        });
+        events
     }
 
-    fn push_message(&mut self, update: &Value) -> Vec<AgentStreamEvent> {
+    fn push_message(&mut self, update: &Value, now: Instant) -> Vec<AgentStreamEvent> {
         let Some(text) = content_text(update) else {
             return Vec::new();
         };
         let id = chunk_id(update, "deepseek-msg");
-        let merged = {
-            let entry = self.messages.entry(id.clone()).or_default();
-            entry.push_str(&text);
-            entry.clone()
-        };
-        vec![self.timeline(AgentTimelineItem::AssistantMessage {
-            text: (merged).into(),
-            message_id: Some(id),
-            subagent_id: None,
-        })]
+        let outcome = self
+            .text_accumulator
+            .push(DeepSeekTextKey::Message(id), &text, now);
+        self.into_timeline_events(outcome.emit)
     }
 
-    fn push_thought(&mut self, update: &Value) -> Vec<AgentStreamEvent> {
+    fn push_thought(&mut self, update: &Value, now: Instant) -> Vec<AgentStreamEvent> {
         let Some(text) = content_text(update) else {
             return Vec::new();
         };
         let id = chunk_id(update, "deepseek-thought");
-        let merged = {
-            let entry = self.thoughts.entry(id).or_default();
-            entry.push_str(&text);
-            entry.clone()
-        };
-        vec![self.timeline(AgentTimelineItem::Reasoning {
-            text: (merged).into(),
-            // 已提交块不是进行中的推理。duration 表示这块已经结束，避免前端停在「正在思考」。
-            duration_ms: self.committed_thought_duration_ms(),
-            subagent_id: None,
-        })]
+        let outcome = self
+            .text_accumulator
+            .push(DeepSeekTextKey::Thought(id), &text, now);
+        self.into_timeline_events(outcome.emit)
     }
 
-    fn push_tool(&mut self, update: &Value, opening: bool) -> Vec<AgentStreamEvent> {
+    fn push_tool(&mut self, update: &Value, opening: bool, now: Instant) -> Vec<AgentStreamEvent> {
+        let mut events = self.flush_pending_at(now);
         let call_id = string_field(update, "toolCallId")
             .filter(|id| !id.is_empty())
             .unwrap_or_else(|| "tool".to_string());
@@ -209,7 +258,7 @@ impl DeepSeekStreamMapper {
             card.raw_output = Some(raw_output);
         }
         card.status = tool_status(update, opening, card.status);
-        let event = self.timeline(AgentTimelineItem::ToolCall {
+        events.push(self.timeline(AgentTimelineItem::ToolCall {
             call_id: call_id.clone(),
             name: card.name.clone(),
             detail: ToolCallDetail::Unknown {
@@ -219,9 +268,33 @@ impl DeepSeekStreamMapper {
             status: card.status,
             error: None,
             subagent_id: None,
-        });
+        }));
         self.tools.insert(call_id, card);
-        vec![event]
+        events
+    }
+
+    fn into_timeline_events(
+        &mut self,
+        items: Vec<(DeepSeekTextKey, String)>,
+    ) -> Vec<AgentStreamEvent> {
+        let mut events = Vec::with_capacity(items.len());
+        for (key, text) in items {
+            let item = match key {
+                DeepSeekTextKey::Message(id) => AgentTimelineItem::AssistantMessage {
+                    text: text.into(),
+                    message_id: Some(id),
+                    subagent_id: None,
+                },
+                DeepSeekTextKey::Thought(_) => AgentTimelineItem::Reasoning {
+                    text: text.into(),
+                    // 已提交块不是进行中的推理。duration 表示这块已经结束，避免前端停在「正在思考」。
+                    duration_ms: self.committed_thought_duration_ms(),
+                    subagent_id: None,
+                },
+            };
+            events.push(self.timeline(item));
+        }
+        events
     }
 
     fn owns_turn(&self, turn_id: &str) -> bool {
@@ -352,78 +425,9 @@ fn collect_result_text(value: &Value, parts: &mut Vec<String>) {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
+#[path = "event_mapper_tests.rs"]
+mod tests;
 
-    #[test]
-    fn committed_thought_is_finished_and_stale_prompt_does_not_end_the_next_turn() {
-        let mut mapper = DeepSeekStreamMapper::new();
-        let _ = mapper.begin_turn("turn-a".into());
-        let thought = mapper.on_notification(
-            "session/update",
-            &json!({"update": {"sessionUpdate": "agent_thought_chunk", "messageId": "t1", "content": {"type": "text", "text": "先想清楚"}}}),
-        );
-        match &thought[0] {
-            AgentStreamEvent::Timeline {
-                item:
-                    AgentTimelineItem::Reasoning {
-                        text,
-                        duration_ms: Some(duration),
-                        subagent_id: _,
-                    },
-                ..
-            } => {
-                assert_eq!(text, "先想清楚");
-                assert!(*duration >= 1);
-            }
-            other => panic!("expected committed reasoning, got {other:?}"),
-        }
-
-        let _ = mapper.begin_turn("turn-b".into());
-        assert!(mapper
-            .on_prompt_result("turn-a", &json!({"stopReason": "end_turn"}))
-            .is_empty());
-        assert!(mapper.is_turn_active());
-        assert!(matches!(
-            mapper.on_prompt_result("turn-b", &json!({"stopReason": "end_turn"}))[0],
-            AgentStreamEvent::TurnCompleted { .. }
-        ));
-    }
-
-    #[test]
-    fn available_commands_update_emits_event_and_updates_snapshot() {
-        use crate::types::agent_slash_command::{AgentSlashCommand, AgentSlashCommandSource};
-
-        let mut mapper = DeepSeekStreamMapper::new();
-        let events = mapper.on_notification(
-            "session/update",
-            &json!({
-                "sessionId": "ds-1",
-                "update": {
-                    "sessionUpdate": "available_commands_update",
-                    "availableCommands": [
-                        {
-                            "name": "compact",
-                            "description": "Compact context",
-                            "input": { "hint": "[focus]" }
-                        }
-                    ]
-                }
-            }),
-        );
-        assert_eq!(
-            events,
-            vec![AgentStreamEvent::AvailableCommandsUpdated {
-                commands: vec![AgentSlashCommand {
-                    name: "compact".into(),
-                    description: Some("Compact context".into()),
-                    input_hint: Some("[focus]".into()),
-                    source: AgentSlashCommandSource::LiveSession,
-                }]
-            }]
-        );
-        assert_eq!(mapper.available_slash_commands().len(), 1);
-        assert!(!mapper.is_turn_active());
-    }
-}
+#[cfg(test)]
+#[path = "event_mapper_throttle_tests.rs"]
+mod throttle_tests;

@@ -665,9 +665,10 @@ pub async fn delete_issue_worktree(
 ) -> Result<DeleteIssueWorktreeResult, CommandError> {
     let data_dir = prepare_issue_data_dir(&app, &state)?;
     let project_id = input.project_id;
+    let agent_skills = state.agent_skills.clone();
     let event_data_dir = data_dir.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let result = AgentSessionService::delete_issue_worktree_in_data_dir(data_dir, input)?;
+        let result = delete_issue_worktree_and_invalidate_skills(data_dir, input, &agent_skills)?;
         crate::features::agent_session::workspace_commands::emit_code_workspace_roots_updated(
             &app,
             &event_data_dir,
@@ -684,6 +685,19 @@ pub async fn delete_issue_worktree(
         .with_reason("worktreeDeleteFailed")
         .with_detail(ErrorDetail::new("Cause").with_value("message", error.to_string()))
     })?
+}
+
+pub(crate) fn delete_issue_worktree_and_invalidate_skills(
+    data_dir: std::path::PathBuf,
+    input: DeleteIssueWorktreeInput,
+    agent_skills: &crate::agent_skill::index::AgentSkillIndex,
+) -> Result<DeleteIssueWorktreeResult, CommandError> {
+    let project_id = input.project_id;
+    let result = AgentSessionService::delete_issue_worktree_in_data_dir(data_dir, input)?;
+    if let Some(ws_path) = result.workspace_path.as_deref() {
+        agent_skills.remove_worktree(project_id, ws_path);
+    }
+    Ok(result)
 }
 
 pub(crate) fn prepare_issue_data_dir(

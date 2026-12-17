@@ -1,37 +1,29 @@
 //! Antigravity ACP `session/update` 通知 → `AgentStreamEvent` 归一状态机（无 IO）。
 
 use std::collections::{HashMap, HashSet};
+use std::time::Instant;
 
 use serde_json::Value;
 
 use crate::agent::acp_commands::parse_acp_available_commands_update;
+use crate::agent::acp_text_accumulator::AcpTextAccumulator;
 use crate::agent::antigravity_streaming::pending_question::PendingQuestion;
-use crate::agent::antigravity_streaming::tool_detail::{
-    location_paths, map_antigravity_tool_detail_with_name, merge_raw_input_and_args,
-    merge_tool_output, tool_output_text,
-};
 use crate::agent::antigravity_streaming::usage::AntigravityUsageTracker;
 use crate::agent::session_token_usage::SessionTokenUsage;
-use crate::types::agent_session_stream::{
-    AgentStreamEvent, AgentTimelineItem, ToolCallDetail, ToolCallStatus,
-};
+use crate::types::agent_session_stream::{AgentStreamEvent, AgentTimelineItem};
 use crate::types::agent_slash_command::AgentSlashCommand;
 
 #[path = "event_mapper_subagent.rs"]
 mod subagent;
+#[path = "event_mapper_text.rs"]
+mod text;
+#[path = "event_mapper_tool.rs"]
+mod tool;
+
+use text::AntigravityTextKey;
+pub(super) use tool::{apply_tool_update_to_state, non_empty, string_field, ToolCallState};
 
 pub const METHOD_SESSION_UPDATE: &str = "session/update";
-
-#[derive(Default)]
-pub(super) struct ToolCallState {
-    name: Option<String>,
-    title: Option<String>,
-    kind: Option<String>,
-    raw_input: Value,
-    pub(super) raw_output: Option<String>,
-    locations: Vec<String>,
-    pub(super) status: Option<ToolCallStatus>,
-}
 
 /// 一轮 Antigravity ACP prompt 的事件归一状态机。
 pub struct AntigravityStreamMapper {
@@ -39,8 +31,8 @@ pub struct AntigravityStreamMapper {
     pub(super) turn_open: bool,
     active_prompt_gen: u64,
     steer_segment: u64,
-    messages: HashMap<String, String>,
-    thoughts: HashMap<String, String>,
+    text_accumulator: AcpTextAccumulator<AntigravityTextKey>,
+    main_text_keys: Vec<AntigravityTextKey>,
     tools: HashMap<String, ToolCallState>,
     pub(super) usage: AntigravityUsageTracker,
     seq: u64,
@@ -67,8 +59,8 @@ impl AntigravityStreamMapper {
             turn_open: false,
             active_prompt_gen: 0,
             steer_segment: 0,
-            messages: HashMap::new(),
-            thoughts: HashMap::new(),
+            text_accumulator: AcpTextAccumulator::new(),
+            main_text_keys: Vec::new(),
             tools: HashMap::new(),
             usage: AntigravityUsageTracker::default(),
             seq: 0,
@@ -102,8 +94,7 @@ impl AntigravityStreamMapper {
         self.turn_open = true;
         self.active_prompt_gen = self.active_prompt_gen.saturating_add(1);
         self.steer_segment = 0;
-        self.messages.clear();
-        self.thoughts.clear();
+        self.clear_all_text_buffers();
         self.tools.clear();
         self.usage.reset_turn_carried();
         self.seq = 0;
@@ -116,13 +107,18 @@ impl AntigravityStreamMapper {
         self.active_prompt_gen
     }
 
-    /// 运行中插入一条用户消息：推进请求代际与正文/思考分段，清空旧分段缓冲但保留当前 Turn 与工具/子会话。
-    pub fn begin_steer(&mut self) -> u64 {
+    /// 运行中插入一条用户消息：先刷出前段尾帧，再推进请求代际与分段并清空旧主流缓冲。
+    pub fn begin_steer_at(&mut self, now: Instant) -> (u64, Vec<AgentStreamEvent>) {
+        let flushed = self.flush_pending_at(now);
+        self.clear_main_text_buffers();
         self.active_prompt_gen = self.active_prompt_gen.saturating_add(1);
         self.steer_segment = self.steer_segment.saturating_add(1);
-        self.messages.clear();
-        self.thoughts.clear();
-        self.active_prompt_gen
+        (self.active_prompt_gen, flushed)
+    }
+
+    #[cfg(test)]
+    pub fn begin_steer(&mut self) -> u64 {
+        self.begin_steer_at(Instant::now()).0
     }
 
     pub fn is_turn_active(&self) -> bool {
@@ -138,20 +134,29 @@ impl AntigravityStreamMapper {
         self.pending_question.is_pending()
     }
 
-    /// 归一单条 ACP 通知。未知方法与未知 `sessionUpdate` 宽容忽略，不发错误事件。
     pub fn on_notification(&mut self, method: &str, params: &Value) -> Vec<AgentStreamEvent> {
+        self.on_notification_at(method, params, Instant::now())
+    }
+
+    /// 归一单条 ACP 通知（支持单调时钟注入）。未知方法与未知 `sessionUpdate` 宽容忽略。
+    pub fn on_notification_at(
+        &mut self,
+        method: &str,
+        params: &Value,
+        now: Instant,
+    ) -> Vec<AgentStreamEvent> {
         if method != METHOD_SESSION_UPDATE {
             return Vec::new();
         }
         let update = params.get("update").unwrap_or(&Value::Null);
         if let Some(child_id) = self.child_session_id(params) {
-            return self.on_child_notification(&child_id, update);
+            return self.on_child_notification(&child_id, update, now);
         }
         match string_field(update, "sessionUpdate").as_deref() {
-            Some("agent_message_chunk") => self.push_message_chunk(update),
-            Some("agent_thought_chunk") => self.push_thought_chunk(update),
-            Some("tool_call") => self.push_tool(update, true),
-            Some("tool_call_update") => self.push_tool(update, false),
+            Some("agent_message_chunk") => self.push_message_chunk_at(update, now),
+            Some("agent_thought_chunk") => self.push_thought_chunk_at(update, now),
+            Some("tool_call") => self.push_tool(update, true, now),
+            Some("tool_call_update") => self.push_tool(update, false, now),
             Some("usage_update") => self
                 .usage
                 .on_usage_update(update)
@@ -174,33 +179,38 @@ impl AntigravityStreamMapper {
         }
     }
 
-    /// `session/prompt` 正常返回：仅收尾对应 `turn_id` 的活跃轮次。
+    #[cfg(test)]
     pub fn on_prompt_result(&mut self, turn_id: &str, result: &Value) -> Vec<AgentStreamEvent> {
         self.on_prompt_result_for_gen(turn_id, self.active_prompt_gen, result)
     }
 
-    /// 被交接的 `session/prompt` 或重试前的尝试仅累加步级用量，不收尾当前 Turn。
     pub(super) fn record_retry_attempt_usage(&mut self, result: &Value) {
         self.usage.record_superseded_prompt_result(result);
     }
 
-    /// `session/prompt` 按请求代际收尾：被交接旧请求只记录用量且保持 `turn_open`；仅最新代际收口。
+    #[cfg(test)]
     pub fn on_prompt_result_for_gen(
         &mut self,
         turn_id: &str,
         prompt_gen: u64,
         result: &Value,
     ) -> Vec<AgentStreamEvent> {
-        self.on_prompt_result_for_gen_with_tree_usage(turn_id, prompt_gen, result, None)
+        self.on_prompt_result_for_gen_with_tree_usage_at(
+            turn_id,
+            prompt_gen,
+            result,
+            None,
+            Instant::now(),
+        )
     }
 
-    /// `session/prompt` 按请求代际收尾，并结合可选整棵会话树快照决定本次 `TurnCompleted` 用量。
-    pub fn on_prompt_result_for_gen_with_tree_usage(
+    pub(super) fn on_prompt_result_for_gen_with_tree_usage_inner(
         &mut self,
         turn_id: &str,
         prompt_gen: u64,
         result: &Value,
         tree_snapshot: Option<SessionTokenUsage>,
+        now: Instant,
     ) -> Vec<AgentStreamEvent> {
         if !self.owns_turn(turn_id) {
             return Vec::new();
@@ -209,122 +219,114 @@ impl AntigravityStreamMapper {
             self.usage.record_superseded_prompt_result(result);
             return Vec::new();
         }
+        let mut events = self.flush_pending_at(now);
         self.turn_open = false;
         let stop_reason = string_field(result, "stopReason");
         if matches!(stop_reason.as_deref(), Some("cancelled" | "canceled")) {
+            self.clear_all_text_buffers();
             self.usage.reset_turn_carried();
-            return vec![AgentStreamEvent::TurnCanceled {
+            events.push(AgentStreamEvent::TurnCanceled {
                 turn_id: self.turn_id.clone(),
                 reason: "cancelled".to_string(),
-            }];
+            });
+            return events;
         }
         let usage = self
             .usage
             .on_prompt_result_with_tree_snapshot(result, tree_snapshot);
-        vec![AgentStreamEvent::TurnCompleted {
+        events.push(AgentStreamEvent::TurnCompleted {
             turn_id: self.turn_id.clone(),
             usage,
             stop_reason,
             subtype: None,
-        }]
+        });
+        events
     }
 
-    /// `session/prompt` 返回错误：仅失败收尾对应 `turn_id` 的活跃轮次。
+    #[cfg(test)]
     pub fn on_prompt_error(&mut self, turn_id: &str, error: String) -> Vec<AgentStreamEvent> {
-        self.on_prompt_error_for_gen(turn_id, self.active_prompt_gen, error)
+        self.on_prompt_error_for_gen_at(turn_id, self.active_prompt_gen, error, Instant::now())
     }
 
-    /// `session/prompt` 按请求代际处理错误：被交接旧请求忽略；最新代际失败收尾并清理累积。
+    #[cfg(test)]
     pub fn on_prompt_error_for_gen(
         &mut self,
         turn_id: &str,
         prompt_gen: u64,
         error: String,
     ) -> Vec<AgentStreamEvent> {
+        self.on_prompt_error_for_gen_at(turn_id, prompt_gen, error, Instant::now())
+    }
+
+    /// `session/prompt` 按请求代际处理错误：先刷尾帧再失败收尾。
+    pub fn on_prompt_error_for_gen_at(
+        &mut self,
+        turn_id: &str,
+        prompt_gen: u64,
+        error: String,
+        now: Instant,
+    ) -> Vec<AgentStreamEvent> {
         if !self.owns_turn(turn_id) || prompt_gen != self.active_prompt_gen {
             return Vec::new();
         }
+        let mut events = self.flush_pending_at(now);
         self.turn_open = false;
         self.usage.reset_turn_carried();
-        vec![AgentStreamEvent::TurnFailed {
+        events.push(AgentStreamEvent::TurnFailed {
             turn_id: self.turn_id.clone(),
             error,
             code: None,
-        }]
+        });
+        events
     }
 
-    /// 客户端主动取消当前活跃 turn。
+    #[cfg(test)]
     pub fn on_cancel(&mut self) -> Option<AgentStreamEvent> {
+        self.on_cancel_at(Instant::now())
+            .into_iter()
+            .rfind(|event| matches!(event, AgentStreamEvent::TurnCanceled { .. }))
+    }
+
+    /// 客户端主动取消当前活跃 turn：先刷出缓冲尾帧并清空，再发 `TurnCanceled`。
+    pub fn on_cancel_at(&mut self, now: Instant) -> Vec<AgentStreamEvent> {
         if !self.turn_open {
-            return None;
+            return Vec::new();
         }
+        let mut events = self.flush_pending_at(now);
+        self.clear_all_text_buffers();
         self.turn_open = false;
         self.usage.reset_turn_carried();
-        Some(AgentStreamEvent::TurnCanceled {
+        events.push(AgentStreamEvent::TurnCanceled {
             turn_id: self.turn_id.clone(),
             reason: "user_canceled".to_string(),
-        })
+        });
+        events
     }
 
-    /// 子进程异常退出：若仍有活跃 turn 则失败收尾，否则幂等返回 `None`。
+    #[cfg(test)]
     pub fn on_process_exit(&mut self, error: String) -> Option<AgentStreamEvent> {
-        if !self.turn_open {
-            return None;
+        self.on_process_exit_at(error, Instant::now())
+            .into_iter()
+            .rfind(|event| matches!(event, AgentStreamEvent::TurnFailed { .. }))
+    }
+
+    /// 子进程异常退出：先刷出尚未发送的尾帧；若仍有活跃 turn 则失败收尾。
+    pub fn on_process_exit_at(&mut self, error: String, now: Instant) -> Vec<AgentStreamEvent> {
+        let mut events = self.flush_pending_at(now);
+        if self.turn_open {
+            self.turn_open = false;
+            self.usage.reset_turn_carried();
+            events.push(AgentStreamEvent::TurnFailed {
+                turn_id: self.turn_id.clone(),
+                error,
+                code: None,
+            });
         }
-        self.turn_open = false;
-        self.usage.reset_turn_carried();
-        Some(AgentStreamEvent::TurnFailed {
-            turn_id: self.turn_id.clone(),
-            error,
-            code: None,
-        })
+        events
     }
 
-    fn push_message_chunk(&mut self, update: &Value) -> Vec<AgentStreamEvent> {
-        let Some(delta) = content_text(update) else {
-            return Vec::new();
-        };
-        let message_id = chunk_id(
-            update,
-            "antigravity-msg",
-            self.turn_id.as_deref().unwrap_or("turn"),
-            self.steer_segment,
-        );
-        let merged = {
-            let entry = self.messages.entry(message_id.clone()).or_default();
-            entry.push_str(&delta);
-            entry.clone()
-        };
-        vec![self.timeline(AgentTimelineItem::AssistantMessage {
-            text: merged.into(),
-            message_id: Some(message_id),
-            subagent_id: None,
-        })]
-    }
-
-    fn push_thought_chunk(&mut self, update: &Value) -> Vec<AgentStreamEvent> {
-        let Some(delta) = content_text(update) else {
-            return Vec::new();
-        };
-        let thought_id = chunk_id(
-            update,
-            "antigravity-thought",
-            self.turn_id.as_deref().unwrap_or("turn"),
-            self.steer_segment,
-        );
-        let merged = {
-            let entry = self.thoughts.entry(thought_id).or_default();
-            entry.push_str(&delta);
-            entry.clone()
-        };
-        vec![self.timeline(AgentTimelineItem::Reasoning {
-            text: merged.into(),
-            duration_ms: None,
-            subagent_id: None,
-        })]
-    }
-
-    fn push_tool(&mut self, update: &Value, opening: bool) -> Vec<AgentStreamEvent> {
+    fn push_tool(&mut self, update: &Value, opening: bool, now: Instant) -> Vec<AgentStreamEvent> {
+        let mut events = self.flush_pending_at(now);
         let (call_id, name, detail, status, error) =
             apply_tool_update_to_state(&mut self.tools, update, opening);
         let tool_name = self
@@ -335,14 +337,15 @@ impl AntigravityStreamMapper {
             .observe_tool_update(&call_id, tool_name, update);
         let (name, detail) = self.apply_parent_collab_tracking(&call_id, name, detail);
 
-        vec![self.timeline(AgentTimelineItem::ToolCall {
+        events.push(self.timeline(AgentTimelineItem::ToolCall {
             call_id,
             name,
             detail,
             status,
             error,
             subagent_id: None,
-        })]
+        }));
+        events
     }
 
     fn owns_turn(&self, turn_id: &str) -> bool {
@@ -361,74 +364,18 @@ impl AntigravityStreamMapper {
     }
 }
 
-pub(super) fn apply_tool_update_to_state(
-    tools: &mut HashMap<String, ToolCallState>,
-    update: &Value,
-    opening: bool,
-) -> (
-    String,
-    String,
-    ToolCallDetail,
-    ToolCallStatus,
-    Option<String>,
-) {
-    let call_id = string_field(update, "toolCallId")
-        .filter(|id| !id.is_empty())
-        .unwrap_or_else(|| "tool".to_string());
-    let incoming_name = string_field(update, "name")
-        .map(|name| name.trim().to_string())
-        .filter(|name| !name.is_empty());
-    let incoming_title = string_field(update, "title").filter(|title| !title.is_empty());
-    let incoming_kind = string_field(update, "kind").filter(|kind| !kind.is_empty());
-    let incoming_output = tool_output_text(update);
-    let incoming_locations = location_paths(update);
-
-    let (detail, name, status, error) = {
-        let state = tools.entry(call_id.clone()).or_default();
-        if let Some(name) = incoming_name {
-            state.name = Some(name);
-        }
-        if let Some(title) = incoming_title {
-            state.title = Some(title);
-        }
-        if let Some(kind) = incoming_kind {
-            state.kind = Some(kind);
-        }
-        if update.get("args").is_some() || update.get("rawInput").is_some() {
-            state.raw_input = merge_raw_input_and_args(&state.raw_input, update);
-        }
-        state.raw_output = merge_tool_output(state.raw_output.take(), incoming_output);
-        if !incoming_locations.is_empty() {
-            state.locations = incoming_locations;
-        }
-        let status = parse_tool_status(
-            update.get("status").and_then(Value::as_str),
-            opening,
-            state.status.unwrap_or(ToolCallStatus::Running),
-        );
-        state.status = Some(status);
-        let failed = status == ToolCallStatus::Failed;
-        let (detail, name) = map_antigravity_tool_detail_with_name(
-            state.name.as_deref(),
-            state.title.as_deref(),
-            state.kind.as_deref(),
-            &state.raw_input,
-            (!failed).then_some(state.raw_output.as_deref()).flatten(),
-            &state.locations,
-        );
-        let error = failed.then(|| state.raw_output.clone()).flatten();
-        (detail, name, status, error)
-    };
-    (call_id, name, detail, status, error)
-}
-
 pub(super) fn explicit_message_id(update: &Value) -> Option<String> {
     string_field(update, "messageId")
         .or_else(|| string_field(update, "message_id"))
         .filter(|id| !id.trim().is_empty())
 }
 
-fn chunk_id(update: &Value, prefix: &str, fallback_turn_id: &str, steer_segment: u64) -> String {
+pub(super) fn chunk_id(
+    update: &Value,
+    prefix: &str,
+    fallback_turn_id: &str,
+    steer_segment: u64,
+) -> String {
     let base =
         explicit_message_id(update).unwrap_or_else(|| format!("{prefix}-{fallback_turn_id}"));
     if steer_segment > 0 {
@@ -464,25 +411,6 @@ pub(super) fn content_text(update: &Value) -> Option<String> {
         .and_then(non_empty)
 }
 
-fn parse_tool_status(raw: Option<&str>, opening: bool, previous: ToolCallStatus) -> ToolCallStatus {
-    match raw {
-        Some("completed") => ToolCallStatus::Completed,
-        Some("failed" | "error") => ToolCallStatus::Failed,
-        Some("cancelled" | "canceled") => ToolCallStatus::Canceled,
-        Some("in_progress" | "pending") => ToolCallStatus::Running,
-        _ if opening => ToolCallStatus::Running,
-        _ => previous,
-    }
-}
-
-pub(super) fn string_field(value: &Value, key: &str) -> Option<String> {
-    value.get(key).and_then(Value::as_str).map(str::to_string)
-}
-
-fn non_empty(text: &str) -> Option<String> {
-    (!text.is_empty()).then(|| text.to_string())
-}
-
 #[cfg(test)]
 #[path = "event_mapper_tests.rs"]
 mod tests;
@@ -494,3 +422,11 @@ mod subagent_tests;
 #[cfg(test)]
 #[path = "event_mapper_commands_tests.rs"]
 mod commands_tests;
+
+#[cfg(test)]
+#[path = "event_mapper_throttle_tests.rs"]
+mod throttle_tests;
+
+#[cfg(test)]
+#[path = "event_mapper_boundary_throttle_tests.rs"]
+mod boundary_throttle_tests;

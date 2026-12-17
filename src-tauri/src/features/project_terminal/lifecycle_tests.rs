@@ -146,6 +146,7 @@ impl Harness {
                     name: "s".into(),
                     log_path: String::new(),
                     is_active: active,
+                    last_access_seq: 0,
                 },
             )
             .expect("insert reg");

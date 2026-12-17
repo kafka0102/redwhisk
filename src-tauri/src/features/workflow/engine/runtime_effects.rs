@@ -13,7 +13,7 @@ use crate::types::session_event::SessionEventType;
 use crate::types::workflow::WorkflowReportMode;
 use crate::types::workflow_run::{
     WorkflowRunDetail, WorkflowRunEventRecord, WorkflowRunNodeRecord, WorkflowRunNodeStatus,
-    WorkflowRunNodeUpdate, WorkflowRunRecord,
+    WorkflowRunNodeUpdate, WorkflowRunRecord, WorkflowRunStatus,
 };
 
 use super::effects::{EngineEffect, EngineTransition};
@@ -101,6 +101,9 @@ impl WorkflowEngineService<'_> {
                 handle.shutdown();
             }
             let _ = rollback_session_materialization(self.data_dir, sid);
+            if run.status != WorkflowRunStatus::WaitingApproval {
+                self.runtime.tool_counter().clear_session(sid);
+            }
             emit_workflow_session_list_changed(
                 self.runtime.app_handle(),
                 Some(self.runtime),
@@ -289,6 +292,16 @@ impl WorkflowEngineService<'_> {
         let detail = load_run_detail(conn, run_id)?;
         maybe_evaluate_terminal_run_eval(conn, &detail);
         self.notify_parent_subworkflow_if_terminal(conn, &detail.run);
+        if matches!(
+            detail.run.status,
+            WorkflowRunStatus::Completed | WorkflowRunStatus::Failed | WorkflowRunStatus::Cancelled
+        ) {
+            for node in &detail.nodes {
+                if let Some(sid) = node.session_id {
+                    self.runtime.tool_counter().clear_session(sid);
+                }
+            }
+        }
         Ok(detail)
     }
 }

@@ -52,7 +52,7 @@ impl SessionLogLocks {
 }
 
 #[derive(Default)]
-pub(super) struct BroadcasterDbPool {
+pub(crate) struct BroadcasterDbPool {
     connection: Mutex<Option<(PathBuf, Database)>>,
     #[cfg(test)]
     open_count: AtomicUsize,
@@ -68,7 +68,7 @@ impl BroadcasterDbPool {
         Ok((data_dir.to_path_buf(), database))
     }
 
-    pub(super) fn with_connection<T, F>(&self, data_dir: &Path, mut op: F) -> Result<T, String>
+    pub(crate) fn with_connection<T, F>(&self, data_dir: &Path, mut op: F) -> Result<T, String>
     where
         F: FnMut(&Connection) -> rusqlite::Result<T>,
     {
@@ -106,8 +106,23 @@ impl BroadcasterDbPool {
     }
 
     #[cfg(test)]
-    pub(super) fn open_count(&self) -> usize {
+    pub(crate) fn open_count(&self) -> usize {
         self.open_count.load(Ordering::SeqCst)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn invalidate_connection_for_test(&self, data_dir: &Path) {
+        if let Ok(mut guard) = self.connection.lock() {
+            if let Ok(broken) = Connection::open_in_memory() {
+                *guard = Some((
+                    data_dir.to_path_buf(),
+                    Database {
+                        path: data_dir.join("broken-in-memory.sqlite3"),
+                        connection: broken,
+                    },
+                ));
+            }
+        }
     }
 }
 

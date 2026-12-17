@@ -137,6 +137,7 @@ impl<'connection> ProjectTerminalService<'connection> {
                         name: terminal_name.clone(),
                         log_path: log_path.to_string_lossy().to_string(),
                         is_active: true,
+                        last_access_seq: 0,
                     },
                 ) {
                     self.cleanup_failed_terminal_create(project.id, config.id, Some(pending))?;
@@ -980,6 +981,7 @@ impl<'connection> ProjectTerminalService<'connection> {
                 name: config.name.clone(),
                 log_path: log_path.to_string_lossy().to_string(),
                 is_active: true,
+                last_access_seq: 0,
             },
         ) {
             pending.terminate();

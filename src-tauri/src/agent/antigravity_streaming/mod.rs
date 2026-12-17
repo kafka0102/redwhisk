@@ -22,6 +22,7 @@ mod pending_question;
 pub mod prompt;
 pub mod session;
 mod session_control;
+mod session_emitter;
 mod session_permission;
 mod session_runtime;
 pub mod subagent_discovery;
@@ -107,3 +108,9 @@ mod session_detached_continuation_tests;
 
 #[cfg(test)]
 mod session_detached_retry_tests;
+
+#[cfg(test)]
+mod session_throttle_tests;
+
+#[cfg(test)]
+mod session_throttle_edge_tests;

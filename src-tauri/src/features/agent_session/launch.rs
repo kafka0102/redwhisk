@@ -22,8 +22,7 @@ use crate::types::issue::IssueStatus;
 
 use super::log_path::{build_log_path, remove_session_log_file};
 use super::multi_session_launch::{
-    cleanup_owned_worktree_if_unreferenced, rollback_failed_issue_session_in_transaction,
-    try_resolve_reusable_issue_worktree,
+    cleanup_owned_worktree_if_unreferenced, try_resolve_reusable_issue_worktree,
 };
 use super::service::{
     agent_session_database_error, agent_session_error_to_command_error, agent_session_start_error,
@@ -36,6 +35,7 @@ use super::start_progress::{
 use super::validation::{
     validate_profile_not_deleted, validate_profile_scope, validate_working_dir,
 };
+use super::workflow_launch::SessionRegisteredCallback;
 use super::worktree_setup::run_worktree_setup_command;
 use crate::agent::descriptor_for;
 
@@ -46,7 +46,7 @@ impl AgentSessionService<'_> {
     /// initial prompt；失败 unmark/shutdown/rollback。worktree 清理由调用方持有
     /// 的 [`OwnedWorktreeCleanupGuard`] 统一负责，不在本方法内重复执行。
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn finish_structured_issue_provider_start(
+    pub(super) fn finish_structured_issue_provider_start_with_hooks(
         &self,
         factory: &dyn AgentSessionProviderFactory,
         request: AgentSessionStartRequest,
@@ -58,6 +58,8 @@ impl AgentSessionService<'_> {
         session_id: i64,
         previous_issue_status: IssueStatus,
         previous_archive_path: Option<&str>,
+        on_session_registered: Option<&SessionRegisteredCallback>,
+        on_session_rolled_back: Option<&SessionRegisteredCallback>,
     ) -> Result<(), CommandError> {
         // DB 事务已 commit（session 为 running），后续 handle 启动 + send_message
         // 仍耗时。mark_starting 让 contains 返回 true，reconcile 据此跳过；
@@ -91,13 +93,24 @@ impl AgentSessionService<'_> {
         }
 
         broadcaster.register_session(session_id);
+        if let Some(cb) = on_session_registered {
+            cb.call(session_id);
+        }
         let handle = started.handle;
         // 首条派发消息标记为 initial turn 来源；写 source 同时清空 current_turn_id。
         let _ = self
             .agent_session_repository
             .update_current_turn_source(session_id, "initial");
         let attachments =
-            load_issue_message_attachments(self.issue_repository.connection(), issue_id)?;
+            match load_issue_message_attachments(self.issue_repository.connection(), issue_id) {
+                Ok(attachments) => attachments,
+                Err(error) => {
+                    if let Some(cb) = on_session_rolled_back {
+                        cb.call(session_id);
+                    }
+                    return Err(error);
+                }
+            };
         if let Err(error) = handle.send_message(prompt_snapshot.to_string(), attachments) {
             agent_registry.unmark_starting(session_id);
             handle.shutdown();
@@ -107,40 +120,13 @@ impl AgentSessionService<'_> {
                 session_id,
                 previous_issue_status,
             );
+            if let Some(cb) = on_session_rolled_back {
+                cb.call(session_id);
+            }
             return Err(agent_session_error_to_command_error(error));
         }
         agent_registry.register(project_id, session_id, handle);
         remove_session_log_file(previous_archive_path);
-        Ok(())
-    }
-
-    pub(super) fn rollback_failed_structured_issue_session(
-        &self,
-        project_id: i64,
-        issue_id: i64,
-        session_id: i64,
-        previous_issue_status: IssueStatus,
-    ) -> Result<(), CommandError> {
-        let transaction = self
-            .issue_repository
-            .connection()
-            .unchecked_transaction()
-            .map_err(agent_session_database_error)?;
-        rollback_failed_issue_session_in_transaction(
-            &transaction,
-            project_id,
-            issue_id,
-            session_id,
-            previous_issue_status,
-            current_epoch_millis()?,
-        )
-        .map_err(agent_session_database_error)?;
-        transaction.commit().map_err(agent_session_database_error)?;
-        super::skill_materialization::rollback_session_materialization_with_receipts(
-            self.issue_repository.connection(),
-            None,
-            session_id,
-        );
         Ok(())
     }
 

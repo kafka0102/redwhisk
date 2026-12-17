@@ -1,4 +1,5 @@
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use crate::agent::agent_event_broadcaster::AgentEventBroadcaster;
 use crate::agent::provider_factory::{
@@ -16,6 +17,38 @@ use super::command_snapshot::build_tui_command_snapshot_for_profile;
 use super::launch::OwnedWorktreeCleanupGuard;
 use super::service::{AgentSessionService, IssueSessionStartProgressSink};
 
+#[derive(Clone)]
+pub struct SessionRegisteredCallback(pub Arc<dyn Fn(i64) + Send + Sync>);
+
+impl SessionRegisteredCallback {
+    pub fn new<F>(handler: F) -> Self
+    where
+        F: Fn(i64) + Send + Sync + 'static,
+    {
+        Self(Arc::new(handler))
+    }
+
+    pub fn call(&self, session_id: i64) {
+        (self.0)(session_id);
+    }
+}
+
+impl std::fmt::Debug for SessionRegisteredCallback {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("SessionRegisteredCallback")
+            .field(&Arc::as_ptr(&self.0))
+            .finish()
+    }
+}
+
+impl PartialEq for SessionRegisteredCallback {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Eq for SessionRegisteredCallback {}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct InternalSessionLaunchExtras {
     pub force_structured: bool,
@@ -25,6 +58,8 @@ pub struct InternalSessionLaunchExtras {
     pub gate_mcp_spec: Option<StdioMcpServerSpec>,
     pub base_codex_home_override: Option<PathBuf>,
     pub base_opencode_config_content: Option<String>,
+    pub on_session_registered: Option<SessionRegisteredCallback>,
+    pub on_session_rolled_back: Option<SessionRegisteredCallback>,
 }
 
 impl InternalSessionLaunchExtras {

@@ -16,10 +16,17 @@ enum ThrottleKey {
     },
 }
 
+#[derive(Debug)]
+struct PendingThrottleEntry {
+    key: ThrottleKey,
+    event: AgentStreamEvent,
+    due_at: Instant,
+}
+
 #[derive(Debug, Default)]
 struct SessionThrottleState {
     last_emit_at: HashMap<ThrottleKey, Instant>,
-    pending: Vec<(ThrottleKey, AgentStreamEvent)>,
+    pending: Vec<PendingThrottleEntry>,
 }
 
 /// 按会话与流式块键合并高频 `AssistantMessage` / `Reasoning` 增量快照的节流器。
@@ -61,22 +68,22 @@ impl StreamDeltaThrottler {
         let state = self.sessions.entry(session_id).or_default();
         let mut out = flush_other_pending(state, &key, now);
 
-        let should_emit = match state.last_emit_at.get(&key) {
-            Some(last) => now.saturating_duration_since(*last) >= self.interval,
-            None => true,
-        };
-        if should_emit {
-            state.pending.retain(|(pending_key, _)| pending_key != &key);
-            state.last_emit_at.insert(key, now);
-            out.push(event);
-        } else if let Some((_, pending_event)) = state
-            .pending
-            .iter_mut()
-            .find(|(pending_key, _)| pending_key == &key)
-        {
-            *pending_event = event;
-        } else {
-            state.pending.push((key, event));
+        match state.last_emit_at.get(&key).copied() {
+            Some(last) if now.saturating_duration_since(last) < self.interval => {
+                let due_at = last + self.interval;
+                if let Some(entry) = state.pending.iter_mut().find(|entry| entry.key == key) {
+                    entry.event = event;
+                } else {
+                    state
+                        .pending
+                        .push(PendingThrottleEntry { key, event, due_at });
+                }
+            }
+            _ => {
+                state.pending.retain(|entry| entry.key != key);
+                state.last_emit_at.insert(key, now);
+                out.push(event);
+            }
         }
         out
     }
@@ -97,12 +104,63 @@ impl StreamDeltaThrottler {
     pub(crate) fn flush_session(&mut self, session_id: i64) -> Vec<AgentStreamEvent> {
         self.sessions
             .remove(&session_id)
-            .map(|state| state.pending.into_iter().map(|(_, event)| event).collect())
+            .map(|state| state.pending.into_iter().map(|entry| entry.event).collect())
             .unwrap_or_default()
     }
 
     pub(crate) fn clear_session(&mut self, session_id: i64) {
         self.sessions.remove(&session_id);
+    }
+
+    pub(crate) fn next_due_deadline(&self) -> Option<Instant> {
+        self.sessions
+            .values()
+            .flat_map(|state| state.pending.iter().map(|entry| entry.due_at))
+            .min()
+    }
+
+    pub(crate) fn due_sessions(&self, now: Instant) -> Vec<i64> {
+        let mut ids: Vec<i64> = self
+            .sessions
+            .iter()
+            .filter(|(_, state)| state.pending.iter().any(|entry| entry.due_at <= now))
+            .map(|(&session_id, _)| session_id)
+            .collect();
+        ids.sort_unstable();
+        ids
+    }
+
+    pub(crate) fn flush_due_for_session(
+        &mut self,
+        session_id: i64,
+        now: Instant,
+    ) -> Vec<AgentStreamEvent> {
+        let Some(state) = self.sessions.get_mut(&session_id) else {
+            return Vec::new();
+        };
+        let pending = std::mem::take(&mut state.pending);
+        let mut flushed = Vec::new();
+        for entry in pending {
+            if entry.due_at <= now {
+                state.last_emit_at.insert(entry.key, now);
+                flushed.push(entry.event);
+            } else {
+                state.pending.push(entry);
+            }
+        }
+        flushed
+    }
+
+    #[cfg(test)]
+    pub(crate) fn flush_due(&mut self, now: Instant) -> Vec<(i64, Vec<AgentStreamEvent>)> {
+        self.due_sessions(now)
+            .into_iter()
+            .map(|session_id| {
+                let events = self.flush_due_for_session(session_id, now);
+                (session_id, events)
+            })
+            .filter(|(_, events)| !events.is_empty())
+            .collect()
     }
 }
 
@@ -139,9 +197,9 @@ fn flush_all_pending(state: &mut SessionThrottleState, now: Instant) -> Vec<Agen
     state
         .pending
         .drain(..)
-        .map(|(key, event)| {
-            state.last_emit_at.insert(key, now);
-            event
+        .map(|entry| {
+            state.last_emit_at.insert(entry.key, now);
+            entry.event
         })
         .collect()
 }
@@ -151,17 +209,17 @@ fn flush_other_pending(
     active_key: &ThrottleKey,
     now: Instant,
 ) -> Vec<AgentStreamEvent> {
-    if state.pending.iter().all(|(key, _)| key == active_key) {
+    if state.pending.iter().all(|entry| &entry.key == active_key) {
         return Vec::new();
     }
     let pending = std::mem::take(&mut state.pending);
     let mut flushed = Vec::with_capacity(pending.len());
-    for (key, event) in pending {
-        if &key == active_key {
-            state.pending.push((key, event));
+    for entry in pending {
+        if &entry.key == active_key {
+            state.pending.push(entry);
         } else {
-            state.last_emit_at.insert(key, now);
-            flushed.push(event);
+            state.last_emit_at.insert(entry.key, now);
+            flushed.push(entry.event);
         }
     }
     flushed

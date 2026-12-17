@@ -1,6 +1,9 @@
 use std::path::Path;
 
-use super::service::{AgentSessionService, SessionLaunchContext};
+use super::multi_session_launch::rollback_failed_issue_session_in_transaction;
+use super::service::{
+    agent_session_database_error, current_epoch_millis, AgentSessionService, SessionLaunchContext,
+};
 use super::skill_materialization::{
     materialize_and_persist_session_skills, merge_tui_skill_launch,
     rollback_session_materialization_with_receipts,
@@ -184,7 +187,7 @@ impl AgentSessionService<'_> {
             config_home,
             spawn_overrides,
         };
-        if let Err(error) = self.finish_structured_issue_provider_start(
+        if let Err(error) = self.finish_structured_issue_provider_start_with_hooks(
             factory,
             request,
             agent_registry,
@@ -195,6 +198,8 @@ impl AgentSessionService<'_> {
             session_id,
             previous_issue_status,
             previous_archive_path,
+            extras.on_session_registered.as_ref(),
+            extras.on_session_rolled_back.as_ref(),
         ) {
             rollback_session_materialization_with_receipts(
                 self.issue_repository.connection(),
@@ -204,6 +209,67 @@ impl AgentSessionService<'_> {
             cleanup_session_control_dir(data_dir, session_id);
             return Err(error);
         }
+        Ok(())
+    }
+
+    #[cfg(test)]
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn finish_structured_issue_provider_start(
+        &self,
+        factory: &dyn AgentSessionProviderFactory,
+        request: AgentSessionStartRequest,
+        agent_registry: &AgentSessionRegistry,
+        broadcaster: &AgentEventBroadcaster,
+        prompt_snapshot: &str,
+        project_id: i64,
+        issue_id: i64,
+        session_id: i64,
+        previous_issue_status: IssueStatus,
+        previous_archive_path: Option<&str>,
+    ) -> Result<(), CommandError> {
+        self.finish_structured_issue_provider_start_with_hooks(
+            factory,
+            request,
+            agent_registry,
+            broadcaster,
+            prompt_snapshot,
+            project_id,
+            issue_id,
+            session_id,
+            previous_issue_status,
+            previous_archive_path,
+            None,
+            None,
+        )
+    }
+
+    pub(super) fn rollback_failed_structured_issue_session(
+        &self,
+        project_id: i64,
+        issue_id: i64,
+        session_id: i64,
+        previous_issue_status: IssueStatus,
+    ) -> Result<(), CommandError> {
+        let transaction = self
+            .issue_repository
+            .connection()
+            .unchecked_transaction()
+            .map_err(agent_session_database_error)?;
+        rollback_failed_issue_session_in_transaction(
+            &transaction,
+            project_id,
+            issue_id,
+            session_id,
+            previous_issue_status,
+            current_epoch_millis()?,
+        )
+        .map_err(agent_session_database_error)?;
+        transaction.commit().map_err(agent_session_database_error)?;
+        rollback_session_materialization_with_receipts(
+            self.issue_repository.connection(),
+            None,
+            session_id,
+        );
         Ok(())
     }
 

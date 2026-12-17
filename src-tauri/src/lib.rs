@@ -378,9 +378,7 @@ pub fn run() {
     app.run(|app_handle, event| {
         if let tauri::RunEvent::Exit = event {
             if let Some(state) = app_handle.try_state::<AppState>() {
-                state.outbox_worker.shutdown();
-                state.workflow_runtime.shutdown_all();
-                for project_id in state.terminate_all_project_runtimes() {
+                for project_id in cleanup_runtimes_on_app_exit(&state) {
                     logging::info_kv(
                         "terminate_project_runtime_on_exit",
                         "project runtime terminated on app exit",
@@ -399,6 +397,14 @@ pub fn run() {
             }
         }
     });
+}
+
+fn cleanup_runtimes_on_app_exit(state: &AppState) -> Vec<i64> {
+    state.outbox_worker.shutdown();
+    state.workflow_runtime.shutdown_all();
+    let terminated_projects = state.terminate_all_project_runtimes();
+    state.code_language_hosts.stop_all();
+    terminated_projects
 }
 
 #[cfg(test)]

@@ -4,6 +4,8 @@ mod lifecycle;
 mod lifecycle_tests;
 mod log;
 mod registry;
+#[cfg(test)]
+mod registry_cleanup_tests;
 mod service;
 mod shell_kind;
 mod shortcut;

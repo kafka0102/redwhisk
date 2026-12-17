@@ -1,9 +1,11 @@
 //! Antigravity ACP 子会话流路由、分段隔离与 `CollabAgent` 绑定辅助（无 IO）。
 
 use std::collections::HashMap;
+use std::time::Instant;
 
 use serde_json::Value;
 
+use super::text::AntigravityTextKey;
 use super::{
     apply_tool_update_to_state, content_text, explicit_message_id, string_field,
     AntigravityStreamMapper, ToolCallState,
@@ -14,12 +16,11 @@ use crate::types::agent_session_stream::{
 
 #[derive(Default)]
 pub(super) struct ChildStreamState {
-    messages: HashMap<String, String>,
-    thoughts: String,
-    explicit_thoughts: HashMap<String, String>,
     tools: HashMap<String, ToolCallState>,
     msg_seq: u64,
     has_open_message_segment: bool,
+    thought_seq: u64,
+    has_open_thought_segment: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -70,17 +71,29 @@ impl AntigravityStreamMapper {
             .collect()
     }
 
-    /// 将新发现的子会话绑定到已有父 `invoke_subagent` 工具调用，或发出合成 `CollabAgent`。
+    #[cfg(test)]
     pub fn bind_subagent_launch(
         &mut self,
         child_id: &str,
         call_id: Option<&str>,
         resolved_prompt: Option<String>,
     ) -> Vec<AgentStreamEvent> {
+        self.bind_subagent_launch_at(child_id, call_id, resolved_prompt, Instant::now())
+    }
+
+    /// 将新发现的子会话绑定到已有父 `invoke_subagent` 工具调用，或发出合成 `CollabAgent`（边界前先刷尾帧）。
+    pub fn bind_subagent_launch_at(
+        &mut self,
+        child_id: &str,
+        call_id: Option<&str>,
+        resolved_prompt: Option<String>,
+        now: Instant,
+    ) -> Vec<AgentStreamEvent> {
         let child_id = child_id.trim();
         if child_id.is_empty() {
             return Vec::new();
         }
+        let mut events = self.flush_pending_at(now);
         let normalized_prompt = resolved_prompt
             .map(|text| text.trim().to_string())
             .filter(|text| !text.is_empty());
@@ -114,7 +127,7 @@ impl AntigravityStreamMapper {
                 })
                 .unwrap_or((ToolCallStatus::Running, None));
 
-            return vec![self.timeline(AgentTimelineItem::ToolCall {
+            events.push(self.timeline(AgentTimelineItem::ToolCall {
                 call_id: call_id.to_string(),
                 name: "invoke_subagent".to_string(),
                 detail: ToolCallDetail::CollabAgent {
@@ -125,10 +138,11 @@ impl AntigravityStreamMapper {
                 status,
                 error,
                 subagent_id: None,
-            })];
+            }));
+            return events;
         }
 
-        vec![self.timeline(AgentTimelineItem::ToolCall {
+        events.push(self.timeline(AgentTimelineItem::ToolCall {
             call_id: format!("antigravity-subagent-{child_id}"),
             name: "invoke_subagent".to_string(),
             detail: ToolCallDetail::CollabAgent {
@@ -139,7 +153,8 @@ impl AntigravityStreamMapper {
             status: ToolCallStatus::Completed,
             error: None,
             subagent_id: None,
-        })]
+        }));
+        events
     }
 
     /// 构造子智能体花名册状态事件（供外层发现/状态轮询直接广播）。
@@ -170,12 +185,13 @@ impl AntigravityStreamMapper {
         &mut self,
         child_id: &str,
         update: &Value,
+        now: Instant,
     ) -> Vec<AgentStreamEvent> {
         match string_field(update, "sessionUpdate").as_deref() {
-            Some("agent_message_chunk") => self.push_child_message_chunk(child_id, update),
-            Some("agent_thought_chunk") => self.push_child_thought_chunk(child_id, update),
-            Some("tool_call") => self.push_child_tool(child_id, update, true),
-            Some("tool_call_update") => self.push_child_tool(child_id, update, false),
+            Some("agent_message_chunk") => self.push_child_message_chunk(child_id, update, now),
+            Some("agent_thought_chunk") => self.push_child_thought_chunk(child_id, update, now),
+            Some("tool_call") => self.push_child_tool(child_id, update, true, now),
+            Some("tool_call_update") => self.push_child_tool(child_id, update, false, now),
             _ => Vec::new(),
         }
     }
@@ -241,15 +257,35 @@ impl AntigravityStreamMapper {
         &mut self,
         child_id: &str,
         update: &Value,
+        now: Instant,
     ) -> Vec<AgentStreamEvent> {
         let Some(delta) = content_text(update) else {
             return Vec::new();
         };
         let explicit_id = explicit_message_id(update);
-        let (message_id, merged) = {
+        let (should_flush_thought, prev_thought_seq) = {
             let state = self.child_states.entry(child_id.to_string()).or_default();
-            state.thoughts.clear();
-            let message_id = match explicit_id {
+            (state.has_open_thought_segment, state.thought_seq)
+        };
+        let mut events = if should_flush_thought {
+            self.flush_pending_at(now)
+        } else {
+            Vec::new()
+        };
+        if should_flush_thought {
+            let old_key = AntigravityTextKey::ChildImplicitThought {
+                child_id: child_id.to_string(),
+                segment: prev_thought_seq,
+            };
+            self.text_accumulator.clear_key(&old_key);
+        }
+        let message_id = {
+            let state = self.child_states.entry(child_id.to_string()).or_default();
+            if state.has_open_thought_segment {
+                state.thought_seq = state.thought_seq.saturating_add(1);
+                state.has_open_thought_segment = false;
+            }
+            match explicit_id {
                 Some(id) => {
                     if state.has_open_message_segment {
                         state.msg_seq = state.msg_seq.saturating_add(1);
@@ -261,50 +297,57 @@ impl AntigravityStreamMapper {
                     state.has_open_message_segment = true;
                     format!("antigravity-msg-{child_id}-{}", state.msg_seq)
                 }
-            };
-            let entry = state.messages.entry(message_id.clone()).or_default();
-            entry.push_str(&delta);
-            (message_id, entry.clone())
+            }
         };
-        vec![self.timeline(AgentTimelineItem::AssistantMessage {
-            text: merged.into(),
-            message_id: Some(message_id),
-            subagent_id: Some(child_id.to_string()),
-        })]
+        let key = AntigravityTextKey::ChildMessage {
+            child_id: child_id.to_string(),
+            message_id,
+        };
+        events.extend(self.push_text_key(key, &delta, now));
+        events
     }
 
     fn push_child_thought_chunk(
         &mut self,
         child_id: &str,
         update: &Value,
+        now: Instant,
     ) -> Vec<AgentStreamEvent> {
         let Some(delta) = content_text(update) else {
             return Vec::new();
         };
         let explicit_id = explicit_message_id(update);
-        let merged = {
+        let should_roll_msg_seq = self
+            .child_states
+            .get(child_id)
+            .is_some_and(|state| state.has_open_message_segment);
+        let mut events = if should_roll_msg_seq {
+            self.flush_pending_at(now)
+        } else {
+            Vec::new()
+        };
+        let key = {
             let state = self.child_states.entry(child_id.to_string()).or_default();
             if state.has_open_message_segment {
                 state.msg_seq = state.msg_seq.saturating_add(1);
                 state.has_open_message_segment = false;
             }
             match explicit_id {
-                Some(id) => {
-                    let entry = state.explicit_thoughts.entry(id).or_default();
-                    entry.push_str(&delta);
-                    entry.clone()
-                }
+                Some(thought_id) => AntigravityTextKey::ChildExplicitThought {
+                    child_id: child_id.to_string(),
+                    thought_id,
+                },
                 None => {
-                    state.thoughts.push_str(&delta);
-                    state.thoughts.clone()
+                    state.has_open_thought_segment = true;
+                    AntigravityTextKey::ChildImplicitThought {
+                        child_id: child_id.to_string(),
+                        segment: state.thought_seq,
+                    }
                 }
             }
         };
-        vec![self.timeline(AgentTimelineItem::Reasoning {
-            text: merged.into(),
-            duration_ms: None,
-            subagent_id: Some(child_id.to_string()),
-        })]
+        events.extend(self.push_text_key(key, &delta, now));
+        events
     }
 
     fn push_child_tool(
@@ -312,23 +355,34 @@ impl AntigravityStreamMapper {
         child_id: &str,
         update: &Value,
         opening: bool,
+        now: Instant,
     ) -> Vec<AgentStreamEvent> {
+        let mut events = self.flush_pending_at(now);
         let (call_id, name, detail, status, error) = {
             let state = self.child_states.entry(child_id.to_string()).or_default();
             if state.has_open_message_segment {
                 state.msg_seq = state.msg_seq.saturating_add(1);
                 state.has_open_message_segment = false;
             }
-            state.thoughts.clear();
+            if state.has_open_thought_segment {
+                let old_key = AntigravityTextKey::ChildImplicitThought {
+                    child_id: child_id.to_string(),
+                    segment: state.thought_seq,
+                };
+                self.text_accumulator.clear_key(&old_key);
+                state.thought_seq = state.thought_seq.saturating_add(1);
+                state.has_open_thought_segment = false;
+            }
             apply_tool_update_to_state(&mut state.tools, update, opening)
         };
-        vec![self.timeline(AgentTimelineItem::ToolCall {
+        events.push(self.timeline(AgentTimelineItem::ToolCall {
             call_id,
             name,
             detail,
             status,
             error,
             subagent_id: Some(child_id.to_string()),
-        })]
+        }));
+        events
     }
 }

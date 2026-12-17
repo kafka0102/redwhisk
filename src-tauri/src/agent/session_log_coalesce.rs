@@ -4,9 +4,10 @@
 //! 同一条快照只在正文至少增长一个步长、或被下一条别的事件打断时才追加一行。
 
 use std::borrow::Cow;
-use std::fs::File;
-use std::io::{self, Seek, SeekFrom, Write};
+use std::fs::{File, OpenOptions};
+use std::io;
 
+use crate::agent::session_log_handle::PersistentLogFile;
 use crate::types::agent_session_stream::{
     AgentStreamEvent, AgentStreamEventEnvelope, AgentTimelineItem, ToolCallDetail,
 };
@@ -39,37 +40,14 @@ struct PendingSnapshot {
 pub(crate) struct SnapshotLogState {
     log_path: Option<String>,
     pending: Option<PendingSnapshot>,
-}
-
-struct LazyLogFile<F> {
-    open_file: Option<F>,
-    opened: Option<File>,
-}
-
-impl<F: FnOnce() -> io::Result<File>> LazyLogFile<F> {
-    fn new(open_file: F) -> Self {
-        Self {
-            open_file: Some(open_file),
-            opened: None,
-        }
-    }
-
-    fn ensure_file(&mut self) -> io::Result<&mut File> {
-        if self.opened.is_none() {
-            let open = self
-                .open_file
-                .take()
-                .ok_or_else(|| io::Error::other("lazy log open closure already consumed"))?;
-            self.opened = Some(open()?);
-        }
-        Ok(self.opened.as_mut().expect("opened log file"))
-    }
+    handle: PersistentLogFile,
 }
 
 impl SnapshotLogState {
     pub(crate) fn reset_for_path(&mut self, log_path: String) {
         self.log_path = Some(log_path);
         self.pending = None;
+        self.handle.reset();
     }
 
     pub(crate) fn log_path(&self) -> Option<&str> {
@@ -86,39 +64,72 @@ impl SnapshotLogState {
         self.write_envelope_lazy(|| file.try_clone(), envelope)
     }
 
-    /// 懒开文件版 `write_envelope`：仅在需要实际写盘时调用 `open_file`。
+    /// 懒开文件版 `write_envelope`：首次按需调用 `open_file` 并复用持久化句柄。
     pub(crate) fn write_envelope_lazy<F>(
         &mut self,
-        open_file: F,
+        mut open_file: F,
         envelope: &AgentStreamEventEnvelope,
     ) -> io::Result<Option<u64>>
     where
-        F: FnOnce() -> io::Result<File>,
+        F: FnMut() -> io::Result<File>,
     {
-        let mut slot = LazyLogFile::new(open_file);
-        self.write_envelope_with_slot(&mut slot, envelope)
+        self.write_envelope_with_handle(&mut open_file, envelope)
     }
 
-    fn write_envelope_with_slot<F>(
-        &mut self,
-        slot: &mut LazyLogFile<F>,
-        envelope: &AgentStreamEventEnvelope,
-    ) -> io::Result<Option<u64>>
+    /// 刷出未落盘 `pending`（含 `< 16KiB` 尾块）并释放底层文件句柄。
+    pub(crate) fn flush_pending_and_close<F>(&mut self, mut open_file: F) -> io::Result<Option<u64>>
     where
-        F: FnOnce() -> io::Result<File>,
+        F: FnMut() -> io::Result<File>,
     {
+        let offset = self.flush_pending_with_handle(&mut open_file)?;
+        self.pending = None;
+        self.handle.flush_and_close()?;
+        Ok(offset)
+    }
+
+    pub(crate) fn flush_pending_and_close_for_path(
+        &mut self,
+        log_path: &str,
+    ) -> io::Result<Option<u64>> {
+        self.flush_pending_and_close(|| open_append_log_file(log_path))
+    }
+
+    pub(crate) fn append_for_broadcaster(
+        &mut self,
+        envelope: &mut AgentStreamEventEnvelope,
+        log_path: &str,
+    ) {
+        if self.log_path() != Some(log_path) {
+            self.reset_for_path(log_path.to_string());
+        }
+        if let Ok(Some(offset)) =
+            self.write_envelope_lazy(|| open_append_log_file(log_path), envelope)
+        {
+            if matches!(envelope.event, AgentStreamEvent::Timeline { .. }) {
+                envelope.log_offset = Some(offset);
+            }
+        }
+    }
+
+    fn write_envelope_with_handle(
+        &mut self,
+        open_file: &mut dyn FnMut() -> io::Result<File>,
+        envelope: &AgentStreamEventEnvelope,
+    ) -> io::Result<Option<u64>> {
         let Some(key) = snapshot_key(&envelope.event) else {
-            self.flush_pending_with_slot(slot)?;
+            self.flush_pending_with_handle(open_file)?;
             let bounded = truncate_oversize_tool_payload(envelope);
-            let file = slot.ensure_file()?;
-            return append_line(file, bounded.as_ref()).map(Some);
+            return self
+                .handle
+                .append_envelope(self.log_path.as_deref(), open_file, bounded.as_ref())
+                .map(Some);
         };
         if self
             .pending
             .as_ref()
             .is_some_and(|pending| pending.key != key)
         {
-            self.flush_pending_with_slot(slot)?;
+            self.flush_pending_with_handle(open_file)?;
         }
         let (persisted_len, persisted_has_duration) = self
             .pending
@@ -134,15 +145,15 @@ impl SnapshotLogState {
         });
         let text_len = snapshot_text_len(&envelope.event);
         if persisted_len == 0 || text_len.saturating_sub(persisted_len) >= SNAPSHOT_PERSIST_STRIDE {
-            return self.flush_pending_with_slot(slot);
+            return self.flush_pending_with_handle(open_file);
         }
         Ok(None)
     }
 
-    fn flush_pending_with_slot<F>(&mut self, slot: &mut LazyLogFile<F>) -> io::Result<Option<u64>>
-    where
-        F: FnOnce() -> io::Result<File>,
-    {
+    fn flush_pending_with_handle(
+        &mut self,
+        open_file: &mut dyn FnMut() -> io::Result<File>,
+    ) -> io::Result<Option<u64>> {
         let Some(pending) = self.pending.as_mut() else {
             return Ok(None);
         };
@@ -154,12 +165,17 @@ impl SnapshotLogState {
         {
             return Ok(None);
         }
-        let file = slot.ensure_file()?;
-        let offset = append_line(file, &pending.envelope)?;
+        let offset =
+            self.handle
+                .append_envelope(self.log_path.as_deref(), open_file, &pending.envelope)?;
         pending.persisted_len = text_len;
         pending.persisted_has_duration = incoming_has_duration;
         Ok(Some(offset))
     }
+}
+
+fn open_append_log_file(log_path: &str) -> io::Result<File> {
+    OpenOptions::new().create(true).write(true).open(log_path)
 }
 
 fn snapshot_key(event: &AgentStreamEvent) -> Option<SnapshotKey> {
@@ -211,16 +227,6 @@ fn event_has_reasoning_duration(event: &AgentStreamEvent) -> bool {
             ..
         }
     )
-}
-
-fn append_line(file: &mut File, envelope: &AgentStreamEventEnvelope) -> io::Result<u64> {
-    let offset = file.seek(SeekFrom::End(0))?;
-    let line = serde_json::to_string(envelope)
-        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
-    file.write_all(line.as_bytes())?;
-    file.write_all(b"\n")?;
-    file.flush()?;
-    Ok(offset)
 }
 
 fn option_payload_exceeds_limit(field: &Option<String>) -> bool {
@@ -426,3 +432,11 @@ mod tests;
 #[cfg(test)]
 #[path = "session_log_coalesce_tool_truncation_tests.rs"]
 mod tool_truncation_tests;
+
+#[cfg(test)]
+#[path = "session_log_coalesce_handle_tests.rs"]
+mod handle_tests;
+
+#[cfg(test)]
+#[path = "session_log_handle_rotation_tests.rs"]
+mod rotation_tests;

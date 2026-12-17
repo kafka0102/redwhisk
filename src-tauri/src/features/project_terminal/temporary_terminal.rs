@@ -56,6 +56,7 @@ impl<'connection> ProjectTerminalService<'connection> {
                 name: name.clone(),
                 log_path: log_path_str,
                 is_active: true,
+                last_access_seq: 0,
             },
         ) {
             pending.terminate();

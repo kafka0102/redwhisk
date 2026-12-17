@@ -2,13 +2,15 @@
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Value};
 
 use crate::agent::grok_streaming::argv::append_attachment_paths;
+#[cfg(test)]
+use crate::agent::grok_streaming::session::GrokSessionConfig;
 use crate::agent::grok_streaming::session::{
-    prompt_failure_message, GrokSessionConfig, GrokSessionHandle, SESSION_PROMPT_METHOD,
+    prompt_failure_message, GrokSessionHandle, SESSION_PROMPT_METHOD,
 };
 use crate::agent::grok_streaming::transport::GrokStreamingError;
 use crate::agent::session_handle::AgentSessionError;
@@ -39,53 +41,54 @@ pub(super) fn send_prompt_with_wire(
     attachments: Vec<AgentMessageAttachment>,
 ) -> Result<(), GrokStreamingError> {
     let transport = handle.current_transport()?;
-    let session_id = handle
-        .state
-        .lock()
-        .map_err(|_| GrokStreamingError::Protocol("session lock poisoned".into()))?
-        .session_id
-        .clone()
-        .ok_or_else(|| GrokStreamingError::Protocol("grok session missing sessionId".into()))?;
-
     let prompt = append_attachment_paths(&wire_text, &attachments);
     let local_turn_id = format!("grok-turn-{}", now_ms());
-    {
-        let mut state = handle
-            .state
-            .lock()
-            .map_err(|_| GrokStreamingError::Protocol("session lock poisoned".into()))?;
-        state.mapper.begin_turn(local_turn_id.clone());
-    }
-    emit(
-        &handle.config,
-        timeline_event(
-            Some(local_turn_id.clone()),
-            AgentTimelineItem::UserMessage {
-                text: display_text,
-                message_id: Some(format!("user-{local_turn_id}")),
-            },
-        ),
-    );
+    let session_id = handle
+        .emitter
+        .run_and_emit_with(|state| {
+            let sid = match state.session_id.clone() {
+                Some(sid) => sid,
+                None => {
+                    return (
+                        Vec::new(),
+                        state.mapper.next_flush_deadline(),
+                        Err(GrokStreamingError::Protocol(
+                            "grok session missing sessionId".into(),
+                        )),
+                    );
+                }
+            };
+            let mut flushed = state.mapper.flush_pending_at(Instant::now());
+            state.mapper.begin_turn(local_turn_id.clone());
+            flushed.push(timeline_event(
+                Some(local_turn_id.clone()),
+                AgentTimelineItem::UserMessage {
+                    text: display_text,
+                    message_id: Some(format!("user-{local_turn_id}")),
+                },
+            ));
+            (flushed, state.mapper.next_flush_deadline(), Ok(sid))
+        })
+        .ok_or_else(|| GrokStreamingError::Protocol("session lock poisoned".into()))??;
 
-    let state = Arc::clone(&handle.state);
-    let config = handle.config.clone();
+    let emitter = handle.emitter.clone();
     let params = json!({
         "sessionId": session_id,
         "prompt": [{ "type": "text", "text": prompt }],
     });
     std::thread::spawn(move || {
         let result = transport.request(SESSION_PROMPT_METHOD, params);
-        let events = state
-            .lock()
-            .map(|mut guard| match result {
-                Ok(value) => guard.mapper.on_prompt_result(&value),
+        emitter.run_and_emit(|guard| {
+            let now = Instant::now();
+            let events = match result {
+                Ok(value) => guard.mapper.on_prompt_result_at(&value, now),
                 Err(error) => {
                     let message = prompt_failure_message(&error, &transport);
-                    guard.mapper.on_prompt_error(message)
+                    guard.mapper.on_prompt_error_at(message, now)
                 }
-            })
-            .unwrap_or_default();
-        emit_all(&config, events);
+            };
+            (events, guard.mapper.next_flush_deadline())
+        });
     });
     Ok(())
 }
@@ -115,33 +118,26 @@ pub(super) fn steer_active_turn_with_wire(
     let seq = INTERJECTION_SEQ.fetch_add(1, Ordering::Relaxed);
     let interjection_id = format!("grok-interject-{}-{seq}", now_ms());
     let params = build_interject_params(&session_id, &wire_text, &attachments, &interjection_id);
-    let state = Arc::clone(&handle.state);
-    let config = handle.config.clone();
+    let emitter = handle.emitter.clone();
     let committed = Arc::new(AtomicBool::new(false));
     let committed_cb = Arc::clone(&committed);
     transport
         .request_with_on_success(SESSION_INTERJECT_METHOD, params, move |_| {
-            let turn_id = {
-                let Ok(mut guard) = state.lock() else {
-                    return;
-                };
+            emitter.run_and_emit(|guard| {
                 if guard.mapper.is_user_canceled() {
-                    return;
+                    return (Vec::new(), guard.mapper.next_flush_deadline());
                 }
-                let turn_id = guard.mapper.on_steer();
+                let (turn_id, mut events) = guard.mapper.on_steer_at(Instant::now());
                 committed_cb.store(true, Ordering::Release);
-                turn_id
-            };
-            emit(
-                &config,
-                timeline_event(
+                events.push(timeline_event(
                     turn_id,
                     AgentTimelineItem::UserMessage {
                         text: display_text,
                         message_id: Some(interjection_id),
                     },
-                ),
-            );
+                ));
+                (events, guard.mapper.next_flush_deadline())
+            });
         })
         .map_err(|error| AgentSessionError::SteerRejected(error.to_string()))?;
     if !committed.load(Ordering::Acquire) {
@@ -152,12 +148,14 @@ pub(super) fn steer_active_turn_with_wire(
     Ok(())
 }
 
+#[cfg(test)]
 pub(super) fn emit_all(config: &GrokSessionConfig, events: Vec<AgentStreamEvent>) {
     for event in events {
         emit(config, event);
     }
 }
 
+#[cfg(test)]
 pub(super) fn emit(config: &GrokSessionConfig, event: AgentStreamEvent) {
     #[cfg(test)]
     {

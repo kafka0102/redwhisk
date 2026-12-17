@@ -8,7 +8,9 @@ use crate::db::agent_session_repository::AgentSessionRepository;
 use crate::db::issue_repository::IssueRepository;
 use crate::db::project_repository::ProjectRepository;
 use crate::db::workflow_run_repository::WorkflowRunRepository;
-use crate::features::agent_session::workflow_launch::InternalSessionLaunchExtras;
+use crate::features::agent_session::workflow_launch::{
+    InternalSessionLaunchExtras, SessionRegisteredCallback,
+};
 use crate::features::agent_session::{AgentSessionService, IssueSessionStartProgressSink};
 use crate::features::workflow::gate_mcp::provider_injection::build_gate_mcp_server_spec;
 use crate::features::workflow::gate_mcp::socket::workflow_gate_socket_path;
@@ -96,8 +98,16 @@ impl WorkflowEngineService<'_> {
             workflow_run_node_id: Some(args.workflow_run_node_id),
             reuse_existing_worktree: true,
         };
+        let counter_on_register = self.runtime.tool_counter().clone();
+        let counter_on_rollback = self.runtime.tool_counter().clone();
         let mut extras = InternalSessionLaunchExtras {
             force_structured: args.force_structured,
+            on_session_registered: Some(SessionRegisteredCallback::new(move |sid| {
+                counter_on_register.track_session(sid);
+            })),
+            on_session_rolled_back: Some(SessionRegisteredCallback::new(move |sid| {
+                counter_on_rollback.clear_session(sid);
+            })),
             ..Default::default()
         };
         if let Some(m) = member {
@@ -245,6 +255,9 @@ impl WorkflowEngineService<'_> {
                     finished_at: now_ms,
                 },
             );
+            if let Some(sid) = node.session_id {
+                self.runtime.tool_counter().clear_session(sid);
+            }
             if let Ok(updated_run) = repo.update_run_state(
                 run_id,
                 WorkflowRunStatus::Failed,

@@ -4,7 +4,8 @@ use std::sync::{Arc, Mutex};
 use tauri::{Emitter, State};
 
 use super::commands_guard::{
-    perform_project_removal, reconcile_and_check_running_turn, ProjectRemovalAction,
+    cleanup_removed_project_registries, perform_project_removal, reconcile_and_check_running_turn,
+    ProjectRemovalAction,
 };
 use super::service::ProjectService;
 use crate::app_state::AppState;
@@ -93,6 +94,7 @@ async fn run_guarded_project_removal(
     .await
     .map_err(project_join_error)??;
 
+    cleanup_removed_project_registries(&state.agent_skills, &state.project_terminals, project_id);
     emit_project_list_changed(&app, project_id, action.event_reason());
     Ok(())
 }

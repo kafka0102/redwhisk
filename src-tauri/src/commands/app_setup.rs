@@ -1,5 +1,5 @@
 use std::path::Path;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use serde::Serialize;
@@ -51,8 +51,9 @@ pub(crate) fn configure_runtime_sinks(app_handle: &tauri::AppHandle, data_dir: &
     let state = app_handle.state::<AppState>();
     let output_app_handle = app_handle.clone();
     let latest_output_writer = LatestOutputWriter::new(data_dir.to_path_buf());
+    let output_writer_for_sink = latest_output_writer.clone();
     state.pty_sessions.set_output_sink(move |event| {
-        latest_output_writer.record_terminal_output(&event);
+        output_writer_for_sink.record_terminal_output(&event);
         let payload = TerminalOutputEventPayload {
             project_id: event.project_id,
             session_id: event.session_id,
@@ -67,11 +68,18 @@ pub(crate) fn configure_runtime_sinks(app_handle: &tauri::AppHandle, data_dir: &
         PtyTitleWriter::new(data_dir.to_path_buf(), move |project_id, session_id| {
             emit_agent_session_list_changed_from_title(&title_app_handle, project_id, session_id);
         });
+    let title_writer_for_sink = pty_title_writer.clone();
     state
         .pty_sessions
         .set_title_sink(move |project_id, session_id, title| {
-            pty_title_writer.record_title(project_id, session_id, title);
+            title_writer_for_sink.record_title(project_id, session_id, title);
         });
+    state
+        .pty_sessions
+        .add_exit_sink(Arc::new(move |session_id| {
+            latest_output_writer.finish_session(session_id);
+            pty_title_writer.finish_session(session_id);
+        }));
 
     state
         .agent_event_broadcaster

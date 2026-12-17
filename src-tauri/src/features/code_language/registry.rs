@@ -87,30 +87,30 @@ impl CodeLanguageHostRegistry {
             project_id,
             workspace_path: workspace_path.to_string(),
         };
-        if let Ok(mut hosts) = self.inner.lock() {
-            if let Some(mut slot) = hosts.remove(&key) {
-                if let Some(host) = slot.host.take() {
-                    host.stop();
-                }
-            }
-        }
+        let host = self
+            .inner
+            .lock()
+            .ok()
+            .and_then(|mut hosts| hosts.remove(&key).and_then(|mut slot| slot.host.take()));
+        stop_hosts(host);
     }
 
     pub fn stop_project(&self, project_id: i64) {
-        if let Ok(mut hosts) = self.inner.lock() {
-            let keys: Vec<HostKey> = hosts
-                .keys()
-                .filter(|key| key.project_id == project_id)
-                .cloned()
-                .collect();
-            for key in keys {
-                if let Some(mut slot) = hosts.remove(&key) {
-                    if let Some(host) = slot.host.take() {
-                        host.stop();
-                    }
-                }
-            }
-        }
+        let hosts = self.take_hosts_matching(|key| key.project_id == project_id);
+        stop_hosts(hosts);
+    }
+
+    pub fn stop_all(&self) {
+        let hosts: Vec<Arc<LanguageHost>> = {
+            let Ok(mut hosts) = self.inner.lock() else {
+                return;
+            };
+            hosts
+                .drain()
+                .filter_map(|(_, mut slot)| slot.host.take())
+                .collect()
+        };
+        stop_hosts(hosts);
     }
 
     pub fn request_definition(
@@ -164,18 +164,7 @@ impl CodeLanguageHostRegistry {
         workspace_path: &str,
         payload: &serde_json::Value,
     ) -> bool {
-        let key = HostKey {
-            project_id,
-            workspace_path: workspace_path.to_string(),
-        };
-        let mut hosts = match self.inner.lock() {
-            Ok(hosts) => hosts,
-            Err(_) => return false,
-        };
-        let Some(slot) = hosts.get_mut(&key) else {
-            return false;
-        };
-        let Some(host) = slot.host.as_ref() else {
+        let Some(host) = self.host_for(project_id, workspace_path) else {
             return false;
         };
         host.write_message(payload).is_ok()
@@ -195,20 +184,10 @@ impl CodeLanguageHostRegistry {
     }
 
     fn stop_other_workspaces(&self, project_id: i64, workspace_path: &str) {
-        if let Ok(mut hosts) = self.inner.lock() {
-            let keys: Vec<HostKey> = hosts
-                .keys()
-                .filter(|key| key.project_id == project_id && key.workspace_path != workspace_path)
-                .cloned()
-                .collect();
-            for key in keys {
-                if let Some(mut slot) = hosts.remove(&key) {
-                    if let Some(host) = slot.host.take() {
-                        host.stop();
-                    }
-                }
-            }
-        }
+        let hosts = self.take_hosts_matching(|key| {
+            key.project_id == project_id && key.workspace_path != workspace_path
+        });
+        stop_hosts(hosts);
     }
 
     fn insert_status(
@@ -217,19 +196,49 @@ impl CodeLanguageHostRegistry {
         status: CodeLanguageHostStatus,
         host: Option<LanguageHost>,
     ) {
-        if let Ok(mut hosts) = self.inner.lock() {
-            if let Some(mut previous) = hosts.insert(
-                key,
-                HostSlot {
-                    status,
-                    host: host.map(Arc::new),
-                },
-            ) {
-                if let Some(host) = previous.host.take() {
-                    host.stop();
-                }
-            }
-        }
+        let replaced = self.inner.lock().ok().and_then(|mut hosts| {
+            hosts
+                .insert(
+                    key,
+                    HostSlot {
+                        status,
+                        host: host.map(Arc::new),
+                    },
+                )
+                .and_then(|mut previous| previous.host.take())
+        });
+        stop_hosts(replaced);
+    }
+
+    fn take_hosts_matching(
+        &self,
+        mut predicate: impl FnMut(&HostKey) -> bool,
+    ) -> Vec<Arc<LanguageHost>> {
+        let Ok(mut hosts) = self.inner.lock() else {
+            return Vec::new();
+        };
+        let keys: Vec<HostKey> = hosts.keys().filter(|key| predicate(key)).cloned().collect();
+        keys.into_iter()
+            .filter_map(|key| hosts.remove(&key).and_then(|mut slot| slot.host.take()))
+            .collect()
+    }
+}
+
+fn stop_hosts(hosts: impl IntoIterator<Item = Arc<LanguageHost>>) {
+    for host in hosts {
+        host.stop();
+    }
+}
+
+#[cfg(test)]
+pub(crate) struct TestHostHandle {
+    host: Arc<LanguageHost>,
+}
+
+#[cfg(test)]
+impl TestHostHandle {
+    pub(crate) fn is_alive(&self) -> bool {
+        self.host.is_alive()
     }
 }
 
@@ -249,222 +258,96 @@ impl CodeLanguageHostRegistry {
             .status
             .reason
     }
-}
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::fs;
-    use std::path::Path;
-    use std::sync::atomic::{AtomicUsize, Ordering};
-    use std::sync::Arc;
-    use tempfile::tempdir;
-
-    use crate::features::code_language::host::LanguageHost;
-    use crate::types::code_language::{CodeLanguageHostStatusKind, CodeLanguageUnavailableReason};
-
-    fn write_file(path: &Path, contents: &str) {
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent).expect("create parent");
+    #[cfg(test)]
+    pub(crate) fn register_fake_host_for_test(
+        &self,
+        project_id: i64,
+        workspace_path: &str,
+        script_dir: &std::path::Path,
+    ) -> TestHostHandle {
+        let script_path = script_dir.join("fake_lsp.py");
+        if let Some(parent) = script_path.parent() {
+            std::fs::create_dir_all(parent).expect("create fake lsp dir");
         }
-        fs::write(path, contents).expect("write file");
-    }
-
-    fn bundled_runtime(root: &Path) -> BundledLanguageRuntime {
-        let tsserver_path = root.join("bundled/typescript/lib/tsserver.js");
-        let language_server_entry = root.join("bundled/typescript-language-server/lib/cli.mjs");
-        write_file(&tsserver_path, "bundled-tsserver");
-        write_file(&language_server_entry, "bundled-language-server");
-        BundledLanguageRuntime {
-            tsserver_path,
-            language_server_entry,
-        }
-    }
-
-    fn fake_lsp_script() -> &'static str {
-        r#"
-import json
-import sys
-
+        std::fs::write(
+            &script_path,
+            r#"
+import json, sys
 def read_msg():
     headers = {}
     while True:
         line = sys.stdin.buffer.readline()
-        if not line:
-            return None
-        if line in (b"\r\n", b"\n"):
-            break
-        key, value = line.decode("utf-8").split(":", 1)
-        headers[key.strip().lower()] = value.strip()
-    length = int(headers.get("content-length", "0"))
-    body = sys.stdin.buffer.read(length)
-    return json.loads(body)
-
-def write_msg(payload):
-    raw = json.dumps(payload).encode("utf-8")
+        if not line: return None
+        if line in (b"\r\n", b"\n"): break
+        k, v = line.decode("utf-8").split(":", 1)
+        headers[k.strip().lower()] = v.strip()
+    n = int(headers.get("content-length", "0"))
+    return json.loads(sys.stdin.buffer.read(n))
+def write_msg(p):
+    raw = json.dumps(p).encode("utf-8")
     sys.stdout.buffer.write(f"Content-Length: {len(raw)}\r\n\r\n".encode("ascii") + raw)
     sys.stdout.buffer.flush()
-
 while True:
-    message = read_msg()
-    if message is None:
+    m = read_msg()
+    if m is None: break
+    if m.get("method") == "initialize":
+        write_msg({"jsonrpc": "2.0", "id": m["id"], "result": {"capabilities": {}}})
+    elif m.get("method") == "shutdown":
+        write_msg({"jsonrpc": "2.0", "id": m["id"], "result": None})
+    elif m.get("method") == "exit":
         break
-    method = message.get("method")
-    if method == "initialize":
-        write_msg({"jsonrpc": "2.0", "id": message["id"], "result": {"capabilities": {}}})
-    elif method == "shutdown":
-        write_msg({"jsonrpc": "2.0", "id": message["id"], "result": None})
-    elif method == "exit":
-        break
-"#
-    }
-
-    fn spawn_fake(runtime: &LanguageRuntime) -> Result<LanguageHost, SpawnLanguageHostError> {
-        let mut fake_runtime = runtime.clone();
-        fake_runtime.program = "python3".to_string();
-        fake_runtime.args = vec![runtime
-            .cwd
-            .join("fake_lsp.py")
-            .to_string_lossy()
-            .into_owned()];
-        LanguageHost::spawn(&fake_runtime)
-    }
-
-    #[test]
-    fn ensure_returns_unavailable_when_node_is_missing() {
-        let temp_dir = tempdir().expect("temp dir");
-        let workspace = temp_dir.path().join("repo");
-        fs::create_dir_all(&workspace).expect("workspace");
-        let bundled = bundled_runtime(temp_dir.path());
-        let registry = CodeLanguageHostRegistry::new();
-        let spawn_count = Arc::new(AtomicUsize::new(0));
-        let spawn_count_for_spawn = Arc::clone(&spawn_count);
-
-        let status = registry.ensure(
-            7,
-            workspace.to_str().expect("utf8"),
-            Some(&bundled),
-            || Err("missing node".to_string()),
-            move |_| {
-                spawn_count_for_spawn.fetch_add(1, Ordering::SeqCst);
-                Err(SpawnLanguageHostError::Unavailable(
-                    CodeLanguageUnavailableReason::SpawnFailed,
-                ))
+"#,
+        )
+        .expect("write fake lsp");
+        let tsserver_path = script_dir.join("tsserver.js");
+        std::fs::write(&tsserver_path, "fake").expect("write fake tsserver");
+        let runtime = LanguageRuntime {
+            program: "python3".to_string(),
+            args: vec![script_path.to_string_lossy().into_owned()],
+            cwd: script_dir.to_path_buf(),
+            tsserver_path,
+        };
+        let host = LanguageHost::spawn(&runtime).expect("spawn fake host");
+        assert!(
+            host.wait_until_handshake(std::time::Duration::from_secs(5)),
+            "fake host handshake timeout"
+        );
+        let host = Arc::new(host);
+        let mut hosts = self.inner.lock().expect("lock registry");
+        hosts.insert(
+            HostKey {
+                project_id,
+                workspace_path: workspace_path.to_string(),
+            },
+            HostSlot {
+                status: CodeLanguageHostStatus::ready(),
+                host: Some(Arc::clone(&host)),
             },
         );
-
-        assert_eq!(status.status, CodeLanguageHostStatusKind::Unavailable);
-        assert_eq!(
-            status.reason,
-            Some(CodeLanguageUnavailableReason::NodeNotFound)
-        );
-        assert_eq!(spawn_count.load(Ordering::SeqCst), 0);
-        assert_eq!(
-            registry.stored_reason(7, workspace.to_str().expect("utf8")),
-            Some(CodeLanguageUnavailableReason::NodeNotFound)
-        );
+        TestHostHandle { host }
     }
 
-    #[test]
-    fn ensure_returns_bundled_runtime_unavailable_when_bundled_runtime_is_missing() {
-        let temp_dir = tempdir().expect("temp dir");
-        let workspace = temp_dir.path().join("repo");
-        fs::create_dir_all(&workspace).expect("workspace");
-        let registry = CodeLanguageHostRegistry::new();
-        let spawn_count = Arc::new(AtomicUsize::new(0));
-        let spawn_count_for_spawn = Arc::clone(&spawn_count);
-
-        let status = registry.ensure(
-            7,
-            workspace.to_str().expect("utf8"),
-            None,
-            || Ok("/usr/local/bin/node".to_string()),
-            move |_| {
-                spawn_count_for_spawn.fetch_add(1, Ordering::SeqCst);
-                Err(SpawnLanguageHostError::Unavailable(
-                    CodeLanguageUnavailableReason::SpawnFailed,
-                ))
-            },
-        );
-
-        assert_eq!(status.status, CodeLanguageHostStatusKind::Unavailable);
-        assert_eq!(
-            status.reason,
-            Some(CodeLanguageUnavailableReason::BundledRuntimeUnavailable)
-        );
-        assert_eq!(spawn_count.load(Ordering::SeqCst), 0);
-        assert_eq!(
-            registry.stored_reason(7, workspace.to_str().expect("utf8")),
-            Some(CodeLanguageUnavailableReason::BundledRuntimeUnavailable)
-        );
+    #[cfg(test)]
+    pub(crate) fn slot_count_for_test(&self) -> usize {
+        self.inner.lock().expect("lock registry").len()
     }
 
-    #[test]
-    fn ensure_reuses_ready_host_and_stop_clears_it() {
-        let temp_dir = tempdir().expect("temp dir");
-        let workspace = temp_dir.path().join("repo");
-        write_file(&workspace.join("fake_lsp.py"), fake_lsp_script());
-        write_file(
-            &workspace.join("node_modules/typescript/lib/tsserver.js"),
-            "project-tsserver",
-        );
-        let bundled = bundled_runtime(temp_dir.path());
-        let registry = CodeLanguageHostRegistry::new();
-        let spawn_count = Arc::new(AtomicUsize::new(0));
-
-        let first = registry.ensure(
-            7,
-            workspace.to_str().expect("utf8"),
-            Some(&bundled),
-            || Ok("/usr/local/bin/node".to_string()),
-            {
-                let spawn_count = Arc::clone(&spawn_count);
-                move |runtime| {
-                    spawn_count.fetch_add(1, Ordering::SeqCst);
-                    spawn_fake(runtime)
-                }
-            },
-        );
-        assert_eq!(first.status, CodeLanguageHostStatusKind::Ready);
-
-        let second = registry.ensure(
-            7,
-            workspace.to_str().expect("utf8"),
-            Some(&bundled),
-            || Ok("/usr/local/bin/node".to_string()),
-            {
-                let spawn_count = Arc::clone(&spawn_count);
-                move |runtime| {
-                    spawn_count.fetch_add(1, Ordering::SeqCst);
-                    spawn_fake(runtime)
-                }
-            },
-        );
-        assert_eq!(second.status, CodeLanguageHostStatusKind::Ready);
-        assert_eq!(spawn_count.load(Ordering::SeqCst), 1);
-
-        registry.stop(7, workspace.to_str().expect("utf8"));
-        let third = registry.ensure(
-            7,
-            workspace.to_str().expect("utf8"),
-            Some(&bundled),
-            || Ok("/usr/local/bin/node".to_string()),
-            {
-                let spawn_count = Arc::clone(&spawn_count);
-                move |runtime| {
-                    spawn_count.fetch_add(1, Ordering::SeqCst);
-                    spawn_fake(runtime)
-                }
-            },
-        );
-        assert_eq!(third.status, CodeLanguageHostStatusKind::Ready);
-        assert_eq!(spawn_count.load(Ordering::SeqCst), 2);
-        registry.stop(7, workspace.to_str().expect("utf8"));
-    }
-
-    #[test]
-    fn notify_document_returns_false_when_host_missing() {
-        let registry = CodeLanguageHostRegistry::new();
-        assert!(!registry.notify_document(7, "/tmp/missing", &serde_json::json!({})));
+    #[cfg(test)]
+    pub(crate) fn project_slot_count_for_test(&self, project_id: i64) -> usize {
+        self.inner
+            .lock()
+            .expect("lock registry")
+            .keys()
+            .filter(|key| key.project_id == project_id)
+            .count()
     }
 }
+
+#[cfg(test)]
+#[path = "registry_tests.rs"]
+mod tests;
+
+#[cfg(test)]
+#[path = "registry_lifecycle_tests.rs"]
+mod lifecycle_tests;

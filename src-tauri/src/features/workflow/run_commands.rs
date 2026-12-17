@@ -244,7 +244,7 @@ pub(crate) fn bootstrap_workflow_runtime(
     let tool_counter = state.workflow_runtime.tool_counter().clone();
     state.agent_event_broadcaster.register_stream_event_hook(
         move |_project_id, session_id, event| {
-            tool_counter.record_stream_event(session_id, event);
+            tool_counter.record_stream_event_if_tracked(session_id, event);
         },
     );
 

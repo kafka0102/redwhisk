@@ -105,8 +105,10 @@ fn child_session_chunks_do_not_enter_parent_assistant_text() {
         }),
     ];
     let mut child_timeline = Vec::new();
+    let mut now = std::time::Instant::now();
     for params in &child_events {
-        let events = mapper.on_notification("session/update", params);
+        let events = mapper.on_notification_at("session/update", params, now);
+        now += std::time::Duration::from_millis(80);
         assert!(!events.is_empty(), "子会话正文与工具调用必须进入时间线");
         assert!(
             events
@@ -127,7 +129,7 @@ fn child_session_chunks_do_not_enter_parent_assistant_text() {
         "\n \nSeam 已对齐票面。\n \n我先读 implement、TDD。"
     );
 
-    let done = mapper.on_notification(
+    let done = mapper.on_notification_at(
         "session/update",
         &json!({
             "sessionId": "parent-session",
@@ -137,6 +139,7 @@ fn child_session_chunks_do_not_enter_parent_assistant_text() {
             },
             "_meta": prompt_meta("parent-prompt")
         }),
+        now,
     );
     match done.as_slice() {
         [AgentStreamEvent::Timeline {
@@ -190,7 +193,8 @@ fn replayed_child_session_output_stays_on_its_own_timeline() {
         } if subagent_id == child
     )));
 
-    let message = mapper.on_notification(
+    let t_child = std::time::Instant::now();
+    let message = mapper.on_notification_at(
         "session/update",
         &json!({
             "sessionId": child,
@@ -199,12 +203,13 @@ fn replayed_child_session_output_stays_on_its_own_timeline() {
                 "content": {"type": "text", "text": "先写失败测试。"}
             }
         }),
+        t_child,
     );
     assert_eq!(
         assistant_text(message.last().expect("child text")),
         Some("先写失败测试。".into())
     );
-    let continued = mapper.on_notification(
+    let continued = mapper.on_notification_at(
         "session/update",
         &json!({
             "sessionId": child,
@@ -213,6 +218,7 @@ fn replayed_child_session_output_stays_on_its_own_timeline() {
                 "content": {"type": "text", "text": "再补实现。"}
             }
         }),
+        t_child + std::time::Duration::from_millis(80),
     );
     assert_eq!(
         assistant_text(continued.last().expect("child text")),
@@ -276,7 +282,7 @@ fn replayed_child_session_output_stays_on_its_own_timeline() {
         Some("实现还在跑。".into())
     );
     assert_eq!(subagent_id_of(parent.last().unwrap()), None);
-    assert_eq!(&*mapper.assistant_text, "实现还在跑。");
+    assert_eq!(mapper.assistant_text(), "实现还在跑。");
 
     let finished = mapper.on_notification(
         "_x.ai/session/update",

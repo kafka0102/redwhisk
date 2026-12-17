@@ -1,4 +1,5 @@
 use std::collections::HashSet;
+use std::path::Path;
 use std::sync::{Arc, Mutex, RwLock, RwLockReadGuard, RwLockWriteGuard};
 use std::time::{Duration, Instant};
 
@@ -75,6 +76,9 @@ impl AgentSkillIndex {
                 (Some(pid), Some(ws)) => {
                     let bucket_key = (pid, normalize_workspace_key(ws));
                     let wt_entry = state.worktrees.get(&bucket_key);
+                    if let Some(entry) = wt_entry {
+                        state.touch_entry(entry);
+                    }
                     let proj_entry = state.projects.get(&pid);
                     let refresh_worktree = wt_entry
                         .map(|entry| entry.is_stale(now, ttl))
@@ -332,6 +336,50 @@ impl AgentSkillIndex {
         set.remove(&key);
     }
 
+    pub fn remove_worktree(&self, project_id: i64, workspace_path: &str) {
+        let Some(trimmed) = trim_workspace_path(workspace_path) else {
+            return;
+        };
+        let normalized = normalize_workspace_key(trimmed);
+        let mut state = self.write();
+        state.worktrees.remove(&(project_id, normalized.clone()));
+        if normalized != trimmed {
+            state.worktrees.remove(&(project_id, trimmed.to_string()));
+        }
+        let path = Path::new(trimmed);
+        if let (Some(parent), Some(name)) = (path.parent(), path.file_name()) {
+            if let Ok(canon_parent) = parent.canonicalize() {
+                let parent_joined = canon_parent.join(name).to_string_lossy().into_owned();
+                state.worktrees.remove(&(project_id, parent_joined));
+            }
+        }
+    }
+
+    pub fn remove_project(&self, project_id: i64) {
+        let mut state = self.write();
+        state.projects.remove(&project_id);
+        state.worktrees.retain(|(pid, _), _| *pid != project_id);
+    }
+
+    #[cfg(test)]
+    pub fn worktree_cache_len(&self) -> usize {
+        self.read().worktrees.len()
+    }
+
+    #[cfg(test)]
+    pub fn contains_project(&self, project_id: i64) -> bool {
+        self.read().projects.contains_key(&project_id)
+    }
+
+    #[cfg(test)]
+    pub fn contains_worktree(&self, project_id: i64, workspace_path: &str) -> bool {
+        let Some(trimmed) = trim_workspace_path(workspace_path) else {
+            return false;
+        };
+        let key = normalize_workspace_key(trimmed);
+        self.read().worktrees.contains_key(&(project_id, key))
+    }
+
     fn snapshot_scope(&self, key: &SkillRefreshKey) -> Vec<AgentSkillRecord> {
         self.read()
             .entry(key)
@@ -360,6 +408,9 @@ mod cache_edge_tests;
 #[cfg(test)]
 #[path = "index_cache_tests.rs"]
 mod cache_tests;
+#[cfg(test)]
+#[path = "index_eviction_tests.rs"]
+mod eviction_tests;
 #[cfg(test)]
 #[path = "index_tests.rs"]
 mod tests;

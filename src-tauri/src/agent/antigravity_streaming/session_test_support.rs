@@ -8,7 +8,64 @@ use std::time::{Duration, Instant};
 use super::session::AntigravitySessionConfig;
 use crate::agent::agent_event_broadcaster::AgentEventBroadcaster;
 use crate::agent::provider_spawn::ProviderSpawnOverrides;
-use crate::types::agent_session_stream::{AgentStreamEvent, AgentTimelineItem};
+use crate::types::agent_session_stream::{
+    AgentStreamEvent, AgentStreamEventEnvelope, AgentTimelineItem,
+};
+
+pub(super) fn install_sink_and_log(
+    broadcaster: &AgentEventBroadcaster,
+    session_id: i64,
+    log_path: &Path,
+) -> Arc<Mutex<Vec<AgentStreamEventEnvelope>>> {
+    let sink = Arc::new(Mutex::new(Vec::new()));
+    let sink_cb = Arc::clone(&sink);
+    let _ = broadcaster
+        .throttle_timer
+        .test_sink
+        .set(Arc::new(move |env| {
+            sink_cb.lock().expect("sink").push(env);
+        }));
+    broadcaster.register_session(session_id);
+    broadcaster
+        .persistence
+        .lock()
+        .expect("persistence")
+        .get_mut(&session_id)
+        .expect("session registered")
+        .log_path = Some(log_path.to_string_lossy().into_owned());
+    sink
+}
+
+pub(super) fn sink_assistant_items(envs: &[AgentStreamEventEnvelope]) -> Vec<String> {
+    envs.iter()
+        .filter_map(|env| match &env.event {
+            AgentStreamEvent::Timeline {
+                item: AgentTimelineItem::AssistantMessage { text, .. },
+                ..
+            } => Some(text.to_string()),
+            _ => None,
+        })
+        .collect()
+}
+
+pub(super) fn assert_sink_envelopes_valid(
+    envs: &[AgentStreamEventEnvelope],
+    session_id: i64,
+    min_seq: u64,
+) -> u64 {
+    assert!(!envs.is_empty(), "test_sink 不应为空");
+    let expected_epoch = envs[0].epoch.clone();
+    assert!(expected_epoch.starts_with("epoch-"));
+    let mut prev_seq = min_seq;
+    for env in envs {
+        assert_eq!(env.session_id, session_id);
+        assert_eq!(env.epoch, expected_epoch);
+        assert!(env.seq > prev_seq, "seq 必须严格递增");
+        prev_seq = env.seq;
+    }
+    assert!(envs.iter().any(|env| env.log_offset.is_some()));
+    prev_seq
+}
 
 pub(super) fn base_config(
     binary: &Path,

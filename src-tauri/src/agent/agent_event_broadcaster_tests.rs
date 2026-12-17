@@ -1,5 +1,7 @@
 use super::{session_id_from_thread_started, AgentEventBroadcaster, AGENT_SESSION_STREAM_EVENT};
-use crate::types::agent_session_stream::{AgentStreamEvent, AgentTimelineItem};
+use crate::types::agent_session_stream::{
+    AgentStreamEvent, AgentStreamEventEnvelope, AgentTimelineItem,
+};
 
 #[test]
 fn advance_cursor_increments_seq_per_session() {
@@ -362,4 +364,137 @@ fn unregister_session_clears_log_locks_and_usage_list_throttle() {
     broadcaster.unregister_session(88);
     assert!(!broadcaster.log_locks.contains(88));
     assert!(!broadcaster.usage_list_throttle.lock().unwrap().contains(88));
+}
+
+fn assistant_env(session_id: i64, seq: u64, text: &str) -> AgentStreamEventEnvelope {
+    AgentStreamEventEnvelope {
+        project_id: 1,
+        session_id,
+        seq,
+        epoch: "epoch-test".into(),
+        event: AgentStreamEvent::Timeline {
+            item: AgentTimelineItem::AssistantMessage {
+                text: text.into(),
+                message_id: Some("m1".into()),
+                subagent_id: None,
+            },
+            turn_id: Some("turn-1".into()),
+            seq,
+            timestamp: seq as i64 * 1_000,
+        },
+        log_offset: None,
+    }
+}
+
+fn log_path(dir: &tempfile::TempDir, name: &str) -> String {
+    dir.path().join(name).to_string_lossy().into_owned()
+}
+
+fn set_log_path(b: &AgentEventBroadcaster, sid: i64, path: &str) {
+    let mut map = b.persistence.lock().unwrap();
+    map.get_mut(&sid).unwrap().log_path = Some(path.into());
+}
+
+fn has_log(b: &AgentEventBroadcaster, sid: i64) -> bool {
+    b.snapshot_logs.lock().unwrap().contains_key(&sid)
+}
+
+fn append(b: &AgentEventBroadcaster, sid: i64, seq: u64, text: &str, path: &str) -> Option<u64> {
+    let mut env = assistant_env(sid, seq, text);
+    b.append_log_envelope_locked(&mut env, path);
+    env.log_offset
+}
+
+fn log_has(path: &str, needle: &str) -> bool {
+    std::fs::read_to_string(path).unwrap().contains(needle)
+}
+
+#[test]
+fn unregister_session_flushes_pending_tail_prefers_state_path_and_clears_state() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let (path, unused) = (
+        log_path(&dir, "session.jsonl"),
+        log_path(&dir, "unused.jsonl"),
+    );
+    let b = AgentEventBroadcaster::new();
+    b.register_session(91);
+    set_log_path(&b, 91, &unused);
+
+    assert_eq!(append(&b, 91, 1, "head", &path), Some(0));
+    assert_eq!(append(&b, 91, 2, "head + short tail", &path), None);
+    assert!(has_log(&b, 91));
+
+    b.unregister_session(91);
+    assert!(!has_log(&b, 91));
+    assert!(log_has(&path, "head + short tail"));
+    assert!(!std::path::Path::new(&unused).exists());
+}
+
+#[test]
+fn unregister_session_falls_back_to_persistence_path_when_state_path_missing() {
+    use crate::agent::session_log_coalesce::SnapshotLogState;
+    use std::sync::{Arc, Mutex};
+
+    let dir = tempfile::tempdir().expect("temp dir");
+    let fallback = log_path(&dir, "fallback.jsonl");
+    let b = AgentEventBroadcaster::new();
+    b.register_session(93);
+
+    let mut file = std::fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .open(&fallback)
+        .unwrap();
+    let mut state = SnapshotLogState::default();
+    state
+        .write_envelope(&mut file, &assistant_env(93, 1, "fb-start"))
+        .unwrap();
+    state
+        .write_envelope(&mut file, &assistant_env(93, 2, "fb-start + fb-tail"))
+        .unwrap();
+    b.snapshot_logs
+        .lock()
+        .unwrap()
+        .insert(93, Arc::new(Mutex::new(state)));
+    set_log_path(&b, 93, &fallback);
+
+    b.unregister_session(93);
+    assert!(!has_log(&b, 93));
+    assert!(log_has(&fallback, "fb-start + fb-tail"));
+}
+
+#[test]
+fn lagging_write_after_unregister_does_not_revive_snapshot_logs() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = log_path(&dir, "lagging.jsonl");
+    let b = AgentEventBroadcaster::new();
+    b.register_session(94);
+    b.unregister_session(94);
+
+    let turn = AgentStreamEvent::TurnStarted {
+        turn_id: Some("lag".into()),
+    };
+    b.emit_stream_event(1, 94, turn);
+    let offset = append(&b, 94, 9, "lagging message", &path);
+
+    assert!(!has_log(&b, 94));
+    assert_eq!(offset, Some(0));
+    assert!(log_has(&path, "lagging message"));
+}
+
+#[test]
+fn register_session_clears_cached_snapshot_log_and_realigns_offset_on_overwrite() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = log_path(&dir, "reopen.jsonl");
+    let b = AgentEventBroadcaster::new();
+
+    b.register_session(95);
+    assert_eq!(append(&b, 95, 1, &"x".repeat(200), &path), Some(0));
+
+    std::fs::write(&path, "head\n").expect("overwrite same path");
+    b.register_session(95);
+    assert!(!has_log(&b, 95));
+
+    assert_eq!(append(&b, 95, 2, "short", &path), Some(5));
+    assert!(log_has(&path, "short"));
 }

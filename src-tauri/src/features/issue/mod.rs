@@ -134,6 +134,8 @@ mod tui_archive_backfill_tests;
 mod tui_archive_provider_backfill_tests;
 #[cfg(test)]
 mod user_comment_tests;
+#[cfg(test)]
+mod worktree_skill_cleanup_tests;
 
 pub(crate) use attachment::{analyze_attachment, sanitize_attachment_file_name};
 #[cfg(test)]
