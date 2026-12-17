@@ -226,4 +226,184 @@ describe("useSingleWindowDraft", () => {
       await Promise.resolve();
     });
   });
+
+  it("模型目录加载失败时写入错误并停止 loading；切换 project.id 后旧项目延迟 resolve/reject 均被忽略", async () => {
+    listModelsMock.mockRejectedValueOnce(new Error("models fetch failed"));
+
+    const { result, rerender } = renderHook(
+      ({ project }: { project: SingleWindowDraftProject }) =>
+        useSingleWindowDraft({
+          project,
+          onSessionCreated: vi.fn(),
+        }),
+      {
+        initialProps: { project: DEMO_PROJECT },
+        wrapper,
+      },
+    );
+
+    await waitFor(() => {
+      expect(result.current.browsingModelsEntry.loaded).toBe(true);
+      expect(result.current.browsingModelsEntry.isLoading).toBe(false);
+      expect(result.current.browsingModelsEntry.error).toBe(
+        "models fetch failed",
+      );
+    });
+
+    // 验证切换 project.id 时，旧项目的挂起 resolve 与 reject 均被丢弃
+    let resolveStaleResolve:
+      | ((value: Awaited<ReturnType<typeof listAgentProfileModels>>) => void)
+      | undefined;
+    let rejectStaleError: ((reason?: unknown) => void) | undefined;
+
+    listModelsMock.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveStaleResolve = resolve;
+        }),
+    );
+
+    act(() => {
+      result.current.handleRefreshModels(101);
+    });
+
+    rerender({ project: { ...DEMO_PROJECT, id: 43, name: "Project 43" } });
+
+    await waitFor(() => {
+      expect(result.current.browsingModelsEntry.models).toEqual([
+        {
+          modelId: "gpt-5.3-codex",
+          isDefault: true,
+          supportedReasoningEfforts: [],
+        },
+        {
+          modelId: "gpt-5.2-codex",
+          isDefault: false,
+          supportedReasoningEfforts: [],
+        },
+      ]);
+    });
+
+    await act(async () => {
+      resolveStaleResolve?.({
+        models: [
+          {
+            modelId: "stale-project-42-model",
+            isDefault: true,
+            supportedReasoningEfforts: [],
+          },
+        ],
+        isReadOnly: false,
+        capabilities: {
+          modelTypeLabel: "Model",
+          canShowModel: true,
+          supportsModelSwitching: true,
+          supportsReasoningEffort: true,
+          supportsModes: true,
+          supportsTuiResume: true,
+        },
+      });
+      await Promise.resolve();
+    });
+
+    expect(result.current.selectedModelId).toBe("gpt-5.3-codex");
+
+    listModelsMock.mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          rejectStaleError = reject;
+        }),
+    );
+    act(() => {
+      result.current.handleRefreshModels(101);
+    });
+
+    rerender({ project: { ...DEMO_PROJECT, id: 44, name: "Project 44" } });
+    await waitFor(() => {
+      expect(result.current.browsingModelsEntry.error).toBeNull();
+      expect(result.current.browsingModelsEntry.loaded).toBe(true);
+    });
+
+    await act(async () => {
+      rejectStaleError?.(new Error("stale project 43 failure"));
+      await Promise.resolve();
+    });
+
+    expect(result.current.browsingModelsEntry.error).toBeNull();
+  });
+
+  it("同 Agent 触发刷新后，旧序号请求晚到 reject 被忽略，不影响最新成功目录", async () => {
+    let rejectFirstRefresh: ((reason?: unknown) => void) | undefined;
+    let resolveSecondRefresh:
+      | ((value: Awaited<ReturnType<typeof listAgentProfileModels>>) => void)
+      | undefined;
+
+    const { result } = renderHook(
+      () =>
+        useSingleWindowDraft({
+          project: DEMO_PROJECT,
+          onSessionCreated: vi.fn(),
+        }),
+      { wrapper },
+    );
+
+    await waitFor(() => {
+      expect(result.current.browsingModelsEntry.loaded).toBe(true);
+    });
+
+    listModelsMock
+      .mockImplementationOnce(
+        () =>
+          new Promise((_resolve, reject) => {
+            rejectFirstRefresh = reject;
+          }),
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveSecondRefresh = resolve;
+          }),
+      );
+
+    act(() => {
+      result.current.handleRefreshModels(101);
+      result.current.handleRefreshModels(101);
+    });
+
+    await act(async () => {
+      resolveSecondRefresh?.({
+        models: [
+          {
+            modelId: "fresh-model",
+            isDefault: true,
+            supportedReasoningEfforts: [],
+          },
+        ],
+        isReadOnly: false,
+        capabilities: {
+          modelTypeLabel: "Model",
+          canShowModel: true,
+          supportsModelSwitching: true,
+          supportsReasoningEffort: true,
+          supportsModes: true,
+          supportsTuiResume: true,
+        },
+      });
+      await Promise.resolve();
+    });
+
+    await act(async () => {
+      rejectFirstRefresh?.(new Error("stale seq failure"));
+      await Promise.resolve();
+    });
+
+    expect(result.current.browsingModelsEntry.error).toBeNull();
+    expect(result.current.browsingModelsEntry.models).toEqual([
+      {
+        modelId: "fresh-model",
+        isDefault: true,
+        supportedReasoningEfforts: [],
+      },
+    ]);
+  });
 });

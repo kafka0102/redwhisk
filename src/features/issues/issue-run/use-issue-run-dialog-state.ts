@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import type {
   IssueRecord,
@@ -14,21 +14,16 @@ import type { SavedAgentSkillRecord } from "../../../shared/agent-skills/managed
 import type { LastUsedAgentLaunchPreference } from "../../../shared/commands/agent-launch-preference-commands";
 import {
   getCommandErrorMessage,
-  toCommandError,
   type CommandError,
 } from "../../../shared/commands/command-error";
 import { useI18n } from "../../../shared/i18n/i18n";
-import {
-  getExistingSessionId,
-  type IssueSessionHistoryCandidate,
-} from "./issue-run-defaults";
+import { type IssueSessionHistoryCandidate } from "./issue-run-defaults";
 import { loadIssueRunContext } from "./issue-run-context-loader";
-import {
-  buildIssueStartAttemptContext,
-  submitIssueRunLaunch,
-  type IssueRunLaunchResult,
-  type IssueStartAttemptContext,
+import type {
+  IssueRunLaunchResult,
+  IssueStartAttemptContext,
 } from "./issue-run-submit";
+import { useIssueRunSubmit } from "./use-issue-run-submit";
 import { useLaunchProfileModelsCache } from "./use-launch-profile-models-cache";
 import { buildRunPromptPreview } from "./run-prompt-builder";
 import {
@@ -168,10 +163,7 @@ export function useIssueRunDialogState({
     projectId: number;
     value: LastUsedAgentLaunchPreference | null;
   }>(() => ({ projectId, value: null }));
-  const [isStarting, setIsStarting] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
-
-  const isStartingRef = useRef(false);
 
   const selectedProfileId =
     selectedProfileState.projectId === projectId
@@ -350,78 +342,43 @@ export function useIssueRunDialogState({
     (isReopen ||
       (directPreview !== null && directPreview.finalPrompt.trim().length > 0));
 
+  const directPromptSnapshot =
+    launchMode === "direct" ? (directPreview?.finalPrompt ?? "") : "";
+
+  const { isStarting, handleStart } = useIssueRunSubmit({
+    issue,
+    projectId,
+    worktreeSetupCommand,
+    workspaceMode,
+    effectiveTargetBranch,
+    hasWorktreeInclude: branchState.hasWorktreeInclude,
+    isReopen,
+    launchMode,
+    selectedProfile,
+    selectedModelId: runAgentModel.selectedModelId,
+    shouldSubmitModel: runAgentModel.shouldSubmitModel,
+    selectedWorkflowId,
+    selectedTeamId,
+    selectedWorkflow,
+    workflowLaunchResolution,
+    profiles,
+    overrides,
+    selectedSkill,
+    selectedSkillId,
+    directPromptSnapshot,
+    resumeSession: deps.resumeSession,
+    setStatusMessage,
+    onStartAttempt,
+    onStartError,
+    onStarted,
+  });
+
   const isStartDisabled =
     isLoadingProfiles ||
     isLoadingBranches ||
     isStarting ||
     effectiveTargetBranch.length === 0 ||
     !(isWorkflowReady || isDirectReady);
-
-  async function handleStart() {
-    if (isStartingRef.current) {
-      return;
-    }
-
-    isStartingRef.current = true;
-    setIsStarting(true);
-    setStatusMessage(null);
-    onStartAttempt?.(
-      buildIssueStartAttemptContext({
-        workspaceMode,
-        targetBranch: effectiveTargetBranch,
-        hasWorktreeInclude: branchState.hasWorktreeInclude,
-        worktreeSetupCommand,
-        isReopen,
-        launchMode,
-        selectedProfile,
-        selectedModelId: runAgentModel.selectedModelId,
-        selectedWorkflow,
-        workflowLaunchResolution,
-        profiles,
-      }),
-    );
-
-    try {
-      const result = await submitIssueRunLaunch({
-        projectId,
-        issue,
-        isReopen,
-        linkedSessionId: issue.linkedSessionId,
-        launchMode,
-        workspaceMode,
-        effectiveTargetBranch,
-        worktreeSetupCommand,
-        worktreeOccupiedMessage: messages.issues.worktreeOccupiedMessage,
-        selectedWorkflowId,
-        selectedTeamId,
-        overrides,
-        selectedProfile,
-        selectedSkill: selectedSkill ?? null,
-        selectedSkillId,
-        directPromptSnapshot:
-          launchMode === "direct" ? directPreview!.finalPrompt : "",
-        selectedModelId: runAgentModel.selectedModelId,
-        shouldSubmitModel: runAgentModel.shouldSubmitModel,
-        resumeSession: deps.resumeSession,
-      });
-      await onStarted(result);
-    } catch (error) {
-      const commandError = toCommandError(error);
-      if (commandError.code === "AGENT_SESSION_ALREADY_EXISTS") {
-        await onStarted({
-          issueId: issue.id,
-          sessionId: getExistingSessionId(commandError.details),
-        });
-        return;
-      }
-
-      setStatusMessage(getCommandErrorMessage(error, t));
-      onStartError?.(commandError);
-    } finally {
-      isStartingRef.current = false;
-      setIsStarting(false);
-    }
-  }
 
   return {
     isReopen,

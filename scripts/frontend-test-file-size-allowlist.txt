@@ -15,7 +15,6 @@ src/features/agents/message-stream/use-agent-message-stream.test.tsx # 1619 line
 src/features/agents/session-pane/agent-session-view.test.tsx # 3686 lines, registered 2026-12-11
 src/features/agents/session-workspace/session-workspace-tabs.test.tsx # 1943 lines, registered 2026-12-11
 src/features/agents/session-workspace/use-session-workspace-cache.test.tsx # 4011 lines, registered 2026-12-11
-src/features/agents/single-window/single-window-draft-view.test.tsx # 2744 lines, registered 2026-12-11
 src/features/agents/single-window/single-window-sessions-pane.test.tsx # 1892 lines, registered 2026-12-11
 src/features/code/code-activity.test.tsx # 3355 lines, registered 2026-12-11
 src/features/issues/change-request-detail.test.tsx # 2090 lines, registered 2026-12-11

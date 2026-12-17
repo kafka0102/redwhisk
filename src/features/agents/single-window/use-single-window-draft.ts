@@ -1,19 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import {
-  deriveDefaultModelId,
-  resolveAgentModelCatalogSelection,
-} from "../../../shared/agents/agent-launch-preference";
-import {
-  getLastUsedAgentLaunch,
-  type LastUsedAgentLaunchPreference,
-} from "../../../shared/commands/agent-launch-preference-commands";
+import { getLastUsedAgentLaunch } from "../../../shared/commands/agent-launch-preference-commands";
 import { getCommandErrorMessage } from "../../../shared/commands/command-error";
 import { useI18n } from "../../../shared/i18n/i18n";
-import {
-  listAgentProfileModels,
-  type WorkspaceMode,
-} from "../agent-session-commands";
+import type { WorkspaceMode } from "../agent-session-commands";
 import type { AgentModelPickerAgentOption } from "../composer/agent-model-picker-types";
 import {
   getLaunchProjectGitBranches,
@@ -30,13 +20,11 @@ import {
 } from "../session-create/standalone-session-preferences";
 import { useStandaloneSessionStartProgress } from "../session-create/use-standalone-session-start-progress";
 import {
-  EMPTY_DRAFT_MODELS_ENTRY,
   buildStandaloneSessionStartContext,
   launchStandaloneDraftSession,
-  patchDraftModelsEntry,
-  type SingleWindowDraftModelsEntry,
 } from "./single-window-draft-session";
 import { useSingleWindowDraftAttachments } from "./use-single-window-draft-attachments";
+import { useSingleWindowDraftModels } from "./use-single-window-draft-models";
 
 export interface SingleWindowDraftProject {
   id: number;
@@ -72,10 +60,6 @@ export function useSingleWindowDraft({
   const [isLoadingProfiles, setIsLoadingProfiles] = useState(
     initialProfiles == null,
   );
-  const [selectedProfileId, setSelectedProfileId] = useState<number | null>(
-    null,
-  );
-  const [browsingAgentId, setBrowsingAgentId] = useState<number | null>(null);
   const [branchState, setBranchState] = useState<LaunchGitBranchListResult>({
     currentBranch: "",
     localBranches: [],
@@ -84,15 +68,24 @@ export function useSingleWindowDraft({
   const [workspaceMode, setWorkspaceMode] =
     useState<WorkspaceMode>("current_branch");
   const [targetBranch, setTargetBranch] = useState("");
-  const [modelsByAgentId, setModelsByAgentId] = useState<
-    Record<number, SingleWindowDraftModelsEntry>
-  >({});
-  const [selectedModelId, setSelectedModelId] = useState<string | null>(null);
-  const [isModelTouched, setIsModelTouched] = useState(false);
-  const [isRememberedModelHit, setIsRememberedModelHit] = useState(false);
   const [draftText, setDraftText] = useState("");
   const [loadError, setLoadError] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
+
+  const {
+    selectedProfileId,
+    effectiveBrowsingAgentId,
+    browsingModelsEntry,
+    selectedModelId,
+    shouldIncludeModel,
+    resetForProject,
+    applyInitialProfile,
+    handleActiveAgentChange,
+    handleSelectAgentAndModel,
+    handleRefreshModels,
+    handlePickerOpenChange,
+  } = useSingleWindowDraftModels({ projectId: project.id });
+
   const {
     isStarting: isSubmitting,
     startProgress,
@@ -105,15 +98,6 @@ export function useSingleWindowDraft({
     isSubmitting,
   );
 
-  const modelRequestSeqRef = useRef<Record<number, number>>({});
-  const activeProjectIdRef = useRef(project.id);
-  const selectedProfileIdRef = useRef<number | null>(selectedProfileId);
-  const selectedModelIdRef = useRef<string | null>(selectedModelId);
-  const isModelTouchedRef = useRef(isModelTouched);
-  const isRememberedModelHitRef = useRef(isRememberedModelHit);
-  const rememberedLaunchRef = useRef<LastUsedAgentLaunchPreference | null>(
-    null,
-  );
   const isMountedRef = useRef(true);
   const onSubmitErrorRef = useRef(onSubmitError);
 
@@ -126,114 +110,19 @@ export function useSingleWindowDraft({
 
   useEffect(() => {
     onSubmitErrorRef.current = onSubmitError;
-    activeProjectIdRef.current = project.id;
-    selectedProfileIdRef.current = selectedProfileId;
-    selectedModelIdRef.current = selectedModelId;
-    isModelTouchedRef.current = isModelTouched;
-    isRememberedModelHitRef.current = isRememberedModelHit;
-  }, [
-    isModelTouched,
-    isRememberedModelHit,
-    onSubmitError,
-    project.id,
-    selectedModelId,
-    selectedProfileId,
-  ]);
-
-  const loadModelsForAgent = useCallback(
-    async (agentProfileId: number, forceRefresh: boolean) => {
-      const requestProjectId = project.id;
-      const nextSeq = (modelRequestSeqRef.current[agentProfileId] ?? 0) + 1;
-      modelRequestSeqRef.current[agentProfileId] = nextSeq;
-
-      setModelsByAgentId((current) =>
-        patchDraftModelsEntry(current, agentProfileId, {
-          isLoading: true,
-          error: null,
-        }),
-      );
-
-      try {
-        const result = await listAgentProfileModels({
-          projectId: requestProjectId,
-          agentProfileId,
-          ...(forceRefresh ? { forceRefresh: true } : {}),
-        });
-        if (
-          activeProjectIdRef.current !== requestProjectId ||
-          modelRequestSeqRef.current[agentProfileId] !== nextSeq
-        ) {
-          return;
-        }
-        setModelsByAgentId((current) =>
-          patchDraftModelsEntry(current, agentProfileId, {
-            models: result.models,
-            isReadOnly: result.isReadOnly === true,
-            isLoading: false,
-            error: null,
-            loaded: true,
-          }),
-        );
-        if (
-          selectedProfileIdRef.current === agentProfileId &&
-          !isModelTouchedRef.current
-        ) {
-          const selection = resolveAgentModelCatalogSelection({
-            agentProfileId,
-            models: result.models,
-            forceRefresh,
-            currentModelId: selectedModelIdRef.current,
-            isRememberedHit: isRememberedModelHitRef.current,
-            remembered: rememberedLaunchRef.current,
-          });
-          rememberedLaunchRef.current = null;
-          selectedModelIdRef.current = selection.selectedModelId;
-          isRememberedModelHitRef.current = selection.isRememberedHit;
-          setSelectedModelId(selection.selectedModelId);
-          setIsRememberedModelHit(selection.isRememberedHit);
-        }
-      } catch (error) {
-        if (
-          activeProjectIdRef.current !== requestProjectId ||
-          modelRequestSeqRef.current[agentProfileId] !== nextSeq
-        ) {
-          return;
-        }
-        setModelsByAgentId((current) =>
-          patchDraftModelsEntry(current, agentProfileId, {
-            isLoading: false,
-            error: getCommandErrorMessage(error, t),
-            loaded: true,
-          }),
-        );
-      }
-    },
-    [project.id, t],
-  );
+  }, [onSubmitError]);
 
   useEffect(() => {
     let cancelled = false;
     const remembered = getStandaloneCreatePreferences(project.id);
-    modelRequestSeqRef.current = {};
-
-    selectedProfileIdRef.current = null;
-    selectedModelIdRef.current = null;
-    isModelTouchedRef.current = false;
-    isRememberedModelHitRef.current = false;
-    rememberedLaunchRef.current = null;
-
-    setLoadError(null);
-    setSubmitError(null);
-    setSelectedProfileId(null);
-    setBrowsingAgentId(null);
-    setModelsByAgentId({});
-    setSelectedModelId(null);
-    setIsModelTouched(false);
-    setIsRememberedModelHit(false);
-    setIsLoadingBranches(true);
-    setIsLoadingProfiles(initialProfiles == null);
 
     async function loadDraftContext() {
+      resetForProject();
+      setLoadError(null);
+      setSubmitError(null);
+      setIsLoadingBranches(true);
+      setIsLoadingProfiles(initialProfiles == null);
+
       try {
         const [resolvedProfiles, branches, globalLaunchPreference] =
           await Promise.all([
@@ -246,21 +135,17 @@ export function useSingleWindowDraft({
         if (cancelled) {
           return;
         }
-        rememberedLaunchRef.current = globalLaunchPreference;
         const initialContext = resolveStandaloneDraftInitialContext({
           profiles: resolvedProfiles,
           branches,
           rememberedAgentProfileId: globalLaunchPreference?.agentProfileId,
           projectPreference: remembered,
         });
-        selectedProfileIdRef.current = initialContext.initialProfileId;
-        isModelTouchedRef.current = false;
-        isRememberedModelHitRef.current = false;
         setProfiles(resolvedProfiles);
-        setSelectedProfileId(initialContext.initialProfileId);
-        setBrowsingAgentId(initialContext.initialProfileId);
-        setIsModelTouched(false);
-        setIsRememberedModelHit(false);
+        applyInitialProfile(
+          initialContext.initialProfileId,
+          globalLaunchPreference,
+        );
         setBranchState(branches);
         setWorkspaceMode(initialContext.workspaceMode);
         setTargetBranch(initialContext.targetBranch);
@@ -280,18 +165,7 @@ export function useSingleWindowDraft({
     return () => {
       cancelled = true;
     };
-  }, [initialProfiles, project.id, t]);
-
-  useEffect(() => {
-    if (selectedProfileId == null) {
-      return;
-    }
-    const existing = modelsByAgentId[selectedProfileId];
-    if (existing?.loaded || existing?.isLoading) {
-      return;
-    }
-    void loadModelsForAgent(selectedProfileId, false);
-  }, [loadModelsForAgent, modelsByAgentId, selectedProfileId]);
+  }, [applyInitialProfile, initialProfiles, project.id, resetForProject, t]);
 
   const pickerAgents = useMemo<AgentModelPickerAgentOption[]>(
     () =>
@@ -303,12 +177,6 @@ export function useSingleWindowDraft({
       })),
     [profiles],
   );
-
-  const effectiveBrowsingAgentId = browsingAgentId ?? selectedProfileId;
-  const browsingModelsEntry =
-    effectiveBrowsingAgentId != null
-      ? (modelsByAgentId[effectiveBrowsingAgentId] ?? EMPTY_DRAFT_MODELS_ENTRY)
-      : EMPTY_DRAFT_MODELS_ENTRY;
 
   const effectiveTargetBranch = resolveStandaloneTargetBranch(
     branchState,
@@ -323,62 +191,6 @@ export function useSingleWindowDraft({
     !isSubmitting &&
     !isLoadingProfiles &&
     selectedProfileId !== null;
-
-  const handleActiveAgentChange = useCallback(
-    (agentProfileId: number) => {
-      rememberedLaunchRef.current = null;
-      selectedProfileIdRef.current = agentProfileId;
-      isModelTouchedRef.current = false;
-      isRememberedModelHitRef.current = false;
-      setSelectedProfileId(agentProfileId);
-      setBrowsingAgentId(agentProfileId);
-      setIsModelTouched(false);
-      setIsRememberedModelHit(false);
-
-      const existing = modelsByAgentId[agentProfileId];
-      if (existing?.loaded) {
-        const nextDefaultModelId = deriveDefaultModelId(existing.models);
-        selectedModelIdRef.current = nextDefaultModelId;
-        setSelectedModelId(nextDefaultModelId);
-        return;
-      }
-      selectedModelIdRef.current = null;
-      setSelectedModelId(null);
-      if (!existing?.isLoading) {
-        void loadModelsForAgent(agentProfileId, false);
-      }
-    },
-    [loadModelsForAgent, modelsByAgentId],
-  );
-
-  const handleSelectAgentAndModel = useCallback(
-    (agentProfileId: number, modelId: string) => {
-      rememberedLaunchRef.current = null;
-      selectedProfileIdRef.current = agentProfileId;
-      selectedModelIdRef.current = modelId;
-      isModelTouchedRef.current = true;
-      isRememberedModelHitRef.current = false;
-      setSelectedProfileId(agentProfileId);
-      setBrowsingAgentId(agentProfileId);
-      setSelectedModelId(modelId);
-      setIsModelTouched(true);
-      setIsRememberedModelHit(false);
-    },
-    [],
-  );
-
-  const handleRefreshModels = useCallback(
-    (agentProfileId: number) => {
-      void loadModelsForAgent(agentProfileId, true);
-    },
-    [loadModelsForAgent],
-  );
-
-  const handlePickerOpenChange = useCallback((_open: boolean) => {
-    if (selectedProfileIdRef.current !== null) {
-      setBrowsingAgentId(selectedProfileIdRef.current);
-    }
-  }, []);
 
   const handleSubmit = useCallback(async () => {
     const trimmed = draftText.trim();
@@ -414,7 +226,7 @@ export function useSingleWindowDraft({
       targetBranch: effectiveTargetBranch,
       worktreeSetupCommand: project.worktreeSetupCommand,
       modelId: selectedModelId,
-      shouldIncludeModel: isModelTouched || isRememberedModelHit,
+      shouldIncludeModel,
       ...(selectedProfile.displayMode === "tui"
         ? { initialAttachments: draftAttachments.initialAttachments }
         : {}),
@@ -453,8 +265,6 @@ export function useSingleWindowDraft({
     draftText,
     effectiveTargetBranch,
     finishStart,
-    isModelTouched,
-    isRememberedModelHit,
     markSendingInitialMessage,
     onSessionCreated,
     profiles,
@@ -462,6 +272,7 @@ export function useSingleWindowDraft({
     project.worktreeSetupCommand,
     selectedModelId,
     selectedProfileId,
+    shouldIncludeModel,
     t,
     workspaceMode,
   ]);
