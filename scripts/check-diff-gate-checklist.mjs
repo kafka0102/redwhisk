@@ -778,6 +778,35 @@ function splitRustLogicalSubClauses(rawLine, maskedLine) {
   return clauses.length >= 2 ? clauses : null;
 }
 
+function maskRustLockPoisoningRecovery(masked) {
+  const lockCallRe =
+    /\.(?:lock|read|write)\s*\(\s*\)\s*(\.unwrap_or_else\s*\()/gs;
+  const poisoningInnerRe =
+    /^\s*(?:\|[^|]+\|\s*\{?\s*[A-Za-z_][A-Za-z0-9_]*\.into_inner\s*\(\s*\)\s*;?\s*\}?\s*,?|(?:[A-Za-z_][A-Za-z0-9_]*::)*PoisonError::into_inner\s*,?)\s*$/s;
+  const chars = masked.split("");
+  for (const match of masked.matchAll(lockCallRe)) {
+    const wholeOffset = match.index ?? 0;
+    const prefixLen = match[0].length - match[1].length;
+    const unwrapStart = wholeOffset + prefixLen;
+    const openParenIdx = wholeOffset + match[0].length - 1;
+    let depth = 1;
+    let cursor = openParenIdx + 1;
+    while (cursor < masked.length && depth > 0) {
+      if (masked[cursor] === "(") depth += 1;
+      else if (masked[cursor] === ")") depth -= 1;
+      cursor += 1;
+    }
+    if (depth !== 0) continue;
+    const closeParenIdx = cursor - 1;
+    const inner = masked.slice(openParenIdx + 1, closeParenIdx);
+    if (!poisoningInnerRe.test(inner)) continue;
+    for (let idx = unwrapStart; idx <= closeParenIdx; idx += 1) {
+      if (chars[idx] !== "\n") chars[idx] = " ";
+    }
+  }
+  return chars.join("");
+}
+
 function inspectRustFile(relPath, changedLines) {
   const fullPath = path.join(REPO_ROOT, relPath);
   const rawSource = fs.readFileSync(fullPath, "utf8");
@@ -800,10 +829,11 @@ function inspectRustFile(relPath, changedLines) {
   // 1. 回退链与表达式级二元 && / || 门控扫描
   const fallbackRe =
     /\.(?:unwrap_or|unwrap_or_else|or_else|unwrap_or_default)\s*\(/;
+  const fallbackMaskedLines = maskRustLockPoisoningRecovery(masked).split("\n");
   for (let ln = 1; ln <= maskedLines.length; ln += 1) {
     if (cfgTestLines.has(ln) || !isLineTouched(changedLines, ln, ln)) continue;
     const lineMasked = maskedLines[ln - 1];
-    if (fallbackRe.test(lineMasked)) {
+    if (fallbackRe.test(fallbackMaskedLines[ln - 1])) {
       addFinding("fallback-chain", ln, compactSnippet(rawLines[ln - 1]));
     }
     const lineStart = lineOffsets[ln - 1];

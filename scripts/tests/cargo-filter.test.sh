@@ -482,6 +482,88 @@ CARGO_FILTER_REPO_ROOT="${changed_repo}" \
 grep -Fq -- 'test --lib -- --test-threads=1' "${changed_calls}" ||
   fail "非测试文件变化后 --changed-tests-only 必须回落全量 --lib-all"
 
+echo "==> 独立 --lib-all 写入全量 stamp，聚焦 --lib-all filter 不写 stamp"
+git_dir_standalone="$(git -C "${changed_repo}" rev-parse --git-dir)"
+[[ "${git_dir_standalone}" == /* ]] || git_dir_standalone="${changed_repo}/${git_dir_standalone}"
+rm -f "${git_dir_standalone}/redwhisk-full-rust-lib-stamp" "${git_dir_standalone}/redwhisk-changed-rust-stamp"
+
+printf -- '-- sql 4\n' >"${changed_repo}/src-tauri/migrations/001.sql"
+mkdir -p "${changed_repo}/src-tauri/src/features/issue"
+printf '#[test] fn flow_ok() {}\n' >"${changed_repo}/src-tauri/src/features/issue/flow_tests.rs"
+
+: >"${changed_calls}"
+CARGO_FILTER_REPO_ROOT="${changed_repo}" \
+  CARGO_ROOT="${changed_repo}/src-tauri" \
+  CARGO_BIN="${fake_cargo}" \
+  CARGO_CALLS="${changed_calls}" \
+  CARGO_RESULT=one \
+  bash "${runner}" --lib-all 'features::issue::' >/dev/null ||
+  fail "带过滤的 --lib-all 应通过"
+[[ ! -f "${git_dir_standalone}/redwhisk-full-rust-lib-stamp" ]] ||
+  fail "带位置过滤词的 --lib-all 不得写入全量 stamp"
+
+: >"${changed_calls}"
+CARGO_FILTER_REPO_ROOT="${changed_repo}" \
+  CARGO_ROOT="${changed_repo}/src-tauri" \
+  CARGO_BIN="${fake_cargo}" \
+  CARGO_CALLS="${changed_calls}" \
+  CARGO_RESULT=one \
+  bash "${runner}" --lib-all -- --test-threads=1 >/dev/null ||
+  fail "完整独立 --lib-all 应通过"
+[[ -f "${git_dir_standalone}/redwhisk-full-rust-lib-stamp" ]] ||
+  fail "完整独立 --lib-all 应写入全量 stamp"
+
+: >"${changed_calls}"
+CARGO_FILTER_REPO_ROOT="${changed_repo}" \
+  CARGO_ROOT="${changed_repo}/src-tauri" \
+  CARGO_BIN="${fake_cargo}" \
+  CARGO_CALLS="${changed_calls}" \
+  CARGO_RESULT=one \
+  bash "${runner}" --changed --changed-tests-only >/dev/null ||
+  fail "独立 --lib-all 后工作区 --changed --changed-tests-only 应通过"
+if grep -Fq -- 'test --lib -- --test-threads=1' "${changed_calls}"; then
+  fail "独立 --lib-all 后未改非测试文件时 --changed-tests-only 不应重跑全量：$(cat "${changed_calls}")"
+fi
+grep -Fq -- 'test --lib features::issue::flow_tests::' "${changed_calls}" ||
+  fail "独立 --lib-all 后 --changed-tests-only 应收敛到实际测试文件：$(cat "${changed_calls}")"
+
+echo "==> needs_all_lib == 0 时 --changed-tests-only 仅重跑实际新增编辑的测试文件"
+git -C "${changed_repo}" add -A
+git -C "${changed_repo}" -c commit.gpgsign=false commit -q -m "commit flow_tests baseline"
+mkdir -p "${changed_repo}/src-tauri/src/features/project"
+printf 'pub fn p() {}\n' >"${changed_repo}/src-tauri/src/features/project/repo.rs"
+printf 'pub fn i() {}\n' >"${changed_repo}/src-tauri/src/features/issue/command.rs"
+: >"${changed_calls}"
+CARGO_FILTER_REPO_ROOT="${changed_repo}" \
+  CARGO_ROOT="${changed_repo}/src-tauri" \
+  CARGO_BIN="${fake_cargo}" \
+  CARGO_CALLS="${changed_calls}" \
+  CARGO_RESULT=one \
+  bash "${runner}" --changed >/dev/null ||
+  fail "双 feature 首次 --changed 应通过"
+grep -Fq -- 'test --lib features::issue::' "${changed_calls}" ||
+  fail "双 feature --changed 应包含 issue：$(cat "${changed_calls}")"
+grep -Fq -- 'test --lib features::project::' "${changed_calls}" ||
+  fail "双 feature --changed 应包含 project：$(cat "${changed_calls}")"
+
+printf '#[test] fn flow_ok_v2() {}\n' >"${changed_repo}/src-tauri/src/features/issue/flow_tests.rs"
+: >"${changed_calls}"
+CARGO_FILTER_REPO_ROOT="${changed_repo}" \
+  CARGO_ROOT="${changed_repo}/src-tauri" \
+  CARGO_BIN="${fake_cargo}" \
+  CARGO_CALLS="${changed_calls}" \
+  CARGO_RESULT=one \
+  bash "${runner}" --changed --changed-tests-only >/dev/null ||
+  fail "仅再编辑 flow_tests.rs 后 --changed-tests-only 应通过"
+grep -Fq -- 'test --lib features::issue::flow_tests::' "${changed_calls}" ||
+  fail "--changed-tests-only 应仅跑 features::issue::flow_tests::：$(cat "${changed_calls}")"
+if grep -Fq -- 'features::project::' "${changed_calls}"; then
+  fail "--changed-tests-only 不应重跑未改测试的 features::project::：$(cat "${changed_calls}")"
+fi
+if grep -Fq -- 'test --test issue' "${changed_calls}"; then
+  fail "仅改 flow_tests.rs 时不应重跑未改的集成测试 test --test issue：$(cat "${changed_calls}")"
+fi
+
 echo "==> 遗留 .redwhisk 或 src-tauri/.redwhisk 时拦截失败"
 dirty_cargo="${tmp_dir}/dirty-cargo"
 cat >"${dirty_cargo}" <<'SH'

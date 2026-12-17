@@ -67,6 +67,7 @@ pub fn run() {
             if let Ok(mut local_data) = state.local_data.lock() {
                 let _ = local_data.initialize(&data_dir);
             }
+            agent_skill::materialization::hydrate_active_worktree_materializations(&data_dir);
             commands::app_setup::configure_runtime_sinks(app.handle(), &data_dir);
             trigger_global_skill_refresh(app.handle().clone(), state.agent_skills.clone());
             // 交互式 PATH 解析（login+interactive shell）在 .zshrc 带 nvm 等配置时要数秒，

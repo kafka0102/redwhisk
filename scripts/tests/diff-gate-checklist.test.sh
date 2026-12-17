@@ -198,7 +198,39 @@ rust_fail_rc=$?
 set -e
 [[ "${rust_fail_rc}" == "1" ]] || fail "Rust 存在 stacked-gate 时 --fail-on-stacking 应退出 1，实际 ${rust_fail_rc}：${rust_fail_out}"
 
-echo "==> 7. 工作区存在未提交改动时误传 --base HEAD / --from HEAD 明确报错退出 2（防静默假绿），干净工作区正常退出 0"
+echo "==> 7. Rust：忽略锁中毒恢复 into_inner()，不掩盖同行或非锁 fallback-chain"
+cat >"${sample}/src-tauri/src/lock_poison.rs" <<'EOF'
+use std::sync::{Mutex, PoisonError, RwLock};
+
+pub fn recover_locks(m: &Mutex<Option<i32>>, rw: &RwLock<Vec<i32>>) -> i32 {
+    let g1 = m.lock().unwrap_or_else(|err| err.into_inner());
+    let g2 = rw
+        .read()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut g3 = rw
+        .write()
+        .unwrap_or_else(PoisonError::into_inner);
+    let _len = g2.len() + g3.len();
+    g3.push(1);
+    let real_fallback = g1.unwrap_or(0);
+    let inline_chain = m.lock().unwrap_or_else(|e| e.into_inner()).unwrap_or(9);
+    let non_lock = Some(1).ok_or(()).unwrap_or_else(|_| 0);
+    real_fallback + inline_chain + non_lock
+}
+EOF
+
+lock_out="$(run_check --scope rust --files src-tauri/src/lock_poison.rs)"
+if printf '%s\n' "${lock_out}" | grep -Eq 'src-tauri/src/lock_poison\.rs:(4|7|10)\b'; then
+  fail "单行/换行 lock poisoning 恢复不应报 fallback-chain：${lock_out}"
+fi
+printf '%s\n' "${lock_out}" | grep -Fq 'src-tauri/src/lock_poison.rs:13 -> [fallback-chain]' ||
+  fail "普通 g1.unwrap_or(0) 仍应报 fallback-chain：${lock_out}"
+printf '%s\n' "${lock_out}" | grep -Fq 'src-tauri/src/lock_poison.rs:14 -> [fallback-chain]' ||
+  fail "同类恢复同行拼接 .unwrap_or(9) 时仍应报 fallback-chain：${lock_out}"
+printf '%s\n' "${lock_out}" | grep -Fq 'src-tauri/src/lock_poison.rs:15 -> [fallback-chain]' ||
+  fail "非锁 .ok_or().unwrap_or_else 仍应报 fallback-chain：${lock_out}"
+
+echo "==> 8. 工作区存在未提交改动时误传 --base HEAD / --from HEAD 明确报错退出 2（防静默假绿），干净工作区正常退出 0"
 set +e
 dirty_from_out="$(run_check --base HEAD)"
 dirty_from_rc=$?
@@ -207,7 +239,7 @@ set -e
 grep -Fq '未提交/未跟踪改动' <<<"${dirty_from_out}" || fail "报错信息缺少未提交改动提示：${dirty_from_out}"
 
 git -C "${sample}" checkout -q -- src-tauri/
-rm -f "${sample}/src-tauri/src/features/demo/gates.rs" "${sample}/src-tauri/src/features/demo/service.rs" "${sample}/src-tauri/src/features/demo/service_tests.rs"
+rm -f "${sample}/src-tauri/src/features/demo/gates.rs" "${sample}/src-tauri/src/features/demo/service.rs" "${sample}/src-tauri/src/features/demo/service_tests.rs" "${sample}/src-tauri/src/lock_poison.rs"
 clean_from_out="$(run_check --base HEAD)" || fail "干净工作区传 --base HEAD 应正常退出 0：${clean_from_out}"
 [[ -z "${clean_from_out}" ]] || fail "干净工作区无改动时应安静无输出，实际：${clean_from_out}"
 

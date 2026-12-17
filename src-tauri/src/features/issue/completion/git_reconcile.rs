@@ -3,6 +3,7 @@ use std::path::Path;
 use rusqlite::Connection;
 
 use super::effect_interpreter::EffectContext;
+use crate::agent_skill::materialization::prepare_worktree_fallback_reconcile;
 use crate::db::agent_session_multi_repository::AgentSessionMultiRepository;
 use crate::git::operation_state::GitOperationState;
 use crate::git::status::GitSnapshot;
@@ -25,25 +26,50 @@ pub(crate) fn discard_session_workspace_changes(
 
 pub(crate) fn reconcile_session_worktree_with_gate(
     connection: &Connection,
+    data_dir: &Path,
     ctx: &EffectContext<'_>,
     skip_dirty: bool,
 ) -> Result<Result<(), GitWorktreeError>, CommandError> {
-    ensure_completion_worktree_unreferenced(connection, ctx.issue.id, ctx.session)?;
-    Ok(if skip_dirty {
+    let closing_session_ids =
+        ensure_completion_worktree_unreferenced(connection, ctx.issue.id, ctx.session)?;
+    let guard = match ctx
+        .session
+        .workspace_path
+        .as_deref()
+        .map(str::trim)
+        .filter(|path| !path.is_empty())
+    {
+        Some(workspace_path) => Some(prepare_worktree_fallback_reconcile(
+            data_dir,
+            Path::new(workspace_path),
+            &closing_session_ids,
+        )?),
+        None => None,
+    };
+    let result = if skip_dirty {
         discard_session_workspace_changes(ctx.session)
             .and_then(|_| reconcile_session_worktree(ctx.repo_path, ctx.session))
     } else {
         reconcile_session_worktree(ctx.repo_path, ctx.session)
-    })
+    };
+    match result {
+        Ok(()) => {
+            if let Some(guard) = guard {
+                guard.commit();
+            }
+            Ok(Ok(()))
+        }
+        Err(err) => Ok(Err(err)),
+    }
 }
 
 pub(crate) fn ensure_completion_worktree_unreferenced(
     connection: &Connection,
     issue_id: i64,
     session: &AgentSessionRecord,
-) -> Result<(), CommandError> {
+) -> Result<Vec<i64>, CommandError> {
     if session.workspace_mode != WorkspaceMode::Worktree {
-        return Ok(());
+        return Ok(Vec::new());
     }
     let Some(workspace_path) = session
         .workspace_path
@@ -51,7 +77,7 @@ pub(crate) fn ensure_completion_worktree_unreferenced(
         .map(str::trim)
         .filter(|path| !path.is_empty())
     else {
-        return Ok(());
+        return Ok(Vec::new());
     };
     let mut excluded_session_ids: Vec<i64> = AgentSessionMultiRepository::new(connection)
         .list_non_deleted_by_issue_id(issue_id)
@@ -64,7 +90,8 @@ pub(crate) fn ensure_completion_worktree_unreferenced(
         connection,
         workspace_path,
         &excluded_session_ids,
-    )
+    )?;
+    Ok(excluded_session_ids)
 }
 
 pub(crate) fn reconcile_session_worktree(

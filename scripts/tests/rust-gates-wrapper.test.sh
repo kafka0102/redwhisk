@@ -26,6 +26,7 @@ expected=(
   check-rust-session-lease-bypass.sh
   check-rust-db-query-guards.sh
   check-rust-prod-safety.sh
+  check-rust-test-env-lock.sh
   check-diff-gate-checklist.mjs
   check-rust-compile.sh
   check-migration-schema.sh
@@ -84,6 +85,7 @@ for sh_script in \
   check-rust-session-lease-bypass.sh \
   check-rust-db-query-guards.sh \
   check-rust-prod-safety.sh \
+  check-rust-test-env-lock.sh \
   check-migration-schema.sh \
   check-rust-dto-parity.sh; do
   cat >"${sample}/scripts/${sh_script}" <<SH
@@ -292,4 +294,4 @@ REDWHISK_GATE_LOCK_TIMEOUT_SECS=2 RUST_GATES_CALLS="${calls_file}" \
 grep -Fq -- 'check-rust-compile.sh' "${calls_file}" ||
   fail "释放锁后应执行 check-rust-compile.sh"
 
-echo "PASS: Rust 门禁入口覆盖 17 项（静态段聚合报错）且支持 --static-only / --base 与待锁摘要，PR 工作流调用它"
+echo "PASS: Rust 门禁入口覆盖 18 项（静态段聚合报错）且支持 --static-only / --base 与待锁摘要，PR 工作流调用它"
