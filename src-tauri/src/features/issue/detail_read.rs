@@ -226,20 +226,21 @@ fn string_list(value: &str) -> Vec<String> {
     serde_json::from_str(value).unwrap_or_default()
 }
 
+const LINKED_CHANGE_REQUESTS_SQL: &str =
+    "SELECT cr.provider, cr.url, cr.number, cr.state, cr.checks_ok, cr.checks_failed,
+            cr.checks_pending, cr.title, cr.source_branch, cr.target_branch
+     FROM change_request_issue_links AS links
+     JOIN change_requests AS cr ON cr.id = links.change_request_id
+     WHERE links.issue_id = ?1 AND cr.project_id = ?2
+     ORDER BY links.created_at ASC, links.change_request_id ASC";
+
 fn load_linked_change_requests(
     connection: &Connection,
     project_id: i64,
     issue_id: i64,
 ) -> Result<Vec<LinkedChangeRequestSummary>, CommandError> {
     let mut statement = connection
-        .prepare(
-            "SELECT cr.provider, cr.url, cr.number, cr.state, cr.checks_ok, cr.checks_failed,
-                    cr.checks_pending, cr.title, cr.source_branch, cr.target_branch
-             FROM change_request_issue_links AS links
-             JOIN change_requests AS cr ON cr.id = links.change_request_id
-             WHERE links.issue_id = ?1 AND cr.project_id = ?2
-             ORDER BY links.created_at ASC, cr.id ASC",
-        )
+        .prepare(LINKED_CHANGE_REQUESTS_SQL)
         .map_err(issue_database_error)?;
     let rows = statement
         .query_map(params![issue_id, project_id], |row| {
@@ -477,3 +478,7 @@ mod tests {
         assert_eq!(detail.projection.expect("projection").repo, "acme/redwhisk");
     }
 }
+
+#[cfg(test)]
+#[path = "detail_read_plan_tests.rs"]
+mod plan_tests;

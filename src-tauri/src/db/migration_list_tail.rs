@@ -78,6 +78,9 @@ pub(super) const RUN_TELEMETRY_EVAL_AND_RETRO_MIGRATION_VERSION: &str =
     "0083_run_telemetry_eval_and_retro";
 pub(super) const RUN_TELEMETRY_EVAL_AND_RETRO_MIGRATION_SQL: &str =
     include_str!("../../migrations/0083_run_telemetry_eval_and_retro.sql");
+pub(super) const HOT_PATH_QUERY_INDEXES_MIGRATION_VERSION: &str = "0084_hot_path_query_indexes";
+pub(super) const HOT_PATH_QUERY_INDEXES_MIGRATION_SQL: &str =
+    include_str!("../../migrations/0084_hot_path_query_indexes.sql");
 
 pub(super) fn should_skip_tail_migration(
     connection: &rusqlite::Connection,
@@ -91,6 +94,11 @@ pub(super) fn should_skip_tail_migration(
     }
     if version == MULTICA_MULTI_SOURCE_AND_CURSORS_MIGRATION_VERSION
         && !table_has_column(connection, "project_issue_sources", "id")?
+    {
+        return Ok(true);
+    }
+    if version == HOT_PATH_QUERY_INDEXES_MIGRATION_VERSION
+        && !table_has_column(connection, "issues", "status_changed_at")?
     {
         return Ok(true);
     }
@@ -198,6 +206,10 @@ pub(super) fn migrations() -> Vec<Migration> {
         Migration {
             version: RUN_TELEMETRY_EVAL_AND_RETRO_MIGRATION_VERSION,
             sql: RUN_TELEMETRY_EVAL_AND_RETRO_MIGRATION_SQL,
+        },
+        Migration {
+            version: HOT_PATH_QUERY_INDEXES_MIGRATION_VERSION,
+            sql: HOT_PATH_QUERY_INDEXES_MIGRATION_SQL,
         },
     ]
 }
@@ -441,3 +453,7 @@ mod migration_0082_tests;
 #[cfg(test)]
 #[path = "migration_0083_tests.rs"]
 mod migration_0083_tests;
+
+#[cfg(test)]
+#[path = "migration_0084_tests.rs"]
+mod migration_0084_tests;
