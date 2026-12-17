@@ -101,7 +101,13 @@ describe("single-window CSS layout contracts", () => {
     expect(codeCss).toMatch(/\.code-workspace__back-project\s*\{/s);
     expect(codeCss).toMatch(/\.code-workspace__branch-dot\s*\{/s);
     expect(swCss).toMatch(
-      /\.sw-anchor-guide__card\s*\{[^}]*max-width:\s*600px/s,
+      /\.sw-anchor-guide__card\s*\{[^}]*max-width:\s*600px[^}]*max-height:\s*100%/s,
+    );
+    expect(swCss).toMatch(
+      /\.sw-anchor-guide__list\s*\{[^}]*min-height:\s*0[^}]*max-height:\s*434px/s,
+    );
+    expect(swCss).toMatch(
+      /\.sw-anchor-guide__item\s*\{[^}]*height:\s*38px[^}]*flex-shrink:\s*0/s,
     );
     expect(swCss).toMatch(
       /\.sw-anchor-guide__item-name\s*\{[^}]*white-space:\s*nowrap[^}]*flex-shrink:\s*0/s,
