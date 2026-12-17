@@ -71,7 +71,7 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-static_tmp_dir="$(mktemp -d)"
+static_tmp_dir="$(mktemp -d 2>/dev/null || true)"
 cleanup_static_tmp() {
   if [[ -n "${static_tmp_dir:-}" ]]; then
     rm -rf "${static_tmp_dir}"
@@ -95,63 +95,94 @@ static_scripts=(
   check-rust-test-env-lock.sh
 )
 
-# 兼容 macOS GNU bash 3.2：使用普通下标数组按 1–14 顺序记录后台 PID、日志路径与脚本名。
-static_names=()
-static_pids=()
-static_logs=()
-
-idx=0
-for script in "${static_scripts[@]}"; do
-  log_file="${static_tmp_dir}/step-${idx}.log"
-  if [[ -n "${from_ref}" ]]; then
-    bash "${SCRIPT_DIR}/${script}" --from "${from_ref}" >"${log_file}" 2>&1 &
-  else
-    bash "${SCRIPT_DIR}/${script}" >"${log_file}" 2>&1 &
-  fi
-  static_names+=("${script}")
-  static_pids+=("$!")
-  static_logs+=("${log_file}")
-  idx=$((idx + 1))
-done
-
-log_file="${static_tmp_dir}/step-${idx}.log"
-if [[ -n "${from_ref}" ]]; then
-  DIFF_GATE_CHECKLIST_REPO_ROOT="${REPO_ROOT}" node "${SCRIPT_DIR}/check-diff-gate-checklist.mjs" \
-    --scope rust --fail-on-stacking --from "${from_ref}" >"${log_file}" 2>&1 &
-else
-  DIFF_GATE_CHECKLIST_REPO_ROOT="${REPO_ROOT}" node "${SCRIPT_DIR}/check-diff-gate-checklist.mjs" \
-    --scope rust --fail-on-stacking >"${log_file}" 2>&1 &
-fi
-static_names+=("check-diff-gate-checklist.mjs")
-static_pids+=("$!")
-static_logs+=("${log_file}")
-
 failed_static_checks=()
 checklist_output=""
-static_count="${#static_names[@]}"
-i=0
-while (( i < static_count )); do
-  script="${static_names[$i]}"
-  pid="${static_pids[$i]}"
-  log_file="${static_logs[$i]}"
-  rc=0
-  wait "${pid}" || rc=$?
-  printf '\n==> %s\n' "${script}"
-  if [[ "${script}" == "check-diff-gate-checklist.mjs" ]]; then
-    if [[ -f "${log_file}" ]]; then
-      checklist_output="$(cat "${log_file}")"
-      if [[ -n "${checklist_output}" ]]; then
-        printf '%s\n' "${checklist_output}"
-      fi
+
+if [[ -n "${static_tmp_dir}" ]]; then
+  # 兼容 macOS GNU bash 3.2：使用普通下标数组按 1–14 顺序记录后台 PID、日志路径与脚本名。
+  static_names=()
+  static_pids=()
+  static_logs=()
+
+  idx=0
+  for script in "${static_scripts[@]}"; do
+    log_file="${static_tmp_dir}/step-${idx}.log"
+    if [[ -n "${from_ref}" ]]; then
+      bash "${SCRIPT_DIR}/${script}" --from "${from_ref}" >"${log_file}" 2>&1 &
+    else
+      bash "${SCRIPT_DIR}/${script}" >"${log_file}" 2>&1 &
     fi
-  elif [[ -s "${log_file}" ]]; then
-    cat "${log_file}"
+    static_names+=("${script}")
+    static_pids+=("$!")
+    static_logs+=("${log_file}")
+    idx=$((idx + 1))
+  done
+
+  log_file="${static_tmp_dir}/step-${idx}.log"
+  if [[ -n "${from_ref}" ]]; then
+    DIFF_GATE_CHECKLIST_REPO_ROOT="${REPO_ROOT}" node "${SCRIPT_DIR}/check-diff-gate-checklist.mjs" \
+      --scope rust --fail-on-stacking --from "${from_ref}" >"${log_file}" 2>&1 &
+  else
+    DIFF_GATE_CHECKLIST_REPO_ROOT="${REPO_ROOT}" node "${SCRIPT_DIR}/check-diff-gate-checklist.mjs" \
+      --scope rust --fail-on-stacking >"${log_file}" 2>&1 &
+  fi
+  static_names+=("check-diff-gate-checklist.mjs")
+  static_pids+=("$!")
+  static_logs+=("${log_file}")
+
+  static_count="${#static_names[@]}"
+  i=0
+  while (( i < static_count )); do
+    script="${static_names[$i]}"
+    pid="${static_pids[$i]}"
+    log_file="${static_logs[$i]}"
+    rc=0
+    wait "${pid}" || rc=$?
+    printf '\n==> %s\n' "${script}"
+    if [[ "${script}" == "check-diff-gate-checklist.mjs" ]]; then
+      if [[ -f "${log_file}" ]]; then
+        checklist_output="$(cat "${log_file}")"
+        if [[ -n "${checklist_output}" ]]; then
+          printf '%s\n' "${checklist_output}"
+        fi
+      fi
+    elif [[ -s "${log_file}" ]]; then
+      cat "${log_file}"
+    fi
+    if (( rc != 0 )); then
+      failed_static_checks+=("${script}")
+    fi
+    i=$((i + 1))
+  done
+else
+  # 只读沙盒下 TMPDIR 不可写时，回退为无落盘串行静态门禁。
+  for script in "${static_scripts[@]}"; do
+    rc=0
+    printf '\n==> %s\n' "${script}"
+    if [[ -n "${from_ref}" ]]; then
+      bash "${SCRIPT_DIR}/${script}" --from "${from_ref}" || rc=$?
+    else
+      bash "${SCRIPT_DIR}/${script}" || rc=$?
+    fi
+    if (( rc != 0 )); then
+      failed_static_checks+=("${script}")
+    fi
+  done
+
+  rc=0
+  printf '\n==> %s\n' "check-diff-gate-checklist.mjs"
+  if [[ -n "${from_ref}" ]]; then
+    checklist_output="$(DIFF_GATE_CHECKLIST_REPO_ROOT="${REPO_ROOT}" node "${SCRIPT_DIR}/check-diff-gate-checklist.mjs" --scope rust --fail-on-stacking --from "${from_ref}" 2>&1)" || rc=$?
+  else
+    checklist_output="$(DIFF_GATE_CHECKLIST_REPO_ROOT="${REPO_ROOT}" node "${SCRIPT_DIR}/check-diff-gate-checklist.mjs" --scope rust --fail-on-stacking 2>&1)" || rc=$?
+  fi
+  if [[ -n "${checklist_output}" ]]; then
+    printf '%s\n' "${checklist_output}"
   fi
   if (( rc != 0 )); then
-    failed_static_checks+=("${script}")
+    failed_static_checks+=("check-diff-gate-checklist.mjs")
   fi
-  i=$((i + 1))
-done
+fi
 
 if (( ${#failed_static_checks[@]} > 0 )); then
   printf '\nRust 静态门禁失败（共 %d 项）：%s\n' "${#failed_static_checks[@]}" "${failed_static_checks[*]}" >&2

@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # 前后端门禁共享运行时：跨 worktree 重型门禁多槽并发信号量、自适应并发档位、低优先级调度与 git 目录解析。
 # 兼容 macOS 内置 GNU bash 3.2（不使用关联数组、exec {fd}>> 或 mapfile）。
+# 下游调用方：check-frontend-gates.sh / check-changed-branch-coverage.sh / run-cargo-filter.sh / check-rust-compile.sh
+# 对应契约测试：scripts/tests/{heavy-gate-lock,frontend-gates-wrapper,cargo-filter,changed-branch-coverage,rust-compile-gate}.test.sh
 
 _REDWHISK_GATE_LOCK_OWNED=0
 _REDWHISK_GATE_LOCK_BASE=""
@@ -514,3 +516,150 @@ run_with_cargo_gate_priority() {
     run_with_gate_priority "$@"
   fi
 }
+
+gate_runtime_usage() {
+  cat <<'USAGE'
+用法:
+  gate-runtime.sh --status [repo_root]   查看跨 worktree 重型门禁多槽信号量当前占用态与宿主负载
+  gate-runtime.sh -h | --help            显示帮助信息
+
+作为库使用时请执行：source scripts/gate-runtime.sh
+USAGE
+}
+
+gate_print_status() {
+  local repo_root="${1:-$(pwd)}"
+  local ncpu max_slots build_jobs lock_file
+  ncpu="$(gate_resolve_cpu_count)"
+  max_slots="$(gate_resolve_max_concurrency)"
+  build_jobs="$(gate_resolve_cargo_build_jobs)"
+  lock_file="$(gate_resolve_lock_file "${repo_root}")"
+  if [[ -z "${build_jobs}" ]]; then
+    build_jobs="unlimited"
+  fi
+
+  if ! command -v python3 >/dev/null 2>&1; then
+    printf '槽位上限：%s | CPU：%s | CARGO_BUILD_JOBS：%s | 锁文件：%s\n' \
+      "${max_slots}" "${ncpu}" "${build_jobs}" "${lock_file:-UNSET}"
+    return 0
+  fi
+
+  GATE_STATUS_LOCK="${lock_file}" \
+    GATE_STATUS_MAX_SLOTS="${max_slots}" \
+    GATE_STATUS_NCPU="${ncpu}" \
+    GATE_STATUS_BUILD_JOBS="${build_jobs}" \
+    python3 - <<'PY'
+import errno
+import fcntl
+import json
+import os
+import time
+
+base_lock = os.environ.get("GATE_STATUS_LOCK", "")
+max_slots = int(os.environ.get("GATE_STATUS_MAX_SLOTS", "2"))
+ncpu = os.environ.get("GATE_STATUS_NCPU", "?")
+build_jobs = os.environ.get("GATE_STATUS_BUILD_JOBS", "unlimited")
+
+try:
+    l1, l5, l15 = os.getloadavg()
+    load_str = f"{l1:.2f} {l5:.2f} {l15:.2f}"
+except OSError:
+    load_str = "unavailable"
+
+print(
+    f"槽位上限：{max_slots} | CPU：{ncpu} | CARGO_BUILD_JOBS：{build_jobs} | load average：{load_str}"
+)
+print(f"锁文件基准：{base_lock or '（非 Git 仓库或未配置）'}")
+
+if not base_lock:
+    raise SystemExit(0)
+
+def slot_lock_path(idx):
+    return base_lock if idx <= 1 else f"{base_lock}.slot-{idx}"
+
+def is_pid_alive(pid):
+    if not isinstance(pid, int) or pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+
+def probe_slot_locked(idx):
+    path = slot_lock_path(idx)
+    if not os.path.exists(path):
+        return False
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
+            if exc.errno in (errno.EACCES, errno.EAGAIN):
+                return True
+            raise
+        try:
+            fcntl.flock(fd, fcntl.LOCK_UN)
+        except OSError:
+            pass
+        return False
+    finally:
+        os.close(fd)
+
+now = time.time()
+for idx in range(1, max_slots + 1):
+    locked = probe_slot_locked(idx)
+    if not locked:
+        print(f"  槽位 {idx}：空闲")
+        continue
+    meta_path = f"{slot_lock_path(idx)}.meta"
+    meta = {}
+    try:
+        with open(meta_path, "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+        if isinstance(data, dict):
+            meta = data
+    except (OSError, ValueError):
+        pass
+    pid = meta.get("pid")
+    if pid is not None and not is_pid_alive(pid):
+        meta = {}
+    wt = meta.get("worktree") or "unknown"
+    label = meta.get("label") or ""
+    started = meta.get("started_at")
+    parts = []
+    if meta.get("pid") is not None:
+        parts.append(f"pid={meta['pid']}")
+    if label:
+        parts.append(str(label))
+    if isinstance(started, (int, float)):
+        parts.append(f"已占用 {max(0, int(now - started))}s")
+    detail = f" ({', '.join(parts)})" if parts else ""
+    print(f"  槽位 {idx}：占用 - {wt}{detail}")
+PY
+}
+
+if [[ "${BASH_SOURCE[0]:-$0}" == "$0" ]]; then
+  set -euo pipefail
+  case "${1:-}" in
+    --status)
+      shift
+      if [[ $# -gt 1 || "${1:-}" == -* ]]; then
+        gate_runtime_usage >&2
+        exit 2
+      fi
+      gate_print_status "${1:-$(pwd)}"
+      ;;
+    -h|--help)
+      gate_runtime_usage
+      ;;
+    *)
+      gate_runtime_usage >&2
+      exit 2
+      ;;
+  esac
+fi

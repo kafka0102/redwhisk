@@ -426,4 +426,71 @@ if grep -Fq -- 'check-rust-compile.sh' "${calls_file}"; then
   fail "静态并发失败时不应调用 check-rust-compile.sh"
 fi
 
-echo "PASS: Rust 门禁入口覆盖 18 项（并发静态检查 + 确定性顺序汇总）且不入重型锁，PR 工作流调用它"
+echo "==> mktemp -d 不可写（只读沙盒）下回退无落盘串行静态门禁并保留摘要与失败聚合"
+ro_bin="${tmp_dir}/ro-bin"
+mkdir -p "${ro_bin}"
+cat >"${ro_bin}/mktemp" <<'SH'
+#!/usr/bin/env bash
+echo "mktemp: mkdtemp failed: Operation not permitted" >&2
+exit 1
+SH
+chmod +x "${ro_bin}/mktemp"
+
+: >"${calls_file}"
+cat >"${sample}/scripts/check-rust-file-size.sh" <<'SH'
+#!/usr/bin/env bash
+printf '%s %s\n' "check-rust-file-size.sh" "$*" >>"${RUST_GATES_CALLS}"
+SH
+cat >"${sample}/scripts/check-rust-session-lease-bypass.sh" <<'SH'
+#!/usr/bin/env bash
+printf '%s %s\n' "check-rust-session-lease-bypass.sh" "$*" >>"${RUST_GATES_CALLS}"
+SH
+chmod +x "${sample}/scripts/check-rust-file-size.sh" "${sample}/scripts/check-rust-session-lease-bypass.sh"
+cat >"${sample}/scripts/check-diff-gate-checklist.mjs" <<'JS'
+import fs from "node:fs";
+fs.appendFileSync(
+  process.env.RUST_GATES_CALLS,
+  "check-diff-gate-checklist.mjs " + process.argv.slice(2).join(" ") + "\n",
+);
+console.log("  - src-tauri/src/lib.rs:20 -> [readonly-sandbox] fallback ok");
+JS
+
+ro_out="$(
+  PATH="${ro_bin}:${PATH}" RUST_GATES_CALLS="${calls_file}" \
+    bash "${sample}/scripts/check-rust-gates.sh" --static-only 2>&1
+)" || fail "只读沙盒（mktemp -d 失败）下 --static-only 应回退串行并通过：${ro_out}"
+[[ "${ro_out}" == *"待锁门控摘要（共 1 项"* ]] ||
+  fail "只读沙盒模式末尾缺少待锁门控摘要：${ro_out}"
+[[ "${ro_out}" == *"src-tauri/src/lib.rs:20 -> [readonly-sandbox] fallback ok"* ]] ||
+  fail "只读沙盒模式缺少摘要条目：${ro_out}"
+grep -Fqx -- 'check-diff-gate-checklist.mjs --scope rust --fail-on-stacking' "${calls_file}" ||
+  fail "只读沙盒模式未运行 check-diff-gate-checklist.mjs：$(cat "${calls_file}")"
+
+cat >"${sample}/scripts/check-rust-file-size.sh" <<'SH'
+#!/usr/bin/env bash
+printf '%s %s\n' "check-rust-file-size.sh" "$*" >>"${RUST_GATES_CALLS}"
+echo "RO_FAIL:step2"
+exit 1
+SH
+cat >"${sample}/scripts/check-rust-session-lease-bypass.sh" <<'SH'
+#!/usr/bin/env bash
+printf '%s %s\n' "check-rust-session-lease-bypass.sh" "$*" >>"${RUST_GATES_CALLS}"
+echo "RO_FAIL:step10"
+exit 1
+SH
+chmod +x "${sample}/scripts/check-rust-file-size.sh" "${sample}/scripts/check-rust-session-lease-bypass.sh"
+
+: >"${calls_file}"
+if ro_fail_out="$(
+  PATH="${ro_bin}:${PATH}" RUST_GATES_CALLS="${calls_file}" \
+    bash "${sample}/scripts/check-rust-gates.sh" 2>&1
+)"; then
+  fail "只读沙盒下静态检查失败应退出非零：${ro_fail_out}"
+fi
+[[ "${ro_fail_out}" == *"Rust 静态门禁失败（共 2 项）：check-rust-file-size.sh check-rust-session-lease-bypass.sh"* ]] ||
+  fail "只读沙盒模式下多失败应按 1–14 顺序聚合报错：${ro_fail_out}"
+if grep -Fq -- 'check-rust-compile.sh' "${calls_file}"; then
+  fail "只读沙盒静态失败时不应调用 check-rust-compile.sh"
+fi
+
+echo "PASS: Rust 门禁入口覆盖 18 项（并发静态检查 + 确定性顺序汇总 + 只读沙盒回退）且不入重型锁，PR 工作流调用它"

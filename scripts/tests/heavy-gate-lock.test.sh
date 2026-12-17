@@ -783,4 +783,73 @@ REDWHISK_GATE_MAX_CONCURRENCY=2 \
 : >"${mr_stop}"
 wait "${mr_pid}"
 
+echo "==> gate-runtime.sh --status 只读诊断视图与 CLI 参数校验"
+source_out="$(
+  /usr/bin/env bash -c '
+    set -euo pipefail
+    source "$1"
+  ' _ "${runtime_sh}" 2>&1
+)" || fail "source gate-runtime.sh 应退出 0"
+[[ -z "${source_out}" ]] || fail "source gate-runtime.sh 不应输出内容，实际：${source_out}"
+
+bash "${runtime_sh}" --help >/dev/null || fail "gate-runtime.sh --help 应退出 0"
+if bad_out="$(bash "${runtime_sh}" --nope 2>&1)"; then
+  fail "gate-runtime.sh 未知参数应失败：${bad_out}"
+fi
+
+status_idle="$(
+  REDWHISK_GATE_CPU_COUNT=10 \
+    REDWHISK_GATE_LOCK_FILE="${tmp_dir}/status.lock" \
+    bash "${runtime_sh}" --status "${main_repo}" 2>&1
+)" || fail "空闲态 --status 应退出 0：${status_idle}"
+[[ "${status_idle}" == *"槽位上限：2"* && "${status_idle}" == *"槽位 1：空闲"* && "${status_idle}" == *"槽位 2：空闲"* ]] ||
+  fail "空闲态 --status 输出不符合预期：${status_idle}"
+[[ "${status_idle}" == *"load average"* && "${status_idle}" == *"CARGO_BUILD_JOBS"* ]] ||
+  fail "空闲态 --status 缺少负载或 CARGO_BUILD_JOBS 信息：${status_idle}"
+
+st_ready="${tmp_dir}/st.ready"
+st_stop="${tmp_dir}/st.stop"
+REDWHISK_GATE_MAX_CONCURRENCY=2 \
+  REDWHISK_GATE_LOCK_FILE="${tmp_dir}/status.lock" \
+  /usr/bin/env bash -c '
+    set -euo pipefail
+    source "$1"
+    acquire_heavy_gate_lock "$2" "status-slot1"
+    : >"$3"
+    for _ in $(seq 1 400); do
+      [[ -f "$4" ]] && break
+      sleep 0.05
+    done
+    release_heavy_gate_lock
+  ' _ "${runtime_sh}" "${wt_b}" "${st_ready}" "${st_stop}" &
+st_pid=$!
+extra_bg_pids+=("${st_pid}")
+for _ in $(seq 1 200); do
+  [[ -f "${st_ready}" ]] && break
+  sleep 0.05
+done
+[[ -f "${st_ready}" ]] || fail "status 测试持锁进程未就绪"
+
+status_busy="$(
+  REDWHISK_GATE_MAX_CONCURRENCY=2 \
+    REDWHISK_GATE_LOCK_FILE="${tmp_dir}/status.lock" \
+    bash "${runtime_sh}" --status "${main_repo}" 2>&1
+)" || fail "占用态 --status 应退出 0：${status_busy}"
+[[ "${status_busy}" == *"槽位 1：占用"* && "${status_busy}" == *"wt-b"* && "${status_busy}" == *"status-slot1"* && "${status_busy}" == *"槽位 2：空闲"* ]] ||
+  fail "占用态 --status 应准确展示槽 1 占用与槽 2 空闲：${status_busy}"
+: >"${st_stop}"
+wait "${st_pid}"
+
+# 写入崩溃遗留 .slot-2.meta（死 PID），--status 仍应判定槽 2 空闲
+printf '{"pid": 999999, "worktree": "dead-wt", "label": "dead-job", "started_at": 1700000000}\n' \
+  >"${tmp_dir}/status.lock.slot-2.meta"
+status_stale="$(
+  REDWHISK_GATE_MAX_CONCURRENCY=2 \
+    REDWHISK_GATE_LOCK_FILE="${tmp_dir}/status.lock" \
+    bash "${runtime_sh}" --status "${main_repo}" 2>&1
+)" || fail "过期 .meta 下 --status 应退出 0：${status_stale}"
+[[ "${status_stale}" == *"槽位 2：空闲"* && "${status_stale}" != *"dead-wt"* ]] ||
+  fail "过期未持锁 .meta 不应被报告为占用：${status_stale}"
+rm -f "${tmp_dir}/status.lock.slot-2.meta"
+
 echo "PASS: 跨 worktree 重型门禁运行时测试全部通过"
