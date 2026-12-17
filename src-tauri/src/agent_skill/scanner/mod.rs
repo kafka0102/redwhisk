@@ -6,17 +6,10 @@ use crate::types::agent_profile::AgentType;
 use crate::types::agent_skill::{AgentSkillRecord, AgentSkillScope};
 
 pub mod frontmatter;
+mod ignore;
 
 use frontmatter::{parse_skill_frontmatter, ParsedSkillFrontmatter};
-
-const IGNORED_DIRS: &[&str] = &[
-    ".git",
-    "node_modules",
-    "target",
-    "dist",
-    "build",
-    ".worktrees",
-];
+use ignore::{DirDecision, GitignoreStack, MAX_PROJECT_SCAN_DEPTH};
 
 #[derive(Debug, Default)]
 pub struct SkillScanResult {
@@ -207,91 +200,115 @@ fn find_project_skill_roots_with_types(
     let Ok(project_root) = project_path.canonicalize() else {
         return Vec::new();
     };
+    if !project_root.is_dir() {
+        return Vec::new();
+    }
 
-    let mut roots = Vec::new();
-    let mut seen_dirs = HashSet::new();
-    let mut seen_roots = HashSet::new();
-    collect_project_skill_roots(
-        &project_root,
-        &project_root,
-        &mut seen_dirs,
-        &mut seen_roots,
-        &mut roots,
-    );
-    roots.sort_by(|(left, _), (right, _)| left.cmp(right));
-    roots
+    if let Some(agent_types) = project_skill_root_agent_types(&project_root) {
+        return vec![(project_root, agent_types)];
+    }
+
+    let mut walk = ProjectRootWalk {
+        project_root: &project_root,
+        gitignore: GitignoreStack::default(),
+        seen_roots: HashSet::new(),
+        roots: Vec::new(),
+    };
+    walk.collect(&project_root, "", 0, false);
+    walk.roots.sort_by(|(left, _), (right, _)| left.cmp(right));
+    walk.roots
 }
 
-fn collect_project_skill_roots(
-    current: &Path,
-    project_root: &Path,
-    seen_dirs: &mut HashSet<PathBuf>,
-    seen_roots: &mut HashSet<PathBuf>,
-    roots: &mut Vec<(PathBuf, &'static [AgentType])>,
-) {
-    // 先按入口路径后缀判定是否为已知 skill root：命中即按该 root 约定登记 agentType
-    // 并停止下钻。判定在「是否下钻」之前完成，使 root 本身是软链（如
-    // `.claude/skills -> ../.agents/skills`）时也能被跟随——agentType 由入口 root 约定
-    // 决定（非 canonical 目标），同一物理技能可归属多个 Agent（ADR-0025）。
-    if let Some(agent_types) = project_skill_root_agent_types(current) {
-        // current 可能是软链；is_dir 跟随软链，broken symlink 等非目录直接放弃。
-        if !current.is_dir() {
-            return;
+struct ProjectRootWalk<'a> {
+    project_root: &'a Path,
+    gitignore: GitignoreStack,
+    seen_roots: HashSet<PathBuf>,
+    roots: Vec<(PathBuf, &'static [AgentType])>,
+}
+
+impl ProjectRootWalk<'_> {
+    fn collect(&mut self, current: &Path, current_rel: &str, depth: usize, parent_ignored: bool) {
+        let pushed_gitignore = self.gitignore.push_if_present(current, current_rel);
+        if let Ok(entries) = fs::read_dir(current) {
+            let next_depth = depth + 1;
+            for entry in entries.flatten() {
+                let Ok(file_type) = entry.file_type() else {
+                    continue;
+                };
+                let is_symlink = file_type.is_symlink();
+                if !file_type.is_dir() && !is_symlink {
+                    continue;
+                }
+
+                let path = entry.path();
+                if let Some(agent_types) = project_skill_root_agent_types(&path) {
+                    if !parent_ignored {
+                        self.record_skill_root(&path, is_symlink, agent_types);
+                    } else {
+                        let file_name = entry.file_name();
+                        let name = file_name.to_string_lossy();
+                        let child_rel = join_rel(current_rel, &name);
+                        if !self.gitignore.is_skill_root_ignored(&child_rel) {
+                            self.record_skill_root(&path, is_symlink, agent_types);
+                        }
+                    }
+                    continue;
+                }
+
+                // 非 skill root 软链目录不跟随、不递归；真实目录达最大深度也不再下钻。
+                if is_symlink || next_depth >= MAX_PROJECT_SCAN_DEPTH {
+                    continue;
+                }
+
+                let file_name = entry.file_name();
+                let name = file_name.to_string_lossy();
+                let child_rel = join_rel(current_rel, &name);
+                if let DirDecision::Enter(ignored_ancestor) =
+                    self.gitignore.decide_dir(&name, &child_rel, parent_ignored)
+                {
+                    self.collect(&path, &child_rel, next_depth, ignored_ancestor);
+                }
+            }
         }
-        let resolved = match current.canonicalize() {
-            Ok(resolved) => resolved,
-            Err(_) => return,
+
+        if pushed_gitignore {
+            self.gitignore.pop();
+        }
+    }
+
+    fn record_skill_root(
+        &mut self,
+        path: &Path,
+        is_symlink: bool,
+        agent_types: &'static [AgentType],
+    ) {
+        let resolved = if is_symlink {
+            // 软链 skill root 需核验目标目录可读与项目边界（落入项目内时保留当前 Agent 归属）。
+            if !path.is_dir() {
+                return;
+            }
+            let Ok(canonical) = path.canonicalize() else {
+                return;
+            };
+            if !canonical.starts_with(self.project_root) {
+                return;
+            }
+            canonical
+        } else {
+            // 非软链真实目录沿已 canonicalize 的 project_root 拼出，直接复用路径避免冗余 stat/canonicalize。
+            path.to_path_buf()
         };
-        // 软链 root 的目标必须落在项目内，避免越过项目边界扫描外部目录。
-        if !resolved.starts_with(project_root) {
-            return;
+        if self.seen_roots.insert(path.to_path_buf()) {
+            self.roots.push((resolved, agent_types));
         }
-        // 按入口路径去重：`.claude/skills` 软链与 `.agents/skills` 真实 root 入口不同，
-        // 可共存为两条 root；存入 canonical 以维持 find_project_skill_roots 既有返回。
-        if seen_roots.insert(current.to_path_buf()) {
-            roots.push((resolved, agent_types));
-        }
-        return;
     }
+}
 
-    // 非 root：仅下钻真实目录。软链非 root 目录在下方 is_symlink 判定处返回不跟随，
-    // 保留「不跟随任意项目软链」护栏（防环路、防经软链越出项目）。
-    let metadata = match fs::symlink_metadata(current) {
-        Ok(metadata) => metadata,
-        Err(_) => return,
-    };
-    if !metadata.is_dir() || metadata.file_type().is_symlink() {
-        return;
-    }
-
-    let current = match current.canonicalize() {
-        Ok(current) => current,
-        Err(_) => return,
-    };
-    if !current.starts_with(project_root) || !seen_dirs.insert(current.clone()) {
-        return;
-    }
-
-    let entries = match fs::read_dir(&current) {
-        Ok(entries) => entries,
-        Err(_) => return,
-    };
-
-    for entry in entries.flatten() {
-        let Ok(file_type) = entry.file_type() else {
-            continue;
-        };
-        // 真实目录与软链都递归：软链若为已知 root 会在函数顶部被跟随，软链非 root
-        // 则在下钻分支被跳过。
-        if !file_type.is_dir() && !file_type.is_symlink() {
-            continue;
-        }
-
-        let path = entry.path();
-        if is_ignored_dir(&path) {
-            continue;
-        }
-        collect_project_skill_roots(&path, project_root, seen_dirs, seen_roots, roots);
+fn join_rel(parent: &str, name: &str) -> String {
+    if parent.is_empty() {
+        name.to_string()
+    } else {
+        format!("{parent}/{name}")
     }
 }
 
@@ -371,13 +388,6 @@ pub(crate) fn is_project_skill_root_for_agent(dir: &Path, agent_type: &AgentType
     project_skill_root_agent_types(dir).is_some_and(|owners| owners.contains(agent_type))
 }
 
-fn is_ignored_dir(path: &Path) -> bool {
-    path.file_name()
-        .and_then(|name| name.to_str())
-        .map(|name| IGNORED_DIRS.contains(&name))
-        .unwrap_or(false)
-}
-
 fn sort_skills(skills: &mut [AgentSkillRecord]) {
     skills.sort_by(|left, right| {
         left.source_root
@@ -390,3 +400,5 @@ fn sort_skills(skills: &mut [AgentSkillRecord]) {
 mod tests;
 #[cfg(test)]
 mod tests_metadata;
+#[cfg(test)]
+mod tests_pruning;
