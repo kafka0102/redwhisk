@@ -255,17 +255,18 @@ grep -Fxq -- 'check-rustfmt.sh --from HEAD~1' "${calls_file}" ||
 echo "==> 持重型锁时 --static-only 不阻塞，普通模式在锁释放后执行 compile"
 rust_lock_ready="${tmp_dir}/rust-lock.ready"
 rust_lock_stop="${tmp_dir}/rust-lock.stop"
-/usr/bin/env bash -c '
-  set -euo pipefail
-  source "$1"
-  acquire_heavy_gate_lock "$2" "rust-lock-holder"
-  : >"$3"
-  for _ in $(seq 1 100); do
-    [[ -f "$4" ]] && break
-    sleep 0.05
-  done
-  release_heavy_gate_lock
-' _ "${repo_root}/scripts/gate-runtime.sh" "${sample}" "${rust_lock_ready}" "${rust_lock_stop}" &
+REDWHISK_GATE_MAX_CONCURRENCY=1 \
+  /usr/bin/env bash -c '
+    set -euo pipefail
+    source "$1"
+    acquire_heavy_gate_lock "$2" "rust-lock-holder"
+    : >"$3"
+    for _ in $(seq 1 100); do
+      [[ -f "$4" ]] && break
+      sleep 0.05
+    done
+    release_heavy_gate_lock
+  ' _ "${repo_root}/scripts/gate-runtime.sh" "${sample}" "${rust_lock_ready}" "${rust_lock_stop}" &
 rust_holder_pid=$!
 
 for _ in $(seq 1 50); do
@@ -274,11 +275,12 @@ for _ in $(seq 1 50); do
 done
 [[ -f "${rust_lock_ready}" ]] || fail "Rust 锁持锁进程未就绪"
 
-RUST_GATES_CALLS="${calls_file}" bash "${sample}/scripts/check-rust-gates.sh" --static-only >/dev/null ||
+REDWHISK_GATE_MAX_CONCURRENCY=1 RUST_GATES_CALLS="${calls_file}" \
+  bash "${sample}/scripts/check-rust-gates.sh" --static-only >/dev/null ||
   fail "持锁期间 Rust --static-only 不应阻塞"
 
 set +e
-REDWHISK_GATE_LOCK_TIMEOUT_SECS=0.3 RUST_GATES_CALLS="${calls_file}" \
+REDWHISK_GATE_MAX_CONCURRENCY=1 REDWHISK_GATE_LOCK_TIMEOUT_SECS=0.3 RUST_GATES_CALLS="${calls_file}" \
   bash "${sample}/scripts/check-rust-gates.sh" >/dev/null 2>&1
 rust_locked_rc=$?
 set -e
@@ -288,7 +290,7 @@ wait "${rust_holder_pid}"
   fail "持锁期间 Rust 普通模式应进入等待锁（预期超时 124，实际 ${rust_locked_rc}）"
 
 : >"${calls_file}"
-REDWHISK_GATE_LOCK_TIMEOUT_SECS=2 RUST_GATES_CALLS="${calls_file}" \
+REDWHISK_GATE_MAX_CONCURRENCY=1 REDWHISK_GATE_LOCK_TIMEOUT_SECS=2 RUST_GATES_CALLS="${calls_file}" \
   bash "${sample}/scripts/check-rust-gates.sh" >/dev/null ||
   fail "释放锁后 Rust 普通模式应通过"
 grep -Fq -- 'check-rust-compile.sh' "${calls_file}" ||

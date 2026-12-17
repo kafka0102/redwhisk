@@ -5,7 +5,15 @@ set -euo pipefail
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 source_script="${repo_root}/scripts/check-frontend-gates.sh"
 tmp_dir="$(mktemp -d)"
-trap 'rm -rf "${tmp_dir}"' EXIT
+extra_bg_pids=()
+cleanup_fe_test() {
+  local p
+  for p in "${extra_bg_pids[@]+"${extra_bg_pids[@]}"}"; do
+    kill -9 "${p}" 2>/dev/null || true
+  done
+  rm -rf "${tmp_dir}"
+}
+trap cleanup_fe_test EXIT
 
 sample="${tmp_dir}/repo"
 bin_dir="${tmp_dir}/bin"
@@ -481,7 +489,10 @@ for expected_token in \
   'src/shared/styles/*.css' \
   'src/app/app.css' \
   'ALLOW_TEST_DELETIONS=1' \
-  'Allow-Test-Deletions:'; do
+  'Allow-Test-Deletions:' \
+  '多槽并发信号量' \
+  'REDWHISK_GATE_MAX_CONCURRENCY' \
+  'REDWHISK_CARGO_BUILD_JOBS'; do
   [[ "${help_output}" == *"${expected_token}"* ]] ||
     fail "--help 缺少 ${expected_token}：${help_output}"
 done
@@ -559,21 +570,23 @@ fi
 [[ "${skip_fast_out}" == *"已在第 5a 项覆盖率校验中通过，跳过重复运行"* ]] ||
   fail "跳过第 5 前置快检时缺少提示日志：${skip_fast_out}"
 
-echo "==> 持重型锁时 --static-only 不阻塞，完整模式等待锁释放后才执行重型阶段"
+echo "==> MAX_CONCURRENCY=1 持重型锁时 --static-only 不阻塞，完整模式等待锁释放后才执行重型阶段"
 fe_lock_ready="${tmp_dir}/fe-lock.ready"
 fe_lock_stop="${tmp_dir}/fe-lock.stop"
-/usr/bin/env bash -c '
-  set -euo pipefail
-  source "$1"
-  acquire_heavy_gate_lock "$2" "test-holder"
-  : >"$3"
-  for _ in $(seq 1 400); do
-    [[ -f "$4" ]] && break
-    sleep 0.05
-  done
-  release_heavy_gate_lock
-' _ "${repo_root}/scripts/gate-runtime.sh" "${sample}" "${fe_lock_ready}" "${fe_lock_stop}" &
+REDWHISK_GATE_MAX_CONCURRENCY=1 \
+  /usr/bin/env bash -c '
+    set -euo pipefail
+    source "$1"
+    acquire_heavy_gate_lock "$2" "test-holder"
+    : >"$3"
+    for _ in $(seq 1 400); do
+      [[ -f "$4" ]] && break
+      sleep 0.05
+    done
+    release_heavy_gate_lock
+  ' _ "${sample}/scripts/gate-runtime.sh" "${sample}" "${fe_lock_ready}" "${fe_lock_stop}" &
 fe_holder_pid=$!
+extra_bg_pids+=("${fe_holder_pid}")
 
 for _ in $(seq 1 50); do
   [[ -f "${fe_lock_ready}" ]] && break
@@ -581,13 +594,13 @@ for _ in $(seq 1 50); do
 done
 [[ -f "${fe_lock_ready}" ]] || fail "前端锁持锁进程未就绪"
 
-PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
+PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" REDWHISK_GATE_MAX_CONCURRENCY=1 \
   bash "${sample}/scripts/check-frontend-gates.sh" --static-only >/dev/null ||
   fail "持重型锁期间 --static-only 不应阻塞并应通过"
 
 : >"${calls_file}"
 set +e
-PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" FAKE_COVERAGE_FAIL=1 REDWHISK_GATE_LOCK_TIMEOUT_SECS=2 \
+PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" FAKE_COVERAGE_FAIL=1 REDWHISK_GATE_MAX_CONCURRENCY=1 REDWHISK_GATE_LOCK_TIMEOUT_SECS=2 \
   bash "${sample}/scripts/check-frontend-gates.sh" >/dev/null 2>&1
 fast_cov_fail_rc=$?
 set -e
@@ -600,21 +613,113 @@ if grep -Fq -- 'pnpm test' "${calls_file}"; then
 fi
 
 set +e
-PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" REDWHISK_GATE_LOCK_TIMEOUT_SECS=0.3 \
+PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" REDWHISK_GATE_MAX_CONCURRENCY=1 REDWHISK_GATE_LOCK_TIMEOUT_SECS=0.3 \
   bash "${sample}/scripts/check-frontend-gates.sh" >/dev/null 2>&1
 locked_rc=$?
 set -e
 : >"${fe_lock_stop}"
 wait "${fe_holder_pid}"
 [[ "${locked_rc}" == "124" ]] ||
-  fail "持重型锁时完整前端门禁应进入等待锁（预期超时 124，实际 ${locked_rc}）"
+  fail "MAX_CONCURRENCY=1 持重型锁时完整前端门禁应进入等待锁（预期超时 124，实际 ${locked_rc}）"
 
 : >"${calls_file}"
-PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" REDWHISK_GATE_LOCK_TIMEOUT_SECS=2 \
+PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" REDWHISK_GATE_MAX_CONCURRENCY=1 REDWHISK_GATE_LOCK_TIMEOUT_SECS=2 \
   bash "${sample}/scripts/check-frontend-gates.sh" >/dev/null ||
   fail "释放锁后完整前端门禁应通过"
 grep -Fqx -- 'pnpm test --reporter=dot' "${calls_file}" ||
   fail "释放锁后应执行全量 pnpm test"
+
+echo "==> MAX_CONCURRENCY=2 占 1 槽时不阻塞并发通过，占满 2 槽时阻塞超时 124（--static-only 与第 5a 项失败均不阻塞）"
+fe_ms1_ready="${tmp_dir}/fe-ms1.ready"
+fe_ms1_stop="${tmp_dir}/fe-ms1.stop"
+fe_ms2_ready="${tmp_dir}/fe-ms2.ready"
+fe_ms2_stop="${tmp_dir}/fe-ms2.stop"
+
+REDWHISK_GATE_MAX_CONCURRENCY=2 \
+  /usr/bin/env bash -c '
+    set -euo pipefail
+    source "$1"
+    acquire_heavy_gate_lock "$2" "ms-holder-1"
+    : >"$3"
+    for _ in $(seq 1 400); do
+      [[ -f "$4" ]] && break
+      sleep 0.05
+    done
+    release_heavy_gate_lock
+  ' _ "${sample}/scripts/gate-runtime.sh" "${sample}" "${fe_ms1_ready}" "${fe_ms1_stop}" &
+fe_ms1_pid=$!
+extra_bg_pids+=("${fe_ms1_pid}")
+
+for _ in $(seq 1 100); do
+  [[ -f "${fe_ms1_ready}" ]] && break
+  sleep 0.05
+done
+[[ -f "${fe_ms1_ready}" ]] || fail "多槽前端测试持锁进程 1 未就绪"
+
+: >"${calls_file}"
+PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" REDWHISK_GATE_MAX_CONCURRENCY=2 REDWHISK_GATE_LOCK_TIMEOUT_SECS=0.4 \
+  bash "${sample}/scripts/check-frontend-gates.sh" >/dev/null ||
+  fail "MAX_CONCURRENCY=2 仅占 1 槽时完整前端门禁应并发通过不阻塞"
+grep -Fqx -- 'pnpm test --reporter=dot' "${calls_file}" ||
+  fail "占 1 槽并发通过时应执行全量 pnpm test"
+
+REDWHISK_GATE_MAX_CONCURRENCY=2 \
+  /usr/bin/env bash -c '
+    set -euo pipefail
+    source "$1"
+    acquire_heavy_gate_lock "$2" "ms-holder-2"
+    : >"$3"
+    for _ in $(seq 1 400); do
+      [[ -f "$4" ]] && break
+      sleep 0.05
+    done
+    release_heavy_gate_lock
+  ' _ "${sample}/scripts/gate-runtime.sh" "${sample}" "${fe_ms2_ready}" "${fe_ms2_stop}" &
+fe_ms2_pid=$!
+extra_bg_pids+=("${fe_ms2_pid}")
+
+for _ in $(seq 1 100); do
+  [[ -f "${fe_ms2_ready}" ]] && break
+  sleep 0.05
+done
+[[ -f "${fe_ms2_ready}" ]] || fail "多槽前端测试持锁进程 2 未就绪"
+
+PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" REDWHISK_GATE_MAX_CONCURRENCY=2 \
+  bash "${sample}/scripts/check-frontend-gates.sh" --static-only >/dev/null ||
+  fail "MAX_CONCURRENCY=2 占满 2 槽期间 --static-only 不应阻塞"
+
+: >"${calls_file}"
+set +e
+PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" FAKE_COVERAGE_FAIL=1 REDWHISK_GATE_MAX_CONCURRENCY=2 REDWHISK_GATE_LOCK_TIMEOUT_SECS=2 \
+  bash "${sample}/scripts/check-frontend-gates.sh" >/dev/null 2>&1
+ms_cov_fail_rc=$?
+set -e
+[[ "${ms_cov_fail_rc}" == "1" ]] ||
+  fail "占满 2 槽期间第 5a 项覆盖率失败应立即退出 1，实际 ${ms_cov_fail_rc}"
+if grep -Fq -- 'pnpm test' "${calls_file}"; then
+  fail "占满 2 槽期间第 5a 项失败后不应运行 pnpm test"
+fi
+
+set +e
+PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" REDWHISK_GATE_MAX_CONCURRENCY=2 REDWHISK_GATE_LOCK_TIMEOUT_SECS=0.35 \
+  bash "${sample}/scripts/check-frontend-gates.sh" >/dev/null 2>&1
+ms_locked_rc=$?
+set -e
+[[ "${ms_locked_rc}" == "124" ]] ||
+  fail "MAX_CONCURRENCY=2 占满 2 槽时完整前端门禁应超时 124，实际 ${ms_locked_rc}"
+
+: >"${fe_ms2_stop}"
+wait "${fe_ms2_pid}"
+
+: >"${calls_file}"
+PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" REDWHISK_GATE_MAX_CONCURRENCY=2 REDWHISK_GATE_LOCK_TIMEOUT_SECS=1 \
+  bash "${sample}/scripts/check-frontend-gates.sh" >/dev/null ||
+  fail "释放第 2 槽后（仅剩 1 槽占用）完整前端门禁应并发通过"
+grep -Fqx -- 'pnpm test --reporter=dot' "${calls_file}" ||
+  fail "释放第 2 槽后应执行全量 pnpm test"
+
+: >"${fe_ms1_stop}"
+wait "${fe_ms1_pid}"
 
 echo "==> 仅改 *.browser.test.tsx 且传入 --with-browser 时跑全量 pnpm test:browser；改 harness/config 触发全量；删除浏览器测试不传不存在路径"
 git -C "${sample}" checkout -q -- src/
