@@ -604,7 +604,7 @@ describe("SingleWindowDraftView", () => {
     expect(isTauriDragRegionTarget(branchTrigger)).toBe(false);
   });
 
-  it("提交期间不再展示静态灰字，改为渲染阻塞式 LoadingDialog", async () => {
+  it("提交期间不再展示静态灰字，改为渲染阻塞式 StepProgressDialog", async () => {
     const user = userEvent.setup();
     let resolveSubmit: ((value: { sessionId: number }) => void) | undefined;
     startStandaloneMock.mockImplementation(
@@ -631,9 +631,9 @@ describe("SingleWindowDraftView", () => {
     expect(
       screen.queryByText("正在创建 Worktree 并执行初始化命令，可能需要几十秒…"),
     ).not.toBeInTheDocument();
-    expect(await screen.findByRole("dialog")).toHaveTextContent(
-      "正在创建智能体会话…",
-    );
+    const dialog1 = await screen.findByRole("dialog");
+    expect(dialog1).toHaveTextContent("正在创建智能体会话…");
+    expect(dialog1).toHaveTextContent("1 / 4");
     await act(async () => {
       resolveSubmit?.({ sessionId: 1 });
       await Promise.resolve();
@@ -653,9 +653,9 @@ describe("SingleWindowDraftView", () => {
     await user.type(screen.getByRole("textbox", { name: "消息输入" }), "测试3");
     await user.click(screen.getByRole("button", { name: "发送" }));
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
-    expect(await screen.findByRole("dialog")).toHaveTextContent(
-      "正在创建智能体会话…",
-    );
+    const dialog2 = await screen.findByRole("dialog");
+    expect(dialog2).toHaveTextContent("正在创建智能体会话…");
+    expect(dialog2).toHaveTextContent("1 / 2");
     await act(async () => {
       resolveSubmit?.({ sessionId: 3 });
       await Promise.resolve();
@@ -1908,7 +1908,7 @@ describe("SingleWindowDraftView", () => {
     expect(startStandaloneMock.mock.calls[0]?.[0]?.model).toBeUndefined();
   });
 
-  it("AC-10: 提交期间显示不可关闭的阻塞式 LoadingDialog 并按进度事件与首条消息阶段推进，完成后立刻跳转", async () => {
+  it("AC-10: 提交期间显示不可关闭的阻塞式 StepProgressDialog 并按进度事件与首条消息阶段推进，完成后立刻跳转", async () => {
     const user = userEvent.setup();
     const onSessionCreated = vi.fn();
     let resolveStart: ((value: { sessionId: number }) => void) | undefined;
@@ -1966,10 +1966,11 @@ describe("SingleWindowDraftView", () => {
       expect(typeof submittedRequestId).toBe("string");
       expect((submittedRequestId ?? "").trim().length).toBeGreaterThan(0);
 
-      // 不再渲染中央静态灰字提示，而是渲染阻塞式 LoadingDialog（无关闭按钮、Esc 不关闭）
+      // 不再渲染中央静态灰字提示，而是渲染阻塞式 StepProgressDialog（无关闭按钮、Esc 不关闭）
       expect(screen.queryByRole("status")).not.toBeInTheDocument();
       const loadingDialog = await screen.findByRole("dialog");
       expect(loadingDialog).toHaveTextContent(/正在(创建|启动).*会话/);
+      expect(loadingDialog).toHaveTextContent("1 / 4");
       expect(
         screen.queryByRole("button", { name: /关闭|close/i }),
       ).not.toBeInTheDocument();
@@ -1977,7 +1978,7 @@ describe("SingleWindowDraftView", () => {
       await user.keyboard("{Escape}");
       expect(screen.getByRole("dialog")).toBeInTheDocument();
 
-      // 不匹配的 requestId 不得影响当前 LoadingDialog
+      // 不匹配的 requestId 不得影响当前 StepProgressDialog
       act(() => {
         handlers.get(STANDALONE_SESSION_START_PROGRESS_EVENT)?.({
           payload: {
@@ -1987,9 +1988,7 @@ describe("SingleWindowDraftView", () => {
           },
         });
       });
-      expect(screen.getByRole("dialog")).toHaveTextContent(
-        /正在(创建|启动).*会话/,
-      );
+      expect(screen.getByRole("dialog")).toHaveTextContent("1 / 4");
 
       act(() => {
         handlers.get(STANDALONE_SESSION_START_PROGRESS_EVENT)?.({
@@ -1997,10 +1996,13 @@ describe("SingleWindowDraftView", () => {
             requestId: submittedRequestId!,
             projectId: 42,
             phase: "creating_worktree",
+            command: "git worktree add -B sa-1 /tmp/wt/sa-1 main",
           },
         });
       });
-      expect(screen.getByRole("dialog")).toHaveTextContent(/Worktree/i);
+      expect(screen.getByRole("dialog")).toHaveTextContent(
+        "git worktree add -B sa-1 /tmp/wt/sa-1 main",
+      );
 
       act(() => {
         handlers.get(STANDALONE_SESSION_START_PROGRESS_EVENT)?.({
@@ -2011,7 +2013,7 @@ describe("SingleWindowDraftView", () => {
           },
         });
       });
-      expect(screen.getByRole("dialog")).toHaveTextContent(/初始化命令/);
+      expect(screen.getByRole("dialog")).toHaveTextContent("2 / 4");
 
       act(() => {
         handlers.get(STANDALONE_SESSION_START_PROGRESS_EVENT)?.({
@@ -2022,16 +2024,14 @@ describe("SingleWindowDraftView", () => {
           },
         });
       });
-      expect(screen.getByRole("dialog")).toHaveTextContent(
-        /正在(创建|启动).*会话/,
-      );
+      expect(screen.getByRole("dialog")).toHaveTextContent("3 / 4");
 
       await act(async () => {
         resolveStart?.({ sessionId: 501 });
         await Promise.resolve();
       });
       await waitFor(() => {
-        expect(screen.getByRole("dialog")).toHaveTextContent(/发送.*消息/);
+        expect(screen.getByRole("dialog")).toHaveTextContent("4 / 4");
       });
 
       await act(async () => {
@@ -2051,7 +2051,7 @@ describe("SingleWindowDraftView", () => {
     }
   });
 
-  it("AC-10: 提交失败时关闭阻塞式 LoadingDialog 并保留草稿输入与错误提示", async () => {
+  it("AC-10: 提交失败时关闭阻塞式 StepProgressDialog 并保留草稿输入与错误提示", async () => {
     const user = userEvent.setup();
     let rejectStart: ((reason?: unknown) => void) | undefined;
     startStandaloneMock.mockImplementationOnce(

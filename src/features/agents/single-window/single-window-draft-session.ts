@@ -6,9 +6,48 @@ import {
   type AgentMessageAttachment,
   type StandaloneInitialAttachmentInput,
   type StartStandaloneAgentSessionInput,
+  type WorkspaceMode,
 } from "../agent-session-commands";
 import type { AgentModel } from "../agent-stream-types";
 import type { LaunchAgentDisplayMode } from "../session-create/standalone-session-commands";
+
+export interface StandaloneSessionStartContext {
+  workspaceMode: WorkspaceMode;
+  targetBranch: string;
+  hasWorktreeInclude: boolean;
+  worktreeSetupCommand?: string;
+  displayMode: LaunchAgentDisplayMode;
+  agentName: string;
+  modelId?: string | null;
+  initialMessage: string;
+}
+
+export interface BuildStandaloneSessionStartContextInput {
+  workspaceMode: WorkspaceMode;
+  targetBranch: string;
+  hasWorktreeInclude?: boolean;
+  worktreeSetupCommand?: string;
+  displayMode: LaunchAgentDisplayMode;
+  agentName: string;
+  modelId?: string | null;
+  initialMessage: string;
+}
+
+/** 构造独立会话启动进度上下文，供步骤进度弹窗推导初始步骤。 */
+export function buildStandaloneSessionStartContext(
+  input: BuildStandaloneSessionStartContextInput,
+): StandaloneSessionStartContext {
+  return {
+    workspaceMode: input.workspaceMode,
+    targetBranch: input.targetBranch,
+    hasWorktreeInclude: Boolean(input.hasWorktreeInclude),
+    worktreeSetupCommand: input.worktreeSetupCommand,
+    displayMode: input.displayMode,
+    agentName: input.agentName,
+    modelId: input.modelId,
+    initialMessage: input.initialMessage,
+  };
+}
 
 export interface SingleWindowDraftModelsEntry {
   models: AgentModel[];

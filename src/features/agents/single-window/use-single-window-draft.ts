@@ -31,6 +31,7 @@ import {
 import { useStandaloneSessionStartProgress } from "../session-create/use-standalone-session-start-progress";
 import {
   EMPTY_DRAFT_MODELS_ENTRY,
+  buildStandaloneSessionStartContext,
   launchStandaloneDraftSession,
   patchDraftModelsEntry,
   type SingleWindowDraftModelsEntry,
@@ -94,7 +95,7 @@ export function useSingleWindowDraft({
   const [submitError, setSubmitError] = useState<string | null>(null);
   const {
     isStarting: isSubmitting,
-    loadingMessage,
+    startProgress,
     beginStart,
     markSendingInitialMessage,
     finishStart,
@@ -390,7 +391,17 @@ export function useSingleWindowDraft({
     if (!selectedProfile) {
       return;
     }
-    const requestId = beginStart();
+    const startContext = buildStandaloneSessionStartContext({
+      workspaceMode,
+      targetBranch: effectiveTargetBranch,
+      hasWorktreeInclude: branchState.hasWorktreeInclude,
+      worktreeSetupCommand: project.worktreeSetupCommand,
+      displayMode: selectedProfile.displayMode,
+      agentName: selectedProfile.name,
+      modelId: selectedModelId,
+      initialMessage: trimmed,
+    });
+    const requestId = beginStart(startContext);
     if (!requestId) {
       return;
     }
@@ -437,6 +448,7 @@ export function useSingleWindowDraft({
     }
   }, [
     beginStart,
+    branchState.hasWorktreeInclude,
     draftAttachments.initialAttachments,
     draftText,
     effectiveTargetBranch,
@@ -472,7 +484,7 @@ export function useSingleWindowDraft({
     setDraftText,
     attachments: draftAttachments.attachments,
     isSubmitting,
-    loadingMessage,
+    startProgress,
     loadError,
     submitError,
     hasNoEnabledProfiles,

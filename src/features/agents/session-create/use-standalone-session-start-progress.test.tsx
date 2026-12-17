@@ -9,12 +9,9 @@ import {
   isStandaloneSessionStartProgressEvent,
   type StandaloneSessionStartProgressEvent,
 } from "../agent-session-commands";
+import type { StandaloneSessionStartContext } from "../single-window/single-window-draft-session";
 import { createStandaloneStartRequestId } from "./standalone-session-events";
-import {
-  useStandaloneSessionStartProgress,
-  useStandaloneSessionStartProgressMessage,
-  type UseStandaloneSessionStartProgressMessageOptions,
-} from "./use-standalone-session-start-progress";
+import { useStandaloneSessionStartProgress } from "./use-standalone-session-start-progress";
 
 const listenMock = vi.mocked(listen);
 
@@ -186,184 +183,21 @@ describe("createStandaloneStartRequestId", () => {
   });
 });
 
-describe("useStandaloneSessionStartProgressMessage", () => {
-  beforeEach(() => {
-    listenMock.mockReset();
-    listenMock.mockResolvedValue(vi.fn<() => void>());
-  });
-
-  it("maps phases for matching projectId and requestId, ignores mismatched events, and supports sending initial message", async () => {
-    const progress = captureStandaloneProgressListener();
-    const initialProps: UseStandaloneSessionStartProgressMessageOptions = {
-      projectId: 1,
-      requestId: "req-active",
-      isStartingSession: true,
-    };
-    const { result, rerender } = renderHook(
-      (props: UseStandaloneSessionStartProgressMessageOptions) =>
-        useStandaloneSessionStartProgressMessage(props),
-      {
-        initialProps,
-        wrapper: makeWrapper("zh"),
-      },
-    );
-
-    await waitFor(() =>
-      expect(listenMock).toHaveBeenCalledWith(
-        STANDALONE_SESSION_START_PROGRESS_EVENT,
-        expect.any(Function),
-      ),
-    );
-    expect(result.current).toMatch(/正在(创建|启动).*会话/);
-
-    // 隔离反例: 非法负载 / 不匹配 projectId / 不匹配 requestId 均忽略
-    act(() => {
-      progress.emit(null);
-      progress.emit({
-        requestId: "req-active",
-        projectId: 999,
-        phase: "creating_worktree",
-      });
-      progress.emit({
-        requestId: "req-other",
-        projectId: 1,
-        phase: "creating_worktree",
-      });
-    });
-    expect(result.current).toMatch(/正在(创建|启动).*会话/);
-
-    act(() => {
-      progress.emit({
-        requestId: "req-active",
-        projectId: 1,
-        phase: "creating_worktree",
-      });
-    });
-    expect(result.current).toMatch(/worktree/i);
-
-    // 隔离反例: requestId 或 projectId 变更时，旧 progress 不得泄露
-    rerender({
-      projectId: 1,
-      requestId: "req-rotated",
-      isStartingSession: true,
-    });
-    expect(result.current).toMatch(/正在(创建|启动).*会话/);
-
-    rerender({
-      projectId: 2,
-      requestId: "req-active",
-      isStartingSession: true,
-    });
-    expect(result.current).toMatch(/正在(创建|启动).*会话/);
-
-    // 切回原上下文重新推送各阶段
-    rerender({
-      projectId: 1,
-      requestId: "req-active",
-      isStartingSession: true,
-    });
-    act(() => {
-      progress.emit({
-        requestId: "req-active",
-        projectId: 1,
-        phase: "running_setup_command",
-      });
-    });
-    expect(result.current).toMatch(/初始化命令/);
-
-    act(() => {
-      progress.emit({
-        requestId: "req-active",
-        projectId: 1,
-        phase: "starting_session",
-      });
-    });
-    expect(result.current).toMatch(/正在(创建|启动).*会话/);
-
-    rerender({
-      projectId: 1,
-      requestId: "req-active",
-      isStartingSession: true,
-      isSendingInitialMessage: true,
-    });
-    expect(result.current).toMatch(/发送.*消息/);
-
-    // 隔离反例: isStartingSession 为 false 时即便 isSendingInitialMessage 为 true 也返回默认启动文案
-    rerender({
-      projectId: 1,
-      requestId: "req-active",
-      isStartingSession: false,
-      isSendingInitialMessage: true,
-    });
-    expect(result.current).toMatch(/正在(创建|启动).*会话/);
-
-    // 关闭后再次以新 requestId 启动不得沿用旧 phase；requestId 为 null 时忽略事件
-    rerender({
-      projectId: 1,
-      requestId: null,
-      isStartingSession: true,
-    });
-    act(() => {
-      progress.emit({
-        requestId: "req-active",
-        projectId: 1,
-        phase: "creating_worktree",
-      });
-    });
-    expect(result.current).toMatch(/正在(创建|启动).*会话/);
-  });
-
-  it("renders English copy when locale is en", async () => {
-    const progress = captureStandaloneProgressListener();
-    const initialProps: UseStandaloneSessionStartProgressMessageOptions = {
-      projectId: 1,
-      requestId: "req-en",
-      isStartingSession: true,
-    };
-    const { result, rerender } = renderHook(
-      (props: UseStandaloneSessionStartProgressMessageOptions) =>
-        useStandaloneSessionStartProgressMessage(props),
-      {
-        initialProps,
-        wrapper: makeWrapper("en"),
-      },
-    );
-
-    await waitFor(() =>
-      expect(listenMock).toHaveBeenCalledWith(
-        STANDALONE_SESSION_START_PROGRESS_EVENT,
-        expect.any(Function),
-      ),
-    );
-    expect(result.current).toMatch(/Starting.*session/i);
-
-    act(() => {
-      progress.emit({
-        requestId: "req-en",
-        projectId: 1,
-        phase: "creating_worktree",
-      });
-    });
-    expect(result.current).toMatch(/Creating worktree/i);
-
-    act(() => {
-      progress.emit({
-        requestId: "req-en",
-        projectId: 1,
-        phase: "running_setup_command",
-      });
-    });
-    expect(result.current).toMatch(/Running setup command/i);
-
-    rerender({
-      projectId: 1,
-      requestId: "req-en",
-      isStartingSession: true,
-      isSendingInitialMessage: true,
-    });
-    expect(result.current).toMatch(/Sending initial message/i);
-  });
-});
+function makeContext(
+  overrides: Partial<StandaloneSessionStartContext> = {},
+): StandaloneSessionStartContext {
+  return {
+    workspaceMode: "worktree",
+    targetBranch: "main",
+    hasWorktreeInclude: true,
+    worktreeSetupCommand: "pnpm install",
+    displayMode: "json",
+    agentName: "Codex",
+    modelId: "gpt-5.3-codex",
+    initialMessage: "实现步骤进度\n补充单测",
+    ...overrides,
+  };
+}
 
 describe("useStandaloneSessionStartProgress", () => {
   beforeEach(() => {
@@ -371,12 +205,11 @@ describe("useStandaloneSessionStartProgress", () => {
     listenMock.mockResolvedValue(vi.fn<() => void>());
   });
 
-  it("guards re-entrant beginStart, tracks sending phase, and safely handles unmounted callbacks", async () => {
+  it("JSON + Worktree + .worktreeinclude + setup 生成 5 步并随事件与 markSendingInitialMessage 推进", async () => {
     const progress = captureStandaloneProgressListener();
-    const { result, unmount } = renderHook(
-      () => useStandaloneSessionStartProgress(7),
-      { wrapper: makeWrapper("zh") },
-    );
+    const { result } = renderHook(() => useStandaloneSessionStartProgress(7), {
+      wrapper: makeWrapper("zh"),
+    });
 
     await waitFor(() =>
       expect(listenMock).toHaveBeenCalledWith(
@@ -385,41 +218,539 @@ describe("useStandaloneSessionStartProgress", () => {
       ),
     );
 
-    let firstRequestId: string | null = null;
-    let duplicateRequestId: string | null = null;
+    let reqId: string | null = null;
     act(() => {
-      firstRequestId = result.current.beginStart();
-      duplicateRequestId = result.current.beginStart();
+      reqId = result.current.beginStart(makeContext());
     });
-    expect(firstRequestId).toEqual(expect.any(String));
-    expect(duplicateRequestId).toBeNull();
+    expect(reqId).toEqual(expect.any(String));
     expect(result.current.isStarting).toBe(true);
+    expect(result.current.startProgress.title).toBe("正在创建智能体会话…");
+    expect(result.current.startProgress.activeIndex).toBe(0);
+    expect(result.current.startProgress.steps).toEqual([
+      {
+        key: "creating_worktree",
+        label: "创建 worktree",
+        detail: "基于 main",
+        fullDetail: "基于 main",
+        status: "active",
+      },
+      {
+        key: "copying_worktree_includes",
+        label: "复制包含清单",
+        detail: ".worktreeinclude",
+        fullDetail: ".worktreeinclude",
+        status: "pending",
+      },
+      {
+        key: "running_setup_command",
+        label: "执行初始化命令",
+        detail: "pnpm install",
+        fullDetail: "pnpm install",
+        status: "pending",
+      },
+      {
+        key: "starting_session",
+        label: "创建智能体会话",
+        detail: "Codex · gpt-5.3-codex",
+        fullDetail: "Codex · gpt-5.3-codex",
+        status: "pending",
+      },
+      {
+        key: "sending_initial_message",
+        label: "发送首条消息",
+        detail: "实现步骤进度 ; 补充单测",
+        fullDetail: "实现步骤进度\n补充单测",
+        status: "pending",
+      },
+    ]);
+
+    const worktreeCmd = "git worktree add -B sa-1 '/tmp/wt dir' main";
+    act(() => {
+      progress.emit({
+        requestId: reqId!,
+        projectId: 7,
+        phase: "creating_worktree",
+        command: worktreeCmd,
+      });
+    });
+    expect(result.current.startProgress.activeIndex).toBe(0);
+    expect(result.current.startProgress.steps[0]).toMatchObject({
+      status: "active",
+      detail: worktreeCmd,
+      fullDetail: worktreeCmd,
+    });
 
     act(() => {
       progress.emit({
-        requestId: firstRequestId!,
+        requestId: reqId!,
         projectId: 7,
-        phase: "creating_worktree",
+        phase: "copying_worktree_includes",
+        command: ".worktreeinclude",
       });
     });
-    expect(result.current.loadingMessage).toMatch(/worktree/i);
+    expect(result.current.startProgress.activeIndex).toBe(1);
+    expect(result.current.startProgress.steps[0].status).toBe("done");
+    expect(result.current.startProgress.steps[1].status).toBe("active");
+
+    act(() => {
+      progress.emit({
+        requestId: reqId!,
+        projectId: 7,
+        phase: "running_setup_command",
+        command: "pnpm install",
+      });
+    });
+    expect(result.current.startProgress.activeIndex).toBe(2);
+
+    act(() => {
+      progress.emit({
+        requestId: reqId!,
+        projectId: 7,
+        phase: "starting_session",
+      });
+    });
+    expect(result.current.startProgress.activeIndex).toBe(3);
 
     act(() => {
       result.current.markSendingInitialMessage();
     });
-    expect(result.current.loadingMessage).toMatch(/发送.*消息/);
+    expect(result.current.startProgress.activeIndex).toBe(4);
+    expect(
+      result.current.startProgress.steps.map((step) => step.status),
+    ).toEqual(["done", "done", "done", "done", "active"]);
+  });
+
+  it("JSON + Worktree + .worktreeinclude 无 setup 生成 4 步", async () => {
+    const { result } = renderHook(() => useStandaloneSessionStartProgress(7), {
+      wrapper: makeWrapper("zh"),
+    });
+    await waitFor(() =>
+      expect(listenMock).toHaveBeenCalledWith(
+        STANDALONE_SESSION_START_PROGRESS_EVENT,
+        expect.any(Function),
+      ),
+    );
+
+    act(() => {
+      result.current.beginStart(
+        makeContext({
+          hasWorktreeInclude: true,
+          worktreeSetupCommand: "  \n ",
+        }),
+      );
+    });
+    expect(result.current.startProgress.steps.map((s) => s.key)).toEqual([
+      "creating_worktree",
+      "copying_worktree_includes",
+      "starting_session",
+      "sending_initial_message",
+    ]);
+  });
+
+  it("JSON + Worktree 无清单有 setup 生成 4 步", async () => {
+    const { result } = renderHook(() => useStandaloneSessionStartProgress(7), {
+      wrapper: makeWrapper("zh"),
+    });
+    await waitFor(() =>
+      expect(listenMock).toHaveBeenCalledWith(
+        STANDALONE_SESSION_START_PROGRESS_EVENT,
+        expect.any(Function),
+      ),
+    );
+
+    act(() => {
+      result.current.beginStart(
+        makeContext({
+          hasWorktreeInclude: false,
+          worktreeSetupCommand: "pnpm install",
+        }),
+      );
+    });
+    expect(result.current.startProgress.steps.map((s) => s.key)).toEqual([
+      "creating_worktree",
+      "running_setup_command",
+      "starting_session",
+      "sending_initial_message",
+    ]);
+  });
+
+  it("JSON + 当前分支即使 hasWorktreeInclude 为 true 且存在 setup 命令仍仅 2 步", async () => {
+    const { result } = renderHook(() => useStandaloneSessionStartProgress(7), {
+      wrapper: makeWrapper("zh"),
+    });
+    await waitFor(() =>
+      expect(listenMock).toHaveBeenCalledWith(
+        STANDALONE_SESSION_START_PROGRESS_EVENT,
+        expect.any(Function),
+      ),
+    );
+
+    act(() => {
+      result.current.beginStart(
+        makeContext({
+          workspaceMode: "current_branch",
+          hasWorktreeInclude: true,
+          worktreeSetupCommand: "pnpm install",
+          displayMode: "json",
+        }),
+      );
+    });
+    expect(result.current.startProgress.steps.map((s) => s.key)).toEqual([
+      "starting_session",
+      "sending_initial_message",
+    ]);
+    expect(result.current.startProgress.activeIndex).toBe(0);
+  });
+
+  it("TUI + Worktree + .worktreeinclude + setup 生成 4 步且无 sending_initial_message", async () => {
+    const { result } = renderHook(() => useStandaloneSessionStartProgress(7), {
+      wrapper: makeWrapper("zh"),
+    });
+    await waitFor(() =>
+      expect(listenMock).toHaveBeenCalledWith(
+        STANDALONE_SESSION_START_PROGRESS_EVENT,
+        expect.any(Function),
+      ),
+    );
+
+    act(() => {
+      result.current.beginStart(
+        makeContext({
+          displayMode: "tui",
+          agentName: "OpenCode",
+          modelId: null,
+        }),
+      );
+    });
+    expect(result.current.startProgress.steps.map((s) => s.key)).toEqual([
+      "creating_worktree",
+      "copying_worktree_includes",
+      "running_setup_command",
+      "starting_session",
+    ]);
+    expect(result.current.startProgress.steps[3].detail).toBe("OpenCode");
+  });
+
+  it("TUI + 当前分支仅 1 步且即使含清单与 setup 也维持 1 步", async () => {
+    const { result } = renderHook(() => useStandaloneSessionStartProgress(7), {
+      wrapper: makeWrapper("zh"),
+    });
+    await waitFor(() =>
+      expect(listenMock).toHaveBeenCalledWith(
+        STANDALONE_SESSION_START_PROGRESS_EVENT,
+        expect.any(Function),
+      ),
+    );
+
+    act(() => {
+      result.current.beginStart(
+        makeContext({
+          workspaceMode: "current_branch",
+          hasWorktreeInclude: true,
+          worktreeSetupCommand: "pnpm install",
+          displayMode: "tui",
+        }),
+      );
+    });
+    expect(result.current.startProgress.steps.map((s) => s.key)).toEqual([
+      "starting_session",
+    ]);
+    expect(result.current.startProgress.activeIndex).toBe(0);
+  });
+
+  it("按 projectId + requestId 过滤事件，忽略未启动、非法载荷及不匹配事件", async () => {
+    const progress = captureStandaloneProgressListener();
+    const { result, rerender } = renderHook(
+      ({ projectId }: { projectId: number }) =>
+        useStandaloneSessionStartProgress(projectId),
+      {
+        initialProps: { projectId: 7 },
+        wrapper: makeWrapper("zh"),
+      },
+    );
+    await waitFor(() =>
+      expect(listenMock).toHaveBeenCalledWith(
+        STANDALONE_SESSION_START_PROGRESS_EVENT,
+        expect.any(Function),
+      ),
+    );
+
+    // requestId 为 null（尚未 beginStart）时忽略匹配 projectId 事件
+    act(() => {
+      progress.emit({
+        requestId: "req-before-start",
+        projectId: 7,
+        phase: "running_setup_command",
+      });
+    });
+    expect(result.current.startProgress.steps.map((s) => s.key)).toEqual([
+      "starting_session",
+    ]);
+
+    let reqId: string | null = null;
+    act(() => {
+      reqId = result.current.beginStart(makeContext());
+    });
+
+    // 非法载荷 / 错误 projectId / 错误 requestId 均忽略
+    act(() => {
+      progress.emit(null);
+      progress.emit({
+        requestId: reqId,
+        projectId: 999,
+        phase: "starting_session",
+      });
+      progress.emit({
+        requestId: "req-other",
+        projectId: 7,
+        phase: "starting_session",
+      });
+    });
+    expect(result.current.startProgress.activeIndex).toBe(0);
+
+    // projectId 变更后忽略旧 projectId 事件
+    rerender({ projectId: 8 });
+    act(() => {
+      progress.emit({
+        requestId: reqId!,
+        projectId: 7,
+        phase: "starting_session",
+      });
+    });
+    expect(result.current.startProgress.activeIndex).toBe(0);
+  });
+
+  it("主仓缺失但目标分支回退收到 copying_worktree_includes 时在正确位置动态补插", async () => {
+    const progress = captureStandaloneProgressListener();
+    const { result } = renderHook(() => useStandaloneSessionStartProgress(7), {
+      wrapper: makeWrapper("zh"),
+    });
+    await waitFor(() =>
+      expect(listenMock).toHaveBeenCalledWith(
+        STANDALONE_SESSION_START_PROGRESS_EVENT,
+        expect.any(Function),
+      ),
+    );
+
+    let reqId: string | null = null;
+    act(() => {
+      reqId = result.current.beginStart(
+        makeContext({ hasWorktreeInclude: false }),
+      );
+    });
+    expect(result.current.startProgress.steps.map((s) => s.key)).toEqual([
+      "creating_worktree",
+      "running_setup_command",
+      "starting_session",
+      "sending_initial_message",
+    ]);
+
+    act(() => {
+      progress.emit({
+        requestId: reqId!,
+        projectId: 7,
+        phase: "copying_worktree_includes",
+        command: ".worktreeinclude",
+      });
+    });
+    expect(result.current.startProgress.steps.map((s) => s.key)).toEqual([
+      "creating_worktree",
+      "copying_worktree_includes",
+      "running_setup_command",
+      "starting_session",
+      "sending_initial_message",
+    ]);
+    expect(result.current.startProgress.activeIndex).toBe(1);
+    expect(result.current.startProgress.steps[1]).toMatchObject({
+      status: "active",
+      detail: ".worktreeinclude",
+    });
+  });
+
+  it("乱序旧阶段不回退并更新命令，重复同命令或无命令事件保持幂等", async () => {
+    const progress = captureStandaloneProgressListener();
+    const { result } = renderHook(() => useStandaloneSessionStartProgress(7), {
+      wrapper: makeWrapper("zh"),
+    });
+    await waitFor(() =>
+      expect(listenMock).toHaveBeenCalledWith(
+        STANDALONE_SESSION_START_PROGRESS_EVENT,
+        expect.any(Function),
+      ),
+    );
+
+    let reqId: string | null = null;
+    act(() => {
+      reqId = result.current.beginStart(makeContext());
+    });
+
+    act(() => {
+      progress.emit({
+        requestId: reqId!,
+        projectId: 7,
+        phase: "starting_session",
+      });
+    });
+    expect(result.current.startProgress.activeIndex).toBe(3);
+
+    act(() => {
+      progress.emit({
+        requestId: reqId!,
+        projectId: 7,
+        phase: "creating_worktree",
+        command: "git worktree add -B sa-9 /tmp/wt-9 main",
+      });
+    });
+    expect(result.current.startProgress.activeIndex).toBe(3);
+    expect(result.current.startProgress.steps[0]).toMatchObject({
+      status: "done",
+      detail: "git worktree add -B sa-9 /tmp/wt-9 main",
+    });
+
+    const snapshotSteps = result.current.startProgress.steps;
+    act(() => {
+      progress.emit({
+        requestId: reqId!,
+        projectId: 7,
+        phase: "creating_worktree",
+        command: "git worktree add -B sa-9 /tmp/wt-9 main",
+      });
+      progress.emit({
+        requestId: reqId!,
+        projectId: 7,
+        phase: "creating_worktree",
+      });
+    });
+    expect(result.current.startProgress.steps).toEqual(snapshotSteps);
+
+    act(() => {
+      progress.emit({
+        requestId: reqId!,
+        projectId: 7,
+        phase: "creating_worktree",
+        command: "git worktree add -B sa-9 /tmp/wt-9-updated main",
+      });
+    });
+    expect(result.current.startProgress.steps[0].detail).toBe(
+      "git worktree add -B sa-9 /tmp/wt-9-updated main",
+    );
+  });
+
+  it("支持英文双语标签、markSendingInitialMessage 幂等推至末步及卸载后安全调用", async () => {
+    const progress = captureStandaloneProgressListener();
+    const { result, unmount } = renderHook(
+      () => useStandaloneSessionStartProgress(7),
+      { wrapper: makeWrapper("en") },
+    );
+    await waitFor(() =>
+      expect(listenMock).toHaveBeenCalledWith(
+        STANDALONE_SESSION_START_PROGRESS_EVENT,
+        expect.any(Function),
+      ),
+    );
+
+    act(() => {
+      result.current.beginStart(makeContext());
+    });
+    expect(result.current.startProgress.title).toBe("Starting agent session…");
+    expect(result.current.startProgress.steps.map((s) => s.label)).toEqual([
+      "Create worktree",
+      "Copy included files",
+      "Run setup command",
+      "Create agent session",
+      "Send initial message",
+    ]);
+    expect(result.current.startProgress.steps[0].detail).toBe("From main");
+
+    act(() => {
+      result.current.markSendingInitialMessage();
+      result.current.markSendingInitialMessage();
+    });
+    expect(result.current.startProgress.activeIndex).toBe(4);
+    expect(result.current.startProgress.steps[4].status).toBe("active");
+
+    const { markSendingInitialMessage, finishStart } = result.current;
+    unmount();
+    act(() => {
+      progress.emit({
+        requestId: "any",
+        projectId: 7,
+        phase: "starting_session",
+      });
+      markSendingInitialMessage();
+      finishStart();
+    });
+  });
+
+  it("guards re-entrant beginStart, supports omitted context and blank targetBranch, and finishStart resets without stale state", async () => {
+    const progress = captureStandaloneProgressListener();
+    const { result } = renderHook(() => useStandaloneSessionStartProgress(7), {
+      wrapper: makeWrapper("zh"),
+    });
+    await waitFor(() =>
+      expect(listenMock).toHaveBeenCalledWith(
+        STANDALONE_SESSION_START_PROGRESS_EVENT,
+        expect.any(Function),
+      ),
+    );
+
+    // 省略可选 context 时安全回退为单步，且并发重入拦截返回 null
+    let omittedId: string | null = null;
+    let duplicateId: string | null = null;
+    act(() => {
+      omittedId = result.current.beginStart();
+      duplicateId = result.current.beginStart(makeContext());
+    });
+    expect(omittedId).toEqual(expect.any(String));
+    expect(duplicateId).toBeNull();
+    expect(result.current.isStarting).toBe(true);
+    expect(result.current.startProgress.steps.map((s) => s.key)).toEqual([
+      "starting_session",
+    ]);
 
     act(() => {
       result.current.finishStart();
     });
     expect(result.current.isStarting).toBe(false);
 
-    // 卸载后调用 markSendingInitialMessage 与 finishStart 不抛异常
-    const { markSendingInitialMessage, finishStart } = result.current;
-    unmount();
+    // 空白 targetBranch 不展示 "基于 …"，推进后再 finishStart 与重试不残留旧命令/旧阶段
+    let firstId: string | null = null;
     act(() => {
-      markSendingInitialMessage();
-      finishStart();
+      firstId = result.current.beginStart(makeContext({ targetBranch: "   " }));
     });
+    expect(result.current.startProgress.steps[0].detail).toBeUndefined();
+
+    act(() => {
+      progress.emit({
+        requestId: firstId!,
+        projectId: 7,
+        phase: "creating_worktree",
+        command: "git worktree add -B sa-old /tmp/wt-old main",
+      });
+      progress.emit({
+        requestId: firstId!,
+        projectId: 7,
+        phase: "running_setup_command",
+      });
+      result.current.markSendingInitialMessage();
+    });
+    expect(result.current.startProgress.activeIndex).toBe(4);
+
+    act(() => {
+      result.current.finishStart();
+    });
+    expect(result.current.isStarting).toBe(false);
+    expect(result.current.startProgress.activeIndex).toBe(0);
+    expect(result.current.startProgress.steps.map((s) => s.key)).toEqual([
+      "starting_session",
+    ]);
+
+    act(() => {
+      result.current.beginStart(makeContext({ targetBranch: "develop" }));
+    });
+    expect(result.current.startProgress.activeIndex).toBe(0);
+    expect(result.current.startProgress.steps[0].detail).toBe("基于 develop");
+    expect(result.current.startProgress.steps[0].status).toBe("active");
+    expect(result.current.startProgress.steps[4].status).toBe("pending");
   });
 });

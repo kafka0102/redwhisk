@@ -2,7 +2,6 @@ import { useMemo, useRef, type KeyboardEvent, type ReactElement } from "react";
 import { GitBranch, Plus } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import { LoadingDialog } from "@/components/ui/loading-dialog";
 import {
   Select,
   SelectContent,
@@ -10,6 +9,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { StepProgressDialog } from "@/components/ui/step-progress-dialog";
 import { useI18n } from "../../../shared/i18n/i18n";
 import { getProjectIconColor } from "../../../shared/project/project-icon-color";
 import { AgentModelPicker } from "../composer/agent-model-picker";
@@ -299,10 +299,11 @@ export function SingleWindowDraftView({
           }
         />
       </div>
-      <LoadingDialog
+      <StepProgressDialog
         open={draft.isSubmitting}
-        dismissible={false}
-        message={draft.loadingMessage}
+        title={draft.startProgress.title}
+        steps={draft.startProgress.steps}
+        activeStepIndex={draft.startProgress.activeIndex}
       />
     </section>
   );
