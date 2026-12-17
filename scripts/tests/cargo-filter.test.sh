@@ -1,44 +1,228 @@
 #!/usr/bin/env bash
-# 契约测试：Rust 聚焦测试必须先命中用例，零命中不得被视为红或绿。
+# 契约测试：Rust 聚焦与变更测试单次编译直调二进制、多 filter 零命中失败、默认并发与多槽信号量协同。
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 runner="${repo_root}/scripts/run-cargo-filter.sh"
+gate_runtime="${repo_root}/scripts/gate-runtime.sh"
 tmp_dir="$(mktemp -d)"
-trap 'rm -rf "${tmp_dir}"' EXIT
+cargo_holder_pid=""
+
+cleanup() {
+  if [[ -n "${cargo_holder_pid}" ]]; then
+    : >"${tmp_dir}/cargo-lock.stop" 2>/dev/null || true
+    wait "${cargo_holder_pid}" 2>/dev/null || true
+  fi
+  rm -rf "${tmp_dir}"
+}
+trap cleanup EXIT
+
 export REDWHISK_GATE_LOCK_FILE="${tmp_dir}/cargo-filter-test.lock"
 
 fake_cargo="${tmp_dir}/cargo"
-calls_file="${tmp_dir}/calls.txt"
+fake_bin_dir="${tmp_dir}/fake-bins"
+calls_file="${tmp_dir}/cargo-calls.txt"
+bin_calls_file="${tmp_dir}/bin-calls.txt"
+envs_file="${tmp_dir}/cargo-envs.txt"
+bin_envs_file="${tmp_dir}/bin-envs.txt"
+mkdir -p "${fake_bin_dir}"
+
 cat >"${fake_cargo}" <<'SH'
 #!/usr/bin/env bash
 set -euo pipefail
 printf '%s\n' "$*" >>"${CARGO_CALLS}"
-printf 'SESSION=%s KIND=%s\n' \
+printf 'SESSION=%s KIND=%s SOCKET=%s TOKEN=%s BUILD_JOBS=%s\n' \
   "${REDWHISK_SESSION_ID:-UNSET}" \
-  "${REDWHISK_AGENT_KIND:-UNSET}" >>"${CARGO_ENVS:-/dev/null}"
-case "${CARGO_RESULT:-match}" in
-  zero)
-    printf 'running 0 tests\n'
-    ;;
-  one)
-    printf 'module::target: test\n'
-    ;;
-  many)
-    for idx in $(seq 1 21); do
-      printf 'module::case_%s: test\n' "${idx}"
+  "${REDWHISK_AGENT_KIND:-UNSET}" \
+  "${REDWHISK_HOOK_SOCKET:-UNSET}" \
+  "${REDWHISK_HOOK_TOKEN:-UNSET}" \
+  "${CARGO_BUILD_JOBS:-UNSET}" >>"${CARGO_ENVS:-/dev/null}"
+
+if [[ "${CARGO_COMPILE_FAIL:-0}" == "1" ]]; then
+  printf 'fake cargo stdout diagnostic: compile failed\n'
+  printf 'error[E0425]: cannot find value in this scope\n' >&2
+  exit "${CARGO_FAIL_CODE:-101}"
+fi
+
+is_no_run=0
+want_lib=0
+want_tests=()
+prev=""
+for arg in "$@"; do
+  if [[ "${prev}" == "--test" ]]; then
+    want_tests+=("${arg}")
+    prev=""
+    continue
+  fi
+  case "${arg}" in
+    --no-run) is_no_run=1 ;;
+    --lib) want_lib=1 ;;
+    --test) prev="--test" ;;
+  esac
+done
+
+if (( is_no_run )); then
+  bin_out_dir="${FAKE_BIN_DIR:-${0%/*}/fake-bins}"
+  mkdir -p "${bin_out_dir}"
+  printf 'Compiling redwhisk v0.1.0 (non-json stdout line)\n'
+  printf '{"reason":"compiler-artifact","package_id":"dep 0.1.0","target":{"kind":["lib"],"name":"dep"},"profile":{"test":false},"executable":null}\n'
+
+  make_fake_bin() {
+    local bin_path="$1"
+    local bin_label="$2"
+    cat >"${bin_path}" <<'BINSCRIPT'
+#!/usr/bin/env python3
+import os
+import sys
+
+label = "__BIN_LABEL__"
+args = sys.argv[1:]
+
+bin_calls = os.environ.get("BIN_CALLS")
+if bin_calls:
+    with open(bin_calls, "a", encoding="utf-8") as fh:
+        fh.write(f"{label} {' '.join(args)}".rstrip() + "\n")
+
+bin_envs = os.environ.get("BIN_ENVS")
+if bin_envs:
+    with open(bin_envs, "a", encoding="utf-8") as fh:
+        fh.write(
+            f"LABEL={label} "
+            f"SESSION={os.environ.get('REDWHISK_SESSION_ID', 'UNSET')} "
+            f"KIND={os.environ.get('REDWHISK_AGENT_KIND', 'UNSET')} "
+            f"SOCKET={os.environ.get('REDWHISK_HOOK_SOCKET', 'UNSET')} "
+            f"TOKEN={os.environ.get('REDWHISK_HOOK_TOKEN', 'UNSET')} "
+            f"MANIFEST_DIR={os.environ.get('CARGO_MANIFEST_DIR', 'UNSET')} "
+            f"BUILD_JOBS={os.environ.get('CARGO_BUILD_JOBS', 'UNSET')}\n"
+        )
+
+is_list = "--list" in args
+exact = "--exact" in args
+skips = []
+filters = []
+i = 0
+while i < len(args):
+    a = args[i]
+    if a == "--skip" and i + 1 < len(args):
+        skips.append(args[i + 1])
+        i += 2
+        continue
+    if a.startswith("--skip="):
+        skips.append(a[len("--skip="):])
+        i += 1
+        continue
+    if a in ("--list", "--exact", "--ignored", "--include-ignored", "--nocapture"):
+        i += 1
+        continue
+    if a == "--test-threads" and i + 1 < len(args):
+        i += 2
+        continue
+    if a.startswith("--test-threads="):
+        i += 1
+        continue
+    if not a.startswith("-"):
+        filters.append(a)
+    i += 1
+
+result_mode = os.environ.get("CARGO_RESULT", "one")
+custom_cases = os.environ.get("FAKE_TEST_CASES")
+
+if custom_cases is not None:
+    cases = [c for c in custom_cases.split(",") if c]
+elif result_mode == "zero":
+    cases = []
+elif result_mode == "many":
+    cases = [f"module::many::case_{idx}" for idx in range(1, 22)]
+elif result_mode == "huge":
+    if label == "LIB":
+        cases = (
+            [f"features::agent_session::case_{idx}" for idx in range(1, 106)]
+            + [f"features::issue::case_{idx}" for idx in range(1, 101)]
+        )
+    else:
+        cases = [f"{label}::case_1"]
+else:
+    if label == "LIB":
+        cases = [
+            "module::target",
+            "features::agent_session::case_1",
+            "features::issue::case_1",
+            "features::issue::flow_tests::case_1",
+            "features::project::case_1",
+            "features::workflow::case_1",
+        ]
+    else:
+        cases = [f"{label}::parity_case", f"{label}::default_case"]
+
+def matches_one(name):
+    for s in skips:
+        if s in name:
+            return False
+    if not filters:
+        return True
+    if exact:
+        return any(name == f for f in filters)
+    return any(f in name for f in filters)
+
+matched = [c for c in cases if matches_one(c)]
+
+if is_list:
+    for c in matched:
+        sys.stdout.write(f"{c}: test\n")
+    sys.stdout.write(f"\n{len(matched)} tests, 0 benchmarks\n")
+    sys.exit(0)
+
+leak_dir = os.environ.get("LEAK_DIR")
+if leak_dir:
+    os.makedirs(leak_dir, exist_ok=True)
+
+if os.environ.get("BIN_FAIL") == "1":
+    sys.stderr.write(f"fake binary {label} failed\n")
+    sys.exit(int(os.environ.get("BIN_FAIL_CODE", "101")))
+
+sys.stdout.write(f"test result: ok. {len(matched)} passed; 0 failed\n")
+BINSCRIPT
+    python3 - "${bin_path}" "${bin_label}" <<'PY'
+import sys
+p, lbl = sys.argv[1], sys.argv[2]
+with open(p, "r", encoding="utf-8") as fh:
+    txt = fh.read()
+with open(p, "w", encoding="utf-8") as fh:
+    fh.write(txt.replace("__BIN_LABEL__", lbl))
+PY
+    if [[ "${CARGO_NON_EXEC:-0}" == "1" ]]; then
+      chmod -x "${bin_path}"
+    else
+      chmod +x "${bin_path}"
+    fi
+  }
+
+  lib_kind="${CARGO_LIB_KIND:-rlib}"
+  if (( want_lib )) && [[ "${CARGO_OMIT_TARGET:-}" != "lib" ]]; then
+    lib_exe="${bin_out_dir}/redwhisk_lib"
+    make_fake_bin "${lib_exe}" "LIB"
+    printf '{"reason":"compiler-artifact","package_id":"redwhisk 0.1.0","target":{"kind":["%s"],"name":"redwhisk_lib"},"profile":{"test":true},"executable":"%s"}\n' \
+      "${lib_kind}" "${lib_exe}"
+  fi
+
+  if (( ${#want_tests[@]} > 0 )); then
+    for tname in "${want_tests[@]}"; do
+      if [[ "${CARGO_OMIT_TARGET:-}" == "${tname}" ]]; then
+        continue
+      fi
+      test_exe="${bin_out_dir}/test_${tname}"
+      make_fake_bin "${test_exe}" "TEST:${tname}"
+      printf '{"reason":"compiler-artifact","package_id":"redwhisk 0.1.0","target":{"kind":["test"],"name":"%s"},"profile":{"test":true},"executable":"%s"}\n' \
+        "${tname}" "${test_exe}"
     done
-    ;;
-  huge)
-    for idx in $(seq 1 205); do
-      printf 'module::case_%s: test\n' "${idx}"
-    done
-    ;;
-  *)
-    printf 'unknown CARGO_RESULT\n' >&2
-    exit 2
-    ;;
-esac
+  fi
+  exit 0
+fi
+
+if [[ -n "${LEAK_DIR:-}" ]]; then
+  mkdir -p "${LEAK_DIR}"
+fi
+printf 'test result: ok. 1 passed; 0 failed\n'
 SH
 chmod +x "${fake_cargo}"
 
@@ -47,194 +231,220 @@ fail() {
   exit 1
 }
 
-echo "==> 过滤命中时列出后执行"
+reset_logs() {
+  : >"${calls_file}"
+  : >"${bin_calls_file}"
+  : >"${envs_file}"
+  : >"${bin_envs_file}"
+}
+
+export FAKE_BIN_DIR="${fake_bin_dir}"
+
+echo "==> --lib 单次 --no-run JSON 编译并直调测试二进制（--list + 实跑）"
+reset_logs
 output="$(
   CARGO_BIN="${fake_cargo}" \
     CARGO_CALLS="${calls_file}" \
+    BIN_CALLS="${bin_calls_file}" \
     CARGO_RESULT=one \
     bash "${runner}" --lib module::target 2>&1
 )" || fail "命中用例时应通过：${output}"
-[[ "$(wc -l <"${calls_file}" | tr -d '[:space:]')" == "2" ]] ||
-  fail "应依次执行列清单和真实测试"
-grep -Fq -- 'test --lib module::target -- --list' "${calls_file}" ||
-  fail "未先执行 --list"
-grep -Fq -- 'test --lib module::target' "${calls_file}" ||
-  fail "未执行真实测试"
+[[ "$(wc -l <"${calls_file}" | tr -d '[:space:]')" == "1" ]] ||
+  fail "--lib 仅应调用 1 次 cargo 编译：$(cat "${calls_file}")"
+[[ "$(cat "${calls_file}")" == "test --lib --no-run --message-format=json-render-diagnostics" ]] ||
+  fail "--lib 编译参数不符合预期：$(cat "${calls_file}")"
+expected_bin_calls="${tmp_dir}/expected-bin-calls.txt"
+printf '%s\n' \
+  'LIB module::target --list' \
+  'LIB module::target' \
+  >"${expected_bin_calls}"
+diff -u "${expected_bin_calls}" "${bin_calls_file}" ||
+  fail "--lib 直调二进制顺序/参数不符合预期"
+
+echo "==> --lib 识别各类合法 crate-type（cdylib/staticlib/proc-macro）"
+for kind in lib cdylib staticlib dylib proc-macro; do
+  reset_logs
+  CARGO_BIN="${fake_cargo}" \
+    CARGO_CALLS="${calls_file}" \
+    BIN_CALLS="${bin_calls_file}" \
+    CARGO_LIB_KIND="${kind}" \
+    CARGO_RESULT=one \
+    bash "${runner}" --lib module::target >/dev/null ||
+    fail "kind=${kind} 应被识别为 lib 测试二进制"
+done
 
 echo "==> 零命中时失败且不执行真实测试"
-: >"${calls_file}"
+reset_logs
 if output="$(
   CARGO_BIN="${fake_cargo}" \
     CARGO_CALLS="${calls_file}" \
+    BIN_CALLS="${bin_calls_file}" \
     CARGO_RESULT=zero \
     bash "${runner}" --lib missing::filter 2>&1
 )"; then
   fail "零命中也应失败：${output}"
 fi
-[[ "${output}" == *"未命中任何测试"* ]] ||
-  fail "应明确报告零命中：${output}"
+[[ "${output}" == *"未命中任何测试"* && "${output}" == *"missing::filter"* ]] ||
+  fail "应明确报告未命中与缺失 filter：${output}"
 [[ "$(wc -l <"${calls_file}" | tr -d '[:space:]')" == "1" ]] ||
-  fail "零命中时不应执行真实测试"
+  fail "零命中时只应编译 1 次"
+[[ "$(cat "${bin_calls_file}")" == "LIB missing::filter --list" ]] ||
+  fail "零命中时不应执行真实测试：$(cat "${bin_calls_file}")"
 
-echo "==> 集成测试目标支持可选过滤"
-: >"${calls_file}"
+echo "==> --exact 精准匹配校验：子串匹配但精确相等零命中时失败"
+reset_logs
+if output="$(
+  CARGO_BIN="${fake_cargo}" \
+    CARGO_CALLS="${calls_file}" \
+    BIN_CALLS="${bin_calls_file}" \
+    FAKE_TEST_CASES="module::target_extra" \
+    bash "${runner}" --lib module::target -- --exact 2>&1
+)"; then
+  fail "--exact 未精确命中时应失败：${output}"
+fi
+[[ "${output}" == *"未命中任何测试"* ]] ||
+  fail "--exact 未精确命中应明确报错：${output}"
+[[ "$(cat "${bin_calls_file}")" == "LIB module::target --exact --list" ]] ||
+  fail "--exact 未精确命中时不应执行真实测试：$(cat "${bin_calls_file}")"
+
+reset_logs
+CARGO_BIN="${fake_cargo}" \
+  CARGO_CALLS="${calls_file}" \
+  BIN_CALLS="${bin_calls_file}" \
+  FAKE_TEST_CASES="module::target_extra" \
+  bash "${runner}" --lib module::target_extra -- --exact >/dev/null ||
+  fail "--exact 精确命中时应通过"
+
+echo "==> 集成测试目标支持可选过滤、无过滤零命中失败及透传 --test-threads"
+reset_logs
 output="$(
   CARGO_BIN="${fake_cargo}" \
     CARGO_CALLS="${calls_file}" \
+    BIN_CALLS="${bin_calls_file}" \
     CARGO_RESULT=one \
     bash "${runner}" --test dto_parity_export parity_case 2>&1
 )" || fail "--test 目标应通过：${output}"
-grep -Fq -- 'test --test dto_parity_export parity_case -- --list' "${calls_file}" ||
-  fail "未列出集成测试过滤"
-grep -Fq -- 'test --test dto_parity_export parity_case' "${calls_file}" ||
-  fail "未执行集成测试过滤"
+[[ "$(cat "${calls_file}")" == "test --test dto_parity_export --no-run --message-format=json-render-diagnostics" ]] ||
+  fail "--test 编译参数错误：$(cat "${calls_file}")"
+printf '%s\n' \
+  'TEST:dto_parity_export parity_case --list' \
+  'TEST:dto_parity_export parity_case' \
+  >"${expected_bin_calls}"
+diff -u "${expected_bin_calls}" "${bin_calls_file}" ||
+  fail "--test 带过滤二进制调用不符合预期"
+
+reset_logs
+if output="$(
+  CARGO_BIN="${fake_cargo}" \
+    CARGO_CALLS="${calls_file}" \
+    BIN_CALLS="${bin_calls_file}" \
+    CARGO_RESULT=zero \
+    bash "${runner}" --test dto_parity_export 2>&1
+)"; then
+  fail "--test 无过滤且零命中时应失败：${output}"
+fi
+[[ "${output}" == *"未命中任何测试"* ]] ||
+  fail "--test 无过滤零命中应明确报错：${output}"
+[[ "$(cat "${bin_calls_file}")" == "TEST:dto_parity_export --list" ]] ||
+  fail "--test 无过滤零命中不应实跑：$(cat "${bin_calls_file}")"
+
+reset_logs
+CARGO_BIN="${fake_cargo}" \
+  CARGO_CALLS="${calls_file}" \
+  BIN_CALLS="${bin_calls_file}" \
+  CARGO_RESULT=one \
+  bash "${runner}" --test dto_parity_export parity_case -- --test-threads=1 >/dev/null
+printf '%s\n' \
+  'TEST:dto_parity_export parity_case --list' \
+  'TEST:dto_parity_export parity_case --test-threads=1' \
+  >"${expected_bin_calls}"
+diff -u "${expected_bin_calls}" "${bin_calls_file}" ||
+  fail "--test 带过滤透传 --test-threads=1 错误"
+
+reset_logs
+CARGO_BIN="${fake_cargo}" \
+  CARGO_CALLS="${calls_file}" \
+  BIN_CALLS="${bin_calls_file}" \
+  CARGO_RESULT=one \
+  bash "${runner}" --test dto_parity_export -- --test-threads=1 >/dev/null
+printf '%s\n' \
+  'TEST:dto_parity_export --list' \
+  'TEST:dto_parity_export --test-threads=1' \
+  >"${expected_bin_calls}"
+diff -u "${expected_bin_calls}" "${bin_calls_file}" ||
+  fail "--test 省略过滤透传 --test-threads=1 错误"
+
+echo "==> 回归保护：--message-format 冲突报错 2；编译失败原样退出；缺产物或不可执行失败"
+for bad_args in \
+  "--lib module::target --message-format=human" \
+  "--lib module::target --message-format short" \
+  "--test dto_parity_export --message-format=json" \
+  "--changed --message-format=human"; do
+  reset_logs
+  set +e
+  # shellcheck disable=SC2086
+  output="$(CARGO_BIN="${fake_cargo}" CARGO_CALLS="${calls_file}" bash "${runner}" ${bad_args} 2>&1)"
+  rc=$?
+  set -e
+  [[ "${rc}" == "2" ]] || fail "传入 ${bad_args} 应退出 2（实际 ${rc}）：${output}"
+  [[ ! -s "${calls_file}" ]] || fail "传入 --message-format 冲突时不应调用 cargo"
+done
+
+reset_logs
+set +e
+output="$(
+  CARGO_BIN="${fake_cargo}" \
+    CARGO_CALLS="${calls_file}" \
+    BIN_CALLS="${bin_calls_file}" \
+    CARGO_COMPILE_FAIL=1 \
+    CARGO_FAIL_CODE=101 \
+    bash "${runner}" --lib module::target 2>&1
+)"
+rc=$?
+set -e
+[[ "${rc}" == "101" ]] || fail "编译失败应原样退出 101（实际 ${rc}）：${output}"
+[[ "${output}" == *"fake cargo stdout diagnostic"* ]] ||
+  fail "编译失败应保留 stdout 诊断到 stderr：${output}"
+[[ ! -s "${bin_calls_file}" ]] || fail "编译失败不应执行测试二进制"
+
+reset_logs
+if output="$(
+  CARGO_BIN="${fake_cargo}" \
+    CARGO_CALLS="${calls_file}" \
+    BIN_CALLS="${bin_calls_file}" \
+    CARGO_OMIT_TARGET=lib \
+    bash "${runner}" --lib module::target 2>&1
+)"; then
+  fail "缺少 lib 可执行产物时应报错失败：${output}"
+fi
+[[ ! -s "${bin_calls_file}" ]] || fail "缺少产物时不应执行二进制"
+
+reset_logs
+if output="$(
+  CARGO_BIN="${fake_cargo}" \
+    CARGO_CALLS="${calls_file}" \
+    BIN_CALLS="${bin_calls_file}" \
+    CARGO_OMIT_TARGET=dto_parity_export \
+    bash "${runner}" --test dto_parity_export 2>&1
+)"; then
+  fail "缺少集成测试可执行产物时应报错失败：${output}"
+fi
+
+reset_logs
+if output="$(
+  CARGO_BIN="${fake_cargo}" \
+    CARGO_CALLS="${calls_file}" \
+    BIN_CALLS="${bin_calls_file}" \
+    CARGO_NON_EXEC=1 \
+    bash "${runner}" --lib module::target 2>&1
+)"; then
+  fail "测试产物不可执行时应报错失败：${output}"
+fi
 
 echo "==> 非法用法失败"
 if output="$(bash "${runner}" --lib 2>&1)"; then
   fail "缺少过滤参数时应失败：${output}"
 fi
-
-echo "==> 剥离宿主 REDWHISK_* 环境变量"
-envs_file="${tmp_dir}/envs.txt"
-: >"${calls_file}"
-: >"${envs_file}"
-REDWHISK_SESSION_ID="1520" \
-  REDWHISK_AGENT_KIND="antigravity" \
-  CARGO_BIN="${fake_cargo}" \
-  CARGO_CALLS="${calls_file}" \
-  CARGO_ENVS="${envs_file}" \
-  CARGO_RESULT=one \
-  bash "${runner}" --lib module::target >/dev/null
-grep -Fq -- 'SESSION=UNSET KIND=UNSET' "${envs_file}" ||
-  fail "run-cargo-filter.sh 未剥离宿主 REDWHISK_* 环境变量: $(cat "${envs_file}")"
-
-echo "==> --lib-all 剥离宿主 REDWHISK_* 并透传额外参数执行全量库测试"
-: >"${calls_file}"
-: >"${envs_file}"
-REDWHISK_SESSION_ID="1520" \
-  REDWHISK_AGENT_KIND="antigravity" \
-  CARGO_BIN="${fake_cargo}" \
-  CARGO_CALLS="${calls_file}" \
-  CARGO_ENVS="${envs_file}" \
-  CARGO_RESULT=one \
-  bash "${runner}" --lib-all --offline -- --test-threads=4 >/dev/null
-[[ "$(wc -l <"${calls_file}" | tr -d '[:space:]')" == "1" ]] ||
-  fail "--lib-all 应直接执行一次全量测试"
-grep -Fq -- 'test --lib --offline -- --test-threads=4' "${calls_file}" ||
-  fail "--lib-all 未透传参数: $(cat "${calls_file}")"
-grep -Fq -- 'SESSION=UNSET KIND=UNSET' "${envs_file}" ||
-  fail "--lib-all 未剥离宿主 REDWHISK_* 环境变量: $(cat "${envs_file}")"
-
-echo "==> --lib-all 无额外参数时默认追加 -- --test-threads=1"
-: >"${calls_file}"
-CARGO_BIN="${fake_cargo}" \
-  CARGO_CALLS="${calls_file}" \
-  CARGO_RESULT=one \
-  bash "${runner}" --lib-all >/dev/null
-[[ "$(cat "${calls_file}")" == "test --lib -- --test-threads=1" ]] ||
-  fail "无参数默认并发限制错误: $(cat "${calls_file}")"
-
-echo "==> --lib-all 仅传 --offline（无 --）时默认追加 -- --test-threads=1"
-: >"${calls_file}"
-CARGO_BIN="${fake_cargo}" \
-  CARGO_CALLS="${calls_file}" \
-  CARGO_RESULT=one \
-  bash "${runner}" --lib-all --offline >/dev/null
-[[ "$(cat "${calls_file}")" == "test --lib --offline -- --test-threads=1" ]] ||
-  fail "--offline 默认并发限制错误: $(cat "${calls_file}")"
-
-echo "==> --lib-all 已有 -- --nocapture 时直接追加 --test-threads=1"
-: >"${calls_file}"
-CARGO_BIN="${fake_cargo}" \
-  CARGO_CALLS="${calls_file}" \
-  CARGO_RESULT=one \
-  bash "${runner}" --lib-all -- --nocapture >/dev/null
-[[ "$(cat "${calls_file}")" == "test --lib -- --nocapture --test-threads=1" ]] ||
-  fail "已有 -- 时并发参数拼接错误: $(cat "${calls_file}")"
-
-echo "==> --lib-all 显式传 --test-threads=4 时不覆盖也不重复"
-: >"${calls_file}"
-CARGO_BIN="${fake_cargo}" \
-  CARGO_CALLS="${calls_file}" \
-  CARGO_RESULT=one \
-  bash "${runner}" --lib-all -- --test-threads=4 >/dev/null
-[[ "$(cat "${calls_file}")" == "test --lib -- --test-threads=4" ]] ||
-  fail "显式 --test-threads=4 不应被覆盖: $(cat "${calls_file}")"
-
-echo "==> --lib-all 支持 REDWHISK_CARGO_TEST_THREADS 覆盖默认线程数"
-: >"${calls_file}"
-REDWHISK_CARGO_TEST_THREADS=8 \
-  CARGO_BIN="${fake_cargo}" \
-  CARGO_CALLS="${calls_file}" \
-  CARGO_RESULT=one \
-  bash "${runner}" --lib-all >/dev/null
-[[ "$(cat "${calls_file}")" == "test --lib -- --test-threads=8" ]] ||
-  fail "REDWHISK_CARGO_TEST_THREADS 未生效: $(cat "${calls_file}")"
-
-echo "==> --lib 命中 21 项（>20）且未传 --test-threads 时自动追加 --test-threads=2 并支持环境变量覆盖"
-: >"${calls_file}"
-CARGO_BIN="${fake_cargo}" \
-  CARGO_CALLS="${calls_file}" \
-  CARGO_RESULT=many \
-  bash "${runner}" --lib module::many >/dev/null
-[[ "$(wc -l <"${calls_file}" | tr -d '[:space:]')" == "2" ]] ||
-  fail "多用例聚焦应执行 list 与 test 两次: $(cat "${calls_file}")"
-[[ "$(tail -n 1 "${calls_file}")" == "test --lib module::many -- --test-threads=2" ]] ||
-  fail "多用例聚焦未默认限制 --test-threads=2: $(cat "${calls_file}")"
-
-: >"${calls_file}"
-REDWHISK_CARGO_TEST_THREADS=4 \
-  CARGO_BIN="${fake_cargo}" \
-  CARGO_CALLS="${calls_file}" \
-  CARGO_RESULT=many \
-  bash "${runner}" --lib module::many >/dev/null
-[[ "$(tail -n 1 "${calls_file}")" == "test --lib module::many -- --test-threads=4" ]] ||
-  fail "多用例聚焦未响应 REDWHISK_CARGO_TEST_THREADS=4: $(cat "${calls_file}")"
-
-echo "==> --lib 命中 21 项且已传 -- --nocapture 时合并为单 --"
-: >"${calls_file}"
-CARGO_BIN="${fake_cargo}" \
-  CARGO_CALLS="${calls_file}" \
-  CARGO_RESULT=many \
-  bash "${runner}" --lib module::many -- --nocapture >/dev/null
-[[ "$(head -n 1 "${calls_file}")" == "test --lib module::many -- --list" ]] ||
-  fail "--list 不应带出 --nocapture: $(cat "${calls_file}")"
-[[ "$(tail -n 1 "${calls_file}")" == "test --lib module::many -- --nocapture --test-threads=2" ]] ||
-  fail "已有 -- 时合并参数错误: $(cat "${calls_file}")"
-
-echo "==> --lib 透传 cargo 与显式 --test-threads=4，--list 保留 cargo 参数但不含 --test-threads"
-: >"${calls_file}"
-CARGO_BIN="${fake_cargo}" \
-  CARGO_CALLS="${calls_file}" \
-  CARGO_RESULT=many \
-  bash "${runner}" --lib module::many --offline -- --test-threads=4 >/dev/null
-[[ "$(head -n 1 "${calls_file}")" == "test --lib module::many --offline -- --list" ]] ||
-  fail "--list 应保留 --offline 且不含 --test-threads: $(cat "${calls_file}")"
-[[ "$(tail -n 1 "${calls_file}")" == "test --lib module::many --offline -- --test-threads=4" ]] ||
-  fail "显式 --test-threads=4 不应被覆盖或重复: $(cat "${calls_file}")"
-
-echo "==> --test 支持透传 --test-threads（含带过滤与省略过滤）"
-: >"${calls_file}"
-CARGO_BIN="${fake_cargo}" \
-  CARGO_CALLS="${calls_file}" \
-  CARGO_RESULT=one \
-  bash "${runner}" --test dto_parity_export parity_case -- --test-threads=1 >/dev/null
-[[ "$(head -n 1 "${calls_file}")" == "test --test dto_parity_export parity_case -- --list" ]] ||
-  fail "--test 带过滤的 --list 调用错误: $(cat "${calls_file}")"
-[[ "$(tail -n 1 "${calls_file}")" == "test --test dto_parity_export parity_case -- --test-threads=1" ]] ||
-  fail "--test 带过滤未透传 --test-threads=1: $(cat "${calls_file}")"
-
-: >"${calls_file}"
-CARGO_BIN="${fake_cargo}" \
-  CARGO_CALLS="${calls_file}" \
-  CARGO_RESULT=one \
-  bash "${runner}" --test dto_parity_export -- --test-threads=1 >/dev/null
-[[ "$(head -n 1 "${calls_file}")" == "test --test dto_parity_export -- --list" ]] ||
-  fail "--test 省略过滤的 --list 调用错误: $(cat "${calls_file}")"
-[[ "$(tail -n 1 "${calls_file}")" == "test --test dto_parity_export -- --test-threads=1" ]] ||
-  fail "--test 省略过滤未透传 --test-threads=1: $(cat "${calls_file}")"
-
-echo "==> --lib 缺 filter 或含多余裸位置参数时失败"
 if output="$(bash "${runner}" --lib -- --test-threads=2 2>&1)"; then
   fail "--lib 缺 filter 时应失败：${output}"
 fi
@@ -242,9 +452,185 @@ if output="$(bash "${runner}" --lib foo bar 2>&1)"; then
   fail "--lib 含多余裸位置参数时应失败：${output}"
 fi
 
-echo "==> --changed 按 src-tauri/ 改动自动串联受影响模块与集成测试"
+echo "==> 剥离宿主 REDWHISK_*、设置 CARGO_MANIFEST_DIR 并按策略注入 CARGO_BUILD_JOBS"
+reset_logs
+env -u CARGO_BUILD_JOBS -u REDWHISK_CARGO_BUILD_JOBS -u GITHUB_ACTIONS \
+  REDWHISK_GATE_CPU_COUNT=10 \
+  REDWHISK_SESSION_ID="1520" \
+  REDWHISK_AGENT_KIND="antigravity" \
+  REDWHISK_HOOK_SOCKET="/tmp/hook.sock" \
+  REDWHISK_HOOK_TOKEN="secret-token" \
+  CARGO_MANIFEST_DIR="/wrong/manifest/dir" \
+  CARGO_BIN="${fake_cargo}" \
+  CARGO_CALLS="${calls_file}" \
+  CARGO_ENVS="${envs_file}" \
+  BIN_CALLS="${bin_calls_file}" \
+  BIN_ENVS="${bin_envs_file}" \
+  CARGO_RESULT=one \
+  bash "${runner}" --lib module::target >/dev/null
+
+expected_cargo_env="SESSION=UNSET KIND=UNSET SOCKET=UNSET TOKEN=UNSET BUILD_JOBS=4"
+[[ "$(cat "${envs_file}")" == "${expected_cargo_env}" ]] ||
+  fail "cargo 编译未剥离宿主 REDWHISK_* 或未注入 CARGO_BUILD_JOBS=4：$(cat "${envs_file}")"
+
+expected_bin_env="LABEL=LIB SESSION=UNSET KIND=UNSET SOCKET=UNSET TOKEN=UNSET MANIFEST_DIR=${repo_root}/src-tauri BUILD_JOBS=UNSET"
+expected_bin_envs="${tmp_dir}/expected-bin-envs.txt"
+printf '%s\n' "${expected_bin_env}" "${expected_bin_env}" >"${expected_bin_envs}"
+diff -u "${expected_bin_envs}" "${bin_envs_file}" ||
+  fail "测试二进制未剥离宿主 REDWHISK_* 或未设置 CARGO_MANIFEST_DIR"
+
+reset_logs
+env -u REDWHISK_CARGO_BUILD_JOBS -u GITHUB_ACTIONS \
+  CARGO_BUILD_JOBS=7 \
+  REDWHISK_GATE_CPU_COUNT=10 \
+  CARGO_BIN="${fake_cargo}" \
+  CARGO_CALLS="${calls_file}" \
+  CARGO_ENVS="${envs_file}" \
+  CARGO_RESULT=one \
+  bash "${runner}" --lib module::target >/dev/null
+grep -Fq -- 'BUILD_JOBS=7' "${envs_file}" ||
+  fail "显式 CARGO_BUILD_JOBS=7 不应被覆盖：$(cat "${envs_file}")"
+
+reset_logs
+env -u CARGO_BUILD_JOBS -u REDWHISK_CARGO_BUILD_JOBS \
+  GITHUB_ACTIONS=true \
+  REDWHISK_GATE_CPU_COUNT=10 \
+  CARGO_BIN="${fake_cargo}" \
+  CARGO_CALLS="${calls_file}" \
+  CARGO_ENVS="${envs_file}" \
+  CARGO_RESULT=one \
+  bash "${runner}" --lib module::target >/dev/null
+grep -Fq -- 'BUILD_JOBS=UNSET' "${envs_file}" ||
+  fail "GITHUB_ACTIONS=true 时不应注入 CARGO_BUILD_JOBS：$(cat "${envs_file}")"
+
+echo "==> gate-runtime.sh 缺失回退正常"
+fallback_dir="${tmp_dir}/fallback-scripts"
+mkdir -p "${fallback_dir}"
+cp "${runner}" "${fallback_dir}/run-cargo-filter.sh"
+reset_logs
+CARGO_FILTER_REPO_ROOT="${repo_root}" \
+  CARGO_ROOT="${repo_root}/src-tauri" \
+  CARGO_BIN="${fake_cargo}" \
+  CARGO_CALLS="${calls_file}" \
+  BIN_CALLS="${bin_calls_file}" \
+  CARGO_RESULT=one \
+  bash "${fallback_dir}/run-cargo-filter.sh" --lib module::target >/dev/null ||
+  fail "gate-runtime.sh 缺失回退应正常执行"
+
+echo "==> --lib-all 默认追加 -- --test-threads=4，且保留覆盖与环境剥离"
+reset_logs
+env -u CARGO_BUILD_JOBS -u REDWHISK_CARGO_BUILD_JOBS -u GITHUB_ACTIONS \
+  REDWHISK_GATE_CPU_COUNT=10 \
+  REDWHISK_SESSION_ID="1520" \
+  REDWHISK_AGENT_KIND="antigravity" \
+  CARGO_BIN="${fake_cargo}" \
+  CARGO_CALLS="${calls_file}" \
+  CARGO_ENVS="${envs_file}" \
+  CARGO_RESULT=one \
+  bash "${runner}" --lib-all --offline -- --test-threads=8 >/dev/null
+[[ "$(cat "${calls_file}")" == "test --lib --offline -- --test-threads=8" ]] ||
+  fail "--lib-all 显式 --test-threads=8 参数错误：$(cat "${calls_file}")"
+grep -Fq -- 'SESSION=UNSET KIND=UNSET' "${envs_file}" ||
+  fail "--lib-all 未剥离宿主 REDWHISK_*：$(cat "${envs_file}")"
+grep -Fq -- 'BUILD_JOBS=4' "${envs_file}" ||
+  fail "--lib-all 未注入 CARGO_BUILD_JOBS=4：$(cat "${envs_file}")"
+
+reset_logs
+CARGO_BIN="${fake_cargo}" \
+  CARGO_CALLS="${calls_file}" \
+  CARGO_RESULT=one \
+  bash "${runner}" --lib-all >/dev/null
+[[ "$(cat "${calls_file}")" == "test --lib -- --test-threads=4" ]] ||
+  fail "--lib-all 无参数默认线程数应为 4：$(cat "${calls_file}")"
+
+reset_logs
+CARGO_BIN="${fake_cargo}" \
+  CARGO_CALLS="${calls_file}" \
+  CARGO_RESULT=one \
+  bash "${runner}" --lib-all --offline >/dev/null
+[[ "$(cat "${calls_file}")" == "test --lib --offline -- --test-threads=4" ]] ||
+  fail "--lib-all --offline 默认线程数应为 4：$(cat "${calls_file}")"
+
+reset_logs
+CARGO_BIN="${fake_cargo}" \
+  CARGO_CALLS="${calls_file}" \
+  CARGO_RESULT=one \
+  bash "${runner}" --lib-all -- --nocapture >/dev/null
+[[ "$(cat "${calls_file}")" == "test --lib -- --nocapture --test-threads=4" ]] ||
+  fail "--lib-all 已有 -- 时并发参数拼接错误：$(cat "${calls_file}")"
+
+reset_logs
+CARGO_BIN="${fake_cargo}" \
+  CARGO_CALLS="${calls_file}" \
+  CARGO_RESULT=one \
+  bash "${runner}" --lib-all -- --test-threads 6 >/dev/null
+[[ "$(cat "${calls_file}")" == "test --lib -- --test-threads 6" ]] ||
+  fail "--lib-all 空格分隔 --test-threads 6 不应被覆盖：$(cat "${calls_file}")"
+
+reset_logs
+REDWHISK_CARGO_TEST_THREADS=8 \
+  CARGO_BIN="${fake_cargo}" \
+  CARGO_CALLS="${calls_file}" \
+  CARGO_RESULT=one \
+  bash "${runner}" --lib-all >/dev/null
+[[ "$(cat "${calls_file}")" == "test --lib -- --test-threads=8" ]] ||
+  fail "REDWHISK_CARGO_TEST_THREADS 未生效：$(cat "${calls_file}")"
+
+echo "==> --lib 命中 21 项（>20）默认追加 --test-threads=4，并支持覆盖、--nocapture 与 --skip"
+reset_logs
+CARGO_BIN="${fake_cargo}" \
+  CARGO_CALLS="${calls_file}" \
+  BIN_CALLS="${bin_calls_file}" \
+  CARGO_RESULT=many \
+  bash "${runner}" --lib module::many >/dev/null
+printf '%s\n' \
+  'LIB module::many --list' \
+  'LIB module::many --test-threads=4' \
+  >"${expected_bin_calls}"
+diff -u "${expected_bin_calls}" "${bin_calls_file}" ||
+  fail "多用例聚焦未默认追加 --test-threads=4"
+
+reset_logs
+REDWHISK_CARGO_TEST_THREADS=2 \
+  CARGO_BIN="${fake_cargo}" \
+  CARGO_CALLS="${calls_file}" \
+  BIN_CALLS="${bin_calls_file}" \
+  CARGO_RESULT=many \
+  bash "${runner}" --lib module::many >/dev/null
+[[ "$(tail -n 1 "${bin_calls_file}")" == "LIB module::many --test-threads=2" ]] ||
+  fail "多用例聚焦未响应 REDWHISK_CARGO_TEST_THREADS=2：$(cat "${bin_calls_file}")"
+
+reset_logs
+CARGO_BIN="${fake_cargo}" \
+  CARGO_CALLS="${calls_file}" \
+  BIN_CALLS="${bin_calls_file}" \
+  CARGO_RESULT=many \
+  bash "${runner}" --lib module::many --offline -- --nocapture --skip case_21 >/dev/null
+[[ "$(cat "${calls_file}")" == "test --lib --offline --no-run --message-format=json-render-diagnostics" ]] ||
+  fail "--lib 编译应保留 --offline：$(cat "${calls_file}")"
+printf '%s\n' \
+  'LIB module::many --skip case_21 --list' \
+  'LIB module::many --nocapture --skip case_21' \
+  >"${expected_bin_calls}"
+# case_21 被 --skip 过滤后剩余 20 项，恰好 <= 20，不追加 --test-threads=4
+diff -u "${expected_bin_calls}" "${bin_calls_file}" ||
+  fail "--skip 裁剪至 20 项时列表与实跑参数不符合预期"
+
+reset_logs
+CARGO_BIN="${fake_cargo}" \
+  CARGO_CALLS="${calls_file}" \
+  BIN_CALLS="${bin_calls_file}" \
+  CARGO_RESULT=many \
+  bash "${runner}" --lib module::many --offline -- --test-threads=2 >/dev/null
+printf '%s\n' \
+  'LIB module::many --list' \
+  'LIB module::many --test-threads=2' \
+  >"${expected_bin_calls}"
+diff -u "${expected_bin_calls}" "${bin_calls_file}" ||
+  fail "显式 --test-threads=2 不应出现在 --list 且不应被覆盖"
+
+echo "==> --changed 多目标单次编译、合并 --lib 执行与全联动场景"
 changed_repo="${tmp_dir}/changed-repo"
-changed_calls="${tmp_dir}/changed-calls.txt"
 mkdir -p \
   "${changed_repo}/src-tauri/src/features/agent_session" \
   "${changed_repo}/src-tauri/src/features/issue" \
@@ -263,80 +649,127 @@ printf 'png\n' >"${changed_repo}/src-tauri/icons/demo.png"
 git -C "${changed_repo}" add .
 git -C "${changed_repo}" -c commit.gpgsign=false commit -q -m "init"
 
-: >"${changed_calls}"
+# 1. 仅改非 Rust 资产跳过
+reset_logs
 printf 'png2\n' >"${changed_repo}/src-tauri/icons/demo.png"
 out_no_rust="$(
   CARGO_FILTER_REPO_ROOT="${changed_repo}" \
     CARGO_ROOT="${changed_repo}/src-tauri" \
     CARGO_BIN="${fake_cargo}" \
-    CARGO_CALLS="${changed_calls}" \
+    CARGO_CALLS="${calls_file}" \
+    BIN_CALLS="${bin_calls_file}" \
     CARGO_RESULT=one \
     bash "${runner}" --changed 2>&1
 )" || fail "仅改非 Rust 资产时 --changed 应跳过并退出 0：${out_no_rust}"
-[[ ! -s "${changed_calls}" ]] || fail "仅改非 Rust 资产不应调用 cargo：$(cat "${changed_calls}")"
+[[ ! -s "${calls_file}" && ! -s "${bin_calls_file}" ]] ||
+  fail "仅改非 Rust 资产不应调用 cargo 或二进制"
 git -C "${changed_repo}" checkout -q -- src-tauri/icons/demo.png
 
-: >"${changed_calls}"
+# 2. 双 feature + tests/issue.rs：仅 1 次 cargo 编译 + 合并 lib 实跑 + issue 二进制运行
+reset_logs
 printf 'pub fn a() { /* 1 */ }\n' >"${changed_repo}/src-tauri/src/features/agent_session/a.rs"
 printf 'pub fn b() { /* 1 */ }\n' >"${changed_repo}/src-tauri/src/features/issue/b.rs"
 CARGO_FILTER_REPO_ROOT="${changed_repo}" \
   CARGO_ROOT="${changed_repo}/src-tauri" \
   CARGO_BIN="${fake_cargo}" \
-  CARGO_CALLS="${changed_calls}" \
+  CARGO_CALLS="${calls_file}" \
+  BIN_CALLS="${bin_calls_file}" \
   CARGO_RESULT=one \
   bash "${runner}" --changed >/dev/null ||
   fail "--changed 多模块未通过"
-grep -Fq -- 'test --lib features::agent_session::' "${changed_calls}" ||
-  fail "--changed 未运行 features::agent_session::：$(cat "${changed_calls}")"
-grep -Fq -- 'test --lib features::issue::' "${changed_calls}" ||
-  fail "--changed 未运行 features::issue::：$(cat "${changed_calls}")"
-grep -Fq -- 'test --test issue' "${changed_calls}" ||
-  fail "--changed 改 features/issue 且存在 tests/issue.rs 时未联动执行 --test issue：$(cat "${changed_calls}")"
-if grep -Fq -- 'test --test agent_session' "${changed_calls}"; then
-  fail "--changed 在不存在 tests/agent_session.rs 时不应执行 --test agent_session：$(cat "${changed_calls}")"
-fi
+[[ "$(cat "${calls_file}")" == "test --lib --test issue --no-run --message-format=json-render-diagnostics" ]] ||
+  fail "--changed 多目标应合并为单次编译：$(cat "${calls_file}")"
+printf '%s\n' \
+  'LIB features::agent_session:: features::issue:: --list' \
+  'LIB features::agent_session:: features::issue::' \
+  'TEST:issue --list' \
+  'TEST:issue' \
+  >"${expected_bin_calls}"
+diff -u "${expected_bin_calls}" "${bin_calls_file}" ||
+  fail "--changed 应合并执行 1 次 lib 二进制再执行集成测试二进制"
 
+# 3. 多 filter 中任一零命中时必须报错退出 1，且不得实跑
+reset_logs
+if output="$(
+  CARGO_FILTER_REPO_ROOT="${changed_repo}" \
+    CARGO_ROOT="${changed_repo}/src-tauri" \
+    CARGO_BIN="${fake_cargo}" \
+    CARGO_CALLS="${calls_file}" \
+    BIN_CALLS="${bin_calls_file}" \
+    FAKE_TEST_CASES="features::agent_session::only_one" \
+    bash "${runner}" --changed 2>&1
+)"; then
+  fail "--changed 多 filter 中任一零命中时必须失败：${output}"
+fi
+[[ "${output}" == *"未命中任何测试"* && "${output}" == *"features::issue::"* ]] ||
+  fail "--changed 多 filter 零命中应点名未命中 filter：${output}"
+[[ "$(cat "${bin_calls_file}")" == "LIB features::agent_session:: features::issue:: --list" ]] ||
+  fail "多 filter 任一零命中时不得执行实跑：$(cat "${bin_calls_file}")"
+
+# 4. --changed 超大切片（>200 项）打印聚焦提示并自动追加 --test-threads=4
+reset_logs
 out_huge_changed="$(
   CARGO_FILTER_REPO_ROOT="${changed_repo}" \
     CARGO_ROOT="${changed_repo}/src-tauri" \
     CARGO_BIN="${fake_cargo}" \
-    CARGO_CALLS="${changed_calls}" \
+    CARGO_CALLS="${calls_file}" \
+    BIN_CALLS="${bin_calls_file}" \
     CARGO_RESULT=huge \
     bash "${runner}" --changed 2>&1
 )" || fail "--changed 超大切片应通过：${out_huge_changed}"
 grep -Fq '提示：本次 --changed 切片命中 205 项' <<<"${out_huge_changed}" ||
   fail "--changed 命中 >200 项时缺少聚焦提示：${out_huge_changed}"
+printf '%s\n' \
+  'LIB features::agent_session:: features::issue:: --list' \
+  'LIB features::agent_session:: features::issue:: --test-threads=4' \
+  'TEST:issue --list' \
+  'TEST:issue' \
+  >"${expected_bin_calls}"
+diff -u "${expected_bin_calls}" "${bin_calls_file}" ||
+  fail "--changed 超大切片并发线程或合并运行不符合预期"
 
+# 5. lib.rs 单改升级为 --lib-all（默认 --test-threads=4）
 git -C "${changed_repo}" checkout -q -- src-tauri/src/
-: >"${changed_calls}"
+reset_logs
 printf 'pub fn root() { /* 1 */ }\n' >"${changed_repo}/src-tauri/src/lib.rs"
 CARGO_FILTER_REPO_ROOT="${changed_repo}" \
   CARGO_ROOT="${changed_repo}/src-tauri" \
   CARGO_BIN="${fake_cargo}" \
-  CARGO_CALLS="${changed_calls}" \
+  CARGO_CALLS="${calls_file}" \
+  BIN_CALLS="${bin_calls_file}" \
   CARGO_RESULT=one \
   bash "${runner}" --changed >/dev/null ||
   fail "--changed 改 lib.rs 应通过"
-[[ "$(wc -l <"${changed_calls}" | tr -d '[:space:]')" == "1" ]] ||
-  fail "改 lib.rs 应合并为单次 --lib-all：$(cat "${changed_calls}")"
-grep -Fq -- 'test --lib -- --test-threads=1' "${changed_calls}" ||
-  fail "改 lib.rs 未执行 --lib-all：$(cat "${changed_calls}")"
+[[ "$(cat "${calls_file}")" == "test --lib -- --test-threads=4" ]] ||
+  fail "改 lib.rs 未执行 --lib-all（默认线程 4）：$(cat "${calls_file}")"
+[[ ! -s "${bin_calls_file}" ]] || fail "仅 --lib-all 时不应额外编译或直调二进制"
 git -C "${changed_repo}" checkout -q -- src-tauri/src/
 
-: >"${changed_calls}"
+# 6. lib.rs + features/issue：先 --lib-all 再单次编译执行 --test issue
+reset_logs
 printf 'pub fn root() { /* 2 */ }\n' >"${changed_repo}/src-tauri/src/lib.rs"
 printf 'pub fn b() { /* 2 */ }\n' >"${changed_repo}/src-tauri/src/features/issue/b.rs"
 CARGO_FILTER_REPO_ROOT="${changed_repo}" \
   CARGO_ROOT="${changed_repo}/src-tauri" \
   CARGO_BIN="${fake_cargo}" \
-  CARGO_CALLS="${changed_calls}" \
+  CARGO_CALLS="${calls_file}" \
+  BIN_CALLS="${bin_calls_file}" \
   CARGO_RESULT=one \
   bash "${runner}" --changed >/dev/null ||
   fail "--changed 改 lib.rs + features/issue 应通过"
-grep -Fq -- 'test --lib -- --test-threads=1' "${changed_calls}" ||
-  fail "改 lib.rs + features/issue 未执行 --lib-all：$(cat "${changed_calls}")"
-grep -Fq -- 'test --test issue' "${changed_calls}" ||
-  fail "改 lib.rs + features/issue 未联动执行 --test issue：$(cat "${changed_calls}")"
+expected_calls="${tmp_dir}/expected-calls.txt"
+printf '%s\n' \
+  'test --lib -- --test-threads=4' \
+  'test --test issue --no-run --message-format=json-render-diagnostics' \
+  >"${expected_calls}"
+diff -u "${expected_calls}" "${calls_file}" ||
+  fail "改 lib.rs + features/issue cargo 调用顺序不符合预期"
+printf '%s\n' \
+  'TEST:issue --list' \
+  'TEST:issue' \
+  >"${expected_bin_calls}"
+diff -u "${expected_bin_calls}" "${bin_calls_file}" ||
+  fail "改 lib.rs + features/issue 集成测试执行不符合预期"
 git -C "${changed_repo}" checkout -q -- src-tauri/src/
 
 echo "==> --changed: lib.rs 与 features/mod.rs 纯注册/导出变更不升级为 --lib-all"
@@ -374,112 +807,127 @@ RS
 mkdir -p "${changed_repo}/src-tauri/src/features/workflow"
 printf 'pub fn cmd_b() {}\n' >"${changed_repo}/src-tauri/src/features/workflow/commands.rs"
 
-: >"${changed_calls}"
+reset_logs
 CARGO_FILTER_REPO_ROOT="${changed_repo}" \
   CARGO_ROOT="${changed_repo}/src-tauri" \
   CARGO_BIN="${fake_cargo}" \
-  CARGO_CALLS="${changed_calls}" \
+  CARGO_CALLS="${calls_file}" \
+  BIN_CALLS="${bin_calls_file}" \
   CARGO_RESULT=one \
   bash "${runner}" --changed >/dev/null ||
   fail "--changed 纯注册变更应通过"
-grep -Fq -- 'test --lib features::workflow::' "${changed_calls}" ||
-  fail "纯注册变更未执行受影响 feature 过滤测试：$(cat "${changed_calls}")"
-if grep -Fq -- 'test --lib -- --test-threads=1' "${changed_calls}"; then
-  fail "lib.rs/features/mod.rs 纯注册与导出变更不应升级为 --lib-all：$(cat "${changed_calls}")"
-fi
+[[ "$(cat "${calls_file}")" == "test --lib --no-run --message-format=json-render-diagnostics" ]] ||
+  fail "纯注册变更应走单次编译而非 --lib-all：$(cat "${calls_file}")"
+grep -Fq -- 'LIB features::workflow::' "${bin_calls_file}" ||
+  fail "纯注册变更未执行受影响 feature 过滤测试：$(cat "${bin_calls_file}")"
 
 cat >"${changed_repo}/src-tauri/src/features/mod.rs" <<'RS'
 pub mod issue;
 pub mod workflow;
 pub fn helper_should_escalate() {}
 RS
-: >"${changed_calls}"
+reset_logs
 CARGO_FILTER_REPO_ROOT="${changed_repo}" \
   CARGO_ROOT="${changed_repo}/src-tauri" \
   CARGO_BIN="${fake_cargo}" \
-  CARGO_CALLS="${changed_calls}" \
+  CARGO_CALLS="${calls_file}" \
+  BIN_CALLS="${bin_calls_file}" \
   CARGO_RESULT=one \
   bash "${runner}" --changed >/dev/null ||
   fail "--changed features/mod.rs 非纯导出变更应通过"
-grep -Fq -- 'test --lib -- --test-threads=1' "${changed_calls}" ||
-  fail "features/mod.rs 新增函数时必须回落 --lib-all：$(cat "${changed_calls}")"
+grep -Fq -- 'test --lib -- --test-threads=4' "${calls_file}" ||
+  fail "features/mod.rs 新增函数时必须回落 --lib-all：$(cat "${calls_file}")"
 
 rm -rf "${changed_repo}/src-tauri/src/features/workflow"
 git -C "${changed_repo}" checkout -q -- src-tauri/src/
 
-: >"${changed_calls}"
+reset_logs
 printf -- '-- sql 2\n' >"${changed_repo}/src-tauri/migrations/001.sql"
 printf '#[test] fn t2() {}\n' >"${changed_repo}/src-tauri/tests/issue.rs"
 CARGO_FILTER_REPO_ROOT="${changed_repo}" \
   CARGO_ROOT="${changed_repo}/src-tauri" \
   CARGO_BIN="${fake_cargo}" \
-  CARGO_CALLS="${changed_calls}" \
+  CARGO_CALLS="${calls_file}" \
+  BIN_CALLS="${bin_calls_file}" \
   CARGO_RESULT=one \
-  bash "${runner}" --changed --offline -- --test-threads=4 >/dev/null ||
+  bash "${runner}" --changed --offline -- --test-threads=6 >/dev/null ||
   fail "--changed 改 migration + integration test 应通过"
-grep -Fq -- 'test --lib --offline -- --test-threads=4' "${changed_calls}" ||
-  fail "改 migration 未升级为 --lib-all：$(cat "${changed_calls}")"
-grep -Fq -- 'test --test issue --offline -- --test-threads=4' "${changed_calls}" ||
-  fail "改 tests/issue.rs 未执行 --test issue：$(cat "${changed_calls}")"
+printf '%s\n' \
+  'test --lib --offline -- --test-threads=6' \
+  'test --test issue --offline --no-run --message-format=json-render-diagnostics' \
+  >"${expected_calls}"
+diff -u "${expected_calls}" "${calls_file}" ||
+  fail "改 migration + integration test cargo 参数传递错误"
+printf '%s\n' \
+  'TEST:issue --list' \
+  'TEST:issue --test-threads=6' \
+  >"${expected_bin_calls}"
+diff -u "${expected_bin_calls}" "${bin_calls_file}" ||
+  fail "改 migration + integration test 二进制参数传递错误"
 
 git -C "${changed_repo}" add -A
 git -C "${changed_repo}" -c commit.gpgsign=false commit -q -m "migration and test"
-: >"${changed_calls}"
+reset_logs
 CARGO_FILTER_REPO_ROOT="${changed_repo}" \
   CARGO_ROOT="${changed_repo}/src-tauri" \
   CARGO_BIN="${fake_cargo}" \
-  CARGO_CALLS="${changed_calls}" \
+  CARGO_CALLS="${calls_file}" \
+  BIN_CALLS="${bin_calls_file}" \
   CARGO_RESULT=one \
   bash "${runner}" --changed --from HEAD~1 >/dev/null ||
   fail "--changed --from HEAD~1 应通过"
-grep -Fq -- 'test --lib -- --test-threads=1' "${changed_calls}" ||
+grep -Fq -- 'test --lib -- --test-threads=4' "${calls_file}" ||
   fail "--changed --from HEAD~1 未触发 --lib-all"
-grep -Fq -- 'test --test issue' "${changed_calls}" ||
-  fail "--changed --from HEAD~1 未触发 --test issue"
+grep -Fq -- 'TEST:issue' "${bin_calls_file}" ||
+  fail "--changed --from HEAD~1 未触发 issue 集成测试"
 
 if out_bad_from="$(bash "${runner}" --changed --from 2>&1)"; then
   fail "--changed 缺少 --from 值应失败：${out_bad_from}"
 fi
 
 echo "==> --changed 支持 --base 别名与 --changed-tests-only 指纹复用"
-: >"${changed_calls}"
+reset_logs
 CARGO_FILTER_REPO_ROOT="${changed_repo}" \
   CARGO_ROOT="${changed_repo}/src-tauri" \
   CARGO_BIN="${fake_cargo}" \
-  CARGO_CALLS="${changed_calls}" \
+  CARGO_CALLS="${calls_file}" \
+  BIN_CALLS="${bin_calls_file}" \
   CARGO_RESULT=one \
   bash "${runner}" --changed --base HEAD~1 >/dev/null ||
   fail "--changed --base HEAD~1 应通过"
-grep -Fq -- 'test --lib -- --test-threads=1' "${changed_calls}" ||
+grep -Fq -- 'test --lib -- --test-threads=4' "${calls_file}" ||
   fail "--changed --base HEAD~1 应写入并触发 --lib-all"
-if grep -Fq -- 'test --lib -- --test-threads=1' "${changed_calls}"; then :; fi
 
-: >"${changed_calls}"
+reset_logs
 CARGO_FILTER_REPO_ROOT="${changed_repo}" \
   CARGO_ROOT="${changed_repo}/src-tauri" \
   CARGO_BIN="${fake_cargo}" \
-  CARGO_CALLS="${changed_calls}" \
+  CARGO_CALLS="${calls_file}" \
+  BIN_CALLS="${bin_calls_file}" \
   CARGO_RESULT=one \
   bash "${runner}" --changed --base HEAD~1 --changed-tests-only >/dev/null ||
   fail "--changed-tests-only 指纹命中应通过"
-if grep -Fq -- 'test --lib -- --test-threads=1' "${changed_calls}"; then
-  fail "指纹与上次 --lib-all 一致时 --changed-tests-only 不应重跑全量：$(cat "${changed_calls}")"
+if grep -Fq -- 'test --lib -- --test-threads=4' "${calls_file}"; then
+  fail "指纹与上次 --lib-all 一致时 --changed-tests-only 不应重跑全量：$(cat "${calls_file}")"
 fi
-grep -Fq -- 'test --test issue' "${changed_calls}" ||
-  fail "--changed-tests-only 仍应运行受影响测试切片：$(cat "${changed_calls}")"
+[[ "$(cat "${calls_file}")" == "test --test issue --no-run --message-format=json-render-diagnostics" ]] ||
+  fail "--changed-tests-only 应仅单次编译派生测试切片：$(cat "${calls_file}")"
+grep -Fq -- 'TEST:issue' "${bin_calls_file}" ||
+  fail "--changed-tests-only 仍应运行受影响测试切片"
 
 printf -- '-- sql 3\n' >"${changed_repo}/src-tauri/migrations/001.sql"
 git -C "${changed_repo}" add -A
 git -C "${changed_repo}" -c commit.gpgsign=false commit -q -m "modify sql"
-: >"${changed_calls}"
+reset_logs
 CARGO_FILTER_REPO_ROOT="${changed_repo}" \
   CARGO_ROOT="${changed_repo}/src-tauri" \
   CARGO_BIN="${fake_cargo}" \
-  CARGO_CALLS="${changed_calls}" \
+  CARGO_CALLS="${calls_file}" \
+  BIN_CALLS="${bin_calls_file}" \
   CARGO_RESULT=one \
   bash "${runner}" --changed --from HEAD~2 --changed-tests-only >/dev/null ||
   fail "非测试指纹变化时应安全回落 --lib-all"
-grep -Fq -- 'test --lib -- --test-threads=1' "${changed_calls}" ||
+grep -Fq -- 'test --lib -- --test-threads=4' "${calls_file}" ||
   fail "非测试文件变化后 --changed-tests-only 必须回落全量 --lib-all"
 
 echo "==> 独立 --lib-all 写入全量 stamp，聚焦 --lib-all filter 不写 stamp"
@@ -491,41 +939,42 @@ printf -- '-- sql 4\n' >"${changed_repo}/src-tauri/migrations/001.sql"
 mkdir -p "${changed_repo}/src-tauri/src/features/issue"
 printf '#[test] fn flow_ok() {}\n' >"${changed_repo}/src-tauri/src/features/issue/flow_tests.rs"
 
-: >"${changed_calls}"
+reset_logs
 CARGO_FILTER_REPO_ROOT="${changed_repo}" \
   CARGO_ROOT="${changed_repo}/src-tauri" \
   CARGO_BIN="${fake_cargo}" \
-  CARGO_CALLS="${changed_calls}" \
+  CARGO_CALLS="${calls_file}" \
   CARGO_RESULT=one \
   bash "${runner}" --lib-all 'features::issue::' >/dev/null ||
   fail "带过滤的 --lib-all 应通过"
 [[ ! -f "${git_dir_standalone}/redwhisk-full-rust-lib-stamp" ]] ||
   fail "带位置过滤词的 --lib-all 不得写入全量 stamp"
 
-: >"${changed_calls}"
+reset_logs
 CARGO_FILTER_REPO_ROOT="${changed_repo}" \
   CARGO_ROOT="${changed_repo}/src-tauri" \
   CARGO_BIN="${fake_cargo}" \
-  CARGO_CALLS="${changed_calls}" \
+  CARGO_CALLS="${calls_file}" \
   CARGO_RESULT=one \
-  bash "${runner}" --lib-all -- --test-threads=1 >/dev/null ||
+  bash "${runner}" --lib-all -- --test-threads=4 >/dev/null ||
   fail "完整独立 --lib-all 应通过"
 [[ -f "${git_dir_standalone}/redwhisk-full-rust-lib-stamp" ]] ||
   fail "完整独立 --lib-all 应写入全量 stamp"
 
-: >"${changed_calls}"
+reset_logs
 CARGO_FILTER_REPO_ROOT="${changed_repo}" \
   CARGO_ROOT="${changed_repo}/src-tauri" \
   CARGO_BIN="${fake_cargo}" \
-  CARGO_CALLS="${changed_calls}" \
+  CARGO_CALLS="${calls_file}" \
+  BIN_CALLS="${bin_calls_file}" \
   CARGO_RESULT=one \
   bash "${runner}" --changed --changed-tests-only >/dev/null ||
   fail "独立 --lib-all 后工作区 --changed --changed-tests-only 应通过"
-if grep -Fq -- 'test --lib -- --test-threads=1' "${changed_calls}"; then
-  fail "独立 --lib-all 后未改非测试文件时 --changed-tests-only 不应重跑全量：$(cat "${changed_calls}")"
+if grep -Fq -- 'test --lib -- --test-threads=4' "${calls_file}"; then
+  fail "独立 --lib-all 后未改非测试文件时 --changed-tests-only 不应重跑全量"
 fi
-grep -Fq -- 'test --lib features::issue::flow_tests::' "${changed_calls}" ||
-  fail "独立 --lib-all 后 --changed-tests-only 应收敛到实际测试文件：$(cat "${changed_calls}")"
+grep -Fq -- 'LIB features::issue::flow_tests::' "${bin_calls_file}" ||
+  fail "独立 --lib-all 后 --changed-tests-only 应收敛到实际测试文件：$(cat "${bin_calls_file}")"
 
 echo "==> needs_all_lib == 0 时 --changed-tests-only 仅重跑实际新增编辑的测试文件"
 git -C "${changed_repo}" add -A
@@ -533,54 +982,49 @@ git -C "${changed_repo}" -c commit.gpgsign=false commit -q -m "commit flow_tests
 mkdir -p "${changed_repo}/src-tauri/src/features/project"
 printf 'pub fn p() {}\n' >"${changed_repo}/src-tauri/src/features/project/repo.rs"
 printf 'pub fn i() {}\n' >"${changed_repo}/src-tauri/src/features/issue/command.rs"
-: >"${changed_calls}"
+reset_logs
 CARGO_FILTER_REPO_ROOT="${changed_repo}" \
   CARGO_ROOT="${changed_repo}/src-tauri" \
   CARGO_BIN="${fake_cargo}" \
-  CARGO_CALLS="${changed_calls}" \
+  CARGO_CALLS="${calls_file}" \
+  BIN_CALLS="${bin_calls_file}" \
   CARGO_RESULT=one \
   bash "${runner}" --changed >/dev/null ||
   fail "双 feature 首次 --changed 应通过"
-grep -Fq -- 'test --lib features::issue::' "${changed_calls}" ||
-  fail "双 feature --changed 应包含 issue：$(cat "${changed_calls}")"
-grep -Fq -- 'test --lib features::project::' "${changed_calls}" ||
-  fail "双 feature --changed 应包含 project：$(cat "${changed_calls}")"
+[[ "$(cat "${calls_file}")" == "test --lib --test issue --no-run --message-format=json-render-diagnostics" ]] ||
+  fail "双 feature 首次 --changed 应单次编译"
+grep -Fq -- 'LIB features::issue:: features::project::' "${bin_calls_file}" ||
+  fail "双 feature --changed 应合并运行 issue 与 project：$(cat "${bin_calls_file}")"
 
 printf '#[test] fn flow_ok_v2() {}\n' >"${changed_repo}/src-tauri/src/features/issue/flow_tests.rs"
-: >"${changed_calls}"
+reset_logs
 CARGO_FILTER_REPO_ROOT="${changed_repo}" \
   CARGO_ROOT="${changed_repo}/src-tauri" \
   CARGO_BIN="${fake_cargo}" \
-  CARGO_CALLS="${changed_calls}" \
+  CARGO_CALLS="${calls_file}" \
+  BIN_CALLS="${bin_calls_file}" \
   CARGO_RESULT=one \
   bash "${runner}" --changed --changed-tests-only >/dev/null ||
   fail "仅再编辑 flow_tests.rs 后 --changed-tests-only 应通过"
-grep -Fq -- 'test --lib features::issue::flow_tests::' "${changed_calls}" ||
-  fail "--changed-tests-only 应仅跑 features::issue::flow_tests::：$(cat "${changed_calls}")"
-if grep -Fq -- 'features::project::' "${changed_calls}"; then
-  fail "--changed-tests-only 不应重跑未改测试的 features::project::：$(cat "${changed_calls}")"
+[[ "$(cat "${calls_file}")" == "test --lib --no-run --message-format=json-render-diagnostics" ]] ||
+  fail "--changed-tests-only 应仅编译 lib：$(cat "${calls_file}")"
+grep -Fq -- 'LIB features::issue::flow_tests::' "${bin_calls_file}" ||
+  fail "--changed-tests-only 应仅跑 features::issue::flow_tests::：$(cat "${bin_calls_file}")"
+if grep -Fq -- 'features::project::' "${bin_calls_file}"; then
+  fail "--changed-tests-only 不应重跑未改测试的 features::project::"
 fi
-if grep -Fq -- 'test --test issue' "${changed_calls}"; then
-  fail "仅改 flow_tests.rs 时不应重跑未改的集成测试 test --test issue：$(cat "${changed_calls}")"
+if grep -Fq -- 'TEST:issue' "${bin_calls_file}"; then
+  fail "仅改 flow_tests.rs 时不应重跑未改的集成测试 issue"
 fi
 
 echo "==> 遗留 .redwhisk 或 src-tauri/.redwhisk 时拦截失败"
-dirty_cargo="${tmp_dir}/dirty-cargo"
-cat >"${dirty_cargo}" <<'SH'
-#!/usr/bin/env bash
-set -euo pipefail
-if [[ "$*" == *"--list"* ]]; then
-  printf 'module::target: test\n'
-  exit 0
-fi
-mkdir -p "${LEAK_DIR}"
-SH
-chmod +x "${dirty_cargo}"
-
 if out_leak_sub="$(
   CARGO_FILTER_REPO_ROOT="${changed_repo}" \
     CARGO_ROOT="${changed_repo}/src-tauri" \
-    CARGO_BIN="${dirty_cargo}" \
+    CARGO_BIN="${fake_cargo}" \
+    CARGO_CALLS="${calls_file}" \
+    BIN_CALLS="${bin_calls_file}" \
+    CARGO_RESULT=one \
     LEAK_DIR="${changed_repo}/src-tauri/.redwhisk" \
     bash "${runner}" --lib module::target 2>&1
 )"; then
@@ -592,7 +1036,9 @@ rm -rf "${changed_repo}/src-tauri/.redwhisk"
 if out_leak_root="$(
   CARGO_FILTER_REPO_ROOT="${changed_repo}" \
     CARGO_ROOT="${changed_repo}/src-tauri" \
-    CARGO_BIN="${dirty_cargo}" \
+    CARGO_BIN="${fake_cargo}" \
+    CARGO_CALLS="${calls_file}" \
+    CARGO_RESULT=one \
     LEAK_DIR="${changed_repo}/.redwhisk" \
     bash "${runner}" --lib-all 2>&1
 )"; then
@@ -601,7 +1047,7 @@ fi
 [[ "${out_leak_root}" == *".redwhisk"* ]] || fail "缺少 .redwhisk 残留报错：${out_leak_root}"
 rm -rf "${changed_repo}/.redwhisk"
 
-echo "==> 持重型锁时 --lib 聚焦测试不阻塞，--lib-all 等待锁释放"
+echo "==> REDWHISK_GATE_MAX_CONCURRENCY=1 持锁时 --lib 放行，--lib-all 与 --changed 超时 124"
 cargo_lock_ready="${tmp_dir}/cargo-lock.ready"
 cargo_lock_stop="${tmp_dir}/cargo-lock.stop"
 REDWHISK_GATE_MAX_CONCURRENCY=1 \
@@ -610,15 +1056,15 @@ REDWHISK_GATE_MAX_CONCURRENCY=1 \
     source "$1"
     acquire_heavy_gate_lock "$2" "cargo-filter-holder"
     : >"$3"
-    for _ in $(seq 1 100); do
+    for _ in $(seq 1 200); do
       [[ -f "$4" ]] && break
       sleep 0.05
     done
     release_heavy_gate_lock
-  ' _ "${repo_root}/scripts/gate-runtime.sh" "${repo_root}" "${cargo_lock_ready}" "${cargo_lock_stop}" &
+  ' _ "${gate_runtime}" "${repo_root}" "${cargo_lock_ready}" "${cargo_lock_stop}" &
 cargo_holder_pid=$!
 
-for _ in $(seq 1 50); do
+for _ in $(seq 1 60); do
   [[ -f "${cargo_lock_ready}" ]] && break
   sleep 0.05
 done
@@ -627,6 +1073,7 @@ done
 REDWHISK_GATE_MAX_CONCURRENCY=1 \
   CARGO_BIN="${fake_cargo}" \
   CARGO_CALLS="${calls_file}" \
+  BIN_CALLS="${bin_calls_file}" \
   CARGO_RESULT=one \
   bash "${runner}" --lib module::target >/dev/null ||
   fail "持重型锁期间 --lib 聚焦测试不应阻塞"
@@ -640,12 +1087,29 @@ REDWHISK_GATE_MAX_CONCURRENCY=1 \
   bash "${runner}" --lib-all >/dev/null 2>&1
 lib_all_locked_rc=$?
 set -e
-: >"${cargo_lock_stop}"
-wait "${cargo_holder_pid}"
 [[ "${lib_all_locked_rc}" == "124" ]] ||
   fail "持重型锁时 --lib-all 应等待锁（预期超时 124，实际 ${lib_all_locked_rc}）"
 
-: >"${calls_file}"
+set +e
+REDWHISK_GATE_MAX_CONCURRENCY=1 \
+  REDWHISK_GATE_LOCK_TIMEOUT_SECS=0.3 \
+  CARGO_FILTER_REPO_ROOT="${changed_repo}" \
+  CARGO_ROOT="${changed_repo}/src-tauri" \
+  CARGO_BIN="${fake_cargo}" \
+  CARGO_CALLS="${calls_file}" \
+  BIN_CALLS="${bin_calls_file}" \
+  CARGO_RESULT=one \
+  bash "${runner}" --changed >/dev/null 2>&1
+changed_locked_rc=$?
+set -e
+[[ "${changed_locked_rc}" == "124" ]] ||
+  fail "持重型锁时 --changed 应等待锁（预期超时 124，实际 ${changed_locked_rc}）"
+
+: >"${cargo_lock_stop}"
+wait "${cargo_holder_pid}"
+cargo_holder_pid=""
+
+reset_logs
 REDWHISK_GATE_MAX_CONCURRENCY=1 \
   REDWHISK_GATE_LOCK_TIMEOUT_SECS=2 \
   CARGO_BIN="${fake_cargo}" \
@@ -653,7 +1117,54 @@ REDWHISK_GATE_MAX_CONCURRENCY=1 \
   CARGO_RESULT=one \
   bash "${runner}" --lib-all >/dev/null ||
   fail "释放锁后 --lib-all 应正常通过"
-grep -Fq -- 'test --lib -- --test-threads=1' "${calls_file}" ||
+grep -Fq -- 'test --lib -- --test-threads=4' "${calls_file}" ||
   fail "释放锁后 --lib-all 应执行测试"
 
-echo "PASS: Rust 测试包装器（聚焦与全量）全部通过"
+echo "==> REDWHISK_GATE_MAX_CONCURRENCY=2 占 1 槽时 --lib-all 与 --changed 均立即并发通过"
+rm -f "${cargo_lock_ready}" "${cargo_lock_stop}"
+REDWHISK_GATE_MAX_CONCURRENCY=2 \
+  /usr/bin/env bash -c '
+    set -euo pipefail
+    source "$1"
+    acquire_heavy_gate_lock "$2" "cargo-filter-slot1-holder"
+    : >"$3"
+    for _ in $(seq 1 200); do
+      [[ -f "$4" ]] && break
+      sleep 0.05
+    done
+    release_heavy_gate_lock
+  ' _ "${gate_runtime}" "${repo_root}" "${cargo_lock_ready}" "${cargo_lock_stop}" &
+cargo_holder_pid=$!
+
+for _ in $(seq 1 60); do
+  [[ -f "${cargo_lock_ready}" ]] && break
+  sleep 0.05
+done
+[[ -f "${cargo_lock_ready}" ]] || fail "2 槽测试持锁进程未就绪"
+
+reset_logs
+REDWHISK_GATE_MAX_CONCURRENCY=2 \
+  REDWHISK_GATE_LOCK_TIMEOUT_SECS=0.4 \
+  CARGO_BIN="${fake_cargo}" \
+  CARGO_CALLS="${calls_file}" \
+  CARGO_RESULT=one \
+  bash "${runner}" --lib-all >/dev/null ||
+  fail "REDWHISK_GATE_MAX_CONCURRENCY=2 占 1 槽时 --lib-all 应立即并发通过"
+
+reset_logs
+REDWHISK_GATE_MAX_CONCURRENCY=2 \
+  REDWHISK_GATE_LOCK_TIMEOUT_SECS=0.4 \
+  CARGO_FILTER_REPO_ROOT="${changed_repo}" \
+  CARGO_ROOT="${changed_repo}/src-tauri" \
+  CARGO_BIN="${fake_cargo}" \
+  CARGO_CALLS="${calls_file}" \
+  BIN_CALLS="${bin_calls_file}" \
+  CARGO_RESULT=one \
+  bash "${runner}" --changed >/dev/null ||
+  fail "REDWHISK_GATE_MAX_CONCURRENCY=2 占 1 槽时 --changed 应立即并发通过"
+
+: >"${cargo_lock_stop}"
+wait "${cargo_holder_pid}"
+cargo_holder_pid=""
+
+echo "PASS: Rust 测试包装器（单次编译直调二进制、多目标合并与并发信号量）全部通过"
