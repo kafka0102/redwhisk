@@ -1,15 +1,21 @@
 use std::cmp::Ordering;
 use std::path::Path;
 
+use rusqlite::Connection;
+
 use crate::agent::pty_session_manager::PtySessionManager;
 use crate::agent::session_registry::AgentSessionRegistry;
+use crate::db::agent_profile_repository::AgentProfileRepository;
+use crate::db::agent_session_repository::AgentSessionRepository;
+use crate::db::issue_repository::IssueRepository;
+use crate::db::project_repository::ProjectRepository;
 use crate::features::agent_session::AgentSessionService;
 use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
 use crate::types::issue::{IssueStatus, IssueStatusTotals};
 use crate::types::issue_mirror::IssueBoardRecord;
 
 use super::archive::open_issue_database;
-use super::github_issue_mirror::{load_issue_board, IssueBoardListResponse};
+use super::github_issue_mirror::{load_issue_board_on_connection, IssueBoardListResponse};
 
 const BOARD_LANES: [IssueStatus; 7] = [
     IssueStatus::Planning,
@@ -41,11 +47,26 @@ pub(crate) fn load_issue_board_for_scope_in_data_dir(
     agent_registry: &AgentSessionRegistry,
     query: IssueBoardQuery<'_>,
 ) -> Result<IssueBoardListResponse, CommandError> {
+    let database = open_issue_database(data_dir)?;
+    let connection = &database.connection;
+    let session_service = AgentSessionService::new(
+        IssueRepository::new(connection),
+        ProjectRepository::new(connection),
+        AgentProfileRepository::new(connection),
+        AgentSessionRepository::new(connection),
+    );
     if let Some(project_id) = project_id {
-        return load_project_board(data_dir, project_id, pty_sessions, agent_registry, query);
+        return load_project_board_on_connection(
+            connection,
+            &session_service,
+            project_id,
+            pty_sessions,
+            agent_registry,
+            query,
+        );
     }
 
-    let project_ids = list_active_project_ids(data_dir)?;
+    let project_ids = list_active_project_ids_on_connection(connection)?;
     if project_ids.is_empty() {
         return Ok(IssueBoardListResponse {
             issues: Vec::new(),
@@ -57,8 +78,9 @@ pub(crate) fn load_issue_board_for_scope_in_data_dir(
     let mut issues: Vec<IssueBoardRecord> = Vec::new();
     let mut totals: Option<IssueStatusTotals> = None;
     for project_id in project_ids {
-        let response = load_project_board(
-            data_dir,
+        let response = load_project_board_on_connection(
+            connection,
+            &session_service,
             project_id,
             pty_sessions,
             agent_registry,
@@ -77,21 +99,21 @@ pub(crate) fn load_issue_board_for_scope_in_data_dir(
     })
 }
 
-fn load_project_board(
-    data_dir: &Path,
+fn load_project_board_on_connection(
+    connection: &Connection,
+    session_service: &AgentSessionService<'_>,
     project_id: i64,
     pty_sessions: &PtySessionManager,
     agent_registry: &AgentSessionRegistry,
     query: IssueBoardQuery<'_>,
 ) -> Result<IssueBoardListResponse, CommandError> {
-    AgentSessionService::reconcile_unrecoverable_running_sessions_in_data_dir(
-        data_dir,
+    session_service.reconcile_unrecoverable_running_sessions(
         project_id,
         pty_sessions,
         agent_registry,
     )?;
-    load_issue_board(
-        data_dir,
+    load_issue_board_on_connection(
+        connection,
         project_id,
         query.source_filter,
         query.status,
@@ -179,10 +201,10 @@ fn add_totals(left: IssueStatusTotals, right: IssueStatusTotals) -> IssueStatusT
     }
 }
 
-fn list_active_project_ids(data_dir: &Path) -> Result<Vec<i64>, CommandError> {
-    let database = open_issue_database(data_dir)?;
-    let mut statement = database
-        .connection
+fn list_active_project_ids_on_connection(
+    connection: &Connection,
+) -> Result<Vec<i64>, CommandError> {
+    let mut statement = connection
         .prepare(
             "SELECT id FROM projects WHERE removed_at IS NULL AND hidden_in_all = 0 ORDER BY id",
         )
@@ -207,3 +229,7 @@ fn project_query_error(error: rusqlite::Error) -> CommandError {
 #[cfg(test)]
 #[path = "cross_project_board_remote_tests.rs"]
 mod cross_project_board_remote_tests;
+
+#[cfg(test)]
+#[path = "cross_project_board_perf_tests.rs"]
+mod cross_project_board_perf_tests;

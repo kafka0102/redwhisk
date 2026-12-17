@@ -7,7 +7,7 @@ use super::service::{
     agent_session_database_error, current_epoch_millis, project_completion_capabilities,
     turn_still_running_by_grace, AgentSessionService,
 };
-use super::timeline::latest_output_from_session_log;
+use super::session_log_latest_output::latest_output_from_session_log_for_status;
 use crate::db::agent_session_repository::{agent_session_list_row_from_row, AgentSessionListRow};
 use crate::db::issue_session_query::{AGENT_SESSION_LIST_SELECT_SQL, PRIMARY_SESSION_ORDER_SQL};
 use crate::db::worktree_refcount_repository::WorktreeRefcountRepository;
@@ -25,6 +25,7 @@ pub(super) struct ListItemProjectionContext<'a> {
     pub can_complete_clean_for_project: bool,
     pub can_complete_agent_commit_for_project: bool,
     pub now_ms: i64,
+    pub skip_completed_fs_checks: bool,
 }
 
 pub(super) fn project_agent_session_list_item(
@@ -34,17 +35,19 @@ pub(super) fn project_agent_session_list_item(
     let is_session_running = row.status == AgentSessionStatus::Running;
     let latest_output = row
         .latest_output
-        .or_else(|| latest_output_from_session_log(&row.log_path));
+        .or_else(|| latest_output_from_session_log_for_status(&row.log_path, !is_session_running));
     let can_complete_clean = ctx.can_complete_clean_for_project
         && is_session_running
         && row.issue_status == Some(IssueStatus::Review);
     let can_complete_agent_commit = ctx.can_complete_agent_commit_for_project
         && is_session_running
         && row.issue_status == Some(IssueStatus::Review);
-    let is_completed_standalone = ctx.effective_data_dir.is_some_and(|dir| {
-        is_completed_standalone_session(dir, row.status.clone(), row.issue_id, &row.log_path)
-    });
-    let original_session_unavailable_reason =
+    let original_session_unavailable_reason = if ctx.skip_completed_fs_checks {
+        None
+    } else {
+        let is_completed_standalone = ctx.effective_data_dir.is_some_and(|dir| {
+            is_completed_standalone_session(dir, row.status.clone(), row.issue_id, &row.log_path)
+        });
         super::original_session::compute_original_session_unavailable_reason(
             row.issue_status.as_ref(),
             is_completed_standalone,
@@ -53,7 +56,8 @@ pub(super) fn project_agent_session_list_item(
             row.workspace_path.as_deref(),
             &row.working_dir,
             ctx.repo_path,
-        );
+        )
+    };
 
     AgentSessionListItem {
         session_id: row.session_id,
@@ -180,6 +184,7 @@ impl<'connection> AgentSessionService<'connection> {
             can_complete_clean_for_project,
             can_complete_agent_commit_for_project,
             now_ms,
+            skip_completed_fs_checks: false,
         };
         let sessions = rows
             .into_iter()

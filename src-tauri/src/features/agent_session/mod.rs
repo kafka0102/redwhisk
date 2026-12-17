@@ -41,6 +41,7 @@ mod session_image_dimensions;
 mod session_image_preview;
 mod session_log_archive;
 mod session_log_assistant;
+mod session_log_latest_output;
 mod session_log_line;
 mod session_log_lookup;
 mod session_log_tail;
@@ -164,6 +165,8 @@ mod issue_sessions_tests;
 #[cfg(test)]
 mod list_perf_tests;
 #[cfg(test)]
+mod list_status_perf_tests;
+#[cfg(test)]
 mod multi_session_launch_tests;
 #[cfg(test)]
 mod multi_session_rollback_tests;
@@ -189,6 +192,8 @@ mod session_log_archive_coalesce_tests;
 mod session_log_archive_lossless_tests;
 #[cfg(test)]
 mod session_log_archive_replay_tests;
+#[cfg(test)]
+mod session_log_latest_output_tests;
 #[cfg(test)]
 mod seven_stage_session_tests;
 #[cfg(test)]

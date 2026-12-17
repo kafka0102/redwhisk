@@ -52,8 +52,9 @@ pub(crate) use forge_process::{
 pub(crate) use sync::sync_project_issues;
 
 pub(crate) use assignee::assignee_logins;
+#[cfg(test)]
 pub(crate) use board::load_issue_board;
-pub(crate) use board::IssueBoardListResponse;
+pub(crate) use board::{load_issue_board_on_connection, IssueBoardListResponse};
 #[cfg(test)]
 pub(crate) use sync::sync_connected_issues;
 pub(crate) use sync::sync_connected_issues_with_options;

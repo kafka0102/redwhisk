@@ -6,14 +6,14 @@ use rusqlite::params;
 
 use super::host_attachment_body::{forget_host_upload, remember_host_upload};
 use super::service::IssueService;
-use crate::db::connection::Database;
+use crate::db::connection::PooledDatabase;
 use crate::db::issue_repository::IssueRepository;
 use crate::db::project_repository::ProjectRepository;
 use crate::types::issue::IssueAttachmentInput;
 
 pub struct GithubProject {
     pub temp: tempfile::TempDir,
-    pub database: Database,
+    pub database: PooledDatabase,
     pub project_id: i64,
 }
 

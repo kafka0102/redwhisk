@@ -35,13 +35,12 @@ use crate::git::worktree::{
 };
 use crate::types::agent_profile::{AgentScope, AgentType};
 use crate::types::agent_session::{
-    AgentSessionAttention, AgentSessionListItem, AgentSessionListResponse, AgentSessionPromptKind,
-    AgentSessionStatus, DeleteAgentSessionInput, InjectAgentSessionPromptInput,
-    InjectAgentSessionPromptResult, IssueSessionStartProgressEvent, ProjectGitBranchListInput,
-    ProjectGitBranchListResult, ReadAgentTimelineResult, ResumeAgentSessionInput,
-    ResumeAgentSessionResult, SessionTitleSource, SetAgentSessionAttentionInput,
-    SetAgentSessionAttentionResult, StartAgentSessionInput, StartAgentSessionResult,
-    UpdateAgentSessionTitleInput, WorkspaceMode, WorktreeOwner,
+    AgentSessionAttention, AgentSessionListResponse, AgentSessionPromptKind, AgentSessionStatus,
+    DeleteAgentSessionInput, InjectAgentSessionPromptInput, InjectAgentSessionPromptResult,
+    IssueSessionStartProgressEvent, ProjectGitBranchListInput, ProjectGitBranchListResult,
+    ReadAgentTimelineResult, ResumeAgentSessionInput, ResumeAgentSessionResult, SessionTitleSource,
+    SetAgentSessionAttentionInput, SetAgentSessionAttentionResult, StartAgentSessionInput,
+    StartAgentSessionResult, UpdateAgentSessionTitleInput, WorkspaceMode, WorktreeOwner,
 };
 use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
 use crate::types::issue::{
@@ -81,7 +80,6 @@ use crate::agent::descriptor_for;
 pub(super) const STARTUP_CHECK_TOTAL_MS: u64 = 500;
 pub(super) const STARTUP_CHECK_INTERVAL_MS: u64 = 25;
 const ATTENTION_SNAPSHOT_MAX_BYTES: usize = 32_768;
-const AGENT_SESSION_COMPLETED_LIST_LIMIT: usize = 50;
 
 pub(super) struct SessionLaunchContext {
     pub(super) profile: AgentProfileRow,
@@ -965,87 +963,6 @@ impl<'connection> AgentSessionService<'connection> {
         project_id: i64,
     ) -> Result<AgentSessionListResponse, CommandError> {
         self.list_agent_sessions_in_dir(None, project_id)
-    }
-
-    pub(super) fn list_agent_sessions_in_dir(
-        &self,
-        data_dir: Option<&Path>,
-        project_id: i64,
-    ) -> Result<AgentSessionListResponse, CommandError> {
-        let sessions = self
-            .list_agent_sessions_with_order(data_dir, project_id)?
-            .into_iter()
-            .map(|(_, item)| item)
-            .collect();
-        Ok(AgentSessionListResponse { sessions })
-    }
-
-    pub(super) fn list_agent_sessions_with_order(
-        &self,
-        data_dir: Option<&Path>,
-        project_id: i64,
-    ) -> Result<Vec<(i64, AgentSessionListItem)>, CommandError> {
-        let inferred_dir = self
-            .issue_repository
-            .connection()
-            .path()
-            .filter(|path| !path.is_empty())
-            .and_then(|path| Path::new(path).parent());
-        let effective_data_dir = data_dir.or(inferred_dir);
-        let project = self.project_by_id(project_id)?;
-        let (can_complete_clean_for_project, can_complete_agent_commit_for_project) =
-            project_completion_capabilities(&project.repo_path);
-
-        super::storage_cleanup::prune_and_cleanup_project_sessions(
-            &self.agent_session_repository,
-            self.issue_repository.connection(),
-            effective_data_dir,
-            project_id,
-            AGENT_SESSION_COMPLETED_LIST_LIMIT,
-            current_epoch_millis()?,
-        )
-        .map_err(agent_session_database_error)?;
-
-        let mut rows = self
-            .agent_session_repository
-            .list_by_project_id(project_id)
-            .map_err(agent_session_database_error)?;
-
-        for row in rows.iter_mut() {
-            if row.status == AgentSessionStatus::Running {
-                row.attention = self.reconcile_running_session_attention_for_row(row)?;
-            }
-        }
-
-        rows.sort_by(|left, right| {
-            right
-                .list_inserted_at
-                .cmp(&left.list_inserted_at)
-                .then_with(|| right.session_id.cmp(&left.session_id))
-        });
-
-        let now = current_epoch_millis()?;
-
-        let projection_ctx = super::issue_sessions::ListItemProjectionContext {
-            project_name: &project.name,
-            repo_path: &project.repo_path,
-            effective_data_dir,
-            can_complete_clean_for_project,
-            can_complete_agent_commit_for_project,
-            now_ms: now,
-        };
-
-        let sessions = rows
-            .into_iter()
-            .map(|row| {
-                let list_inserted_at = row.list_inserted_at;
-                let item =
-                    super::issue_sessions::project_agent_session_list_item(row, &projection_ctx);
-                (list_inserted_at, item)
-            })
-            .collect();
-
-        Ok(sessions)
     }
 
     pub fn runtime_session_ids_to_cleanup(
@@ -2435,6 +2352,7 @@ impl AgentSessionService<'_> {
             &database.connection,
             data_dir,
             project_id,
+            None,
             pty_sessions,
             agent_registry,
         )
@@ -2669,11 +2587,7 @@ impl AgentSessionService<'_> {
         agent_registry: &AgentSessionRegistry,
     ) -> Result<(), CommandError> {
         let database = DatabaseConfig::new(data_dir)
-            .open()
-            .map_err(CommandError::from)?;
-        MigrationRunner::default()
-            .run(&database.connection)
-            .map_err(agent_session_database_error)?;
+            .open_or_migrate_with(CommandError::from, agent_session_database_error)?;
 
         AgentSessionService::new(
             IssueRepository::new(&database.connection),

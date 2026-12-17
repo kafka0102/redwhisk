@@ -269,6 +269,7 @@ fn initialized_database_open_helpers_read_write_without_rerunning_migrations() {
     let scoped = AgentSessionService::list_agent_sessions_for_scope_in_initialized_data_dir(
         init_dir.path(),
         Some(7),
+        None,
         &pty,
         &registry,
     )

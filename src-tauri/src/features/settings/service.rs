@@ -3,8 +3,7 @@ use std::path::Path;
 use crate::agent::command_detector::{AgentCommandDetector, ShellAgentCommandDetector};
 use crate::agent::provider_descriptor::descriptor_for;
 use crate::db::agent_profile_repository::AgentProfileRepository;
-use crate::db::connection::DatabaseConfig;
-use crate::db::migrations::MigrationRunner;
+use crate::db::connection::{DatabaseConfig, PooledDatabase};
 use crate::db::project_label_repository::ProjectLabelRepository;
 use crate::db::project_repository::ProjectRepository;
 use crate::db::saved_agent_skill_repository::SavedAgentSkillRepository;
@@ -653,21 +652,8 @@ impl SettingsService<'_, ShellAgentCommandDetector> {
 
 pub(super) fn open_settings_database(
     data_dir: impl AsRef<Path>,
-) -> Result<crate::db::connection::Database, CommandError> {
-    let database = DatabaseConfig::new(data_dir)
-        .open()
-        .map_err(CommandError::from)?;
-    MigrationRunner::default()
-        .run(&database.connection)
-        .map_err(|error| {
-            CommandError::new(
-                CommandErrorCode::SettingsPersistenceFailed,
-                "设置保存失败。",
-            )
-            .with_detail(ErrorDetail::new("Cause").with_value("message", error.to_string()))
-        })?;
-
-    Ok(database)
+) -> Result<PooledDatabase, CommandError> {
+    DatabaseConfig::new(data_dir).open_or_migrate_with(CommandError::from, settings_database_error)
 }
 
 fn agent_profile_record_from_row(

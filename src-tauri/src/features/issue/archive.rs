@@ -1,15 +1,15 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use super::validation::issue_database_error;
 use crate::db::connection::{
-    reclaim_incremental_pages, DatabaseConfig, DEFAULT_INCREMENTAL_VACUUM_PAGES,
+    reclaim_incremental_pages, DatabaseConfig, PooledDatabase, DEFAULT_INCREMENTAL_VACUUM_PAGES,
 };
-use crate::db::migrations::MigrationRunner;
 use crate::features::agent_session::{
     cleanup_completed_session_storage, remove_managed_session_log_file,
     remove_session_attachments_dir, rollback_session_materialization, IssueSessionArchive,
 };
-use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
+use crate::types::errors::CommandError;
 
 pub(super) fn rollback_issue_archive(archive: Option<&IssueSessionArchive>) {
     let Some(archive) = archive else {
@@ -86,19 +86,8 @@ pub(super) fn infer_data_dir_from_connection(connection: &rusqlite::Connection) 
 
 pub(super) fn open_issue_database(
     data_dir: impl AsRef<Path>,
-) -> Result<crate::db::connection::Database, CommandError> {
-    let database = DatabaseConfig::new(data_dir)
-        .open()
-        .map_err(CommandError::from)?;
-    MigrationRunner::default()
-        .run(&database.connection)
-        .map_err(|error| {
-            CommandError::new(CommandErrorCode::IssuePersistenceFailed, "Issue 保存失败。")
-                .with_reason("saveFailed")
-                .with_detail(ErrorDetail::new("Cause").with_value("message", error.to_string()))
-        })?;
-
-    Ok(database)
+) -> Result<PooledDatabase, CommandError> {
+    DatabaseConfig::new(data_dir).open_or_migrate_with(CommandError::from, issue_database_error)
 }
 
 #[cfg(test)]

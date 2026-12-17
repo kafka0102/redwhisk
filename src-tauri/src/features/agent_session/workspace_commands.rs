@@ -371,9 +371,8 @@ fn prepare_workspace_data_dir(
 /// 打开已由 `prepare_workspace_data_dir` 初始化保障的工作区数据库（阻塞，须在 `spawn_blocking` 内调用）。
 pub(crate) fn open_workspace_database(
     data_dir: &std::path::Path,
-) -> Result<crate::db::connection::Database, CommandError> {
-    crate::db::connection::DatabaseConfig::new(data_dir)
-        .open()
+) -> Result<crate::db::connection::PooledDatabase, CommandError> {
+    crate::db::connection::open_initialized(&crate::db::connection::DatabaseConfig::new(data_dir))
         .map_err(CommandError::from)
 }
 
@@ -415,15 +414,11 @@ pub fn emit_code_workspace_roots_updated(
     data_dir: &std::path::Path,
     project_id: i64,
 ) {
-    let Ok(database) = crate::db::connection::DatabaseConfig::new(data_dir).open() else {
+    let Ok(database) =
+        crate::db::connection::DatabaseConfig::new(data_dir).open_or_migrate_with(|_| (), |_| ())
+    else {
         return;
     };
-    if crate::db::migrations::MigrationRunner::default()
-        .run(&database.connection)
-        .is_err()
-    {
-        return;
-    }
     let service = SessionWorkspaceService::new(
         crate::db::project_repository::ProjectRepository::new(&database.connection),
         crate::db::agent_session_repository::AgentSessionRepository::new(&database.connection),
