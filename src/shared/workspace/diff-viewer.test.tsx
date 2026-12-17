@@ -7,22 +7,30 @@ import { getDiffAvailability } from "./diff-availability";
 import { DiffViewer, type WorkspaceDiffTab } from "./diff-viewer";
 import { estimateDiffEditorContentHeightPx } from "./estimate-diff-editor-content-height";
 
-// 捕获 Monaco DiffEditor 实际接收到的 theme prop，用于断言 diff 查看器跟随应用明暗主题。
-const { editorThemeProp, editorHeightProp } = vi.hoisted(() => ({
-  editorThemeProp: { current: undefined as string | undefined },
-  editorHeightProp: { current: undefined as string | number | undefined },
-}));
+// 捕获 Monaco DiffEditor 实际接收到的 theme、height 与 options props，用于断言主题、高度与双栏配置。
+const { editorThemeProp, editorHeightProp, editorOptionsProp } = vi.hoisted(
+  () => ({
+    editorThemeProp: { current: undefined as string | undefined },
+    editorHeightProp: { current: undefined as string | number | undefined },
+    editorOptionsProp: {
+      current: undefined as Record<string, unknown> | undefined,
+    },
+  }),
+);
 
 vi.mock("@monaco-editor/react", () => ({
   DiffEditor: ({
     theme,
     height,
+    options,
   }: {
     theme?: string;
     height?: string | number;
+    options?: Record<string, unknown>;
   }) => {
     editorThemeProp.current = theme;
     editorHeightProp.current = height;
+    editorOptionsProp.current = options;
     return <div data-testid="monaco-diff-editor" />;
   },
 }));
@@ -55,6 +63,7 @@ describe("DiffViewer", () => {
   beforeEach(() => {
     editorThemeProp.current = undefined;
     editorHeightProp.current = undefined;
+    editorOptionsProp.current = undefined;
     window.localStorage.clear();
   });
 
@@ -396,4 +405,60 @@ describe("DiffViewer", () => {
     );
     expect(screen.getAllByRole("img")).toHaveLength(2);
   });
+
+  it.each([
+    "modified",
+    "added",
+    "untracked",
+    "deleted",
+    "renamed",
+    "copied",
+  ] as const)(
+    "enables side-by-side diff without inline fallback for %s files in fill and content height modes",
+    (kind) => {
+      const { rerender } = render(
+        <I18nProvider initialLocale="en">
+          <DiffViewer
+            tab={{
+              ...diffTab,
+              diff: {
+                ...diffTab.diff!,
+                kind,
+              },
+            }}
+          />
+        </I18nProvider>,
+      );
+
+      expect(editorOptionsProp.current).toEqual(
+        expect.objectContaining({
+          renderSideBySide: true,
+          useInlineViewWhenSpaceIsLimited: false,
+        }),
+      );
+
+      editorOptionsProp.current = undefined;
+      rerender(
+        <I18nProvider initialLocale="en">
+          <DiffViewer
+            heightMode="content"
+            tab={{
+              ...diffTab,
+              diff: {
+                ...diffTab.diff!,
+                kind,
+              },
+            }}
+          />
+        </I18nProvider>,
+      );
+
+      expect(editorOptionsProp.current).toEqual(
+        expect.objectContaining({
+          renderSideBySide: true,
+          useInlineViewWhenSpaceIsLimited: false,
+        }),
+      );
+    },
+  );
 });

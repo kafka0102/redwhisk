@@ -45,7 +45,7 @@ export function SessionChangeDiff({
   );
   const [markdownMode, setMarkdownMode] = useMarkdownPreviewMode(
     readingKey,
-    "preview",
+    "source",
   );
   const isPreview = showMarkdown && markdownMode === "preview";
   const {

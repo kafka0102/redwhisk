@@ -282,8 +282,8 @@ export function DiffViewer({
             fontSize: contentFontSize,
             minimap: { enabled: false },
             readOnly: true,
-            renderSideBySide:
-              diff.kind !== "added" && diff.kind !== "untracked",
+            renderSideBySide: true,
+            useInlineViewWhenSpaceIsLimited: false,
             scrollBeyondLastLine: false,
             ...(heightMode === "content"
               ? {
