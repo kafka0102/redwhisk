@@ -26,9 +26,9 @@
 
 | 场景 | 命令（详细选项见 `package.json` 与脚本 `--help`） |
 | --- | --- |
-| 前端总门禁 | `bash scripts/check-frontend-gates.sh`（常用：`--static-only` / `--changed-tests-only` / `--skip-browser` / `--with-browser` / `--from <ref>`；第 5–6 项重型阶段经 `scripts/gate-runtime.sh` 共享跨 worktree 互斥锁自动串行排队并以 `nice -n 10` 降权执行，`vitest.config.ts` 本地默认限制并发 worker 数，可用 `REDWHISK_GATE_*` / `VITEST_MAX_WORKERS` 调整） |
+| 前端总门禁 | `bash scripts/check-frontend-gates.sh`（常用：`--static-only` / `--changed-tests-only` / `--skip-browser` / `--with-browser` / `--from <ref>`；第 5–6 项重型阶段经 `scripts/gate-runtime.sh` 与 `run-cargo-filter.sh` 共享跨 worktree 多槽并发信号量并以 `nice -n 10` 降权执行，`vitest.config.ts` 本地默认限制并发 worker 数，可用 `REDWHISK_GATE_MAX_CONCURRENCY` / `REDWHISK_GATE_*` / `VITEST_MAX_WORKERS` 调整） |
 | 聚焦单测 / 单文件覆盖率 | `pnpm exec vitest run <file>`（不用 `pnpm test -- <file>`，避免 pnpm 传递 `--` 误跑全量）/ `bash scripts/check-changed-branch-coverage.sh --files <prod> --tests <test>` / `pnpm test:browser <file>` / `pnpm build` |
-| Rust 门禁与测试 | `bash scripts/check-rust-gates.sh` / `bash scripts/run-cargo-filter.sh --changed`（纯测试返工可加 `--changed-tests-only`） / `--lib-all`（全量/变更测试与编译经 `scripts/gate-runtime.sh` 共用跨 worktree 重型互斥锁并降权执行） |
+| Rust 门禁与测试 | `bash scripts/check-rust-gates.sh`（第 1–14 项静态门禁并行执行；第 15–17 项已移出跨 worktree 重型队列，同仓由 Cargo 目标锁保护） / `bash scripts/run-cargo-filter.sh --changed`（纯测试返工可加 `--changed-tests-only`） / `--lib-all`（`--changed` 与 `--lib-all` 经 `scripts/gate-runtime.sh` 与 `check-frontend-gates.sh` 第 5–6 项共享多槽并发信号量、自适应 `REDWHISK_CARGO_BUILD_JOBS` 并降权执行） |
 | 纯文档检查 | `node scripts/check-doc-links.mjs`（校验相对链接、现行文档代码路径、显式路径+符号归属及新增裸文件名/未导出符号；提交后复查加 `--from <ref>`） |
 | 审查 diff 索引 | `bash scripts/export-review-diff.sh --base <ref> --index-only`（只读审查获取大 diff 索引与直接调用方位置） |
 | 复查工作区 | `git status --short`（每次执行 `format` / `lint` / `typecheck` / `test` 后必复查） |

@@ -41,8 +41,12 @@
 
 ## Rust `tui_start_tests` 与探针类并发 I/O 抖动复验
 
-- 执行 `bash scripts/run-cargo-filter.sh --lib-all` 时脚本已默认使用 `--test-threads=1`（防止高并发 SQLite `3850` / PTY 探测超时抖动）；触及 `src-tauri/src/features/agent_session/` 或 `src-tauri/src/agent/` 且显式提高并发或跑大切片时，以下依赖本机 shell/PTY 探测的用例偶发环境超时：`src-tauri/src/features/agent_session/tui_start_tests/`、`original_session_tests`、`opencode_tui_launch_tests`、`standalone_launch::tui_prompt_tests`（`probe file not written` / `opencode --prompt`）以及 `agent::command_verifier::tests`（`run_command_lookup_with_path` 查找命令超时）。
-- 若仅上述用例失败，先用 `bash scripts/run-cargo-filter.sh --lib <用例名>`（或对应测试模块过滤名）定向复跑；若受限沙盒/本机 CLI 缺失仍触发且与本次改动无语义关联，按下方「基线复现」在基线提交复核确认既有问题后写进回报，不得静默忽略或带过当前改动模块的真实回归。
+- 执行 `bash scripts/run-cargo-filter.sh --lib-all` 时脚本已默认使用 `--test-threads=4`（支持 `REDWHISK_CARGO_TEST_THREADS=1` 降并发复验，防止高并发 SQLite `3850` / PTY 探测超时抖动）；触及 `src-tauri/src/features/agent_session/` 或 `src-tauri/src/agent/` 且显式提高并发或跑大切片时，以下依赖本机 shell/PTY 探测的用例偶发环境超时：`src-tauri/src/features/agent_session/tui_start_tests/`、`original_session_tests`、`opencode_tui_launch_tests`、`standalone_launch::tui_prompt_tests`（`probe file not written` / `opencode --prompt`）以及 `agent::command_verifier::tests`（`run_command_lookup_with_path` 查找命令超时）。
+- 在宿主机极端高负载（叠加 `nice -n 10`）或 `--test-threads=4` 下，以下既有测试也可能偶发环境/竞态抖动：
+  - `features::agent_session::display_mode_switch::cleanup_tests` 与 `features::agent_session::multi_session_rollback_tests`（PTY 启动窗口超时误判）
+  - `features::project_terminal::service::tests`（login shell 初始化硬编码等待窗口）
+  - `features::workflow::gate_mcp::gate_mcp_tests`（多线程 `fork..exec` 瞬态 FD 继承导致的 `Address already in use`）
+- 若仅上述用例失败，复验口径统一为：先执行 `bash scripts/run-cargo-filter.sh --lib <用例名> -- --exact`（或对应测试模块过滤名，按需加 `REDWHISK_CARGO_TEST_THREADS=1` 跑全量）；若定向复跑通过（或受限沙盒/本机 CLI 缺失仍触发）且与本次改动无语义关联，按下方「基线复现」在基线提交复核确认既有问题后写入回报，不得静默忽略或跳过当前改动模块的真实回归。
 
 ## 基线复现：区分「既有失败」与「本次引入」
 
