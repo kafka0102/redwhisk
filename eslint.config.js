@@ -14,6 +14,7 @@ import noUnboundedGridFr from "./eslint-rules/no-unbounded-grid-fr.js";
 import noWaitforMockCallOnly from "./eslint-rules/no-waitfor-mock-call-only.js";
 import openHtmlInBrowserResult from "./eslint-rules/open-html-in-browser-result.js";
 import requireDialogPortal from "./eslint-rules/require-dialog-portal.js";
+import requireTruncateShrinkChain from "./eslint-rules/require-truncate-shrink-chain.js";
 import requireUseSyncExternalStoreServerSnapshot from "./eslint-rules/require-use-sync-external-store-server-snapshot.js";
 
 export default tseslint.config(
@@ -45,6 +46,7 @@ export default tseslint.config(
           "no-waitfor-mock-call-only": noWaitforMockCallOnly,
           "open-html-in-browser-result": openHtmlInBrowserResult,
           "require-dialog-portal": requireDialogPortal,
+          "require-truncate-shrink-chain": requireTruncateShrinkChain,
           "require-use-sync-external-store-server-snapshot":
             requireUseSyncExternalStoreServerSnapshot,
         },
@@ -62,6 +64,7 @@ export default tseslint.config(
       "local/no-unbounded-grid-fr": "error",
       "local/open-html-in-browser-result": "error",
       "local/require-dialog-portal": "error",
+      "local/require-truncate-shrink-chain": "error",
       "local/require-use-sync-external-store-server-snapshot": "error",
       "@typescript-eslint/no-non-null-assertion": "error",
       // 未使用变量交由 @typescript-eslint 版本统一处理，避免与基础规则重复报错
@@ -88,6 +91,7 @@ export default tseslint.config(
       "local/no-unbounded-grid-fr": "off",
       "local/open-html-in-browser-result": "off",
       "local/require-dialog-portal": "off",
+      "local/require-truncate-shrink-chain": "off",
       "local/require-use-sync-external-store-server-snapshot": "off",
       "@typescript-eslint/no-non-null-assertion": "off",
       "local/no-waitfor-mock-call-only": "error",

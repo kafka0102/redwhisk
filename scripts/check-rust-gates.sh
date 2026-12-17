@@ -133,7 +133,7 @@ fi
 if (( static_only )); then
   printf '\n==> 跳过第 15–17 项（--static-only：不运行 check-rust-compile.sh / check-migration-schema.sh / check-rust-dto-parity.sh）\n'
 else
-  acquire_heavy_gate_lock "${REPO_ROOT}" "rust-gates"
+  acquire_heavy_gate_lock "${REPO_ROOT}" "rust-gates" "rust"
 
   printf '\n==> %s\n' "check-rust-compile.sh"
   bash "${SCRIPT_DIR}/check-rust-compile.sh"

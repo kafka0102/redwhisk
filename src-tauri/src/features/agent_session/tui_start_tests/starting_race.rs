@@ -86,6 +86,25 @@ fn tui_start_protects_running_session_from_concurrent_reconcile_and_unmarks_afte
     let _ = pty.kill(started.session_id);
 }
 
+struct ShellEnvGuard(Option<std::ffi::OsString>);
+
+impl ShellEnvGuard {
+    fn set(value: &str) -> Self {
+        let prev = std::env::var_os("SHELL");
+        std::env::set_var("SHELL", value);
+        Self(prev)
+    }
+}
+
+impl Drop for ShellEnvGuard {
+    fn drop(&mut self) {
+        match self.0.take() {
+            Some(prev) => std::env::set_var("SHELL", prev),
+            None => std::env::remove_var("SHELL"),
+        }
+    }
+}
+
 #[test]
 fn tui_start_unmarks_starting_when_spawn_pending_fails() {
     let temp = tempdir().expect("temp");
@@ -101,7 +120,11 @@ fn tui_start_unmarks_starting_when_spawn_pending_fails() {
         "tui",
     );
 
-    let (_pty_guard, pty) = test_pty();
+    // 显式持有 pty_test_lock，并以不存在的 SHELL 让 slave spawn 确定性失败，
+    // 消除真实 login shell 启动耗时偶发超过 500ms 探针窗口导致的竞态假绿。
+    let _pty_guard = crate::agent::test_support::pty_test_lock();
+    let _shell_guard = ShellEnvGuard::set("/nonexistent/redwhisk-missing-shell");
+    let pty = PtySessionManager::new();
     let registry = AgentSessionRegistry::new();
     let err = service(&database.connection)
         .start_agent_session_with_runtime(

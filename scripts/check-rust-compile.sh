@@ -17,7 +17,7 @@ else
 fi
 trap release_heavy_gate_lock EXIT
 
-acquire_heavy_gate_lock "${REPO_ROOT}" "rust-compile"
+acquire_heavy_gate_lock "${REPO_ROOT}" "rust-compile" "rust"
 
 cd "$REPO_ROOT/src-tauri"
 

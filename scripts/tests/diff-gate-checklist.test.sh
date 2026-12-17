@@ -328,6 +328,28 @@ set -e
 grep -Fq '[stacked-gate]' <<<"${vac_ts_fail_out}" || fail "TS 空真冗余缺少 [stacked-gate]：${vac_ts_fail_out}"
 run_check --scope frontend --files src/demo/vacuous_ts_ok.ts --fail-on-stacking >/dev/null ||
   fail "TS 不同接收者 length === 0 || every 不应误报"
-rm -f "${sample}/src-tauri/src/multiline_rust.rs" "${sample}/src-tauri/src/vacuous_rust.rs" "${sample}/src-tauri/src/vacuous_rust_ok.rs" "${sample}/src/demo/vacuous_ts.ts" "${sample}/src/demo/vacuous_ts_ok.ts"
+
+echo "==> 11. TS >= 3 操作数的多级 ?? 回退链输出 fallback-chain（仅报一次），2 操作数 ?? 不噪音"
+cat >"${sample}/src/demo/fallback_chain.ts" <<'TS'
+export function pickDetail(cmd?: string, label?: string): string {
+  const simple = cmd ?? "fallback";
+  const threeLevel = cmd ?? label ?? ".worktreeinclude";
+  return simple + threeLevel;
+}
+TS
+fb_ts_out="$(run_check --scope frontend --files src/demo/fallback_chain.ts --fail-on-stacking)" ||
+  fail "TS 多级 ?? 回退链仅列清单，不应使 --fail-on-stacking 失败：${fb_ts_out}"
+grep -Fq 'src/demo/fallback_chain.ts:3 -> [fallback-chain]' <<<"${fb_ts_out}" ||
+  fail "TS 3 级 ?? 应在第 3 行报 fallback-chain：${fb_ts_out}"
+grep -Fq '[1/3] cmd' <<<"${fb_ts_out}" || fail "缺少 [1/3] cmd：${fb_ts_out}"
+grep -Fq '[2/3] label' <<<"${fb_ts_out}" || fail "缺少 [2/3] label：${fb_ts_out}"
+grep -Fq '[3/3] ".worktreeinclude"' <<<"${fb_ts_out}" || fail '缺少 [3/3] ".worktreeinclude"：'"${fb_ts_out}"
+if grep -Fq 'src/demo/fallback_chain.ts:2 -> [fallback-chain]' <<<"${fb_ts_out}"; then
+  fail "普通 2 操作数 ?? 不应产生 fallback-chain 噪音：${fb_ts_out}"
+fi
+fb_ts_count="$(printf '%s\n' "${fb_ts_out}" | grep -c '\[fallback-chain\]' || true)"
+[[ "${fb_ts_count}" == "1" ]] || fail "TS 3 级 ?? 应仅在顶层报告 1 条，实际 ${fb_ts_count}：${fb_ts_out}"
+
+rm -f "${sample}/src-tauri/src/multiline_rust.rs" "${sample}/src-tauri/src/vacuous_rust.rs" "${sample}/src-tauri/src/vacuous_rust_ok.rs" "${sample}/src/demo/vacuous_ts.ts" "${sample}/src/demo/vacuous_ts_ok.ts" "${sample}/src/demo/fallback_chain.ts"
 
 echo "PASS: diff 静态核对清单脚本符合预期"

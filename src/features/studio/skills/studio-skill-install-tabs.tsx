@@ -75,7 +75,7 @@ export function StudioSkillZipTabPanel({
   const { t } = useI18n();
 
   return (
-    <div className="grid gap-3">
+    <div className="grid min-w-0 grid-cols-1 gap-3">
       <div className="studio-zip-dropcard">
         <div className="min-w-0">
           <div className="truncate text-[13px] font-semibold">

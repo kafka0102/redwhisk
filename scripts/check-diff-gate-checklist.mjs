@@ -2,7 +2,7 @@
 // Diff 级静态核对清单：扫描本次 diff 改动/新增生产文件（TS/TSX 与 Rust）中的
 //   1) 可选 prop / 参数默认值（optional-default）
 //   2) >= 2 个子条件的复合 && / || 门控链（compound-gate）
-//   3) Rust 回退链 unwrap_or* / or_else（fallback-chain）
+//   3) TS 多级 `??`（>= 3 操作数）与 Rust unwrap_or* / or_else 回退链（fallback-chain）
 //   4) 同函数作用域内嵌套重复的冗余子条件（stacked-gate）
 // 辅助开发者与审查者在交审前逐项核对「删掉即红」正反例隔离测试。
 //
@@ -38,7 +38,7 @@ function printHelp() {
       "  --files f1 ...     扫描指定文件的全部目标语法",
       "",
       "说明:",
-      "  扫描 diff 新增/改动行中的可选默认值、复合 &&/|| 门控、Rust 回退链与同作用域叠层重复门控，输出逐行核对清单。",
+      "  扫描 diff 新增/改动行中的可选默认值、复合 &&/|| 门控、TS 多级 ?? 与 Rust 回退链及同作用域叠层重复门控，输出逐行核对清单。",
     ].join("\n"),
   );
 }
@@ -190,16 +190,22 @@ function resolveTargets(opts) {
   }
 
   if (opts.mode === "from") {
-    const resolvedFrom = runGit(["rev-parse", "--verify", `${opts.fromRef}^{commit}`], {
-      allowFailure: true,
-    }).trim();
+    const resolvedFrom = runGit(
+      ["rev-parse", "--verify", `${opts.fromRef}^{commit}`],
+      {
+        allowFailure: true,
+      },
+    ).trim();
     const resolvedHead = runGit(["rev-parse", "--verify", "HEAD"], {
       allowFailure: true,
     }).trim();
     if (resolvedFrom && resolvedHead && resolvedFrom === resolvedHead) {
-      const dirtyTracked = runGit(["diff", "--name-only", "HEAD", "--", ...roots], {
-        allowFailure: true,
-      }).trim();
+      const dirtyTracked = runGit(
+        ["diff", "--name-only", "HEAD", "--", ...roots],
+        {
+          allowFailure: true,
+        },
+      ).trim();
       const dirtyUntracked = runGit(
         ["ls-files", "--others", "--exclude-standard", "--", ...roots],
         { allowFailure: true },
@@ -462,6 +468,41 @@ function inspectFile(relPath, changedLines) {
               }
             }
           }
+        }
+      }
+    }
+
+    // 2b. >= 2 级（>= 3 操作数）的 TS `??` 多级回退链（仅在链顶层报一次）
+    if (
+      ts.isBinaryExpression(node) &&
+      node.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken
+    ) {
+      const parent = ts.isParenthesizedExpression(node.parent)
+        ? node.parent.parent
+        : node.parent;
+      const isSameOpParent =
+        parent &&
+        ts.isBinaryExpression(parent) &&
+        parent.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken;
+
+      if (!isSameOpParent) {
+        const operands = flattenLogicalChain(
+          node,
+          ts.SyntaxKind.QuestionQuestionToken,
+        );
+        if (
+          operands.length >= 3 &&
+          isLineTouched(changedLines, startLine, endLine)
+        ) {
+          const subClauses = operands.map((op) =>
+            compactSnippet(op.getText(sourceFile), 64),
+          );
+          addFinding(
+            "fallback-chain",
+            startLine,
+            compactSnippet(node.getText(sourceFile)),
+            subClauses,
+          );
         }
       }
     }
@@ -924,10 +965,7 @@ function findRustLogicalExprStart(masked, opPos) {
       exprStart = i + 1;
       break;
     }
-    if (
-      /[A-Za-z_]/.test(ch) &&
-      !/[A-Za-z0-9_]/.test(masked[i + 1] ?? "")
-    ) {
+    if (/[A-Za-z_]/.test(ch) && !/[A-Za-z0-9_]/.test(masked[i + 1] ?? "")) {
       let wordStart = i;
       while (wordStart > 0 && /[A-Za-z0-9_]/.test(masked[wordStart - 1])) {
         wordStart -= 1;
@@ -1073,9 +1111,7 @@ function inspectRustVacuousOrRedundancy(
       rawExpr.slice(seg.start, seg.end).replace(/\s+/g, " ").trim(),
     );
     for (let idx = 0; idx < orSegments.length; idx += 1) {
-      const m = texts[idx].match(
-        /^([A-Za-z_][A-Za-z0-9_.]*)\.is_empty\(\)$/,
-      );
+      const m = texts[idx].match(/^([A-Za-z_][A-Za-z0-9_.]*)\.is_empty\(\)$/);
       if (!m) continue;
       const recv = m[1];
       const hasVacuousAll = texts.some((other, otherIdx) => {
@@ -1086,7 +1122,10 @@ function inspectRustVacuousOrRedundancy(
         return allMatch !== null && allMatch[1] === recv;
       });
       if (hasVacuousAll) {
-        const line = lineAtOffset(lineOffsets, exprOffset + orSegments[idx].start);
+        const line = lineAtOffset(
+          lineOffsets,
+          exprOffset + orSegments[idx].start,
+        );
         if (isLineTouched(changedLines, line, line)) {
           addFinding(
             "stacked-gate",
@@ -1106,7 +1145,11 @@ function inspectRustVacuousOrRedundancy(
     );
     for (const andSeg of andSegments) {
       const len = andSeg.end - andSeg.start;
-      if (len >= 2 && subMasked[andSeg.start] === "(" && subMasked[andSeg.end - 1] === ")") {
+      if (
+        len >= 2 &&
+        subMasked[andSeg.start] === "(" &&
+        subMasked[andSeg.end - 1] === ")"
+      ) {
         const innerMasked = subMasked.slice(andSeg.start + 1, andSeg.end - 1);
         const innerRaw = subRaw.slice(andSeg.start + 1, andSeg.end - 1);
         inspectRustVacuousOrRedundancy(

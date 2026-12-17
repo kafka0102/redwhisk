@@ -39,6 +39,18 @@ lock_wt_b="$(gate_resolve_lock_file "${wt_b}")"
 [[ -n "${lock_main}" && "${lock_main}" == "${lock_wt_b}" ]] ||
   fail "主仓与 linked worktree 应解析为同一锁文件：main=${lock_main}, wt_b=${lock_wt_b}"
 
+lock_fe_main="$(gate_resolve_lock_file "${main_repo}" "frontend")"
+lock_fe_wt_b="$(gate_resolve_lock_file "${wt_b}" "frontend")"
+lock_rust_wt_b="$(gate_resolve_lock_file "${wt_b}" "rust")"
+[[ -n "${lock_fe_main}" && "${lock_fe_main}" == "${lock_fe_wt_b}" ]] ||
+  fail "主仓与 linked worktree 同域应解析为同一锁文件：main=${lock_fe_main}, wt_b=${lock_fe_wt_b}"
+[[ "${lock_fe_main}" != "${lock_rust_wt_b}" ]] ||
+  fail "frontend 与 rust 域应解析为不同锁文件：fe=${lock_fe_main}, rust=${lock_rust_wt_b}"
+shared_fe="$(REDWHISK_GATE_LOCK_SCOPE=shared gate_resolve_lock_file "${main_repo}" "frontend")"
+shared_rust="$(REDWHISK_GATE_LOCK_SCOPE=shared gate_resolve_lock_file "${wt_b}" "rust")"
+[[ "${shared_fe}" == "${shared_rust}" && "${shared_fe}" == "${lock_main}" ]] ||
+  fail "REDWHISK_GATE_LOCK_SCOPE=shared 应合并为默认单锁：fe=${shared_fe}, rust=${shared_rust}, base=${lock_main}"
+
 git_dir_main="$(gate_resolve_repo_git_dir "${main_repo}")"
 git_dir_wt_b="$(gate_resolve_repo_git_dir "${wt_b}")"
 [[ -n "${git_dir_main}" && -n "${git_dir_wt_b}" && "${git_dir_main}" != "${git_dir_wt_b}" ]] ||
@@ -272,5 +284,83 @@ REDWHISK_GATE_QOS=background run_with_gate_priority /usr/bin/env bash -c 'exit 7
 qos_rc=$?
 set -e
 [[ "${qos_rc}" == "7" ]] || fail "REDWHISK_GATE_QOS=background 应透传退出码 7，实际 ${qos_rc}"
+
+echo "==> 分域并发：持 rust 锁不阻塞 frontend 锁；REDWHISK_GATE_LOCK_SCOPE=shared 时互锁"
+domain_ready="${tmp_dir}/domain.ready"
+domain_stop="${tmp_dir}/domain.stop"
+/usr/bin/env bash -c '
+  set -euo pipefail
+  source "$1"
+  acquire_heavy_gate_lock "$2" "rust-holder" "rust"
+  : >"$3"
+  for _ in $(seq 1 400); do
+    [[ -f "$4" ]] && break
+    sleep 0.05
+  done
+  release_heavy_gate_lock
+' _ "${runtime_sh}" "${main_repo}" "${domain_ready}" "${domain_stop}" &
+domain_holder_pid=$!
+
+for _ in $(seq 1 300); do
+  [[ -f "${domain_ready}" ]] && break
+  sleep 0.05
+done
+[[ -f "${domain_ready}" ]] || fail "rust 分域持锁进程未就绪"
+
+REDWHISK_GATE_LOCK_TIMEOUT_SECS=1 \
+  /usr/bin/env bash -c '
+    set -euo pipefail
+    source "$1"
+    acquire_heavy_gate_lock "$2" "frontend-concurrent" "frontend"
+    release_heavy_gate_lock
+  ' _ "${runtime_sh}" "${wt_b}" || fail "持 rust 锁期间不应阻塞 frontend 分域锁"
+
+set +e
+REDWHISK_GATE_LOCK_TIMEOUT_SECS=0.3 \
+  /usr/bin/env bash -c '
+    set -euo pipefail
+    source "$1"
+    acquire_heavy_gate_lock "$2" "rust-contender" "rust"
+  ' _ "${runtime_sh}" "${wt_b}" 2>/dev/null
+same_domain_rc=$?
+set -e
+: >"${domain_stop}"
+wait "${domain_holder_pid}"
+[[ "${same_domain_rc}" == "124" ]] || fail "同域 rust 竞争锁应等待（预期超时 124，实际 ${same_domain_rc}）"
+
+shared_ready="${tmp_dir}/shared.ready"
+shared_stop="${tmp_dir}/shared.stop"
+REDWHISK_GATE_LOCK_SCOPE=shared \
+  /usr/bin/env bash -c '
+    set -euo pipefail
+    source "$1"
+    acquire_heavy_gate_lock "$2" "shared-rust" "rust"
+    : >"$3"
+    for _ in $(seq 1 400); do
+      [[ -f "$4" ]] && break
+      sleep 0.05
+    done
+    release_heavy_gate_lock
+  ' _ "${runtime_sh}" "${main_repo}" "${shared_ready}" "${shared_stop}" &
+shared_holder_pid=$!
+
+for _ in $(seq 1 300); do
+  [[ -f "${shared_ready}" ]] && break
+  sleep 0.05
+done
+[[ -f "${shared_ready}" ]] || fail "shared 模式持锁进程未就绪"
+
+set +e
+REDWHISK_GATE_LOCK_SCOPE=shared REDWHISK_GATE_LOCK_TIMEOUT_SECS=0.3 \
+  /usr/bin/env bash -c '
+    set -euo pipefail
+    source "$1"
+    acquire_heavy_gate_lock "$2" "shared-frontend" "frontend"
+  ' _ "${runtime_sh}" "${wt_b}" 2>/dev/null
+shared_rc=$?
+set -e
+: >"${shared_stop}"
+wait "${shared_holder_pid}"
+[[ "${shared_rc}" == "124" ]] || fail "REDWHISK_GATE_LOCK_SCOPE=shared 时应恢复跨域互锁（预期 124，实际 ${shared_rc}）"
 
 echo "PASS: 跨 worktree 重型门禁运行时测试全部通过"

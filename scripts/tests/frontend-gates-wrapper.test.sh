@@ -559,13 +559,13 @@ fi
 [[ "${skip_fast_out}" == *"已在第 5a 项覆盖率校验中通过，跳过重复运行"* ]] ||
   fail "跳过第 5 前置快检时缺少提示日志：${skip_fast_out}"
 
-echo "==> 持重型锁时 --static-only 不阻塞，完整模式等待锁释放后才执行重型阶段"
+echo "==> 持 frontend 重型锁时 --static-only 不阻塞，持 rust 重型锁时不阻塞 frontend，同域等待锁释放"
 fe_lock_ready="${tmp_dir}/fe-lock.ready"
 fe_lock_stop="${tmp_dir}/fe-lock.stop"
 /usr/bin/env bash -c '
   set -euo pipefail
   source "$1"
-  acquire_heavy_gate_lock "$2" "test-holder"
+  acquire_heavy_gate_lock "$2" "test-holder" "frontend"
   : >"$3"
   for _ in $(seq 1 400); do
     [[ -f "$4" ]] && break
@@ -580,6 +580,27 @@ for _ in $(seq 1 50); do
   sleep 0.05
 done
 [[ -f "${fe_lock_ready}" ]] || fail "前端锁持锁进程未就绪"
+
+rust_other_ready="${tmp_dir}/fe-rust-other.ready"
+rust_other_stop="${tmp_dir}/fe-rust-other.stop"
+/usr/bin/env bash -c '
+  set -euo pipefail
+  source "$1"
+  acquire_heavy_gate_lock "$2" "rust-holder" "rust"
+  : >"$3"
+  for _ in $(seq 1 400); do
+    [[ -f "$4" ]] && break
+    sleep 0.05
+  done
+  release_heavy_gate_lock
+' _ "${repo_root}/scripts/gate-runtime.sh" "${sample}" "${rust_other_ready}" "${rust_other_stop}" &
+rust_other_pid=$!
+
+for _ in $(seq 1 50); do
+  [[ -f "${rust_other_ready}" ]] && break
+  sleep 0.05
+done
+[[ -f "${rust_other_ready}" ]] || fail "Rust 并发持锁进程未就绪"
 
 PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
   bash "${sample}/scripts/check-frontend-gates.sh" --static-only >/dev/null ||
@@ -607,14 +628,16 @@ set -e
 : >"${fe_lock_stop}"
 wait "${fe_holder_pid}"
 [[ "${locked_rc}" == "124" ]] ||
-  fail "持重型锁时完整前端门禁应进入等待锁（预期超时 124，实际 ${locked_rc}）"
+  fail "持同域 frontend 重型锁时完整前端门禁应进入等待锁（预期超时 124，实际 ${locked_rc}）"
 
 : >"${calls_file}"
-PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" REDWHISK_GATE_LOCK_TIMEOUT_SECS=2 \
+PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" REDWHISK_GATE_LOCK_TIMEOUT_SECS=1 \
   bash "${sample}/scripts/check-frontend-gates.sh" >/dev/null ||
-  fail "释放锁后完整前端门禁应通过"
+  fail "仅持有 rust 重型锁、释放 frontend 锁后，前端门禁不应被阻塞"
 grep -Fqx -- 'pnpm test --reporter=dot' "${calls_file}" ||
-  fail "释放锁后应执行全量 pnpm test"
+  fail "释放 frontend 锁后即使 rust 仍持锁也应执行全量 pnpm test"
+: >"${rust_other_stop}"
+wait "${rust_other_pid}"
 
 echo "==> 仅改 *.browser.test.tsx 且传入 --with-browser 时跑全量 pnpm test:browser；改 harness/config 触发全量；删除浏览器测试不传不存在路径"
 git -C "${sample}" checkout -q -- src/

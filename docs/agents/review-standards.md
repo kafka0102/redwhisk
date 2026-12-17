@@ -14,11 +14,11 @@
 
 ## 先核对已有门禁
 
-- Standards 写成通过之前，先核对实现回报里同一 tree state 的项目门禁证据（命令、结果、`HEAD` 与 `git status --short`）。证据完整且覆盖本票 diff、且 `HEAD` 与工作区状态一致时，**直接信任并复用**该门禁结果，把审查集中在 diff 语义、直接调用方与下方判断类条款上，并跳过静态门禁已覆核的 `engineering-spec.md`、`coding-style.md` 与 `frontend-large-component-splitting-rules.md` 全文通读。
+- Standards 写成通过之前，先核对实现回报里同一 tree state 的项目门禁证据（命令、结果、`HEAD` 与 `git status --short`）。证据完整且覆盖本票 diff、且 `HEAD` 与工作区状态一致时，**直接信任并复用**该门禁结果（不再逐条重复跑已包含在内的单个静态/契约子脚本），把审查集中在 diff 语义、直接调用方与下方判断类条款上，并跳过静态门禁已覆核的 `engineering-spec.md`、`coding-style.md` 与 `frontend-large-component-splitting-rules.md` 全文通读。
 - 禁止通读 `scripts/check-*.{sh,mjs}` 源码（除非本票改动了门禁脚本本身）；只需确认选项时跑 `--help`。
 - **仅当门禁证据缺失或 tree state（`HEAD` / `git status --short`）发生变化时**，才按项目门禁补跑对应检查：对 diff 里的前端文件跑 `pnpm lint`，对 diff 里的 Rust 文件跑 `bash scripts/check-rustfmt.sh --files <那些文件>`。这条和 pre-commit 的 `bash scripts/check-rustfmt.sh --cached` 是同一个脚本。CI 用 `bash scripts/check-rust-gates.sh --from <base>` 跑完整 Rust 门禁，其中包含 `check-rustfmt.sh --from`。`scripts/check-rust-file-size.sh` 只在临时副本上跑 rustfmt 来数行，不能代替格式检查。任一失败，Standards 不通过。格式化 `mod.rs` 时带上 `skip_children=true`，避免改写子模块。
 
-若审查运行在只读或离线沙盒（`node_modules/`、`src-tauri/target/` 不可写锁且无外网/`gh` 凭据）中，若编排者已附同树态（`HEAD` + `git status --short`）门禁实测证据则直接复用，不再判缺漏；缺失门禁证据时仅运行 `bash scripts/check-frontend-gates.sh --static-only`、`bash scripts/check-rust-gates.sh --static-only` 与 `node scripts/check-doc-links.mjs`，不直接运行 `vitest`、`cargo` 编译测试或 `gh`；远端状态依据编排者提交的校验事实核对。
+若审查运行在只读或离线沙盒（`node_modules/`、`src-tauri/target/` 不可写锁且无外网/`gh` 凭据）中，若编排者已附同树态（`HEAD` + `git status --short`）门禁实测证据则直接复用，不再判缺漏；显式跳过会触碰 `src-tauri/target/` 写锁的 `run-cargo-filter.sh` 与 `cargo` 测试；缺失静态证据时仅运行 `bash scripts/check-frontend-gates.sh --static-only`、`bash scripts/check-rust-gates.sh --static-only` 与 `node scripts/check-doc-links.mjs`，不直接运行 `vitest`、`cargo` 编译测试或 `gh`；远端状态依据编排者提交的校验事实核对。
 
 行数看 `scripts/check-rust-file-size.sh` 的结果。它数的是 `rustfmt --edition 2021` 之后的行。
 
@@ -38,7 +38,14 @@ diff 里每个改动文件都要能对上本票验收。对不上的，Standards
 
 ## 缺省值与门控隔离
 
-新增可选 prop 的默认值与每个独立 `&&` / `||` 布尔门控（固定一边为真、翻转另一边为假）及 Rust 回退链（`.unwrap_or*` / `.or_else`），按 [测试策略](../testing/strategy.md#验收重点) 与 `scripts/check-diff-gate-checklist.mjs`（覆盖前端 TS/TSX 与后端 Rust，并逐条拆解输出复合门控子条件；`check-frontend-gates.sh`、`check-rust-gates.sh` 与 `pre-commit` 已以 `--fail-on-stacking` 拦截同作用域叠层门控）输出清单核验：每项均须具备单独的「删掉即红」省略或反例隔离测试，缺失时 Spec 不通过。`check-changed-branch-coverage.sh` 显示 0 未覆盖分支仅证明代码被执行，不证明副作用门控（如 `setInterval` 未启动、`invalidate_*` 失效、结构体布尔开关）具备删掉即红断言；多入口写入同一共享/失效状态时，须逐入口锁定删掉即红隔离测试（见 [测试策略](../testing/strategy.md#验收重点)）。首轮审查须一次性通扫本票全 diff 并在 Must-Fix 清单逐条写明全部待锁子条件与同源叠层；二轮增量复审仅核验首轮清单及修复新引入分支，首轮清单外的存量分支仅记为非阻塞提示、不再判二轮打回。异步/受控浮层自动关闭测试须先断言处于打开态，且触发动作不得顺带触发外部 `mousedown`/`blur` 监听器；外层调用与内层实现复用正向/否定布尔门控时逐层核对取反语义一致；多分支 `IssueStatus` 投影优先使用 `Record<IssueStageKey, ...>` 或带 `assertNever`（`src/shared/issues/issue-stages.ts`）的穷举 `switch`（孤立 `completed` 比较由 `local/no-raw-terminal-issue-status` 拦截）。
+- **删掉即红隔离清单**：新增可选 prop 的默认值、每个独立 `&&` / `||` 布尔门控（固定一边为真、翻转另一边为假）、TS 多级 `??` 回退链（`>= 3` 操作数，须用互异值碰撞验证）及 Rust `.unwrap_or*` / `.or_else` 回退链，按 [测试策略](../testing/strategy.md#验收重点) 与 `scripts/check-diff-gate-checklist.mjs` 输出清单核验；每项均须具备单独的「删掉即红」省略、碰撞或反例隔离测试，缺失时 Spec 不通过。
+- **单门控真源与不可达分支**：同一布尔门控只在唯一真源处拦截（同作用域叠层已由 `check-diff-gate-checklist.mjs --fail-on-stacking` 拦截）。`check-changed-branch-coverage.sh` 0 未覆盖分支不证明副作用门控（如 `setInterval` 未启动、`invalidate_*`、结构体布尔开关）有删掉即红断言；多入口写入同一共享/失效状态时须逐入口锁定隔离测试。V8 分支覆盖不会强迫 `false || rhs` 左支为真，交审前须清理不可达防御子条件；外层调用与内层实现复用布尔门控时逐层核对取反语义一致。
+- **前置守卫遮蔽与状态语义**：测试后置早退守卫（如 `Path::is_dir()`）时，核实前置守卫入参已置为通过态而非掩蔽目标路径；异步/受控浮层关闭测试须先断言打开态，且触发动作不得顺带触发外部 `mousedown`/`blur`；多分支 `IssueStatus` 投影优先使用 `Record<IssueStageKey, ...>` 或带 `assertNever`（`src/shared/issues/issue-stages.ts`）的穷举 `switch`（孤立 `completed` 比较由 `local/no-raw-terminal-issue-status` 拦截）。
+
+## 首轮通扫与二轮增量复审边界
+
+- **首轮全量通扫**：首轮审查须一次性通扫本票全 diff，在 Must-Fix 清单中逐条列明全部待锁子条件、多级回退碰撞缺失、同源叠层及布局/边界缺陷。
+- **二轮增量复审**：二轮复审聚焦首轮 Must-Fix 清单及本次修复新引入或修改的行；对首轮清单之外未触及的存量细节分支仅作非阻塞提示，不再新增打回（仅当二轮发现真实存在的功能破坏、数据丢失或明显界面布局溢出缺陷时才破例升格为阻塞项）。
 
 ## 主从切换与异步代际隔离
 
@@ -59,7 +66,7 @@ diff 里每个改动文件都要能对上本票验收。对不上的，Standards
 
 ## 文档路径与符号核对
 
-现行文档（`AGENTS.md`、`CONTEXT.md`、`docs/{README.md,architecture-design,domain,standards,testing,agents}`）中的反引号代码路径存在性、新增裸文件名、显式路径+符号定义存在性、新增行未导出符号（缺「内部」/「未导出」定语）、`app_preferences` 键值以及触及 `docs/superpowers/plans/` 目录下的 `README.md` 与任务状态一致性已由 `node scripts/check-doc-links.mjs` 确定性拦截（复用同树态门禁）；人工审查集中于：组件职责、调用边界与语义表述是否与定义文件一致，不沿用原计划草案命名或错配归属文件。修改 `CONTEXT.md` 既有术语正文时，同步核对紧随的 `_Avoid_` 行是否与新语义冲突，并以被取代旧表述在 `CONTEXT.md` 与 `docs/architecture-design/tauri-contract.md` 做一次全局 `rg`，防止同义条目残留冲突；修改 `tauri-contract.md` 事件广播说明时，对照对应 `*_commands.rs` 的 `emit_*` 实际 `if` 门控核对无条件与条件触发边界。文档凡声称清理或移除 `scripts/*allowlist.txt` 条目，须先运行 `rg -n "<file>" scripts/*allowlist.txt` 核实真实剩余条目，不得将部分移除写成彻底清零。纯文档增量复审仅重读上一轮被打回并发生修改的文档及其所涉定义文件，不再重读已通过的其他文档与无关源码。
+现行文档（`AGENTS.md`、`CONTEXT.md`、`docs/{README.md,architecture-design,domain,standards,testing,agents}`）中的反引号代码路径存在性、新增裸文件名、显式路径+符号定义存在性、新增行未导出符号（缺「内部」/「未导出」定语）、`app_preferences` 键值以及触及 `docs/superpowers/plans/` 目录下的 `README.md` 与任务状态一致性已由 `node scripts/check-doc-links.mjs` 确定性拦截（复用同树态门禁）；人工审查集中于：组件职责、调用边界与语义表述是否与定义文件一致，不沿用原计划草案命名或错配归属文件。修改既有术语或契约时，须同步检查并更新同文件（含紧随的 `_Avoid_` 行）及关联文档中与新事实直接矛盾的邻近条目，并以被取代旧表述在 `CONTEXT.md` 与 `docs/architecture-design/tauri-contract.md` 做一次全局 `rg` 验证单一事实源一致；修改 `tauri-contract.md` 事件广播说明时，对照对应 `*_commands.rs` 的 `emit_*` 实际 `if` 门控核对无条件与条件触发边界。文档凡声称清理或移除 `scripts/*allowlist.txt` 条目，须先运行 `rg -n "<file>" scripts/*allowlist.txt` 核实真实剩余条目，不得将部分移除写成彻底清零。纯文档增量复审仅重读上一轮被打回并发生修改的文档及其所涉定义文件，不再重读已通过的其他文档与无关源码。
 
 ## CSS 布局与作用域
 

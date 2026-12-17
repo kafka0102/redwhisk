@@ -23,6 +23,7 @@ gate_resolve_repo_git_dir() {
 
 gate_resolve_lock_file() {
   local repo_root="$1"
+  local domain="${2:-}"
   if [[ -n "${REDWHISK_GATE_LOCK_FILE:-}" ]]; then
     printf '%s\n' "${REDWHISK_GATE_LOCK_FILE}"
     return 0
@@ -36,19 +37,25 @@ gate_resolve_lock_file() {
   if [[ -d "${common_dir}" ]]; then
     common_dir="$(cd "${common_dir}" && pwd -P)"
   fi
-  printf '%s/redwhisk-heavy-gate.lock\n' "${common_dir}"
+  if [[ "${REDWHISK_GATE_LOCK_SCOPE:-}" == "shared" || -z "${domain}" || "${domain}" == "shared" ]]; then
+    printf '%s/redwhisk-heavy-gate.lock\n' "${common_dir}"
+  else
+    local safe_domain="${domain//[^A-Za-z0-9_-]/-}"
+    printf '%s/redwhisk-heavy-gate-%s.lock\n' "${common_dir}" "${safe_domain}"
+  fi
 }
 
 acquire_heavy_gate_lock() {
   local repo_root="$1"
   local label="${2:-heavy-gate}"
+  local domain="${3:-}"
 
   if [[ "${REDWHISK_GATE_NO_LOCK:-0}" == "1" ]]; then
     return 0
   fi
 
   local lock_file
-  lock_file="$(gate_resolve_lock_file "${repo_root}")"
+  lock_file="$(gate_resolve_lock_file "${repo_root}" "${domain}")"
   [[ -n "${lock_file}" ]] || return 0
 
   # 重入保护：同进程已持锁，或父门禁进程持锁并仍存活时直接复用。
@@ -76,6 +83,7 @@ acquire_heavy_gate_lock() {
       GATE_LOCK_PID="$$" \
       GATE_LOCK_WORKTREE="${worktree_name}" \
       GATE_LOCK_LABEL="${label}" \
+      GATE_LOCK_DOMAIN="${domain:-shared}" \
       GATE_LOCK_HEARTBEAT="${REDWHISK_GATE_LOCK_HEARTBEAT_SECS:-15}" \
       GATE_LOCK_TIMEOUT="${REDWHISK_GATE_LOCK_TIMEOUT_SECS:-0}" \
       python3 - <<'PY'
@@ -91,6 +99,7 @@ meta_path = os.environ["GATE_LOCK_META"]
 my_pid = int(os.environ["GATE_LOCK_PID"])
 worktree = os.environ["GATE_LOCK_WORKTREE"]
 label = os.environ["GATE_LOCK_LABEL"]
+domain = os.environ.get("GATE_LOCK_DOMAIN", "shared")
 
 try:
     heartbeat = max(0.1, float(os.environ.get("GATE_LOCK_HEARTBEAT", "15")))
@@ -169,6 +178,7 @@ try:
         "pid": my_pid,
         "worktree": worktree,
         "label": label,
+        "domain": domain,
         "started_at": int(time.time()),
     }
     try:

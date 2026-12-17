@@ -160,7 +160,7 @@ export function SettingsIssueSourcesListCard({
           {t("settings.issueSources.empty")}
         </p>
       ) : (
-        <ul className="grid gap-2">
+        <ul className="grid min-w-0 grid-cols-1 gap-2">
           {sources.map((source) => {
             const scopeLabel = formatSourceScope(source);
             const isSyncing = syncingSourceId === source.id;
@@ -170,7 +170,7 @@ export function SettingsIssueSourcesListCard({
             return (
               <li
                 key={source.id}
-                className="grid gap-2 rounded-md border border-[var(--color-border)] p-3"
+                className="grid min-w-0 grid-cols-1 gap-2 rounded-md border border-[var(--color-border)] p-3"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex min-w-0 flex-wrap items-center gap-2">

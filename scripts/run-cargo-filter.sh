@@ -414,7 +414,7 @@ derive_narrowed_targets_from_test_files() {
 }
 
 run_lib_all() {
-  acquire_heavy_gate_lock "${REPO_ROOT}" "cargo-lib-all"
+  acquire_heavy_gate_lock "${REPO_ROOT}" "cargo-lib-all" "rust"
   local all_args=(test --lib "$@")
   local has_test_threads=0
   local has_double_dash=0
@@ -717,7 +717,7 @@ run_changed_targets() {
     return $?
   fi
 
-  acquire_heavy_gate_lock "${REPO_ROOT}" "cargo-changed"
+  acquire_heavy_gate_lock "${REPO_ROOT}" "cargo-changed" "rust"
 
   local matched_stamp=""
   local skip_all_via_stamp=0

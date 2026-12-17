@@ -85,7 +85,7 @@ export function StudioTeamMemberEditor({
     member.abbr.trim() || deriveMemberAbbr(member.name) || "?";
 
   return (
-    <div className="grid gap-3.5">
+    <div className="grid min-w-0 grid-cols-1 gap-3.5">
       <div className="studio-card">
         <div className="studio-card__head">
           <div className="flex min-w-0 items-center gap-2">

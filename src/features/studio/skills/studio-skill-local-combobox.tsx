@@ -62,7 +62,7 @@ export function StudioSkillLocalCombobox({
   }, [candidates, searchKeyword]);
 
   return (
-    <div className="grid gap-2.5">
+    <div className="grid min-w-0 grid-cols-1 gap-2.5">
       <div className="flex items-center justify-between gap-2">
         <Label
           htmlFor="studio-local-skill-trigger"

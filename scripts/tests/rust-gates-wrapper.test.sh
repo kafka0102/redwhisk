@@ -252,13 +252,13 @@ grep -Fxq -- 'check-rustfmt.sh --from HEAD~1' "${calls_file}" ||
 [[ "${base_out}" == *"src-tauri/src/lib.rs:10 -> [compound-gate] a && b"* ]] ||
   fail "摘要缺少具体条目：${base_out}"
 
-echo "==> 持重型锁时 --static-only 不阻塞，普通模式在锁释放后执行 compile"
+echo "==> 持 rust 重型锁时 --static-only 不阻塞，持 frontend 锁时不阻塞 Rust 门禁，释放 rust 锁后执行 compile"
 rust_lock_ready="${tmp_dir}/rust-lock.ready"
 rust_lock_stop="${tmp_dir}/rust-lock.stop"
 /usr/bin/env bash -c '
   set -euo pipefail
   source "$1"
-  acquire_heavy_gate_lock "$2" "rust-lock-holder"
+  acquire_heavy_gate_lock "$2" "rust-lock-holder" "rust"
   : >"$3"
   for _ in $(seq 1 100); do
     [[ -f "$4" ]] && break
@@ -274,6 +274,27 @@ for _ in $(seq 1 50); do
 done
 [[ -f "${rust_lock_ready}" ]] || fail "Rust 锁持锁进程未就绪"
 
+fe_other_ready="${tmp_dir}/rust-fe-other.ready"
+fe_other_stop="${tmp_dir}/rust-fe-other.stop"
+/usr/bin/env bash -c '
+  set -euo pipefail
+  source "$1"
+  acquire_heavy_gate_lock "$2" "fe-lock-holder" "frontend"
+  : >"$3"
+  for _ in $(seq 1 100); do
+    [[ -f "$4" ]] && break
+    sleep 0.05
+  done
+  release_heavy_gate_lock
+' _ "${repo_root}/scripts/gate-runtime.sh" "${sample}" "${fe_other_ready}" "${fe_other_stop}" &
+fe_other_pid=$!
+
+for _ in $(seq 1 50); do
+  [[ -f "${fe_other_ready}" ]] && break
+  sleep 0.05
+done
+[[ -f "${fe_other_ready}" ]] || fail "Frontend 并发持锁进程未就绪"
+
 RUST_GATES_CALLS="${calls_file}" bash "${sample}/scripts/check-rust-gates.sh" --static-only >/dev/null ||
   fail "持锁期间 Rust --static-only 不应阻塞"
 
@@ -285,13 +306,15 @@ set -e
 : >"${rust_lock_stop}"
 wait "${rust_holder_pid}"
 [[ "${rust_locked_rc}" == "124" ]] ||
-  fail "持锁期间 Rust 普通模式应进入等待锁（预期超时 124，实际 ${rust_locked_rc}）"
+  fail "持同域 rust 锁期间 Rust 普通模式应进入等待锁（预期超时 124，实际 ${rust_locked_rc}）"
 
 : >"${calls_file}"
-REDWHISK_GATE_LOCK_TIMEOUT_SECS=2 RUST_GATES_CALLS="${calls_file}" \
+REDWHISK_GATE_LOCK_TIMEOUT_SECS=1 RUST_GATES_CALLS="${calls_file}" \
   bash "${sample}/scripts/check-rust-gates.sh" >/dev/null ||
-  fail "释放锁后 Rust 普通模式应通过"
+  fail "仅持 frontend 锁、释放 rust 锁后 Rust 普通模式应立即通过"
 grep -Fq -- 'check-rust-compile.sh' "${calls_file}" ||
-  fail "释放锁后应执行 check-rust-compile.sh"
+  fail "释放 rust 锁后即使 frontend 仍持锁也应执行 check-rust-compile.sh"
+: >"${fe_other_stop}"
+wait "${fe_other_pid}"
 
 echo "PASS: Rust 门禁入口覆盖 18 项（静态段聚合报错）且支持 --static-only / --base 与待锁摘要，PR 工作流调用它"

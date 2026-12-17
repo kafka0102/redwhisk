@@ -601,20 +601,20 @@ fi
 [[ "${out_leak_root}" == *".redwhisk"* ]] || fail "缺少 .redwhisk 残留报错：${out_leak_root}"
 rm -rf "${changed_repo}/.redwhisk"
 
-echo "==> 持重型锁时 --lib 聚焦测试不阻塞，--lib-all 等待锁释放"
+echo "==> 持 rust 重型锁时 --lib 聚焦不阻塞，持 frontend 锁不阻塞 --lib-all，释放 rust 锁后通过"
 cargo_lock_ready="${tmp_dir}/cargo-lock.ready"
 cargo_lock_stop="${tmp_dir}/cargo-lock.stop"
-/usr/bin/env bash -c '
+/usr/bin/env -u REDWHISK_GATE_LOCK_FILE bash -c '
   set -euo pipefail
   source "$1"
-  acquire_heavy_gate_lock "$2" "cargo-filter-holder"
+  acquire_heavy_gate_lock "$2" "cargo-filter-holder" "rust"
   : >"$3"
   for _ in $(seq 1 100); do
     [[ -f "$4" ]] && break
     sleep 0.05
   done
   release_heavy_gate_lock
-' _ "${repo_root}/scripts/gate-runtime.sh" "${repo_root}" "${cargo_lock_ready}" "${cargo_lock_stop}" &
+' _ "${repo_root}/scripts/gate-runtime.sh" "${changed_repo}" "${cargo_lock_ready}" "${cargo_lock_stop}" &
 cargo_holder_pid=$!
 
 for _ in $(seq 1 50); do
@@ -623,14 +623,41 @@ for _ in $(seq 1 50); do
 done
 [[ -f "${cargo_lock_ready}" ]] || fail "cargo 锁持锁进程未就绪"
 
-CARGO_BIN="${fake_cargo}" \
+cargo_fe_ready="${tmp_dir}/cargo-fe.ready"
+cargo_fe_stop="${tmp_dir}/cargo-fe.stop"
+/usr/bin/env -u REDWHISK_GATE_LOCK_FILE bash -c '
+  set -euo pipefail
+  source "$1"
+  acquire_heavy_gate_lock "$2" "fe-holder" "frontend"
+  : >"$3"
+  for _ in $(seq 1 100); do
+    [[ -f "$4" ]] && break
+    sleep 0.05
+  done
+  release_heavy_gate_lock
+' _ "${repo_root}/scripts/gate-runtime.sh" "${changed_repo}" "${cargo_fe_ready}" "${cargo_fe_stop}" &
+cargo_fe_pid=$!
+
+for _ in $(seq 1 50); do
+  [[ -f "${cargo_fe_ready}" ]] && break
+  sleep 0.05
+done
+[[ -f "${cargo_fe_ready}" ]] || fail "cargo 测试用 frontend 锁进程未就绪"
+
+/usr/bin/env -u REDWHISK_GATE_LOCK_FILE \
+  CARGO_FILTER_REPO_ROOT="${changed_repo}" \
+  CARGO_ROOT="${changed_repo}/src-tauri" \
+  CARGO_BIN="${fake_cargo}" \
   CARGO_CALLS="${calls_file}" \
   CARGO_RESULT=one \
   bash "${runner}" --lib module::target >/dev/null ||
   fail "持重型锁期间 --lib 聚焦测试不应阻塞"
 
 set +e
-REDWHISK_GATE_LOCK_TIMEOUT_SECS=0.3 \
+/usr/bin/env -u REDWHISK_GATE_LOCK_FILE \
+  REDWHISK_GATE_LOCK_TIMEOUT_SECS=0.3 \
+  CARGO_FILTER_REPO_ROOT="${changed_repo}" \
+  CARGO_ROOT="${changed_repo}/src-tauri" \
   CARGO_BIN="${fake_cargo}" \
   CARGO_CALLS="${calls_file}" \
   CARGO_RESULT=one \
@@ -640,16 +667,21 @@ set -e
 : >"${cargo_lock_stop}"
 wait "${cargo_holder_pid}"
 [[ "${lib_all_locked_rc}" == "124" ]] ||
-  fail "持重型锁时 --lib-all 应等待锁（预期超时 124，实际 ${lib_all_locked_rc}）"
+  fail "持同域 rust 重型锁时 --lib-all 应等待锁（预期超时 124，实际 ${lib_all_locked_rc}）"
 
 : >"${calls_file}"
-REDWHISK_GATE_LOCK_TIMEOUT_SECS=2 \
+/usr/bin/env -u REDWHISK_GATE_LOCK_FILE \
+  REDWHISK_GATE_LOCK_TIMEOUT_SECS=1 \
+  CARGO_FILTER_REPO_ROOT="${changed_repo}" \
+  CARGO_ROOT="${changed_repo}/src-tauri" \
   CARGO_BIN="${fake_cargo}" \
   CARGO_CALLS="${calls_file}" \
   CARGO_RESULT=one \
   bash "${runner}" --lib-all >/dev/null ||
-  fail "释放锁后 --lib-all 应正常通过"
+  fail "仅持 frontend 锁、释放 rust 锁后 --lib-all 应正常通过"
 grep -Fq -- 'test --lib -- --test-threads=1' "${calls_file}" ||
-  fail "释放锁后 --lib-all 应执行测试"
+  fail "释放 rust 锁后即使 frontend 仍持锁也应执行 --lib-all"
+: >"${cargo_fe_stop}"
+wait "${cargo_fe_pid}"
 
 echo "PASS: Rust 测试包装器（聚焦与全量）全部通过"

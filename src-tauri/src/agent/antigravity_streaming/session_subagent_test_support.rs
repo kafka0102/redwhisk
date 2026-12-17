@@ -85,7 +85,7 @@ for raw in sys.stdin:
             send({"jsonrpc": "2.0", "id": msg_id, "result": {"stopReason": "end_turn"}})
         elif "flush_on_finish" in prompt_text and db_path:
             time.sleep(0.05)
-            conn = sqlite3.connect(db_path)
+            conn = sqlite3.connect(db_path, timeout=5.0)
             conn.execute("INSERT OR REPLACE INTO conversation_summaries VALUES ('flush-child', ?, 'Flush Child', NULL, 'CASCADE_RUN_STATUS_IDLE', 0, 0, '01')", (parent_id,))
             conn.commit()
             conn.close()
@@ -141,8 +141,11 @@ pub(super) fn init_cli_db(config_home: &Path) -> (PathBuf, Connection) {
     fs::create_dir_all(&cli_dir).expect("create cli dir");
     let db_path = cli_dir.join("conversation_summaries.db");
     let conn = Connection::open(&db_path).expect("open sqlite db");
+    conn.busy_timeout(std::time::Duration::from_secs(5))
+        .expect("set sqlite busy_timeout");
     conn.execute_batch(
-        "CREATE TABLE IF NOT EXISTS conversation_summaries (
+        "PRAGMA synchronous = OFF;
+        CREATE TABLE IF NOT EXISTS conversation_summaries (
             conversation_id TEXT PRIMARY KEY,
             parent_conversation_id TEXT,
             title TEXT,
