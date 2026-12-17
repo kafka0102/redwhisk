@@ -775,4 +775,59 @@ describe("SingleWindowSidebarSessionRow", () => {
     expect(within(row).queryByTestId("session-project-monogram")).toBeNull();
     expect(within(row).queryByTestId("session-project-icon")).toBeNull();
   });
+
+  it("关联 review Issue 的会话空闲时渲染橘红待确认点，恢复运行 turn 后切回绿色运行点（session 1807）", () => {
+    const reviewSession = makeAgentSession({
+      sessionId: 1807,
+      number: 139,
+      projectId: 2,
+      projectName: "itsm-risk",
+      issueId: 1775,
+      issueNumber: 139,
+      issueTitle: "[变更管理] 设计变更管理 MySQL 表结构与服务底座",
+      issueStatus: "review",
+      title: null,
+      status: "running",
+      isTurnRunning: false,
+      attention: "none",
+      displayMode: "json",
+      agentType: "antigravity",
+      sessionKind: "single_execution",
+    });
+
+    const { rerender, props } = renderSidebar({
+      allSessions: [reviewSession],
+      projectScope: "all",
+      statusTab: "all",
+    });
+
+    const confirmCard = screen.getByRole("button", {
+      name: /设计变更管理 MySQL 表结构与服务底座/,
+    });
+    const confirmDot = confirmCard.querySelector(
+      ".sw-session-row-title .sw-session-dot-slot .exec-dot--confirm",
+    );
+    expect(confirmDot).not.toBeNull();
+    expect(confirmDot).toHaveAttribute("aria-label", "会话状态：待验收");
+    expect(confirmCard.querySelector(".exec-dot--running")).toBeNull();
+
+    rerender(
+      <I18nProvider initialLocale="zh">
+        <SingleWindowSidebar
+          {...props}
+          allSessions={[{ ...reviewSession, isTurnRunning: true }]}
+        />
+      </I18nProvider>,
+    );
+
+    const runningCard = screen.getByRole("button", {
+      name: /设计变更管理 MySQL 表结构与服务底座/,
+    });
+    const runningDot = runningCard.querySelector(
+      ".sw-session-row-title .sw-session-dot-slot .exec-dot--running",
+    );
+    expect(runningDot).not.toBeNull();
+    expect(runningDot).toHaveAttribute("aria-label", "会话状态：运行中");
+    expect(runningCard.querySelector(".exec-dot--confirm")).toBeNull();
+  });
 });

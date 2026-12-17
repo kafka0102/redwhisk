@@ -15,6 +15,7 @@ import {
   updateAgentSessionTitle,
   type AgentSessionListItem,
 } from "../../features/agents/agent-session-commands";
+import { AGENT_SESSION_LIST_CHANGED_EVENT } from "../../features/agents/agent-session-events";
 import type { AgentStreamEventEnvelope } from "../../features/agents/agent-stream-types";
 import { AGENT_SESSION_STREAM_EVENT } from "../../features/agents/message-stream/agent-stream-events";
 import { OPEN_AGENT_SESSION_EVENT } from "../../features/agents/session-notifications/session-monitor-commands";
@@ -537,6 +538,142 @@ describe("useSingleWindowWorkbench & SingleWindowWorkbenchApp 执行链路隔离
     await user.click(targetCardTeam);
     expect(
       screen.getByRole("button", { name: /待审批目标会话/ }),
+    ).not.toHaveClass("exec-item--attention");
+  });
+
+  it("review 会话恢复运行中后卡片切换绿点，导航红字 1 消退且切走不回弹、重新切回已选会话同样清除未读（session 1807）", async () => {
+    const user = userEvent.setup();
+    const s1807Base = makeAgentSession({
+      sessionId: 1807,
+      number: 139,
+      projectId: 2,
+      projectName: "acme-api",
+      issueId: 1775,
+      issueNumber: 139,
+      issueTitle: "[变更管理] 设计变更管理 MySQL 表结构与服务底座",
+      issueStatus: "running",
+      title: null,
+      status: "running",
+      isTurnRunning: true,
+      attention: "none",
+      displayMode: "json",
+      agentType: "antigravity",
+      sessionKind: "single_execution",
+    });
+
+    vi.mocked(listAgentSessions).mockResolvedValue({
+      sessions: [s1807Base],
+    });
+
+    render(
+      <I18nProvider initialLocale="zh">
+        <SingleWindowWorkbenchApp />
+      </I18nProvider>,
+    );
+
+    await screen.findByRole("region", { name: "全局 Issues 看板" });
+    await waitFor(() => {
+      expect(
+        tauriEventMocks.listeners.some(
+          (item) => item.eventName === AGENT_SESSION_LIST_CHANGED_EVENT,
+        ),
+      ).toBe(true);
+    });
+
+    const execButton = screen.getByRole("button", { name: "执行" });
+    expect(execButton.querySelector(".activity-bar__badge")).toBeNull();
+
+    // 1. Issue 从 running 切为 review（turn 空闲）→ 左导航「执行」出现未读角标 1
+    vi.mocked(listAgentSessions).mockResolvedValue({
+      sessions: [{ ...s1807Base, issueStatus: "review", isTurnRunning: false }],
+    });
+    act(() => {
+      emitTauriEvent(AGENT_SESSION_LIST_CHANGED_EVENT, {
+        projectId: 2,
+        sessionId: 1807,
+        reason: "issue_review_marked",
+      });
+    });
+
+    await waitFor(() => {
+      expect(
+        execButton.querySelector(".activity-bar__badge")?.textContent,
+      ).toBe("1");
+    });
+
+    // 2. 切入执行视图看到橘红待确认点与银白扫光，点击卡片后角标与扫光消除
+    await user.click(execButton);
+    const confirmCard = await screen.findByRole("button", {
+      name: /设计变更管理 MySQL 表结构与服务底座/,
+    });
+    expect(confirmCard.querySelector(".exec-dot--confirm")).not.toBeNull();
+    expect(confirmCard).toHaveClass("exec-item--attention");
+
+    await user.click(confirmCard);
+    expect(execButton.querySelector(".activity-bar__badge")).toBeNull();
+    expect(confirmCard).not.toHaveClass("exec-item--attention");
+
+    // 3. 冲突追问注入使 review 会话恢复 turn 运行 → 状态点切换为绿色运行点，且筛选统计同步归入运行中
+    vi.mocked(listAgentSessions).mockResolvedValue({
+      sessions: [{ ...s1807Base, issueStatus: "review", isTurnRunning: true }],
+    });
+    act(() => {
+      emitTauriEvent(AGENT_SESSION_LIST_CHANGED_EVENT, {
+        projectId: 2,
+        sessionId: 1807,
+        reason: "session_stream_updated",
+      });
+    });
+
+    await waitFor(() => {
+      const updatedCard = screen.getByRole("button", {
+        name: /设计变更管理 MySQL 表结构与服务底座/,
+      });
+      expect(updatedCard.querySelector(".exec-dot--running")).not.toBeNull();
+    });
+    const runningCard = screen.getByRole("button", {
+      name: /设计变更管理 MySQL 表结构与服务底座/,
+    });
+    expect(runningCard.querySelector(".exec-dot--confirm")).toBeNull();
+
+    await openShadcnSelect(user, screen, "会话状态筛选");
+    expect(
+      await screen.findByRole("option", { name: "待确认(0)" }),
+    ).toBeInTheDocument();
+    expect(
+      await screen.findByRole("option", { name: "运行中(1)" }),
+    ).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+
+    // 4. 切换回 Issues 视图（离开聚焦）→ 导航红字 1 不回弹
+    await user.click(screen.getByRole("button", { name: "Issues" }));
+    await screen.findByRole("region", { name: "全局 Issues 看板" });
+    expect(execButton.querySelector(".activity-bar__badge")).toBeNull();
+
+    // 5. 冲突解决 turn 结束回到 review 空闲 → 角标重新出现 1；直接点「执行」回到已选中的 1807 后角标立即消除
+    vi.mocked(listAgentSessions).mockResolvedValue({
+      sessions: [{ ...s1807Base, issueStatus: "review", isTurnRunning: false }],
+    });
+    act(() => {
+      emitTauriEvent(AGENT_SESSION_LIST_CHANGED_EVENT, {
+        projectId: 2,
+        sessionId: 1807,
+        reason: "turn_grace_finalized",
+      });
+    });
+
+    await waitFor(() => {
+      expect(
+        execButton.querySelector(".activity-bar__badge")?.textContent,
+      ).toBe("1");
+    });
+
+    await user.click(execButton);
+    expect(execButton.querySelector(".activity-bar__badge")).toBeNull();
+    expect(
+      screen.getByRole("button", {
+        name: /设计变更管理 MySQL 表结构与服务底座/,
+      }),
     ).not.toHaveClass("exec-item--attention");
   });
 });

@@ -384,4 +384,46 @@ describe("resolveExecutionCardViewModel", () => {
       ).toBe("in-progress");
     });
   });
+
+  describe("review 会话恢复运行中状态点回归（session 1807）", () => {
+    it("review 会话空闲时为 confirm，启动新 turn 恢复运行时切为 running，有未决权限或 attention 时仍为 confirm", () => {
+      const reviewBase = makeAgentSession({
+        sessionId: 1807,
+        number: 139,
+        projectId: 2,
+        projectName: "itsm-risk",
+        issueId: 1775,
+        issueNumber: 139,
+        issueTitle: "[变更管理] 设计变更管理 MySQL 表结构与服务底座",
+        issueStatus: "review",
+        status: "running",
+        attention: "none",
+        isTurnRunning: false,
+        sessionKind: "single_execution",
+      });
+
+      expect(
+        resolveExecutionCardViewModel({ session: reviewBase }).statusTone,
+      ).toBe("confirm");
+
+      const reviewTurnRunning = { ...reviewBase, isTurnRunning: true };
+      expect(
+        resolveExecutionCardViewModel({ session: reviewTurnRunning })
+          .statusTone,
+      ).toBe("running");
+
+      expect(
+        resolveExecutionCardViewModel({
+          session: reviewTurnRunning,
+          attentionContext: { pendingPermissionSessionIds: new Set([1807]) },
+        }).statusTone,
+      ).toBe("confirm");
+
+      expect(
+        resolveExecutionCardViewModel({
+          session: { ...reviewTurnRunning, attention: "requested" },
+        }).statusTone,
+      ).toBe("confirm");
+    });
+  });
 });

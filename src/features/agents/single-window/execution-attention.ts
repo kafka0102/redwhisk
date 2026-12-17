@@ -1,4 +1,5 @@
 import type { AgentSessionListItem } from "../agent-session-commands";
+import { isAgentTurnActivelyRunning } from "../agent-session-formatters";
 import {
   filterSessionsByProjectScope,
   getSingleWindowSessionStatusTab,
@@ -22,7 +23,6 @@ export interface ExecutionSessionCounts {
 }
 
 export interface ExecutionSessionSnapshotState {
-  wasTurnRunning: boolean;
   category: ExecutionCategory;
   attention: AgentSessionListItem["attention"];
   externalWaiting: boolean;
@@ -36,7 +36,7 @@ export const EMPTY_EXECUTION_ATTENTION_CONTEXT: ExecutionAttentionContext = {
  * 判断单条会话是否处于「待确认」语义：
  * - pendingPermissionSessionIds 命中（未处理权限审批）
  * - session.attention === "requested"
- * - session.issueStatus === "review"
+ * - session.issueStatus === "review" 且当前未实际运行 turn（isAgentTurnActivelyRunning 为假；若 agent 仍在跑 turn 如合并冲突追问，则优先按运行态展示）
  * - externalWaitingConfirmSessionIds 命中（供工作流等待确认注入）
  */
 export function isSessionWaitingConfirmation(
@@ -49,7 +49,10 @@ export function isSessionWaitingConfirmation(
   if (session.attention === "requested") {
     return true;
   }
-  if (session.issueStatus === "review") {
+  if (
+    session.issueStatus === "review" &&
+    !isAgentTurnActivelyRunning(session)
+  ) {
     return true;
   }
   if (context.externalWaitingConfirmSessionIds?.has(session.sessionId)) {
@@ -144,8 +147,9 @@ export function filterExecutionSessions(
 
 /**
  * 基于会话快照跃迁更新未读待确认集合：
- * - 已完成或不再可见（backlog/planning/已删除）的会话自动移出未读集合；
- * - 非当前聚焦会话若由运行态转入待确认、新出现 attention="requested" 或新加入外部等待集合，则加入未读。
+ * - 已完成、不再可见（backlog/planning/已删除）或已切回运行态（category !== "confirm"）的会话自动移出未读集合；
+ * - 当前聚焦会话自动清出未读集合；
+ * - 非当前聚焦会话若由运行态（prev.category === "running"）转入待确认、新出现 attention="requested" 或新加入外部等待集合，则加入未读。
  */
 export function reconcileAttentionSnapshot({
   sessions,
@@ -192,13 +196,16 @@ export function reconcileAttentionSnapshot({
     const prev = previousSnapshot.get(session.sessionId);
 
     nextSnapshot.set(session.sessionId, {
-      wasTurnRunning: session.isTurnRunning,
       category,
       attention: session.attention,
       externalWaiting,
     });
 
-    if (category === "completed") {
+    if (category !== "confirm") {
+      continue;
+    }
+
+    if (focusedSessionId === session.sessionId) {
       continue;
     }
 
@@ -206,14 +213,8 @@ export function reconcileAttentionSnapshot({
       nextUnreadSessionIds.add(session.sessionId);
     }
 
-    if (focusedSessionId === session.sessionId) {
-      continue;
-    }
-
     const transitionedFromRunning =
-      prev !== undefined &&
-      (prev.wasTurnRunning || prev.category === "running") &&
-      category === "confirm";
+      prev !== undefined && prev.category === "running";
     const newlyRequestedAttention =
       session.attention === "requested" && prev?.attention !== "requested";
     const newlyExternalWaiting =
