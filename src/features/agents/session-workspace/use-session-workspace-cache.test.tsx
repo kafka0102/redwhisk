@@ -532,21 +532,21 @@ describe("useSessionWorkspaceCache uncommitted changes for files decorations", (
       result.current.setSidePanelTab("files");
     });
     await settle();
-    expect(getProjectWorktreeChangesMock).not.toHaveBeenCalled();
+    expect(getProjectWorktreeChangesMock).toHaveBeenCalledTimes(1);
 
     rerender({ isSidePanelOpen: true });
     await settle();
-    expect(getProjectWorktreeChangesMock).toHaveBeenCalledTimes(1);
+    expect(getProjectWorktreeChangesMock).toHaveBeenCalledTimes(2);
     expect(getProjectWorktreeChangesMock).toHaveBeenCalledWith({
       projectId: 1,
       sessionId: 1,
     });
 
     await vi.advanceTimersByTimeAsync(2_000);
-    expect(getProjectWorktreeChangesMock).toHaveBeenCalledTimes(2);
+    expect(getProjectWorktreeChangesMock).toHaveBeenCalledTimes(3);
 
     await vi.advanceTimersByTimeAsync(2_000);
-    expect(getProjectWorktreeChangesMock).toHaveBeenCalledTimes(3);
+    expect(getProjectWorktreeChangesMock).toHaveBeenCalledTimes(4);
   });
 
   it("still loads worktree changes while the changes tab is active", async () => {
@@ -603,7 +603,7 @@ describe("useSessionWorkspaceCache uncommitted changes for files decorations", (
     expect(result.current.directoryKinds.get("src/features")).toBe("deleted");
   });
 
-  it("stops polling changes after leaving files and changes tabs", async () => {
+  it("switches changes polling from 2s to 5s after leaving files and changes tabs", async () => {
     const { result } = renderHook(
       () =>
         useSessionWorkspaceCache({
@@ -619,18 +619,18 @@ describe("useSessionWorkspaceCache uncommitted changes for files decorations", (
     act(() => {
       result.current.setSidePanelTab("files");
     });
-    // files 仍属 changes 轮询门控，切换不应停轮询；isActive 保持 true 时不强制补拉。
+    // files 仍属 2s 轮询档，切换不应重启；切到 issue 后降速为 5s 徽标轮询。
     await vi.advanceTimersByTimeAsync(2_000);
     expect(getProjectWorktreeChangesMock).toHaveBeenCalledTimes(2);
 
     act(() => {
       result.current.setSidePanelTab("issue");
     });
-    const callsAfterLeave = getProjectWorktreeChangesMock.mock.calls.length;
-    await vi.advanceTimersByTimeAsync(6_000);
-    expect(getProjectWorktreeChangesMock).toHaveBeenCalledTimes(
-      callsAfterLeave,
-    );
+    const base = getProjectWorktreeChangesMock.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(4_999);
+    expect(getProjectWorktreeChangesMock).toHaveBeenCalledTimes(base);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(getProjectWorktreeChangesMock).toHaveBeenCalledTimes(base + 1);
   });
 });
 
@@ -1845,25 +1845,27 @@ describe("useSessionWorkspaceCache session list event invalidation", () => {
     expect(getProjectWorktreeChangesMock).toHaveBeenCalledTimes(2);
   });
 
-  it("drops the deferred invalidation when the side panel closes before the in-flight request settles", async () => {
-    let resolveFirstChanges:
-      | ((value: { files: WorkspaceChangedFile[]; signature: string }) => void)
-      | undefined;
+  it("drops the deferred invalidation when workspace becomes invisible before the in-flight request settles", async () => {
+    let resolveFirst!: (v: {
+      files: WorkspaceChangedFile[];
+      signature: string;
+    }) => void;
     getProjectWorktreeChangesMock.mockImplementationOnce(
       () =>
-        new Promise((resolve) => {
-          resolveFirstChanges = resolve;
+        new Promise((r) => {
+          resolveFirst = r;
         }),
     );
 
     const { rerender } = renderHook(
-      ({ isSidePanelOpen }: { isSidePanelOpen: boolean }) =>
+      ({ isWorkspaceVisible }: { isWorkspaceVisible: boolean }) =>
         useSessionWorkspaceCache({
           projectId: 1,
           sessionId: 1,
-          isSidePanelOpen,
+          isSidePanelOpen: true,
+          isWorkspaceVisible,
         }),
-      { initialProps: { isSidePanelOpen: true }, wrapper },
+      { initialProps: { isWorkspaceVisible: true }, wrapper },
     );
     await settle();
     expect(getProjectWorktreeChangesMock).toHaveBeenCalledTimes(1);
@@ -1874,19 +1876,12 @@ describe("useSessionWorkspaceCache session list event invalidation", () => {
       reason: "turn-ended",
     });
     await vi.advanceTimersByTimeAsync(SESSION_LIST_EVENT_DEBOUNCE_MS);
-    // 在途：这次失效停泊在结算之后，不叠加第二个请求。
     expect(getProjectWorktreeChangesMock).toHaveBeenCalledTimes(1);
 
-    // 结算前关闭侧栏：补刷新作废（用户已不在看这块面板）。
-    rerender({ isSidePanelOpen: false });
+    rerender({ isWorkspaceVisible: false });
     await settle();
-    await act(async () => {
-      resolveFirstChanges?.({ files: [], signature: "sig-panel-closed" });
-      await Promise.resolve();
-      await Promise.resolve();
-      await Promise.resolve();
-    });
-
+    act(() => resolveFirst({ files: [], signature: "sig-workspace-hidden" }));
+    await settle();
     expect(getProjectWorktreeChangesMock).toHaveBeenCalledTimes(1);
   });
 
@@ -1986,7 +1981,7 @@ describe("useSessionWorkspaceCache session list event invalidation", () => {
     );
   });
 
-  it("does not invalidate while the side panel is closed", async () => {
+  it("invalidates uncommitted changes but not commit history while the side panel is closed", async () => {
     renderHook(
       () =>
         useSessionWorkspaceCache({
@@ -1997,7 +1992,7 @@ describe("useSessionWorkspaceCache session list event invalidation", () => {
       { wrapper },
     );
     await settle();
-    expect(getProjectWorktreeChangesMock).not.toHaveBeenCalled();
+    expect(getProjectWorktreeChangesMock).toHaveBeenCalledTimes(1);
 
     dispatchSessionListChanged({
       projectId: 1,
@@ -2006,7 +2001,7 @@ describe("useSessionWorkspaceCache session list event invalidation", () => {
     });
     await vi.advanceTimersByTimeAsync(SESSION_LIST_EVENT_DEBOUNCE_MS * 2);
 
-    expect(getProjectWorktreeChangesMock).not.toHaveBeenCalled();
+    expect(getProjectWorktreeChangesMock).toHaveBeenCalledTimes(2);
     expect(getProjectWorktreeCommitHistoryMock).not.toHaveBeenCalled();
   });
 });
@@ -3517,14 +3512,16 @@ describe("useSessionWorkspaceCache active change refresh", () => {
     diskStats.set(FILE_PATH, { sizeBytes: 24, modifiedAt: 1 });
     diskDiffs.set(FILE_PATH, makeDiff(FILE_PATH));
 
+    getProjectWorktreeChangesMock.mockRejectedValueOnce(new Error("pending"));
     const { result } = renderSessionCache({
       projectId: 1,
       sessionId: 1,
       isSidePanelOpen: false,
       isWorkspaceVisible: true,
     });
-    // 不预先调用 refreshChanges()：hasChangesDisplay === false，首轮 stat 建立 changesPresence = "unknown" 基线。
-    expect(getProjectWorktreeChangesMock).not.toHaveBeenCalled();
+    // 首拉失败保持 hasChangesDisplay === false，首轮 stat 建立 changesPresence = "unknown" 基线。
+    await settle();
+    expect(getProjectWorktreeChangesMock).toHaveBeenCalledTimes(1);
     await openUncommittedChange(result, FILE_PATH);
 
     // 磁盘 stat 保持不变，清空 diskDiffs，随后加载侧栏变更列表返回 files: []（unknown -> absent）。

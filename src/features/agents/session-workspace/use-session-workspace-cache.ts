@@ -67,8 +67,8 @@ import type {
   MultiDiffViewMode,
 } from "../../../shared/workspace/multi-diff-types";
 import { clearSessionFileReadingPositions } from "./session-file-reading-position";
+import { useSessionChangesRefreshPolicy } from "./use-session-changes-refresh-policy";
 
-const CHANGES_POLL_INTERVAL_MS = 2_000;
 const COMMIT_HISTORY_POLL_INTERVAL_MS = 5_000;
 const FILE_TREE_POLL_INTERVAL_MS = 5_000;
 /** 提交全部更改多文件 diff 有界并发上限。 */
@@ -1107,49 +1107,39 @@ export function useSessionWorkspaceCache({
     [projectId, translateError, updateSessionCache],
   );
 
-  // 仓库路径不可访问属于不可恢复错误：worktree 目录已被删除或移动，继续轮询只会
-  // 反复失败并让错误提示闪烁。此时停止自动刷新，交由用户手动操作；手动刷新成功
-  // 后 isChangesUnavailable 会被重置为 false，本 hook 随即恢复轮询。
-  // files tab 也需要未提交变更，用于文件树 Git 装饰；与 changes tab 共用同一轮询族。
-  // 三个轮询都额外要求窗口聚焦：后台窗口不轮询，重新聚焦时 refreshOnActivate 立即补拉。
-  // 未提交变更 / 已提交历史的刷新门控：定时轮询与失效事件共用同一份判定（事件只在
-  // 用户正在看的面板上刷新，与轮询不会出现「一个拉、一个不拉」的漂移）。
-  const isChangesRefreshActive =
-    isWindowFocused &&
-    isSidePanelOpen &&
-    (currentCache.sidePanelTab === "changes" ||
-      currentCache.sidePanelTab === "files") &&
-    !currentCache.isChangesUnavailable;
-  const isCommitHistoryRefreshActive =
-    isWindowFocused &&
-    isSidePanelOpen &&
-    currentCache.sidePanelTab === "changes" &&
-    currentCache.committedChangesExpanded &&
-    !currentCache.isChangesUnavailable;
+  // 未提交变更 / 已提交历史 / 文件树的刷新策略由 useSessionChangesRefreshPolicy
+  // 统一收口为单门控真源（含右栏徽标 5s 兜底、面板交互 2s 轮询、文档可见与窗口聚焦门控）。
+  const {
+    changesRefreshSessionId,
+    changesPollIntervalMs,
+    commitHistoryRefreshSessionId,
+    isFileTreeRefreshActive,
+  } = useSessionChangesRefreshPolicy({
+    sessionId,
+    isWorkspaceVisible,
+    isWindowFocused,
+    isSidePanelOpen,
+    sidePanelTab: currentCache.sidePanelTab,
+    committedChangesExpanded: currentCache.committedChangesExpanded,
+    isChangesUnavailable: currentCache.isChangesUnavailable,
+  });
 
   useConditionalPolling({
     refresh: refreshChanges,
-    intervalMs: CHANGES_POLL_INTERVAL_MS,
-    isActive: isChangesRefreshActive,
+    intervalMs: changesPollIntervalMs,
+    isActive: changesRefreshSessionId !== null,
   });
 
-  // 已提交历史门控轮询：仅在「侧栏打开 + changes tab + 已提交面板展开 + 仓库可访问」
-  // 时运行。进入即补拉一次并按 5s 间隔轮询；收起面板 / 切换 tab / 关闭侧栏立即停止。
-  // 比未提交的 2s 慢一档：已提交历史变化频率低，且展开才意味着用户关心。仓库不可访问
-  // 同样视为不可恢复错误，停止轮询（与 changes 轮询语义一致）。
   useConditionalPolling({
     refresh: refreshCommitHistory,
     intervalMs: COMMIT_HISTORY_POLL_INTERVAL_MS,
-    isActive: isCommitHistoryRefreshActive,
+    isActive: commitHistoryRefreshSessionId !== null,
   });
 
   useConditionalPolling({
     refresh: refreshFileTree,
     intervalMs: FILE_TREE_POLL_INTERVAL_MS,
-    isActive:
-      isWindowFocused &&
-      isSidePanelOpen &&
-      currentCache.sidePanelTab === "files",
+    isActive: isFileTreeRefreshActive,
   });
 
   // 当前文件 Tab 的磁盘变化检测：与代码 Activity 共用同一套 3 秒可见刷新策略。
@@ -1207,19 +1197,19 @@ export function useSessionWorkspaceCache({
     inFlightRequests:
       sessionId == null ? null : inFlightRequestsForSession(sessionId),
     changesRequestKey:
-      sessionId != null && isChangesRefreshActive
+      changesRefreshSessionId !== null
         ? sessionWorkspaceRequestKey(
             CHANGES_REQUEST_RESOURCE,
             projectId,
-            sessionId,
+            changesRefreshSessionId,
           )
         : null,
     commitHistoryRequestKey:
-      sessionId != null && isCommitHistoryRefreshActive
+      commitHistoryRefreshSessionId !== null
         ? sessionWorkspaceRequestKey(
             COMMIT_HISTORY_REQUEST_RESOURCE,
             projectId,
-            sessionId,
+            commitHistoryRefreshSessionId,
           )
         : null,
     refreshChanges,
