@@ -12,8 +12,8 @@ use crate::db::issue_attachment_repository::IssueAttachmentRepository;
 use crate::git::worktree::{cleanup_worktree, create_worktree_for_issue, list_local_branches};
 use crate::git::worktree_name::issue_worktree_base_name;
 use crate::types::agent_session::{
-    AgentMessageAttachment, IssueSessionStartProgressEvent, IssueSessionStartProgressPhase,
-    StartAgentSessionInput, WorkspaceMode, WorktreeOwner,
+    AgentMessageAttachment, IssueSessionStartProgressPhase, StartAgentSessionInput, WorkspaceMode,
+    WorktreeOwner,
 };
 use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
 use crate::types::issue::IssueStatus;
@@ -26,6 +26,10 @@ use super::multi_session_launch::{
 use super::service::{
     agent_session_database_error, agent_session_error_to_command_error, agent_session_start_error,
     current_epoch_millis, resolve_target_branch, resolve_worktree_root_path, worktree_create_error,
+};
+use super::start_progress::{
+    notify_issue_creating_worktree_in_root, notify_issue_running_setup_if_present,
+    notify_issue_session_start_progress,
 };
 use super::validation::{
     validate_profile_not_deleted, validate_profile_scope, validate_working_dir,
@@ -226,6 +230,7 @@ impl AgentSessionService<'_> {
                         input.project_id,
                         input.issue_id,
                         IssueSessionStartProgressPhase::StartingSession,
+                        None,
                     );
                     return Ok(reusable.into_launch_context(
                         profile,
@@ -289,11 +294,13 @@ impl AgentSessionService<'_> {
                             .with_value("workspacePath", primary_worktree_path.to_string_lossy()),
                     ));
                 }
-                notify_issue_session_start_progress(
+                notify_issue_creating_worktree_in_root(
                     progress,
                     input.project_id,
                     input.issue_id,
-                    IssueSessionStartProgressPhase::CreatingWorktree,
+                    &worktree_root_path,
+                    &workspace_base_name,
+                    &target_branch,
                 );
                 let created = create_worktree_for_issue(
                     &project.repo_path,
@@ -302,17 +309,12 @@ impl AgentSessionService<'_> {
                     &target_branch,
                 )
                 .map_err(worktree_create_error)?;
-                if worktree_setup_command
-                    .as_deref()
-                    .is_some_and(|command| !command.trim().is_empty())
-                {
-                    notify_issue_session_start_progress(
-                        progress,
-                        input.project_id,
-                        input.issue_id,
-                        IssueSessionStartProgressPhase::RunningSetupCommand,
-                    );
-                }
+                notify_issue_running_setup_if_present(
+                    progress,
+                    input.project_id,
+                    input.issue_id,
+                    worktree_setup_command.as_deref(),
+                );
                 if let Err(error) = run_worktree_setup_command(
                     &created.workspace_path,
                     worktree_setup_command.as_deref(),
@@ -329,6 +331,7 @@ impl AgentSessionService<'_> {
                     input.project_id,
                     input.issue_id,
                     IssueSessionStartProgressPhase::StartingSession,
+                    None,
                 );
 
                 Ok(SessionLaunchContext {
@@ -408,21 +411,6 @@ impl Drop for OwnedWorktreeCleanupGuard<'_, '_> {
         if self.armed {
             self.cleanup();
         }
-    }
-}
-
-fn notify_issue_session_start_progress(
-    progress: Option<&super::service::IssueSessionStartProgressSink<'_>>,
-    project_id: i64,
-    issue_id: i64,
-    phase: IssueSessionStartProgressPhase,
-) {
-    if let Some(sink) = progress {
-        sink(IssueSessionStartProgressEvent {
-            project_id,
-            issue_id,
-            phase,
-        });
     }
 }
 

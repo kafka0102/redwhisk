@@ -27,6 +27,7 @@ pub enum RecordedWorkflowEvent {
     RunUpdated(WorkflowRunUpdatedEvent),
     NodeUpdated(WorkflowNodeUpdatedEvent),
     Progress(WorkflowProgressEvent),
+    IssueSessionStartProgress(crate::types::agent_session::IssueSessionStartProgressEvent),
     SessionListChanged {
         project_id: i64,
         session_id: Option<i64>,
@@ -183,6 +184,26 @@ pub fn emit_workflow_issue_timeline_changed(
 ) {
     if let Some(app_handle) = app {
         crate::features::issue::emit_issue_timeline_changed(app_handle, Some(issue_id), session_id);
+    }
+}
+
+pub fn emit_workflow_issue_session_start_progress(
+    app: Option<&AppHandle>,
+    runtime: Option<&WorkflowRuntimeManager>,
+    event: &crate::types::agent_session::IssueSessionStartProgressEvent,
+) {
+    #[cfg(test)]
+    if let Some(rt) = runtime {
+        rt.record_event(RecordedWorkflowEvent::IssueSessionStartProgress(
+            event.clone(),
+        ));
+    }
+    #[cfg(not(test))]
+    let _ = runtime;
+    if let Some(app_handle) = app {
+        crate::features::agent_session::commands::emit_issue_session_start_progress(
+            app_handle, event,
+        );
     }
 }
 

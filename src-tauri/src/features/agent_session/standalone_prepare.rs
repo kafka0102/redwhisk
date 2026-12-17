@@ -21,6 +21,10 @@ use super::service::{
     normalize_submitted_prompt, resolve_target_branch, resolve_worktree_root_path,
     worktree_create_error, AgentSessionService, SessionLaunchContext,
 };
+use super::start_progress::{
+    notify_standalone_creating_worktree_in_root, notify_standalone_running_setup_if_present,
+    notify_standalone_session_start_progress,
+};
 use super::validation::{
     validate_profile_not_deleted, validate_profile_scope, validate_working_dir,
 };
@@ -28,26 +32,6 @@ use super::worktree_setup::run_worktree_setup_command;
 
 pub(super) type StandaloneSessionStartProgressSink<'a> =
     dyn Fn(StandaloneSessionStartProgressEvent) + Send + Sync + 'a;
-
-fn normalize_request_id(request_id: Option<&str>) -> Option<&str> {
-    request_id.map(str::trim).filter(|value| !value.is_empty())
-}
-
-fn notify_standalone_session_start_progress(
-    progress: Option<&StandaloneSessionStartProgressSink<'_>>,
-    request_id: Option<&str>,
-    project_id: i64,
-    phase: IssueSessionStartProgressPhase,
-) {
-    let (Some(sink), Some(request_id)) = (progress, normalize_request_id(request_id)) else {
-        return;
-    };
-    sink(StandaloneSessionStartProgressEvent {
-        request_id: request_id.to_string(),
-        project_id,
-        phase,
-    });
-}
 
 impl AgentSessionService<'_> {
     pub(super) fn prepare_standalone_session_launch(
@@ -117,6 +101,7 @@ impl AgentSessionService<'_> {
                     input.request_id.as_deref(),
                     input.project_id,
                     IssueSessionStartProgressPhase::StartingSession,
+                    None,
                 );
                 Ok(SessionLaunchContext {
                     profile,
@@ -145,11 +130,13 @@ impl AgentSessionService<'_> {
                         .map_err(agent_session_database_error)?;
                 let workspace_branch =
                     session_worktree_base_name(next_number, Path::new(&project.repo_path));
-                notify_standalone_session_start_progress(
+                notify_standalone_creating_worktree_in_root(
                     progress,
                     input.request_id.as_deref(),
                     input.project_id,
-                    IssueSessionStartProgressPhase::CreatingWorktree,
+                    &worktree_root_path,
+                    &workspace_branch,
+                    &target_branch,
                 );
                 let created = create_worktree_for_branch(
                     &project.repo_path,
@@ -158,17 +145,12 @@ impl AgentSessionService<'_> {
                     &target_branch,
                 )
                 .map_err(worktree_create_error)?;
-                if worktree_setup_command
-                    .as_deref()
-                    .is_some_and(|command| !command.trim().is_empty())
-                {
-                    notify_standalone_session_start_progress(
-                        progress,
-                        input.request_id.as_deref(),
-                        input.project_id,
-                        IssueSessionStartProgressPhase::RunningSetupCommand,
-                    );
-                }
+                notify_standalone_running_setup_if_present(
+                    progress,
+                    input.request_id.as_deref(),
+                    input.project_id,
+                    worktree_setup_command.as_deref(),
+                );
                 if let Err(error) = run_worktree_setup_command(
                     &created.workspace_path,
                     worktree_setup_command.as_deref(),
@@ -185,6 +167,7 @@ impl AgentSessionService<'_> {
                     input.request_id.as_deref(),
                     input.project_id,
                     IssueSessionStartProgressPhase::StartingSession,
+                    None,
                 );
 
                 Ok(SessionLaunchContext {

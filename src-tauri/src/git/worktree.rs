@@ -642,7 +642,7 @@ fn format_status_line_path(line: &str) -> String {
     line.get(3..).unwrap_or(line).trim().to_string()
 }
 
-fn unique_worktree_path(root: &Path, base_name: &str) -> PathBuf {
+pub(crate) fn unique_worktree_path(root: &Path, base_name: &str) -> PathBuf {
     let primary = root.join(base_name);
     if !primary.exists() {
         return primary;

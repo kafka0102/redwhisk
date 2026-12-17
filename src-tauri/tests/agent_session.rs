@@ -1641,20 +1641,25 @@ fn start_agent_session_in_worktree_mode_with_empty_setup_emits_creating_then_sta
         .expect("start worktree session");
 
     let events = recorded.lock().expect("lock progress").clone();
+    assert_eq!(events.len(), 2);
+    assert_eq!(events[0].project_id, project_id);
+    assert_eq!(events[0].issue_id, issue_id);
     assert_eq!(
-        events,
-        vec![
-            IssueSessionStartProgressEvent {
-                project_id,
-                issue_id,
-                phase: IssueSessionStartProgressPhase::CreatingWorktree,
-            },
-            IssueSessionStartProgressEvent {
-                project_id,
-                issue_id,
-                phase: IssueSessionStartProgressPhase::StartingSession,
-            },
-        ]
+        events[0].phase,
+        IssueSessionStartProgressPhase::CreatingWorktree
+    );
+    assert!(events[0]
+        .command
+        .as_deref()
+        .is_some_and(|cmd| cmd.starts_with("git worktree add -B ") && cmd.ends_with(" main")));
+    assert_eq!(
+        events[1],
+        IssueSessionStartProgressEvent {
+            project_id,
+            issue_id,
+            phase: IssueSessionStartProgressPhase::StartingSession,
+            command: None,
+        }
     );
 }
 
@@ -1751,23 +1756,31 @@ fn start_agent_session_in_worktree_mode_with_setup_command_emits_creating_setup_
         .expect("start worktree session");
 
     let events = recorded.lock().expect("lock progress").clone();
+    assert_eq!(events.len(), 3);
+    assert_eq!(events[0].project_id, project_id);
+    assert_eq!(events[0].issue_id, issue_id);
     assert_eq!(
-        events,
-        vec![
-            IssueSessionStartProgressEvent {
-                project_id,
-                issue_id,
-                phase: IssueSessionStartProgressPhase::CreatingWorktree,
-            },
+        events[0].phase,
+        IssueSessionStartProgressPhase::CreatingWorktree
+    );
+    assert!(events[0]
+        .command
+        .as_deref()
+        .is_some_and(|cmd| cmd.starts_with("git worktree add -B ") && cmd.ends_with(" main")));
+    assert_eq!(
+        events[1..],
+        [
             IssueSessionStartProgressEvent {
                 project_id,
                 issue_id,
                 phase: IssueSessionStartProgressPhase::RunningSetupCommand,
+                command: Some("printf run-setup > run-setup.txt".to_string()),
             },
             IssueSessionStartProgressEvent {
                 project_id,
                 issue_id,
                 phase: IssueSessionStartProgressPhase::StartingSession,
+                command: None,
             },
         ]
     );

@@ -102,6 +102,46 @@ describe("isStandaloneSessionStartProgressEvent", () => {
         phase: "unknown_phase",
       }),
     ).toBe(false);
+    expect(
+      isStandaloneSessionStartProgressEvent({
+        requestId: "req-6",
+        projectId: 1,
+        phase: "creating_worktree",
+        command: "git worktree add -B sa-1 /tmp/wt/sa-1 main",
+      }),
+    ).toBe(true);
+    expect(
+      isStandaloneSessionStartProgressEvent({
+        requestId: "req-7",
+        projectId: 1,
+        phase: "creating_worktree",
+        command: 123,
+      }),
+    ).toBe(false);
+    expect(
+      isStandaloneSessionStartProgressEvent({
+        requestId: "req-8",
+        projectId: 1,
+        phase: "creating_worktree",
+        command: null,
+      }),
+    ).toBe(false);
+    expect(
+      isStandaloneSessionStartProgressEvent({
+        requestId: "req-9",
+        projectId: 1,
+        phase: "creating_worktree",
+        command: {},
+      }),
+    ).toBe(false);
+    expect(
+      isStandaloneSessionStartProgressEvent({
+        requestId: "req-10",
+        projectId: 1,
+        phase: "creating_worktree",
+        command: false,
+      }),
+    ).toBe(false);
   });
 });
 

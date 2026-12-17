@@ -1405,6 +1405,7 @@
     },
     "IssueSessionStartProgressEvent": {
       "fields": {
+        "command": "optional",
         "issueId": "required",
         "phase": "required",
         "projectId": "required"
@@ -2749,6 +2750,7 @@
     },
     "StandaloneSessionStartProgressEvent": {
       "fields": {
+        "command": "optional",
         "phase": "required",
         "projectId": "required",
         "requestId": "required"

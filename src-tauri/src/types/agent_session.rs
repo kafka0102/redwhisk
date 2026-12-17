@@ -85,6 +85,8 @@ pub struct IssueSessionStartProgressEvent {
     pub project_id: i64,
     pub issue_id: i64,
     pub phase: IssueSessionStartProgressPhase,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]

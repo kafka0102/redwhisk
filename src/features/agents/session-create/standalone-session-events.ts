@@ -30,6 +30,7 @@ export function isStandaloneSessionStartProgressEvent(
     typeof record.projectId === "number" &&
     (record.phase === "creating_worktree" ||
       record.phase === "running_setup_command" ||
-      record.phase === "starting_session")
+      record.phase === "starting_session") &&
+    (record.command === undefined || typeof record.command === "string")
   );
 }

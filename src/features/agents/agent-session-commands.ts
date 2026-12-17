@@ -188,6 +188,7 @@ export interface StandaloneSessionStartProgressEvent {
   requestId: string;
   projectId: number;
   phase: StandaloneSessionStartProgressPhase;
+  command?: string;
 }
 
 export {

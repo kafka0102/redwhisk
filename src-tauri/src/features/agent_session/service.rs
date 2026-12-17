@@ -1591,6 +1591,25 @@ impl AgentSessionService<'_> {
         broadcaster: &AgentEventBroadcaster,
         pty_sessions: &PtySessionManager,
     ) -> Result<(ResumeAgentSessionResult, bool), CommandError> {
+        self.resume_agent_session_with_issue_flag_and_progress(
+            data_dir,
+            input,
+            agent_registry,
+            broadcaster,
+            pty_sessions,
+            None,
+        )
+    }
+
+    pub(super) fn resume_agent_session_with_issue_flag_and_progress(
+        &self,
+        data_dir: &Path,
+        input: ResumeAgentSessionInput,
+        agent_registry: &AgentSessionRegistry,
+        broadcaster: &AgentEventBroadcaster,
+        pty_sessions: &PtySessionManager,
+        progress: Option<&IssueSessionStartProgressSink<'_>>,
+    ) -> Result<(ResumeAgentSessionResult, bool), CommandError> {
         let session = self.find_project_session(input.project_id, input.session_id)?;
 
         // 统一门禁：running / review 与未归档独立 Session 可续接；已完成仅显式重开放行；backlog 拒绝。
@@ -1619,6 +1638,7 @@ impl AgentSessionService<'_> {
                 agent_registry,
                 broadcaster,
                 pty_sessions,
+                None,
             )?;
             return Ok((result, false));
         };
@@ -1649,6 +1669,7 @@ impl AgentSessionService<'_> {
             agent_registry,
             broadcaster,
             pty_sessions,
+            progress,
         )?;
         if reopen_completed {
             super::seven_stage_resume::mark_resumed_issue_running(
@@ -1684,6 +1705,7 @@ impl AgentSessionService<'_> {
         agent_registry: &AgentSessionRegistry,
         broadcaster: &AgentEventBroadcaster,
         pty_sessions: &PtySessionManager,
+        progress: Option<&IssueSessionStartProgressSink<'_>>,
     ) -> Result<ResumeAgentSessionResult, CommandError> {
         // 幂等：structured live handle / TUI 活跃 PTY / mark_starting 均 short-circuit。
         if let Some(handle) = agent_registry.get(session.id) {
@@ -1723,9 +1745,10 @@ impl AgentSessionService<'_> {
                         reopen_completed,
                         agent_registry,
                         pty_sessions,
+                        progress,
                     ),
                 super::lifecycle::RuntimeTransport::StructuredJson => self
-                    .resume_structured_agent_session(
+                    .resume_structured_agent_session_with_progress(
                         data_dir,
                         session,
                         project_id,
@@ -1734,6 +1757,7 @@ impl AgentSessionService<'_> {
                         agent_registry,
                         broadcaster,
                         &DefaultAgentSessionProviderFactory,
+                        progress,
                     ),
             }
         }
@@ -1762,6 +1786,8 @@ impl AgentSessionService<'_> {
         ))
     }
 
+    #[cfg(test)]
+    #[allow(clippy::too_many_arguments)]
     fn resume_structured_agent_session(
         &self,
         data_dir: &Path,
@@ -1772,6 +1798,32 @@ impl AgentSessionService<'_> {
         agent_registry: &AgentSessionRegistry,
         broadcaster: &AgentEventBroadcaster,
         factory: &dyn AgentSessionProviderFactory,
+    ) -> Result<ResumeAgentSessionResult, CommandError> {
+        self.resume_structured_agent_session_with_progress(
+            data_dir,
+            session,
+            project_id,
+            workspace_branch,
+            reopen_completed,
+            agent_registry,
+            broadcaster,
+            factory,
+            None,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn resume_structured_agent_session_with_progress(
+        &self,
+        data_dir: &Path,
+        session: &crate::types::agent_session::AgentSessionRecord,
+        project_id: i64,
+        workspace_branch: Option<&str>,
+        reopen_completed: bool,
+        agent_registry: &AgentSessionRegistry,
+        broadcaster: &AgentEventBroadcaster,
+        factory: &dyn AgentSessionProviderFactory,
+        progress: Option<&IssueSessionStartProgressSink<'_>>,
     ) -> Result<ResumeAgentSessionResult, CommandError> {
         let thread_id = session
             .provider_session_id
@@ -1807,7 +1859,7 @@ impl AgentSessionService<'_> {
         } else {
             session.command_snapshot.clone()
         };
-        let session = self.prepare_reopen_workspace(session, workspace_branch)?;
+        let session = self.prepare_reopen_workspace(session, workspace_branch, progress)?;
         let log_path = self.prepare_reopened_runtime_log(data_dir, &session, reopen_completed)?;
         let cwd = self.resolve_session_cwd_for_resume(&session)?;
         agent_registry.mark_starting(session.id);
@@ -1885,6 +1937,7 @@ impl AgentSessionService<'_> {
         })
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn resume_tui_agent_session(
         &self,
         data_dir: &Path,
@@ -1894,6 +1947,7 @@ impl AgentSessionService<'_> {
         reopen_completed: bool,
         agent_registry: &AgentSessionRegistry,
         pty_sessions: &PtySessionManager,
+        progress: Option<&IssueSessionStartProgressSink<'_>>,
     ) -> Result<ResumeAgentSessionResult, CommandError> {
         let profile = self
             .agent_profile_repository
@@ -1932,7 +1986,7 @@ impl AgentSessionService<'_> {
             .with_detail(ErrorDetail::new("AgentSession").with_value("sessionId", session.id)));
         }
 
-        let session = self.prepare_reopen_workspace(session, workspace_branch)?;
+        let session = self.prepare_reopen_workspace(session, workspace_branch, progress)?;
         let log_path = self.prepare_reopened_runtime_log(data_dir, &session, reopen_completed)?;
         let cwd = self.resolve_session_cwd_for_resume(&session)?;
         // resume 命令现算，不改写 DB 中的 command_snapshot；不注入 prompt。
@@ -2126,6 +2180,7 @@ impl AgentSessionService<'_> {
         &self,
         session: &crate::types::agent_session::AgentSessionRecord,
         requested_branch: Option<&str>,
+        progress: Option<&IssueSessionStartProgressSink<'_>>,
     ) -> Result<crate::types::agent_session::AgentSessionRecord, CommandError> {
         let mut session = session.clone();
         let Some(requested_branch) = requested_branch
@@ -2166,6 +2221,25 @@ impl AgentSessionService<'_> {
             .with_detail(ErrorDetail::new("AgentSession").with_value("sessionId", session.id))
         })?;
         let workspace_path = session.workspace_path.clone().unwrap_or(cwd);
+        let emit_progress = |phase, command| {
+            if let Some(issue_id) = session.issue_id {
+                super::start_progress::notify_issue_session_start_progress(
+                    progress,
+                    session.project_id,
+                    issue_id,
+                    phase,
+                    command,
+                );
+            }
+        };
+        emit_progress(
+            crate::types::agent_session::IssueSessionStartProgressPhase::CreatingWorktree,
+            Some(super::start_progress::format_git_worktree_add_command(
+                &workspace_branch,
+                &workspace_path,
+                requested_branch,
+            )),
+        );
         recreate_issue_worktree_from_base(
             &project.repo_path,
             &workspace_path,
@@ -2173,6 +2247,14 @@ impl AgentSessionService<'_> {
             requested_branch,
         )
         .map_err(agent_session_start_error)?;
+        if let Some(setup_cmd) =
+            super::start_progress::trimmed_setup_command(session.worktree_setup_command.as_deref())
+        {
+            emit_progress(
+                crate::types::agent_session::IssueSessionStartProgressPhase::RunningSetupCommand,
+                Some(setup_cmd),
+            );
+        }
         run_worktree_setup_command(&workspace_path, session.worktree_setup_command.as_deref())?;
 
         let transaction = self
@@ -2197,6 +2279,10 @@ impl AgentSessionService<'_> {
             .with_detail(ErrorDetail::new("AgentSession").with_value("sessionId", session.id)));
         }
         transaction.commit().map_err(agent_session_database_error)?;
+        emit_progress(
+            crate::types::agent_session::IssueSessionStartProgressPhase::StartingSession,
+            None,
+        );
         session.workspace_path = Some(workspace_path.clone());
         session.working_dir = workspace_path;
         session.target_branch = Some(requested_branch.to_string());

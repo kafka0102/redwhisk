@@ -9,10 +9,12 @@ use crate::db::issue_repository::IssueRepository;
 use crate::db::project_repository::ProjectRepository;
 use crate::db::workflow_run_repository::WorkflowRunRepository;
 use crate::features::agent_session::workflow_launch::InternalSessionLaunchExtras;
-use crate::features::agent_session::AgentSessionService;
+use crate::features::agent_session::{AgentSessionService, IssueSessionStartProgressSink};
 use crate::features::workflow::gate_mcp::provider_injection::build_gate_mcp_server_spec;
 use crate::features::workflow::gate_mcp::socket::workflow_gate_socket_path;
-use crate::types::agent_session::{AgentSessionKind, StartAgentSessionInput, WorkspaceMode};
+use crate::types::agent_session::{
+    AgentSessionKind, IssueSessionStartProgressEvent, StartAgentSessionInput, WorkspaceMode,
+};
 use crate::types::agent_team::ToolPermission;
 use crate::types::errors::CommandError;
 use crate::types::workflow_run::{
@@ -22,9 +24,10 @@ use crate::types::workflow_run::{
 
 use super::effects::RunEventDraft;
 use super::runtime_events::{
-    emit_workflow_code_workspace_roots_updated, emit_workflow_issue_timeline_changed,
-    emit_workflow_node_updated, emit_workflow_progress_event, emit_workflow_project_list_changed,
-    emit_workflow_run_updated, emit_workflow_session_list_changed,
+    emit_workflow_code_workspace_roots_updated, emit_workflow_issue_session_start_progress,
+    emit_workflow_issue_timeline_changed, emit_workflow_node_updated, emit_workflow_progress_event,
+    emit_workflow_project_list_changed, emit_workflow_run_updated,
+    emit_workflow_session_list_changed,
 };
 use super::runtime_service::WorkflowEngineService;
 use super::runtime_support::{
@@ -126,24 +129,37 @@ impl WorkflowEngineService<'_> {
             AgentProfileRepository::new(conn),
             AgentSessionRepository::new(conn),
         );
+        let emit_start_progress = run.parent_run_id.is_none() && run.anchor_session_id.is_none();
+        let progress_sink = |event: IssueSessionStartProgressEvent| {
+            emit_workflow_issue_session_start_progress(
+                self.runtime.app_handle(),
+                Some(self.runtime),
+                &event,
+            );
+        };
+        let progress: Option<&IssueSessionStartProgressSink<'_>> =
+            emit_start_progress.then_some(&progress_sink);
         #[cfg(test)]
-        let started = session_svc.start_workflow_node_session_with_runtime_and_factory(
-            self.data_dir,
-            input,
-            &extras,
-            self.pty_sessions,
-            self.agent_registry,
-            self.broadcaster,
-            self.runtime.provider_factory().as_ref(),
-        )?;
+        let started = session_svc
+            .start_workflow_node_session_with_runtime_and_factory_with_progress(
+                self.data_dir,
+                input,
+                &extras,
+                self.pty_sessions,
+                self.agent_registry,
+                self.broadcaster,
+                progress,
+                self.runtime.provider_factory().as_ref(),
+            )?;
         #[cfg(not(test))]
-        let started = session_svc.start_workflow_node_session_with_runtime(
+        let started = session_svc.start_workflow_node_session_with_runtime_with_progress(
             self.data_dir,
             input,
             &extras,
             self.pty_sessions,
             self.agent_registry,
             self.broadcaster,
+            progress,
         )?;
 
         let now_ms = current_epoch_millis()?;

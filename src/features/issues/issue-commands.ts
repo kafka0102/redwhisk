@@ -402,6 +402,7 @@ export interface IssueSessionStartProgressEvent {
   projectId: number;
   issueId: number;
   phase: IssueSessionStartProgressPhase;
+  command?: string;
 }
 
 export {

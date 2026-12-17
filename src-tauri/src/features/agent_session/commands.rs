@@ -33,7 +33,7 @@ use crate::types::agent_session::{
 use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
 
 const AGENT_SESSION_LIST_CHANGED_EVENT: &str = "agent-session-list-changed";
-pub const ISSUE_SESSION_START_PROGRESS_EVENT: &str = "issue-session-start-progress";
+pub(crate) const ISSUE_SESSION_START_PROGRESS_EVENT: &str = "issue-session-start-progress";
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -350,7 +350,7 @@ pub(crate) fn build_agent_session_service(
     )
 }
 
-fn emit_issue_session_start_progress(
+pub(crate) fn emit_issue_session_start_progress(
     app: &tauri::AppHandle,
     event: &IssueSessionStartProgressEvent,
 ) {
@@ -387,13 +387,18 @@ pub async fn resume_agent_session(
     let event_data_dir = data_dir.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let database = open_initialized_agent_session_database(&data_dir)?;
+        let app_for_progress = app.clone();
+        let progress = move |event: IssueSessionStartProgressEvent| {
+            emit_issue_session_start_progress(&app_for_progress, &event);
+        };
         let (result, has_issue) = build_agent_session_service(&database.connection)
-            .resume_agent_session_with_issue_flag(
+            .resume_agent_session_with_issue_flag_and_progress(
                 &data_dir,
                 input,
                 &agent_sessions,
                 &agent_event_broadcaster,
                 &pty_sessions,
+                Some(&progress),
             )?;
         emit_agent_session_list_changed(
             &app,

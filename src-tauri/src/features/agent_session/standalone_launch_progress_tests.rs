@@ -206,23 +206,31 @@ fn worktree_mode_with_setup_command_emits_progress_phases_in_order() {
         Some("req-wt-setup"),
     );
     result.expect("start standalone with setup command");
+    assert_eq!(recorded.len(), 3);
+    assert_eq!(recorded[0].request_id, "req-wt-setup");
+    assert_eq!(recorded[0].project_id, 1);
     assert_eq!(
-        recorded,
-        vec![
-            StandaloneSessionStartProgressEvent {
-                request_id: "req-wt-setup".to_string(),
-                project_id: 1,
-                phase: IssueSessionStartProgressPhase::CreatingWorktree,
-            },
+        recorded[0].phase,
+        IssueSessionStartProgressPhase::CreatingWorktree
+    );
+    assert!(recorded[0]
+        .command
+        .as_deref()
+        .is_some_and(|cmd| cmd.starts_with("git worktree add -B ") && cmd.ends_with(" main")));
+    assert_eq!(
+        recorded[1..],
+        [
             StandaloneSessionStartProgressEvent {
                 request_id: "req-wt-setup".to_string(),
                 project_id: 1,
                 phase: IssueSessionStartProgressPhase::RunningSetupCommand,
+                command: Some("touch setup_ran.txt".to_string()),
             },
             StandaloneSessionStartProgressEvent {
                 request_id: "req-wt-setup".to_string(),
                 project_id: 1,
                 phase: IssueSessionStartProgressPhase::StartingSession,
+                command: None,
             },
         ]
     );
@@ -260,6 +268,7 @@ fn current_branch_mode_emits_starting_session_only() {
             request_id: "req-current".to_string(),
             project_id: 1,
             phase: IssueSessionStartProgressPhase::StartingSession,
+            command: None,
         }]
     );
 }
@@ -306,6 +315,7 @@ fn event_constant_and_dto_serialize_as_expected() {
         request_id: "req-1".to_string(),
         project_id: 7,
         phase: IssueSessionStartProgressPhase::RunningSetupCommand,
+        command: None,
     };
     let json = serde_json::to_value(&event).expect("serialize");
     assert_eq!(

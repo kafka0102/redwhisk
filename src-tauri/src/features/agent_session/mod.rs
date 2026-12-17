@@ -58,6 +58,7 @@ mod standalone_complete_git;
 mod standalone_delete;
 mod standalone_launch;
 mod standalone_prepare;
+mod start_progress;
 mod startup_model;
 pub(crate) mod steer_command;
 mod storage_cleanup;
@@ -133,6 +134,7 @@ pub(crate) use service::agent_session_error_to_command_error;
 #[cfg(test)]
 pub(crate) use service::spawn_agent_process;
 pub use service::AgentSessionService;
+pub(crate) use service::IssueSessionStartProgressSink;
 pub(crate) use session_log_lookup::{
     read_assistant_texts_for_turn, read_timeline_item_at_log_offset,
 };
@@ -178,6 +180,8 @@ mod original_session_tests;
 #[cfg(test)]
 mod planning_launch_tests;
 #[cfg(test)]
+mod reopen_start_progress_tests;
+#[cfg(test)]
 mod session_log_archive_branch_tests;
 #[cfg(test)]
 mod session_log_archive_coalesce_tests;
@@ -218,6 +222,8 @@ mod standalone_resume_tests;
 #[cfg(test)]
 #[path = "standalone_tui_attachments_tests.rs"]
 mod standalone_tui_attachments;
+#[cfg(test)]
+mod start_progress_tests;
 #[cfg(test)]
 mod storage_prune_throttle_tests;
 #[cfg(test)]

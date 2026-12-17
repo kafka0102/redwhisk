@@ -46,13 +46,35 @@ impl AgentSessionService<'_> {
         agent_registry: &AgentSessionRegistry,
         broadcaster: &AgentEventBroadcaster,
     ) -> Result<StartAgentSessionResult, CommandError> {
+        self.start_workflow_node_session_with_runtime_with_progress(
+            data_dir,
+            input,
+            extras,
+            pty_sessions,
+            agent_registry,
+            broadcaster,
+            None,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn start_workflow_node_session_with_runtime_with_progress(
+        &self,
+        data_dir: impl AsRef<Path>,
+        input: StartAgentSessionInput,
+        extras: &InternalSessionLaunchExtras,
+        pty_sessions: &PtySessionManager,
+        agent_registry: &AgentSessionRegistry,
+        broadcaster: &AgentEventBroadcaster,
+        progress: Option<&IssueSessionStartProgressSink<'_>>,
+    ) -> Result<StartAgentSessionResult, CommandError> {
         self.start_agent_session_with_runtime_and_extras(
             data_dir,
             input,
             pty_sessions,
             agent_registry,
             broadcaster,
-            None,
+            progress,
             extras,
             &DefaultAgentSessionProviderFactory,
         )
@@ -70,13 +92,38 @@ impl AgentSessionService<'_> {
         broadcaster: &AgentEventBroadcaster,
         factory: &dyn AgentSessionProviderFactory,
     ) -> Result<StartAgentSessionResult, CommandError> {
+        self.start_workflow_node_session_with_runtime_and_factory_with_progress(
+            data_dir,
+            input,
+            extras,
+            pty_sessions,
+            agent_registry,
+            broadcaster,
+            None,
+            factory,
+        )
+    }
+
+    #[cfg(test)]
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn start_workflow_node_session_with_runtime_and_factory_with_progress(
+        &self,
+        data_dir: impl AsRef<Path>,
+        input: StartAgentSessionInput,
+        extras: &InternalSessionLaunchExtras,
+        pty_sessions: &PtySessionManager,
+        agent_registry: &AgentSessionRegistry,
+        broadcaster: &AgentEventBroadcaster,
+        progress: Option<&IssueSessionStartProgressSink<'_>>,
+        factory: &dyn AgentSessionProviderFactory,
+    ) -> Result<StartAgentSessionResult, CommandError> {
         self.start_agent_session_with_runtime_and_extras(
             data_dir,
             input,
             pty_sessions,
             agent_registry,
             broadcaster,
-            None,
+            progress,
             extras,
             factory,
         )

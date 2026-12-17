@@ -54,6 +54,8 @@ mod runtime_promote_isolation_tests;
 #[cfg(test)]
 mod runtime_script_and_hooks_tests;
 #[cfg(test)]
+mod runtime_start_progress_tests;
+#[cfg(test)]
 mod runtime_steer_fallback_tests;
 #[cfg(test)]
 mod runtime_steer_tests;
