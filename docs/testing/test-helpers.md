@@ -14,6 +14,12 @@
 
 - `Command::output()` 子进程为非 TTY，Git 默认不启动编辑器；锁定 `--no-edit` 时在 `#[cfg(test)]` 中配合 `core.editor = false` 使用 `src-tauri/src/git/command.rs` 的 `with_git_merge_autoedit` 守卫（传 `"yes"`），避免删掉 `--no-edit` 仍绿。
 
+## Rust 进程环境锁、共享夹具与 macOS TempDir
+
+- 进程级环境变量（`HOME` / `PATH` / `REDWHISK_*` 等）在 Rust 测试中全局共享；任何修改进程环境变量的测试都必须持有 [test_support.rs](../../src-tauri/src/agent/test_support.rs) 的 `pty_test_lock()` 守卫，禁止各模块自建独立 `Mutex`（由 `scripts/check-rust-test-env-lock.sh` 拦截）。
+- 优先复用现有测试夹具，避免重复编写临时库/仓库初始化：跨模块环境锁用 [test_support.rs](../../src-tauri/src/agent/test_support.rs)，工作流运行时夹具用 [runtime_test_fixtures.rs](../../src-tauri/src/features/workflow/engine/runtime_test_fixtures.rs)（`TestRuntimeEnv`），工作流状态机夹具用 [state_machine_test_fixtures.rs](../../src-tauri/src/features/workflow/engine/state_machine_test_fixtures.rs)，DB 仓储夹具参考 [workflow_run_repository_test_fixtures.rs](../../src-tauri/src/db/workflow_run_repository_test_fixtures.rs)。
+- macOS 上 `TempDir` 默认位于 `/var/folders/...`（`/var` 指向 `/private/var`）；与 `git`、工作区解析或 `canonicalize` 输出路径做比较前，需先对 `TempDir` 路径执行 `std::fs::canonicalize`，避免符号链接前缀不一致导致误红。
+
 ## 真实浏览器 CSS 测量（`*.browser.test.tsx`）
 
 - 静态布局与样式级联测试优先使用 `renderToStaticMarkup` 配合 `src/test/chrome-measurement.ts` 的 `runChromeMeasurement`（加载样式复用 `src/test/browser-stylesheets.ts`）。

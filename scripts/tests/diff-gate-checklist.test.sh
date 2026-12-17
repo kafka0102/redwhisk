@@ -198,4 +198,43 @@ rust_fail_rc=$?
 set -e
 [[ "${rust_fail_rc}" == "1" ]] || fail "Rust 存在 stacked-gate 时 --fail-on-stacking 应退出 1，实际 ${rust_fail_rc}：${rust_fail_out}"
 
+cat >"${sample}/src-tauri/src/lock_poison.rs" <<'EOF'
+use std::sync::{Mutex, PoisonError, RwLock};
+
+pub fn recover_locks(m: &Mutex<Option<i32>>, rw: &RwLock<Vec<i32>>) -> i32 {
+    let g1 = m.lock().unwrap_or_else(|err| err.into_inner());
+    let g2 = rw
+        .read()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut g3 = rw
+        .write()
+        .unwrap_or_else(PoisonError::into_inner);
+    let _len = g2.len() + g3.len();
+    g3.push(1);
+    let real_fallback = g1.unwrap_or(0);
+    let inline_chain = m.lock().unwrap_or_else(|e| e.into_inner()).unwrap_or(9);
+    let non_lock = Some(1).ok_or(()).unwrap_or_else(|_| 0);
+    real_fallback + inline_chain + non_lock
+}
+EOF
+
+lock_out="$(run_check --scope rust --files src-tauri/src/lock_poison.rs)"
+if printf '%s\n' "${lock_out}" | grep -Eq 'src-tauri/src/lock_poison\.rs:(4|7|10)\b'; then
+  fail "单行/换行 lock poisoning 恢复不应报 fallback-chain：${lock_out}"
+fi
+printf '%s\n' "${lock_out}" | grep -Fq 'src-tauri/src/lock_poison.rs:13 -> [fallback-chain]' ||
+  fail "普通 g1.unwrap_or(0) 仍应报 fallback-chain：${lock_out}"
+printf '%s\n' "${lock_out}" | grep -Fq 'src-tauri/src/lock_poison.rs:14 -> [fallback-chain]' ||
+  fail "同类恢复同行拼接 .unwrap_or(9) 时仍应报 fallback-chain：${lock_out}"
+printf '%s\n' "${lock_out}" | grep -Fq 'src-tauri/src/lock_poison.rs:15 -> [fallback-chain]' ||
+  fail "非锁 .ok_or().unwrap_or_else 仍应报 fallback-chain：${lock_out}"
+
+DIFF_GATE_CHECKLIST_REPO_ROOT="${sample}" node "${script}" --scope rust --base HEAD \
+  >"${tmp_dir}/dirty_head.out" 2>"${tmp_dir}/dirty_head.err" ||
+  fail "工作区有未提交改动且 --base 解析到 HEAD 时应以 0 退出"
+[[ ! -s "${tmp_dir}/dirty_head.out" ]] ||
+  fail "--base HEAD 时 stdout 应保持为空：$(cat "${tmp_dir}/dirty_head.out")"
+grep -Fq -- '--from/--base' "${tmp_dir}/dirty_head.err" ||
+  fail "工作区有未提交改动且 --base 解析到 HEAD 时应在 stderr 给出提示：$(cat "${tmp_dir}/dirty_head.err")"
+
 echo "PASS: diff 静态核对清单脚本符合预期"

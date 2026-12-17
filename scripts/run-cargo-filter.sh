@@ -19,7 +19,7 @@ usage() {
 命中用例数超过 `${REDWHISK_CARGO_AUTO_THREAD_THRESHOLD:-20}` 且未显式传入 `--test-threads` 时，自动追加 `--test-threads=${REDWHISK_CARGO_TEST_THREADS:-2}` 防止高并发 PTY/子进程超时。
 全量模式（`--lib-all`）剥离宿主 `REDWHISK_*` 环境变量后执行全量 `cargo test --lib`；
 未显式传入 `--test-threads` 时，默认追加 `--test-threads=${REDWHISK_CARGO_TEST_THREADS:-1}` 防止高并发 PTY/SQLite I/O 超时抖动。
-`--changed` 模式根据 `src-tauri/` 变更自动推导全部受影响 Rust 模块与集成测试并串行执行（改动 `features/<name>/...` 且存在 `tests/<name>.rs` 时同步执行 `--test <name>`；若改到根配置/migration/`main.rs` 或 `lib.rs`/`features/mod.rs` 非纯注册/模块导出变更，则升级为单次 `--lib-all`）。支持 `--base` 作为 `--from` 别名；传入 `--changed-tests-only` 时，若改动全为 Rust 测试或非测试 `src-tauri/` 文件指纹与上次 `--lib-all` 通过记录一致且存在派生测试切片，则仅运行派生切片（否则安全回落 `--lib-all`）。
+`--changed` 模式根据 `src-tauri/` 变更自动推导全部受影响 Rust 模块与集成测试并串行执行（改动 `features/<name>/...` 且存在 `tests/<name>.rs` 时同步执行 `--test <name>`；若改到根配置/migration/`main.rs` 或 `lib.rs`/`features/mod.rs` 非纯注册/模块导出变更，则升级为单次 `--lib-all`）。支持 `--base` 作为 `--from` 别名；传入 `--changed-tests-only` 时，若改动全为 Rust 测试，或非测试 `src-tauri/` 文件指纹与上次 `--lib-all` / `--changed`（当无 `--lib-all` 升级时）通过记录一致且存在派生测试切片，则仅运行变更或派生测试切片（否则安全回落完整受影响集合或 `--lib-all`）。
 所有模式在执行后均拦截仓库根与 `src-tauri/` 下的未隔离 `.redwhisk/` 残留目录。
 USAGE
 }
@@ -205,23 +205,201 @@ compute_rust_non_test_fingerprint() {
   } | git hash-object --stdin
 }
 
-rust_lib_stamp_file() {
+rust_stamp_file_path() {
+  local name="$1"
   local git_dir
   if git_dir="$(git -C "${REPO_ROOT}" rev-parse --git-dir 2>/dev/null)"; then
     if [[ "${git_dir}" != /* ]]; then
       git_dir="${REPO_ROOT}/${git_dir}"
     fi
-    printf '%s/redwhisk-full-rust-lib-stamp\n' "${git_dir}"
+    printf '%s/%s\n' "${git_dir}" "${name}"
   fi
 }
 
-write_rust_lib_stamp() {
-  local paths="${1:-}"
-  local stamp
-  stamp="$(rust_lib_stamp_file)"
+rust_lib_stamp_file() {
+  rust_stamp_file_path 'redwhisk-full-rust-lib-stamp'
+}
+
+rust_changed_stamp_file() {
+  rust_stamp_file_path 'redwhisk-changed-rust-stamp'
+}
+
+write_rust_stamp_payload() {
+  local stamp="$1"
+  local paths="${2:-}"
   [[ -n "${stamp}" ]] || return 0
   mkdir -p "$(dirname "${stamp}")"
-  compute_rust_non_test_fingerprint "${paths}" >"${stamp}"
+  {
+    printf 'NON_TEST:%s\n' "$(compute_rust_non_test_fingerprint "${paths}")"
+    while IFS= read -r rel; do
+      [[ -n "${rel}" ]] || continue
+      if is_rust_test_path "${rel}"; then
+        if [[ -f "${REPO_ROOT}/${rel}" ]]; then
+          printf 'TEST:%s:%s\n' "${rel}" "$(git -C "${REPO_ROOT}" hash-object "${REPO_ROOT}/${rel}")"
+        else
+          printf 'TEST_DEL:%s\n' "${rel}"
+        fi
+      fi
+    done <<< "${paths}"
+  } >"${stamp}"
+}
+
+write_rust_lib_stamp() {
+  write_rust_stamp_payload "$(rust_lib_stamp_file)" "${1:-}"
+}
+
+write_rust_changed_stamp() {
+  write_rust_stamp_payload "$(rust_changed_stamp_file)" "${1:-}"
+}
+
+read_stamp_non_test_fingerprint() {
+  local stamp="$1"
+  [[ -n "${stamp}" && -f "${stamp}" ]] || return 1
+  local first_line
+  first_line="$(head -n 1 "${stamp}")"
+  if [[ "${first_line}" == NON_TEST:* ]]; then
+    printf '%s\n' "${first_line#NON_TEST:}"
+  else
+    printf '%s\n' "${first_line}"
+  fi
+}
+
+find_delta_changed_test_files() {
+  local stamp="$1"
+  local paths="$2"
+  local rel current_entry
+  while IFS= read -r rel; do
+    [[ -n "${rel}" ]] || continue
+    is_rust_test_path "${rel}" || continue
+    if [[ -f "${REPO_ROOT}/${rel}" ]]; then
+      current_entry="TEST:${rel}:$(git -C "${REPO_ROOT}" hash-object "${REPO_ROOT}/${rel}")"
+    else
+      current_entry="TEST_DEL:${rel}"
+    fi
+    if ! grep -Fxq -- "${current_entry}" "${stamp}"; then
+      printf '%s\n' "${rel}"
+    fi
+  done <<< "${paths}"
+}
+
+is_full_lib_all_invocation() {
+  local after_double_dash=0
+  local prev_was_test_threads=0
+  local arg
+  for arg in "$@"; do
+    if (( prev_was_test_threads )); then
+      prev_was_test_threads=0
+      continue
+    fi
+    if [[ "${arg}" == "--" ]]; then
+      after_double_dash=1
+      continue
+    fi
+    if (( ! after_double_dash )); then
+      case "${arg}" in
+        -*)
+          ;;
+        *)
+          return 1
+          ;;
+      esac
+    else
+      case "${arg}" in
+        --test-threads)
+          prev_was_test_threads=1
+          ;;
+        --skip | --skip=* | --ignored)
+          return 1
+          ;;
+        -*)
+          ;;
+        *)
+          return 1
+          ;;
+      esac
+    fi
+  done
+  return 0
+}
+
+collect_changed_rust_files() {
+  local raw_changed=""
+  if [[ -n "${from_ref}" ]]; then
+    raw_changed="$(git -C "${REPO_ROOT}" diff --name-only "${from_ref}..HEAD" -- src-tauri)"
+  elif git -C "${REPO_ROOT}" rev-parse --verify HEAD >/dev/null 2>&1; then
+    raw_changed="$({
+      git -C "${REPO_ROOT}" diff --name-only HEAD -- src-tauri
+      git -C "${REPO_ROOT}" ls-files --others --exclude-standard -- src-tauri
+    })"
+  else
+    raw_changed="$({
+      git -C "${REPO_ROOT}" diff --cached --name-only -- src-tauri
+      git -C "${REPO_ROOT}" ls-files --others --exclude-standard -- src-tauri
+    })"
+  fi
+  printf '%s\n' "${raw_changed}" | sed '/^$/d' | LC_ALL=C sort -u
+}
+
+rust_test_file_to_target() {
+  local rel="$1"
+  [[ -f "${REPO_ROOT}/${rel}" ]] || return 1
+  if [[ "${rel}" == src-tauri/tests/*.rs ]]; then
+    local stem="${rel#src-tauri/tests/}"
+    if [[ "${stem}" != */* ]]; then
+      printf 'TEST:%s\n' "${stem%.rs}"
+      return 0
+    fi
+    return 1
+  fi
+  if [[ "${rel}" =~ ^src-tauri/src/.*(_test_fixtures|_test_helpers|_test_support|test_support)\.rs$ ]]; then
+    return 1
+  fi
+  local sub="${rel#src-tauri/src/}"
+  local mod_path
+  if [[ "${sub}" =~ ^(.*/[^/]*_tests)/.*\.rs$ ]]; then
+    mod_path="${BASH_REMATCH[1]}"
+  elif [[ "${sub}" == *.rs ]]; then
+    mod_path="${sub%.rs}"
+  else
+    return 1
+  fi
+  mod_path="${mod_path//\//::}"
+  printf 'LIB:%s::\n' "${mod_path}"
+  return 0
+}
+
+derive_narrowed_targets_from_test_files() {
+  local test_files="$1"
+  local rel target item
+  local can_narrow_lib=1
+  local raw_lib=""
+  local raw_test=""
+  while IFS= read -r rel; do
+    [[ -n "${rel}" ]] || continue
+    if ! target="$(rust_test_file_to_target "${rel}")"; then
+      if [[ "${rel}" == src-tauri/src/* ]]; then
+        can_narrow_lib=0
+      fi
+      continue
+    fi
+    case "${target}" in
+      LIB:*)
+        raw_lib+="${target#LIB:}"$'\n'
+        ;;
+      TEST:*)
+        raw_test+="${target#TEST:}"$'\n'
+        ;;
+    esac
+  done <<< "${test_files}"
+  printf 'CAN_NARROW_LIB=%s\n' "${can_narrow_lib}"
+  while IFS= read -r item; do
+    [[ -n "${item}" ]] || continue
+    printf 'NARROW_LIB:%s\n' "${item}"
+  done <<< "$(printf '%s' "${raw_lib}" | sed '/^$/d' | LC_ALL=C sort -u)"
+  while IFS= read -r item; do
+    [[ -n "${item}" ]] || continue
+    printf 'NARROW_TEST:%s\n' "${item}"
+  done <<< "$(printf '%s' "${raw_test}" | sed '/^$/d' | LC_ALL=C sort -u)"
 }
 
 run_lib_all() {
@@ -448,23 +626,8 @@ PY
 }
 
 run_changed_targets() {
-  local raw_changed=""
-  if [[ -n "${from_ref}" ]]; then
-    raw_changed="$(git -C "${REPO_ROOT}" diff --name-only "${from_ref}..HEAD" -- src-tauri)"
-  elif git -C "${REPO_ROOT}" rev-parse --verify HEAD >/dev/null 2>&1; then
-    raw_changed="$({
-      git -C "${REPO_ROOT}" diff --name-only HEAD -- src-tauri
-      git -C "${REPO_ROOT}" ls-files --others --exclude-standard -- src-tauri
-    })"
-  else
-    raw_changed="$({
-      git -C "${REPO_ROOT}" diff --cached --name-only -- src-tauri
-      git -C "${REPO_ROOT}" ls-files --others --exclude-standard -- src-tauri
-    })"
-  fi
-
   local changed_files
-  changed_files="$(printf '%s\n' "${raw_changed}" | sed '/^$/d' | LC_ALL=C sort -u)"
+  changed_files="$(collect_changed_rust_files)"
   if [[ -z "${changed_files}" ]]; then
     printf '(无 src-tauri/ 变更，跳过 Rust 测试)\n'
     assert_no_redwhisk_residue
@@ -539,18 +702,81 @@ run_changed_targets() {
     return $?
   fi
 
+  local matched_stamp=""
   local skip_all_via_stamp=0
-  if (( needs_all_lib && changed_tests_only )) && [[ -n "${lib_filters}${integration_tests}" ]]; then
+  local current_fp=""
+  local lib_stamp changed_stamp lib_stamp_fp changed_stamp_fp
+  if (( changed_tests_only )); then
+    current_fp="$(compute_rust_non_test_fingerprint "${changed_files}")"
+    lib_stamp="$(rust_lib_stamp_file)"
+    changed_stamp="$(rust_changed_stamp_file)"
+    lib_stamp_fp="$(read_stamp_non_test_fingerprint "${lib_stamp}" 2>/dev/null || true)"
+    changed_stamp_fp="$(read_stamp_non_test_fingerprint "${changed_stamp}" 2>/dev/null || true)"
+
     if (( has_non_test_changes == 0 )); then
-      skip_all_via_stamp=1
-      printf '==> --changed-tests-only：仅含测试变更，跳过重复 --lib-all，改为运行派生切片\n'
+      if [[ -n "${lib_stamp_fp}" && "${lib_stamp_fp}" == "${current_fp}" ]]; then
+        matched_stamp="${lib_stamp}"
+      elif [[ -n "${changed_stamp_fp}" && "${changed_stamp_fp}" == "${current_fp}" ]]; then
+        matched_stamp="${changed_stamp}"
+      fi
+      if (( needs_all_lib )) && [[ -n "${lib_filters}${integration_tests}" ]]; then
+        skip_all_via_stamp=1
+        printf '==> --changed-tests-only：仅含测试变更，跳过重复 --lib-all，改为运行派生切片\n'
+      fi
     else
-      local stamp current_fp
-      stamp="$(rust_lib_stamp_file)"
-      current_fp="$(compute_rust_non_test_fingerprint "${changed_files}")"
-      if [[ -n "${stamp}" && -f "${stamp}" && "$(cat "${stamp}")" == "${current_fp}" ]]; then
+      if [[ -n "${lib_stamp_fp}" && "${lib_stamp_fp}" == "${current_fp}" ]]; then
+        matched_stamp="${lib_stamp}"
+      elif (( needs_all_lib == 0 )) && [[ -n "${changed_stamp_fp}" && "${changed_stamp_fp}" == "${current_fp}" ]]; then
+        matched_stamp="${changed_stamp}"
+      fi
+      if (( needs_all_lib )) && [[ -n "${matched_stamp}" && -n "${lib_filters}${integration_tests}" ]]; then
         skip_all_via_stamp=1
         printf '==> --changed-tests-only：非测试 Rust 指纹与上次 --lib-all 通过记录一致，跳过重复 --lib-all\n'
+      fi
+    fi
+  fi
+
+  local run_lib_filters="${lib_filters}"
+  local run_integration_tests="${integration_tests}"
+  if (( changed_tests_only )) && { (( has_non_test_changes == 0 )) || [[ -n "${matched_stamp}" ]]; }; then
+    local target_test_files=""
+    if [[ -n "${matched_stamp}" && -f "${matched_stamp}" ]]; then
+      target_test_files="$(find_delta_changed_test_files "${matched_stamp}" "${changed_files}")"
+    fi
+    if [[ -z "${target_test_files}" ]]; then
+      local rel
+      while IFS= read -r rel; do
+        [[ -n "${rel}" ]] || continue
+        if is_rust_test_path "${rel}"; then
+          target_test_files+="${rel}"$'\n'
+        fi
+      done <<< "${changed_files}"
+      target_test_files="$(printf '%s' "${target_test_files}" | sed '/^$/d')"
+    fi
+    if [[ -n "${target_test_files}" ]]; then
+      local narrow_output narrow_line can_narrow_lib=1 narrowed_lib="" narrowed_test=""
+      narrow_output="$(derive_narrowed_targets_from_test_files "${target_test_files}")"
+      while IFS= read -r narrow_line; do
+        case "${narrow_line}" in
+          CAN_NARROW_LIB=0)
+            can_narrow_lib=0
+            ;;
+          NARROW_LIB:*)
+            narrowed_lib+="${narrow_line#NARROW_LIB:}"$'\n'
+            ;;
+          NARROW_TEST:*)
+            narrowed_test+="${narrow_line#NARROW_TEST:}"$'\n'
+            ;;
+        esac
+      done <<< "${narrow_output}"
+      narrowed_lib="$(printf '%s' "${narrowed_lib}" | sed '/^$/d')"
+      narrowed_test="$(printf '%s' "${narrowed_test}" | sed '/^$/d')"
+      if (( can_narrow_lib )) && [[ -n "${narrowed_lib}${narrowed_test}" ]]; then
+        run_lib_filters="${narrowed_lib}"
+        run_integration_tests="${narrowed_test}"
+        printf '==> --changed-tests-only：收敛为实际变更测试目标（lib=[%s] test=[%s]）\n' \
+          "$(printf '%s' "${run_lib_filters}" | tr '\n' ' ' | sed 's/[[:space:]]*$//')" \
+          "$(printf '%s' "${run_integration_tests}" | tr '\n' ' ' | sed 's/[[:space:]]*$//')"
       fi
     fi
   fi
@@ -562,21 +788,23 @@ run_changed_targets() {
     fi
     run_lib_all "${forward_all_args[@]+"${forward_all_args[@]}"}"
     write_rust_lib_stamp "${changed_files}"
-  elif [[ -n "${lib_filters}" ]]; then
+  elif [[ -n "${run_lib_filters}" ]]; then
     local filter
     while IFS= read -r filter; do
       [[ -n "${filter}" ]] || continue
       run_filtered_cargo test --lib "${filter}"
-    done <<< "${lib_filters}"
+    done <<< "${run_lib_filters}"
   fi
 
-  if [[ -n "${integration_tests}" ]]; then
+  if [[ -n "${run_integration_tests}" ]]; then
     local target
     while IFS= read -r target; do
       [[ -n "${target}" ]] || continue
       run_filtered_cargo test --test "${target}"
-    done <<< "${integration_tests}"
+    done <<< "${run_integration_tests}"
   fi
+
+  write_rust_changed_stamp "${changed_files}"
 }
 
 if (( run_changed )); then
@@ -586,6 +814,9 @@ fi
 
 if (( run_all_lib )); then
   run_lib_all "${lib_all_args[@]+"${lib_all_args[@]}"}"
+  if is_full_lib_all_invocation "${lib_all_args[@]+"${lib_all_args[@]}"}"; then
+    write_rust_lib_stamp "$(collect_changed_rust_files)"
+  fi
   exit $?
 fi
 

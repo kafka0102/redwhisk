@@ -15,7 +15,7 @@ usage() {
 用法:
   check-rust-gates.sh                      检查未提交改动
   check-rust-gates.sh --from <ref>         已提交后按 <ref>..HEAD 复查 diff 类门禁（支持 --base 别名）
-  check-rust-gates.sh --static-only        仅跑第 1–12 与第 16–17 项静态/契约检查（跳过需要 target/ 锁的 cargo 校验，适用于纯文档或只读沙盒；可与 --from <ref> 联用）
+  check-rust-gates.sh --static-only        仅跑第 1–14 与第 18 项静态/契约检查（跳过需要 target/ 锁的 cargo 校验，适用于纯文档或只读沙盒；可与 --from <ref> 联用）
 
 顺序:
   1. check-rustfmt.sh
@@ -30,12 +30,13 @@ usage() {
   10. check-rust-session-lease-bypass.sh
   11. check-rust-db-query-guards.sh
   12. check-rust-prod-safety.sh
-  13. check-diff-gate-checklist.mjs
-  14. check-rust-compile.sh
-  15. check-migration-schema.sh
-  16. check-rust-dto-parity.sh
-  17. check-doc-links.mjs（当 src-tauri/ 存在删除/重命名或改动 AGENTS.md / CONTEXT.md / docs/**/*.md 时触发）
-  18. 工作区 .redwhisk 残留检查
+  13. check-rust-test-env-lock.sh
+  14. check-diff-gate-checklist.mjs
+  15. check-rust-compile.sh
+  16. check-migration-schema.sh
+  17. check-rust-dto-parity.sh
+  18. check-doc-links.mjs（当 src-tauri/ 存在删除/重命名或改动 AGENTS.md / CONTEXT.md / docs/**/*.md 时触发）
+  19. 工作区 .redwhisk 残留检查
 
 check-rust-compile.sh 不看 diff，也不接受 --from。其余 cargo test（--lib / 其他集成测试）不在此入口里。
 USAGE
@@ -98,6 +99,7 @@ run_static_diff check-rust-command-dto.sh
 run_static_diff check-rust-session-lease-bypass.sh
 run_static_diff check-rust-db-query-guards.sh
 run_static_diff check-rust-prod-safety.sh
+run_static_diff check-rust-test-env-lock.sh
 
 rc=0
 checklist_output=""
@@ -120,7 +122,7 @@ if (( ${#failed_static_checks[@]} > 0 )); then
 fi
 
 if (( static_only )); then
-  printf '\n==> 跳过第 13–15 项（--static-only：不运行 check-rust-compile.sh / check-migration-schema.sh / check-rust-dto-parity.sh）\n'
+  printf '\n==> 跳过第 15–17 项（--static-only：不运行 check-rust-compile.sh / check-migration-schema.sh / check-rust-dto-parity.sh）\n'
 else
   printf '\n==> %s\n' "check-rust-compile.sh"
   bash "${SCRIPT_DIR}/check-rust-compile.sh"

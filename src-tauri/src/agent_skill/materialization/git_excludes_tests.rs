@@ -3,7 +3,7 @@ use std::ffi::OsString;
 use std::fs;
 use std::os::unix::fs::{symlink, MetadataExt};
 use std::path::Path;
-use std::sync::{Mutex, MutexGuard};
+use std::sync::MutexGuard;
 
 use super::fallback_manifest::worktree_manifests_dir;
 use super::git_excludes::{clear_active_worktree_excludes_for_test, sync_git_info_exclude};
@@ -13,6 +13,7 @@ use super::{
     materialize_session_skills, rollback_session_materialization, MaterializeSessionSkillsRequest,
     MaterializedSessionSkills, SkillMaterializationSource,
 };
+use crate::agent::test_support::pty_test_lock;
 use crate::git::merge_branch::merge_ref_into_current_branch;
 use crate::git::status::read_git_snapshot;
 use crate::types::agent_profile::AgentType;
@@ -21,7 +22,6 @@ use crate::types::saved_agent_skill::SkillSourceKind;
 
 const START_MARKER: &str = "# >>> redwhisk-skill-materialization >>>";
 const END_MARKER: &str = "# <<< redwhisk-skill-materialization <<<";
-static TEST_LOCK: Mutex<()> = Mutex::new(());
 
 struct EnvGuard {
     _lock: MutexGuard<'static, ()>,
@@ -29,7 +29,7 @@ struct EnvGuard {
 }
 impl EnvGuard {
     fn acquire(keys: &[&'static str]) -> Self {
-        let lock = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let lock = pty_test_lock();
         let saved = keys.iter().map(|&k| (k, std::env::var_os(k))).collect();
         Self { _lock: lock, saved }
     }

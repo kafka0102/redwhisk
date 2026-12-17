@@ -1,7 +1,7 @@
 use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::MutexGuard;
 
 use super::materialization_tests::{
     run_git, seed_skill_dir, setup_git_worktree, GitWorktreeFixture,
@@ -11,6 +11,7 @@ use super::{
     materialize_session_skills, session_control_dir, MaterializeSessionSkillsRequest,
     MaterializedSessionSkills, SkillMaterializationSource,
 };
+use crate::agent::test_support::pty_test_lock;
 use crate::local_data_path::user_home_from_data_dir;
 use crate::types::agent_profile::AgentType::{
     self, Antigravity, Claude, Codex, DeepSeek, Grok, OpenCode,
@@ -22,7 +23,6 @@ use crate::types::managed_skill::SkillDeliveryMode::{
 };
 use crate::types::saved_agent_skill::SkillSourceKind::{Local, Managed};
 
-static HOME_ENV_LOCK: Mutex<()> = Mutex::new(());
 struct HomeEnvGuard {
     _lock: MutexGuard<'static, ()>,
     prev: Option<OsString>,
@@ -30,7 +30,7 @@ struct HomeEnvGuard {
 
 impl HomeEnvGuard {
     fn set(value: Option<&Path>) -> Self {
-        let _lock = HOME_ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _lock = pty_test_lock();
         let prev = std::env::var_os("HOME");
         match value {
             Some(path) => std::env::set_var("HOME", path),

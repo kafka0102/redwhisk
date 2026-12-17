@@ -26,6 +26,7 @@ expected=(
   check-rust-session-lease-bypass.sh
   check-rust-db-query-guards.sh
   check-rust-prod-safety.sh
+  check-rust-test-env-lock.sh
   check-diff-gate-checklist.mjs
   check-rust-compile.sh
   check-migration-schema.sh
@@ -83,6 +84,7 @@ for sh_script in \
   check-rust-session-lease-bypass.sh \
   check-rust-db-query-guards.sh \
   check-rust-prod-safety.sh \
+  check-rust-test-env-lock.sh \
   check-migration-schema.sh \
   check-rust-dto-parity.sh; do
   cat >"${sample}/scripts/${sh_script}" <<SH
@@ -249,4 +251,4 @@ grep -Fxq -- 'check-rustfmt.sh --from HEAD~1' "${calls_file}" ||
 [[ "${base_out}" == *"src-tauri/src/lib.rs:10 -> [compound-gate] a && b"* ]] ||
   fail "摘要缺少具体条目：${base_out}"
 
-echo "PASS: Rust 门禁入口覆盖 17 项（静态段聚合报错）且支持 --static-only / --base 与待锁摘要，PR 工作流调用它"
+echo "PASS: Rust 门禁入口覆盖 18 项（静态段聚合报错）且支持 --static-only / --base 与待锁摘要，PR 工作流调用它"
