@@ -3,7 +3,7 @@
 //! 忽略目录与文件树一致（`HIDDEN_DIRS`）；跳过符号链接、二进制与 >1MB 文件。
 //! 结果有界：最多 200 个文件 / 每文件 50 条 / 共 2000 条匹配。
 
-use std::fs;
+use std::fs::{self, DirEntry};
 use std::path::{Path, PathBuf};
 
 use regex::{escape, Regex, RegexBuilder};
@@ -53,20 +53,17 @@ pub fn search_workspace_content(
         input.match_whole_word,
         input.use_regex,
     )?;
+    let filters = CompiledGlobFilters::compile(&input.include, &input.exclude);
+    let ctx = SearchContext {
+        root,
+        matcher: &matcher,
+        filters: &filters,
+    };
     let mut files: Vec<WorkspaceContentSearchFileGroup> = Vec::new();
     let mut total_matches: usize = 0;
     let mut truncated = false;
 
-    walk_and_search(
-        root,
-        root,
-        &matcher,
-        &input.include,
-        &input.exclude,
-        &mut files,
-        &mut total_matches,
-        &mut truncated,
-    )?;
+    walk_and_search(root, &ctx, &mut files, &mut total_matches, &mut truncated);
 
     files.sort_by(|left, right| left.file_path.cmp(&right.file_path));
 
@@ -79,8 +76,41 @@ pub fn search_workspace_content(
 }
 
 enum Matcher {
-    Literal { needle: String, match_case: bool },
+    Literal(String),
     Regex(Regex),
+}
+
+struct SearchContext<'a> {
+    root: &'a Path,
+    matcher: &'a Matcher,
+    filters: &'a CompiledGlobFilters,
+}
+
+enum PendingEntry {
+    Dir(PathBuf),
+    File { path: PathBuf, entry: DirEntry },
+}
+
+impl PendingEntry {
+    fn path(&self) -> &Path {
+        match self {
+            Self::Dir(path) | Self::File { path, .. } => path,
+        }
+    }
+}
+
+fn compile_search_regex(pattern: &str, match_case: bool) -> Result<Regex, CommandError> {
+    RegexBuilder::new(pattern)
+        .case_insensitive(!match_case)
+        .build()
+        .map_err(|error| {
+            CommandError::new(
+                CommandErrorCode::AgentSessionValidationFailed,
+                "Invalid search regex.",
+            )
+            .with_reason("invalidSearchRegex")
+            .with_detail(ErrorDetail::new("Cause").with_value("message", error.to_string()))
+        })
 }
 
 fn build_matcher(
@@ -89,145 +119,100 @@ fn build_matcher(
     match_whole_word: bool,
     use_regex: bool,
 ) -> Result<Matcher, CommandError> {
-    if use_regex {
-        let pattern = if match_whole_word {
+    if !use_regex && !match_whole_word && match_case {
+        return Ok(Matcher::Literal(query.to_string()));
+    }
+
+    let pattern = if use_regex {
+        if match_whole_word {
             format!(r"\b(?:{query})\b")
         } else {
             query.to_string()
-        };
-        let compiled = RegexBuilder::new(&pattern)
-            .case_insensitive(!match_case)
-            .build()
-            .map_err(|error| {
-                CommandError::new(
-                    CommandErrorCode::AgentSessionValidationFailed,
-                    "搜索正则无效。",
-                )
-                .with_reason("invalidSearchRegex")
-                .with_detail(ErrorDetail::new("Cause").with_value("message", error.to_string()))
-            })?;
-        return Ok(Matcher::Regex(compiled));
-    }
+        }
+    } else if match_whole_word {
+        format!(r"\b{}\b", escape(query))
+    } else {
+        escape(query)
+    };
 
-    if match_whole_word {
-        let pattern = format!(r"\b{}\b", escape(query));
-        let compiled = RegexBuilder::new(&pattern)
-            .case_insensitive(!match_case)
-            .build()
-            .map_err(|error| {
-                CommandError::new(
-                    CommandErrorCode::AgentSessionValidationFailed,
-                    "搜索正则无效。",
-                )
-                .with_reason("invalidSearchRegex")
-                .with_detail(ErrorDetail::new("Cause").with_value("message", error.to_string()))
-            })?;
-        return Ok(Matcher::Regex(compiled));
-    }
-
-    Ok(Matcher::Literal {
-        needle: query.to_string(),
-        match_case,
-    })
+    compile_search_regex(&pattern, match_case).map(Matcher::Regex)
 }
 
 fn find_first_match(line: &str, matcher: &Matcher) -> Option<(usize, usize)> {
     match matcher {
-        Matcher::Literal { needle, match_case } => {
-            if *match_case {
-                line.find(needle.as_str())
-                    .map(|start| (start, start + needle.len()))
-            } else {
-                let lower_line = line.to_lowercase();
-                let lower_needle = needle.to_lowercase();
-                lower_line
-                    .find(&lower_needle)
-                    .map(|start| (start, start + needle.len()))
-            }
-        }
+        Matcher::Literal(needle) => line
+            .find(needle.as_str())
+            .map(|start| (start, start + needle.len())),
         Matcher::Regex(regex) => regex.find(line).map(|m| (m.start(), m.end())),
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn walk_and_search(
-    root: &Path,
     dir: &Path,
-    matcher: &Matcher,
-    include: &[String],
-    exclude: &[String],
+    ctx: &SearchContext<'_>,
     files: &mut Vec<WorkspaceContentSearchFileGroup>,
     total_matches: &mut usize,
     truncated: &mut bool,
-) -> Result<(), CommandError> {
-    if *truncated || files.len() >= MAX_RESULT_FILES || *total_matches >= MAX_TOTAL_MATCHES {
-        *truncated = true;
-        return Ok(());
-    }
-
+) {
     let entries = match fs::read_dir(dir) {
         Ok(entries) => entries,
-        Err(_) => return Ok(()),
+        Err(_) => return,
     };
 
-    let mut paths: Vec<PathBuf> = Vec::new();
+    let mut items: Vec<PendingEntry> = Vec::new();
     for entry in entries.flatten() {
-        let path = entry.path();
         let Ok(file_type) = entry.file_type() else {
             continue;
         };
         if file_type.is_symlink() {
             continue;
         }
-        let name = entry.file_name().to_string_lossy().to_string();
-        if file_type.is_dir() && HIDDEN_DIRS.contains(&name.as_str()) {
-            continue;
+        if file_type.is_dir() {
+            let name = entry.file_name();
+            if name
+                .to_str()
+                .is_some_and(|dir_name| HIDDEN_DIRS.contains(&dir_name))
+            {
+                continue;
+            }
+            items.push(PendingEntry::Dir(entry.path()));
+        } else if file_type.is_file() {
+            items.push(PendingEntry::File {
+                path: entry.path(),
+                entry,
+            });
         }
-        paths.push(path);
     }
-    paths.sort();
+    items.sort_by(|left, right| left.path().cmp(right.path()));
 
-    for path in paths {
+    let matcher = ctx.matcher;
+    for item in items {
         if *truncated || files.len() >= MAX_RESULT_FILES || *total_matches >= MAX_TOTAL_MATCHES {
             *truncated = true;
             break;
         }
 
-        let Ok(metadata) = fs::symlink_metadata(&path) else {
-            continue;
+        let (path, entry) = match item {
+            PendingEntry::Dir(path) => {
+                walk_and_search(&path, ctx, files, total_matches, truncated);
+                continue;
+            }
+            PendingEntry::File { path, entry } => (path, entry),
         };
-        if metadata.file_type().is_symlink() {
-            continue;
-        }
-
-        if metadata.is_dir() {
-            walk_and_search(
-                root,
-                &path,
-                matcher,
-                include,
-                exclude,
-                files,
-                total_matches,
-                truncated,
-            )?;
-            continue;
-        }
-
-        if !metadata.is_file() {
-            continue;
-        }
 
         let relative_path = path
-            .strip_prefix(root)
+            .strip_prefix(ctx.root)
             .unwrap_or(&path)
             .to_string_lossy()
             .replace('\\', "/");
 
-        if !path_passes_filters(&relative_path, include, exclude) {
+        if !ctx.filters.matches(&relative_path) {
             continue;
         }
 
+        let Ok(metadata) = entry.metadata() else {
+            continue;
+        };
         if metadata.len() > MAX_TEXT_FILE_BYTES {
             continue;
         }
@@ -284,28 +269,50 @@ fn walk_and_search(
             });
         }
     }
-
-    Ok(())
 }
 
-/// include 空 = 全过；exclude 命中则拒绝；include 非空时须命中至少一条。
-/// v1 使用极简 glob：`*` 匹配单段内任意字符，`**` 匹配跨段，其余字面匹配。
-fn path_passes_filters(path: &str, include: &[String], exclude: &[String]) -> bool {
-    if exclude.iter().any(|pattern| glob_match(pattern, path)) {
-        return false;
-    }
-    if include.is_empty() {
-        return true;
-    }
-    include.iter().any(|pattern| glob_match(pattern, path))
+/// 预编译 `include` / `exclude` glob 过滤规则。
+///
+/// `include` 空 = 全过；`include` 非空但全为空白/无效规则 = 拒绝全部文件；
+/// `exclude` 命中则拒绝；`include` 非空时须命中至少一条。
+struct CompiledGlobFilters {
+    has_include: bool,
+    include: Vec<Regex>,
+    exclude: Vec<Regex>,
 }
 
-fn glob_match(pattern: &str, path: &str) -> bool {
+impl CompiledGlobFilters {
+    fn compile(include: &[String], exclude: &[String]) -> Self {
+        Self {
+            has_include: !include.is_empty(),
+            include: include
+                .iter()
+                .filter_map(|pattern| compile_glob_regex(pattern))
+                .collect(),
+            exclude: exclude
+                .iter()
+                .filter_map(|pattern| compile_glob_regex(pattern))
+                .collect(),
+        }
+    }
+
+    fn matches(&self, path: &str) -> bool {
+        if self.exclude.iter().any(|regex| regex.is_match(path)) {
+            return false;
+        }
+        if !self.has_include {
+            return true;
+        }
+        self.include.iter().any(|regex| regex.is_match(path))
+    }
+}
+
+/// v1 极简 glob 转正则：`*` 匹配单段内任意字符，`**` 匹配跨段，其余元字符字面转义。
+fn compile_glob_regex(pattern: &str) -> Option<Regex> {
     let pattern = pattern.trim();
     if pattern.is_empty() {
-        return false;
+        return None;
     }
-    // 将简易 glob 转成正则：先 escape，再还原 ** / * 语义。
     let mut regex_source = String::from("^");
     let chars: Vec<char> = pattern.chars().collect();
     let mut index = 0;
@@ -331,13 +338,11 @@ fn glob_match(pattern: &str, path: &str) -> bool {
         index += 1;
     }
     regex_source.push('$');
-    Regex::new(&regex_source)
-        .map(|regex| regex.is_match(path))
-        .unwrap_or(false)
+    Regex::new(&regex_source).ok()
 }
 
 fn is_binary_bytes(bytes: &[u8]) -> bool {
-    bytes.contains(&0) || std::str::from_utf8(bytes).is_err()
+    bytes.contains(&0)
 }
 
 #[cfg(test)]
