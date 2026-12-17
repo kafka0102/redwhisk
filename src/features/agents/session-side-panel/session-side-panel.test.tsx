@@ -415,7 +415,7 @@ const SAMPLE_FILE_TREE: WorkspaceFileTreeNode[] = [
 ];
 
 describe("SessionSidePanel controlled expansion state", () => {
-  it("works safely in uncontrolled mode when expansion props are omitted", () => {
+  it("works safely in uncontrolled mode when expansion props are omitted", async () => {
     const { rerender } = renderSidePanel({
       activeTab: "changes",
       isCommittedChangesExpanded: true,
@@ -464,7 +464,7 @@ describe("SessionSidePanel controlled expansion state", () => {
       </I18nProvider>,
     );
 
-    expect(screen.getByText("src")).toBeInTheDocument();
+    expect(await screen.findByText("src")).toBeInTheDocument();
     expect(screen.queryByText("main.ts")).not.toBeInTheDocument();
 
     // session 为 null 且省略可选 props 时使用 key="none" 安全渲染
@@ -498,10 +498,10 @@ describe("SessionSidePanel controlled expansion state", () => {
         />
       </I18nProvider>,
     );
-    expect(screen.getByText("src")).toBeInTheDocument();
+    expect(await screen.findByText("src")).toBeInTheDocument();
   });
 
-  it("preserves controlled commit and file-tree expansion across tab switches and isolates by sessionId", () => {
+  it("preserves controlled commit and file-tree expansion across tab switches and isolates by sessionId", async () => {
     const onToggleCommitSpy = vi.fn();
     const onOpenFoldersSpy = vi.fn();
 
@@ -587,11 +587,11 @@ describe("SessionSidePanel controlled expansion state", () => {
     // 切到 session 再切到 files，session 7 的文件树目录 src 保持展开
     fireEvent.click(screen.getByRole("tab", { name: "会话" }));
     fireEvent.click(screen.getByRole("tab", { name: "文件" }));
-    expect(screen.getByText("main.ts")).toBeInTheDocument();
+    expect(await screen.findByText("main.ts")).toBeInTheDocument();
 
     // 切到 session 8 后，SessionFileTreePanel 按 sessionId 重建，应用 session 8 的闭合态
     fireEvent.click(screen.getByRole("button", { name: "switch-session-8" }));
-    expect(screen.getByText("src")).toBeInTheDocument();
+    expect(await screen.findByText("src")).toBeInTheDocument();
     expect(screen.queryByText("main.ts")).not.toBeInTheDocument();
 
     // 在 session 8 内点击目录展开触发 onFileTreeOpenFoldersChange

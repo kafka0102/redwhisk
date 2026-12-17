@@ -1,4 +1,12 @@
-import { memo, useCallback, useEffect, useMemo, type ReactNode } from "react";
+import {
+  Suspense,
+  lazy,
+  memo,
+  useCallback,
+  useEffect,
+  useMemo,
+  type ReactNode,
+} from "react";
 
 import { useI18n } from "../../../shared/i18n/i18n";
 import { isTerminalIssueStatus } from "../../../shared/issues/issue-stages";
@@ -31,7 +39,11 @@ import {
 } from "../session-workspace/session-workspace-types";
 import { AgentSessionView } from "./agent-session-view";
 import { AgentTuiArchiveMarkdownView } from "./agent-tui-archive-markdown-view";
-import { AgentTuiSessionView } from "./agent-tui-session-view";
+
+const LazyAgentTuiSessionView = lazy(async () => {
+  const module = await import("./agent-tui-session-view");
+  return { default: module.AgentTuiSessionView };
+});
 
 export interface SessionWorkspaceEntry {
   sessionId: number;
@@ -201,16 +213,18 @@ export const SessionWorkspacePane = memo(function SessionWorkspacePane({
       />
     </div>
   ) : (
-    <AgentTuiSessionView
-      agentType={workspace.agentType}
-      isActive={isCurrent}
-      issueStatus={workspace.issueStatus}
-      isTurnRunning={workspace.isTurnRunning}
-      logPath={workspace.logPath}
-      projectId={projectId}
-      sessionId={workspace.sessionId}
-      sessionStatus={workspace.sessionStatus}
-    />
+    <Suspense fallback={null}>
+      <LazyAgentTuiSessionView
+        agentType={workspace.agentType}
+        isActive={isCurrent}
+        issueStatus={workspace.issueStatus}
+        isTurnRunning={workspace.isTurnRunning}
+        logPath={workspace.logPath}
+        projectId={projectId}
+        sessionId={workspace.sessionId}
+        sessionStatus={workspace.sessionStatus}
+      />
+    </Suspense>
   );
 
   return (

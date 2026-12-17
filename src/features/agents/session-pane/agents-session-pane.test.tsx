@@ -176,16 +176,18 @@ describe("AgentsSessionPane displayMode 视图分流", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("displayMode=tui 时渲染 AgentTuiSessionView，不挂载结构化消息流/composer 主路径", () => {
+  it("displayMode=tui 时渲染 AgentTuiSessionView，不挂载结构化消息流/composer 主路径", async () => {
     renderPane({ displayMode: "tui", sessionId: 12 });
 
-    expect(screen.getByTestId("agent-tui-session-view:12")).toBeInTheDocument();
+    expect(
+      await screen.findByTestId("agent-tui-session-view:12"),
+    ).toBeInTheDocument();
     expect(
       screen.queryByTestId("agent-session-view:12"),
     ).not.toBeInTheDocument();
   });
 
-  it("多会话缓存时各自按 displayMode 挂载对应视图", () => {
+  it("多会话缓存时各自按 displayMode 挂载对应视图", async () => {
     const tuiSession = buildSession({ sessionId: 22, displayMode: "tui" });
     const workspaces: SessionWorkspaceEntry[] = [
       buildWorkspace({ sessionId: 21, displayMode: "json" }),
@@ -226,7 +228,9 @@ describe("AgentsSessionPane displayMode 视图分流", () => {
 
     // 实例池常驻挂载：两个 session 的视图同时存在（hidden 切换）。
     expect(screen.getByTestId("agent-session-view:21")).toBeInTheDocument();
-    expect(screen.getByTestId("agent-tui-session-view:22")).toBeInTheDocument();
+    expect(
+      await screen.findByTestId("agent-tui-session-view:22"),
+    ).toBeInTheDocument();
     expect(
       screen.queryByTestId("agent-tui-session-view:21"),
     ).not.toBeInTheDocument();
@@ -235,9 +239,11 @@ describe("AgentsSessionPane displayMode 视图分流", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("同一缓存会话切换 displayMode 时卸掉原来的主区", () => {
+  it("同一缓存会话切换 displayMode 时卸掉原来的主区", async () => {
     const { rerender } = renderPane({ displayMode: "tui", sessionId: 11 });
-    expect(screen.getByTestId("agent-tui-session-view:11")).toBeInTheDocument();
+    expect(
+      await screen.findByTestId("agent-tui-session-view:11"),
+    ).toBeInTheDocument();
 
     const selectedSession = buildSession({
       sessionId: 11,
@@ -661,7 +667,7 @@ describe("AgentsSessionPane 独立 Session 标题栏与内联编辑", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("向 AgentTuiSessionView 透传 agentType，并按 isActivityVisible（默认 true）控制 isCurrent 与 isActive", () => {
+  it("向 AgentTuiSessionView 透传 agentType，并按 isActivityVisible（默认 true）控制 isCurrent 与 isActive", async () => {
     const s1 = buildSession({
       sessionId: 51,
       agentType: "claude",
@@ -717,8 +723,8 @@ describe("AgentsSessionPane 独立 Session 标题栏与内联编辑", () => {
 
     const { rerender } = render(<AgentsSessionPane {...baseProps} />);
 
-    const view51 = screen.getByTestId("agent-tui-session-view:51");
-    const view52 = screen.getByTestId("agent-tui-session-view:52");
+    const view51 = await screen.findByTestId("agent-tui-session-view:51");
+    const view52 = await screen.findByTestId("agent-tui-session-view:52");
     expect(view51).toHaveAttribute("data-agent-type", "claude");
     expect(view51).toHaveAttribute("data-active", "true");
     expect(view52).toHaveAttribute("data-agent-type", "codex");
@@ -870,7 +876,7 @@ describe("AgentsSessionPane 独立 Session 标题栏与内联编辑", () => {
     );
   });
 
-  it("SessionWorkspaceEntry.projectId 省略时回退顶层 AgentsSessionPane.projectId，有值时覆盖顶层 projectId", () => {
+  it("SessionWorkspaceEntry.projectId 省略时回退顶层 AgentsSessionPane.projectId，有值时覆盖顶层 projectId", async () => {
     const selectedSession = buildSession({
       sessionId: 71,
       displayMode: "json",
@@ -952,10 +958,9 @@ describe("AgentsSessionPane 独立 Session 标题栏与内联编辑", () => {
       "true",
     );
     // workspace.projectId=88 覆盖顶层 projectId=15
-    expect(screen.getByTestId("agent-tui-session-view:72")).toHaveAttribute(
-      "data-project-id",
-      "88",
-    );
+    expect(
+      await screen.findByTestId("agent-tui-session-view:72"),
+    ).toHaveAttribute("data-project-id", "88");
 
     rerender(
       <AgentsSessionPane

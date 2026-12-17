@@ -213,7 +213,7 @@ describe("SessionWorkspaceTabs", () => {
     ).toBe("/logos/claude_code.svg");
   });
 
-  it("renders multi-diff change tab label as short hash plus subject", () => {
+  it("renders multi-diff change tab label as short hash plus subject", async () => {
     const changeTab: SessionWorkspaceChangeTab = {
       mode: "multi",
       label: "abcdef1 feat: open all changes",
@@ -263,10 +263,11 @@ describe("SessionWorkspaceTabs", () => {
         name: "Close abcdef1 feat: open all changes",
       }),
     ).toBeInTheDocument();
-    expect(screen.getByLabelText("Commit all changes")).toBeInTheDocument();
+    const allChanges = await screen.findByLabelText("Commit all changes");
+    expect(allChanges).toBeInTheDocument();
   });
 
-  it("renders the summary-mode change tab with hunk panels", () => {
+  it("renders the summary-mode change tab with hunk panels", async () => {
     const changeTab: SessionWorkspaceChangeTab = {
       mode: "multi",
       label: "abcdef1 Change Summary feat: open summary",
@@ -323,14 +324,15 @@ describe("SessionWorkspaceTabs", () => {
         .map((tab) => tab.textContent),
     ).toEqual(["Session", "abcdef1 Change Summary feat: open summary"]);
     // 摘要视图（按 hunk 的折叠面板）而非整文件对比。
-    expect(screen.getByLabelText("Commit change summary")).toBeInTheDocument();
+    const summary = await screen.findByLabelText("Commit change summary");
+    expect(summary).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "Collapse Lines 1-3" }),
     ).toBeInTheDocument();
     expect(screen.getByText("changed")).toBeInTheDocument();
   });
 
-  it("shows only one change tab for multi-diff (slot exclusive with single file)", () => {
+  it("shows only one change tab for multi-diff (slot exclusive with single file)", async () => {
     const changeTab: SessionWorkspaceChangeTab = {
       mode: "multi",
       label: "deadbee chore: exclusivity",
@@ -362,7 +364,7 @@ describe("SessionWorkspaceTabs", () => {
     expect(changeTabs[0]?.textContent).toBe("deadbee chore: exclusivity");
     // multi empty state, not single-file DiffViewer empty prompt
     expect(
-      screen.getByText("This commit has no file changes."),
+      await screen.findByText("This commit has no file changes."),
     ).toBeInTheDocument();
   });
 });
@@ -430,7 +432,9 @@ describe("Session single-file diff preview and browser actions", () => {
         }),
       );
 
-      const toggle = screen.getByRole("button", { name: "Markdown preview" });
+      const toggle = await screen.findByRole("button", {
+        name: "Markdown preview",
+      });
       expect(toggle).toHaveAttribute("aria-label", "Markdown preview");
       expect(toggle).toHaveAttribute("aria-pressed", "false");
       expect(rightmostPathControl("Modified docs/readme.md")).toBe(toggle);
@@ -468,7 +472,7 @@ describe("Session single-file diff preview and browser actions", () => {
     },
   );
 
-  it("names the markdown preview toggle in Chinese", () => {
+  it("names the markdown preview toggle in Chinese", async () => {
     render(
       fileDiffTabs({
         fileName: "readme.md",
@@ -479,11 +483,11 @@ describe("Session single-file diff preview and browser actions", () => {
     );
 
     expect(
-      screen.getByRole("button", { name: "Markdown 预览" }),
+      await screen.findByRole("button", { name: "Markdown 预览" }),
     ).toHaveAttribute("aria-label", "Markdown 预览");
   });
 
-  it("hides the markdown preview toggle when the diff cannot be previewed", () => {
+  it("hides the markdown preview toggle when the diff cannot be previewed", async () => {
     const { rerender } = render(
       fileDiffTabs({
         fileName: "readme.md",
@@ -492,7 +496,7 @@ describe("Session single-file diff preview and browser actions", () => {
         language: "markdown",
       }),
     );
-    expect(screen.getByText("before-marker")).toBeInTheDocument();
+    expect(await screen.findByText("before-marker")).toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "Markdown preview" }),
     ).not.toBeInTheDocument();
@@ -556,7 +560,7 @@ describe("Session single-file diff preview and browser actions", () => {
       }),
     );
 
-    expect(screen.getByTestId("monaco-diff-editor")).toBeInTheDocument();
+    await screen.findByTestId("monaco-diff-editor");
     await user.click(screen.getByRole("button", { name: "Markdown preview" }));
     const preview = document.querySelector(".agents-message__markdown");
     expect(preview).not.toBeNull();
@@ -576,7 +580,9 @@ describe("Session single-file diff preview and browser actions", () => {
       }),
     );
 
-    await user.click(screen.getByRole("button", { name: "Markdown preview" }));
+    await user.click(
+      await screen.findByRole("button", { name: "Markdown preview" }),
+    );
     expect(
       await screen.findByTestId("code-mermaid-diagram"),
     ).toBeInTheDocument();
@@ -594,7 +600,7 @@ describe("Session single-file diff preview and browser actions", () => {
         language: "markdown",
       }),
     );
-    expect(screen.getByTestId("monaco-diff-editor")).toBeInTheDocument();
+    await screen.findByTestId("monaco-diff-editor");
     await user.click(toggle());
     expect(
       screen.getByRole("heading", { name: "after-marker" }),

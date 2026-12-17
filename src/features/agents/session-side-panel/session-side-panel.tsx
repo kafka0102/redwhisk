@@ -1,7 +1,7 @@
 import { X } from "lucide-react";
+import { Suspense, lazy } from "react";
 
 import { SessionChangesPanel } from "../session-workspace/session-changes-panel";
-import { SessionFileTreePanel } from "../session-workspace/session-file-tree-panel";
 import { SessionIssuePanel } from "./session-issue-panel";
 import {
   SessionSubagentPanel,
@@ -24,6 +24,11 @@ import type {
 } from "../session-workspace/session-workspace-commands";
 import type { SessionSidePanelTab } from "../session-workspace/session-workspace-types";
 import type { MultiDiffViewMode } from "../../../shared/workspace/multi-diff-types";
+
+const LazySessionFileTreePanel = lazy(async () => {
+  const module = await import("../session-workspace/session-file-tree-panel");
+  return { default: module.SessionFileTreePanel };
+});
 
 interface SessionSidePanelProps {
   activeTab: SessionSidePanelTab;
@@ -297,19 +302,21 @@ export function SessionSidePanel({
             onOpenSubagentTab={onOpenSubagentTab}
           />
         ) : (
-          <SessionFileTreePanel
-            key={session?.sessionId ?? "none"}
-            changedFileKinds={changedFileKinds}
-            directoryKinds={directoryKinds}
-            errorMessage={fileTreeErrorMessage}
-            fileTree={fileTree}
-            initialOpenState={fileTreeOpenFolders}
-            isLoading={isFileTreeLoading}
-            onDirectoryOpen={onDirectoryOpen}
-            onOpenFile={onOpenFile}
-            onOpenStateChange={onFileTreeOpenFoldersChange}
-            workspacePath={workspacePath}
-          />
+          <Suspense fallback={null}>
+            <LazySessionFileTreePanel
+              key={session?.sessionId ?? "none"}
+              changedFileKinds={changedFileKinds}
+              directoryKinds={directoryKinds}
+              errorMessage={fileTreeErrorMessage}
+              fileTree={fileTree}
+              initialOpenState={fileTreeOpenFolders}
+              isLoading={isFileTreeLoading}
+              onDirectoryOpen={onDirectoryOpen}
+              onOpenFile={onOpenFile}
+              onOpenStateChange={onFileTreeOpenFoldersChange}
+              workspacePath={workspacePath}
+            />
+          </Suspense>
         )}
       </div>
     </aside>

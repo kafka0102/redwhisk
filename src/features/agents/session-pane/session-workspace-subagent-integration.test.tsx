@@ -411,7 +411,9 @@ describe("SessionWorkspacePane Subagent 集成", () => {
     await waitFor(() => {
       expect(onSessionSubagentsChange).toHaveBeenCalledWith(10, []);
     });
-    expect(screen.getByTestId("agent-tui-session-view:10")).toBeInTheDocument();
+    expect(
+      await screen.findByTestId("agent-tui-session-view:10"),
+    ).toBeInTheDocument();
 
     unmount();
 

@@ -1,5 +1,5 @@
 import { GitBranch, Globe, Plus, Terminal, Users, X } from "lucide-react";
-import type { ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
 
 import {
   DropdownMenu,
@@ -7,16 +7,18 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "../../../components/ui";
-import { SessionFileViewer } from "./session-file-viewer";
+import {
+  LazyMultiDiffViewer,
+  LazySessionChangeDiff,
+  LazySessionFileViewer,
+} from "./session-workspace-lazy-views";
 import {
   useSessionChangeDiffMarkdownPreviewCleanup,
   useSessionFileReadingPositionCleanup,
 } from "./use-session-file-reading-position-cleanup";
-import { SessionChangeDiff } from "./session-change-diff";
 import { useI18n } from "../../../shared/i18n/i18n";
 import type { AgentType } from "../agent-session-commands";
 import { getAgentLogoSrc } from "../agent-visuals";
-import { MultiDiffViewer } from "../../../shared/workspace/multi-diff-viewer";
 import type { SubagentStatus } from "../message-stream/message-stream-types";
 import { getSubagentStatusDotClass } from "../message-stream/subagent-roster";
 import type { ExecutionKind } from "../single-window/execution-card-model";
@@ -344,12 +346,14 @@ export function SessionWorkspaceTabs({
             className="session-workspace-tabs__pane"
             hidden={selectedTab !== "file"}
           >
-            <SessionFileViewer
-              projectId={projectId}
-              sessionId={sessionId}
-              tab={fileTab}
-              workspacePath={workspacePath}
-            />
+            <Suspense fallback={null}>
+              <LazySessionFileViewer
+                projectId={projectId}
+                sessionId={sessionId}
+                tab={fileTab}
+                workspacePath={workspacePath}
+              />
+            </Suspense>
           </div>
         ) : null}
         {changeTab ? (
@@ -357,20 +361,22 @@ export function SessionWorkspaceTabs({
             className="session-workspace-tabs__pane"
             hidden={selectedTab !== "changes"}
           >
-            {changeTab.mode === "multi" ? (
-              <MultiDiffViewer
-                key={changeTab.commitHash}
-                state={changeTab.multiDiff}
-              />
-            ) : (
-              <SessionChangeDiff
-                key={`${changeTab.commitHash ?? "worktree"}:${changeTab.filePath}`}
-                projectId={projectId}
-                sessionId={sessionId}
-                tab={changeTab}
-                workspacePath={workspacePath}
-              />
-            )}
+            <Suspense fallback={null}>
+              {changeTab.mode === "multi" ? (
+                <LazyMultiDiffViewer
+                  key={changeTab.commitHash}
+                  state={changeTab.multiDiff}
+                />
+              ) : (
+                <LazySessionChangeDiff
+                  key={`${changeTab.commitHash ?? "worktree"}:${changeTab.filePath}`}
+                  projectId={projectId}
+                  sessionId={sessionId}
+                  tab={changeTab}
+                  workspacePath={workspacePath}
+                />
+              )}
+            </Suspense>
           </div>
         ) : null}
       </div>

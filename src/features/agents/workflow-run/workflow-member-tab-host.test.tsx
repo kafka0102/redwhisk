@@ -131,7 +131,7 @@ describe("WorkflowMemberTabHost", () => {
     );
   });
 
-  it("displayMode=tui 未终态时渲染 AgentTuiSessionView，已关闭/终态/归档路径时渲染 AgentTuiArchiveMarkdownView", () => {
+  it("displayMode=tui 未终态时渲染 AgentTuiSessionView，已关闭/终态/归档路径时渲染 AgentTuiArchiveMarkdownView", async () => {
     const liveTui = makeAgentSession({
       sessionId: 401,
       projectId: 9,
@@ -149,7 +149,7 @@ describe("WorkflowMemberTabHost", () => {
       </I18nProvider>,
     );
 
-    expect(screen.getByTestId("mock-tui-live-view")).toBeInTheDocument();
+    expect(await screen.findByTestId("mock-tui-live-view")).toBeInTheDocument();
     expect(agentTuiSessionViewSpy).toHaveBeenCalledWith({
       agentType: "codex",
       isActive: false,

@@ -1,4 +1,4 @@
-import type { ReactElement } from "react";
+import { Suspense, lazy, type ReactElement } from "react";
 
 import { useI18n } from "../../../shared/i18n/i18n";
 import { isTerminalIssueStatus } from "../../../shared/issues/issue-stages";
@@ -6,8 +6,12 @@ import type { AgentSessionListItem } from "../agent-session-commands";
 import { AgentSessionView } from "../session-pane/agent-session-view";
 import { isTuiArchiveLogPath } from "../session-pane/agent-tui-archive-path";
 import { AgentTuiArchiveMarkdownView } from "../session-pane/agent-tui-archive-markdown-view";
-import { AgentTuiSessionView } from "../session-pane/agent-tui-session-view";
 import "./workflow-run.css";
+
+const LazyAgentTuiSessionView = lazy(async () => {
+  const module = await import("../session-pane/agent-tui-session-view");
+  return { default: module.AgentTuiSessionView };
+});
 
 export interface WorkflowMemberTabHostProps {
   session: AgentSessionListItem | null;
@@ -74,16 +78,18 @@ export function WorkflowMemberTabHost({
   }
 
   return (
-    <AgentTuiSessionView
-      agentType={session.agentType}
-      isActive={isActive}
-      issueStatus={session.issueStatus}
-      isTurnRunning={session.isTurnRunning}
-      logPath={session.logPath}
-      projectId={session.projectId}
-      readOnly={false}
-      sessionId={session.sessionId}
-      sessionStatus={session.status}
-    />
+    <Suspense fallback={null}>
+      <LazyAgentTuiSessionView
+        agentType={session.agentType}
+        isActive={isActive}
+        issueStatus={session.issueStatus}
+        isTurnRunning={session.isTurnRunning}
+        logPath={session.logPath}
+        projectId={session.projectId}
+        readOnly={false}
+        sessionId={session.sessionId}
+        sessionStatus={session.status}
+      />
+    </Suspense>
   );
 }

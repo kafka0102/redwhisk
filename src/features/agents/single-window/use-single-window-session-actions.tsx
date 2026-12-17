@@ -1,4 +1,5 @@
 import {
+  Suspense,
   useCallback,
   useEffect,
   useState,
@@ -14,7 +15,7 @@ import {
 import type { SessionWorkspaceEntry } from "../session-pane/agents-session-pane";
 import { useSessionPaneCache } from "../session-pane/use-session-pane-cache";
 import { SessionBrowserTab } from "../session-workspace/session-browser-tab";
-import { SessionTerminalTab } from "../session-workspace/session-terminal-tab";
+import { LazySessionTerminalTab } from "../session-workspace/session-workspace-lazy-views";
 import type {
   SessionInlineTerminal,
   SessionInlineTerminalPanelState,
@@ -192,10 +193,12 @@ export function useSingleWindowSessionActions({
             kind: "terminal" as const,
             label: terminal.name,
             content: (
-              <SessionTerminalTab
-                projectId={session.projectId}
-                sessionId={terminal.terminalSessionId}
-              />
+              <Suspense fallback={null}>
+                <LazySessionTerminalTab
+                  projectId={session.projectId}
+                  sessionId={terminal.terminalSessionId}
+                />
+              </Suspense>
             ),
           })),
           ...browserTabs.map((tab, index) => ({
