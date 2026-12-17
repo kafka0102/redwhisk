@@ -133,4 +133,93 @@ out_dirty="$(
 [[ "${out_dirty}" == *"未检查未提交改动"* ]] || fail "缺少空转说明：${out_dirty}"
 [[ "${out_dirty}" == *"bash scripts/check-rust-file-size.sh"* ]] || fail "缺少无 --from 指引：${out_dirty}"
 
+echo "==> 白名单含 HEAD 已跟踪文件时用单次 git ls-tree 批核放行且不触发 N+1 git log"
+real_git="$(command -v git)"
+spy_bin="${tmp_dir}/git-spy"
+git_spy_log="${tmp_dir}/git-spy-calls.txt"
+mkdir -p "${spy_bin}"
+cat >"${spy_bin}/git" <<SH
+#!/usr/bin/env bash
+printf '%s\n' "\$*" >>"\${RFS_GIT_SPY_LOG}"
+exec "${real_git}" "\$@"
+SH
+chmod +x "${spy_bin}/git"
+
+allow_repo="${tmp_dir}/rfs-allowlist-batch-repo"
+allow_batch_file="${tmp_dir}/rfs-batch-allowlist.txt"
+mkdir -p "${allow_repo}/src-tauri/src"
+for name in big_a.rs big_b.rs; do
+  i=1
+  : >"${allow_repo}/src-tauri/src/${name}"
+  while [[ "${i}" -le 505 ]]; do
+    printf 'pub fn f_%s() {}\n' "${i}" >>"${allow_repo}/src-tauri/src/${name}"
+    i=$((i + 1))
+  done
+done
+git -C "${allow_repo}" init -q
+git -C "${allow_repo}" config user.email "redwhisk@example.test"
+git -C "${allow_repo}" config user.name "RedWhisk Test"
+git -C "${allow_repo}" add .
+git -C "${allow_repo}" -c commit.gpgsign=false commit -q -m "init"
+
+cat >"${allow_batch_file}" <<'TXT'
+src-tauri/src/big_a.rs # 510 lines, baseline 2026-12-17
+src-tauri/src/big_b.rs # 510 lines, baseline 2026-12-17
+TXT
+
+: >"${git_spy_log}"
+out_head_tracked="$(
+  RFS_ROOT="${allow_repo}" RFS_ALLOWLIST="${allow_batch_file}" \
+    PATH="${spy_bin}:${PATH}" RFS_GIT_SPY_LOG="${git_spy_log}" \
+    bash "${gate}" 2>&1
+)" || fail "白名单仅含 HEAD 已跟踪文件时应放行：${out_head_tracked}"
+grep -Fq -- 'ls-tree -r --name-only HEAD' "${git_spy_log}" ||
+  fail "白名单校核应执行一次 git ls-tree -r --name-only HEAD：$(cat "${git_spy_log}")"
+if grep -Fq -- 'log -1' "${git_spy_log}"; then
+  fail "白名单已跟踪文件命中 HEAD 后不应再回退调用 git log -1：$(cat "${git_spy_log}")"
+fi
+
+echo "==> 白名单含未跟踪新文件时拦截且已跟踪文件仍不回退 git log"
+i=1
+: >"${allow_repo}/src-tauri/src/new_untracked.rs"
+while [[ "${i}" -le 505 ]]; do
+  printf 'pub fn u_%s() {}\n' "${i}" >>"${allow_repo}/src-tauri/src/new_untracked.rs"
+  i=$((i + 1))
+done
+printf '%s\n' 'src-tauri/src/new_untracked.rs # 510 lines, baseline 2026-12-17' >>"${allow_batch_file}"
+
+: >"${git_spy_log}"
+if out_untracked_allow="$(
+  RFS_ROOT="${allow_repo}" RFS_ALLOWLIST="${allow_batch_file}" \
+    PATH="${spy_bin}:${PATH}" RFS_GIT_SPY_LOG="${git_spy_log}" \
+    bash "${gate}" 2>&1
+)"; then
+  fail "白名单含未跟踪新文件时应拦截：${out_untracked_allow}"
+fi
+[[ "${out_untracked_allow}" == *"白名单包含新建文件 src-tauri/src/new_untracked.rs"* ]] ||
+  fail "缺少未跟踪新文件拦截提示：${out_untracked_allow}"
+if grep -Fq -- 'big_a.rs' <(grep 'log -1' "${git_spy_log}" || true) \
+   || grep -Fq -- 'big_b.rs' <(grep 'log -1' "${git_spy_log}" || true); then
+  fail "已跟踪白名单文件命中 HEAD 后不应进入 git log -1 回退：$(cat "${git_spy_log}")"
+fi
+grep -Fq -- 'new_untracked.rs' <(grep 'log -1' "${git_spy_log}" || true) ||
+  fail "未命中 HEAD 的条目应回退 git log -1 确认：$(cat "${git_spy_log}")"
+
+echo "==> 无 HEAD 仓库（仅 git init 未 commit）下回退 git log -1 仍拦截未提交白名单新文件"
+no_head_repo="${tmp_dir}/rfs-no-head-repo"
+no_head_allowlist="${tmp_dir}/rfs-no-head-allowlist.txt"
+mkdir -p "${no_head_repo}/src-tauri/src"
+git -C "${no_head_repo}" init -q
+printf 'pub fn unborn() {}\n' >"${no_head_repo}/src-tauri/src/unborn.rs"
+printf '%s\n' 'src-tauri/src/unborn.rs # 510 lines, baseline 2026-12-17' >"${no_head_allowlist}"
+
+if out_no_head="$(
+  RFS_ROOT="${no_head_repo}" RFS_ALLOWLIST="${no_head_allowlist}" \
+    bash "${gate}" 2>&1
+)"; then
+  fail "无 HEAD 仓库白名单含未提交新文件时应拦截：${out_no_head}"
+fi
+[[ "${out_no_head}" == *"白名单包含新建文件 src-tauri/src/unborn.rs"* ]] ||
+  fail "无 HEAD 仓库缺少白名单新文件拦截提示：${out_no_head}"
+
 echo "PASS: Rust 文件大小白名单棘轮行为符合预期"
