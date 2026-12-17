@@ -79,12 +79,12 @@ _Avoid_: 复用 `issue-*` 前缀、忽略 running turn 直接强删 worktree、�
 _Avoid_: 初始化脚本、setup 脚本、启动命令、目录树初始化
 
 **Worktree 包含清单（.worktreeinclude）**：
-仓库内按 `.gitignore` 语法声明的本地文件/空目录自动复制清单；仅在创建、恢复或按基线重建托管 Worktree 的 `git worktree add` 之后、`Worktree 初始化命令` 执行之前生效。采用双重命中原则，仅复制同时已被主仓库 Git 忽略且匹配清单的条目（不覆盖目标已有文件、不污染 `git status`）；优先读取主仓库根 `.worktreeinclude`，仅当主仓库缺失时才回退读取新 Worktree 内的 `.worktreeinclude`（主仓库规则文件逃逸或不可读时直接阻断而不静默回退），复用磁盘已有 Worktree 时不触发。不新增开关配置、SQLite 字段或 Tauri 契约字段；UI 仅在项目配置与新建项目弹窗的初始化命令标签旁提供可点击帮助提示。
+仓库内按 `.gitignore` 语法声明的本地文件/空目录自动复制清单；仅在创建、恢复或按基线重建托管 Worktree 的 `git worktree add` 之后、`Worktree 初始化命令` 执行之前生效。采用双重命中原则，仅复制同时已被主仓库 Git 忽略且匹配清单的条目（不覆盖目标已有文件、不污染 `git status`）；优先读取主仓库根 `.worktreeinclude`，仅当主仓库缺失时才回退读取新 Worktree 内的 `.worktreeinclude`（主仓库规则文件逃逸或不可读时直接阻断而不静默回退），复用磁盘已有 Worktree 时不触发。不新增配置开关或 SQLite 列，仅经 `get_project_git_branches` 返回只读探测字段 `hasWorktreeInclude` 并在启动阶段上报 `copying_worktree_includes`（UI 除在项目配置与新建项目弹窗的初始化命令标签旁保留可点击帮助提示外，还在 `StepProgressDialog`（`src/components/ui/step-progress-dialog.tsx`）中展示 `.worktreeinclude` 复制步骤）。
 _Avoid_: 复制已跟踪或未忽略文件、覆盖目标 Worktree 已有文件、复用已有 Worktree 时重复拷贝、用全局或项目配置开关替代 `.worktreeinclude` 清单
 
 **Issue 启动准备进度**：
-运行 Issue 时，在创建智能体会话之前可能经历的准备阶段；仅包含实际发生的步骤：创建 Worktree、执行 Worktree 初始化命令。
-_Avoid_: 步骤进度弹窗、假进度、目录树创建
+Issue 执行（单 Agent、根工作流首次启动与重建已清理 worktree 重开）与独立会话创建场景的真实步骤进度展示；由提交参数与 `hasWorktreeInclude` 只读探测预置真实步骤骨架（按顺序覆盖：创建 Worktree、复制 `.worktreeinclude` 包含清单、执行 Worktree 初始化命令、创建/启动会话，以及独立 JSON 会话发送首条消息），并结合实时进度事件携带的真实命令按步骤单调推进；超长或多行命令单行省略展示且将完整原文放入 `title`。
+_Avoid_: 假进度、目录树创建
 
 **实际执行路径**：
 Issue 完成时认定的 session 真实工作目录；用于未提交改动检测、Worktree 漂移判定与完成弹框预填。路径来源优先级由完成编排决定，不由 git 层决定。

@@ -1,6 +1,6 @@
 # Worktree 与 Git 生命周期
 
-本文档约束 Issue 在当前分支或隔离 worktree 中执行及其完成流程。实现入口为 `src-tauri/src/git/worktree.rs`、`src-tauri/src/git/{worktree_include,worktree_include_matcher}.rs`、`features/agent_session/{service,launch,multi_session_launch,worktree_cleanup_gate,standalone_delete,workspace_remote_ops}.rs`、`db/worktree_refcount_repository.rs`、`features/issue/service.rs`、`types/issue_completion.rs` 与 `src/features/project/project-details-form.tsx`。
+本文档约束 Issue 在当前分支或隔离 worktree 中执行及其完成流程。实现入口为 `src-tauri/src/git/worktree.rs`、`src-tauri/src/git/{worktree_create,worktree_include,worktree_include_io,worktree_include_matcher}.rs`、`features/agent_session/{service,launch,multi_session_launch,start_progress,worktree_cleanup_gate,standalone_delete,workspace_remote_ops}.rs`、`db/worktree_refcount_repository.rs`、`features/issue/service.rs`、`types/issue_completion.rs` 与 `src/features/project/project-details-form.tsx`。
 
 ## 执行空间
 
@@ -26,11 +26,14 @@
 托管 Worktree 建盘后、执行 `run_worktree_setup_command` 前，可通过 `.worktreeinclude` 自动复制本地已被 Git 忽略的文件与空目录（如 `.env`、本地密钥或缓存），避免新 Worktree 缺少运行依赖。
 
 1. **执行时机与建盘入口（复用不触发）**：
-   - 统一在 `src-tauri/src/git/worktree.rs` 各 `git worktree add` 成功后立即调用 `copy_worktree_includes`（`src-tauri/src/git/worktree_include.rs`），且早于 `run_worktree_setup_command` 执行，覆盖全部 4 处托管建盘/重建入口：
-     - `create_worktree_for_branch`：同时服务 Issue 新建（经 `create_worktree_for_issue`，调用链来自 `src-tauri/src/features/agent_session/launch.rs`）与独立 Agent Session 新建（调用链来自 `src-tauri/src/features/agent_session/standalone_prepare.rs`）。
-     - `restore_worktree_for_branch`：已删除托管 worktree 的恢复路径（`src-tauri/src/features/agent_session/service.rs`）。
-     - `recreate_issue_worktree_from_base`：已删除 Issue 托管 worktree 按基线重建路径（`src-tauri/src/features/agent_session/service.rs`）。
-   - **复用不触发**：当目标 `workspace_path` 已在磁盘存在目录时，`restore_worktree_for_branch` 与 `recreate_issue_worktree_from_base` 直接早退；多会话启动复用既有托管 worktree 时亦跳过建盘入口，均不会触发 `.worktreeinclude` 拷贝或覆盖已有工作区文件。
+   - **3 处带进度回调建盘/重建入口（`src-tauri/src/git/worktree_create.rs`）**：各入口在 `git worktree add` 成功后，若传入进度回调则先通过 `has_effective_worktree_include_file`（`src-tauri/src/git/worktree_include.rs`）检查并触发 `CopyingWorktreeIncludes` 进度回调，再调用 `copy_worktree_includes`（`src-tauri/src/git/worktree_include.rs`），且早于 `run_worktree_setup_command` 执行：
+     - `create_worktree_for_branch_with_progress`：由 `src-tauri/src/features/agent_session/standalone_prepare.rs` 直接调用（独立 Agent Session 新建），同时也是同文件 `create_worktree_for_issue_with_progress` 内部委托的底层实现。
+     - `create_worktree_for_issue_with_progress`：由 `src-tauri/src/features/agent_session/launch.rs` 直接调用（Issue 新建）。
+     - `recreate_issue_worktree_from_base_with_progress`：由 `src-tauri/src/features/agent_session/service.rs` 直接调用（`resume_agent_session` 重建已清理的 Issue 托管 worktree 时上报启动进度）。
+   - **无回调包装与第 4 处托管恢复入口（`src-tauri/src/git/worktree.rs`）**：
+     - `create_worktree_for_branch`、`create_worktree_for_issue` 与 `recreate_issue_worktree_from_base` 为对应 `*_with_progress` 入口的同名无回调包装（向 `src-tauri/src/git/worktree_create.rs` 传入 `None`）。
+     - `restore_worktree_for_branch` 仍在 `src-tauri/src/git/worktree.rs` 内实现，供 `src-tauri/src/features/agent_session/service.rs` 用于已删除托管 worktree 的恢复路径；在 `git worktree add` 成功后直接调用 `copy_worktree_includes`（早于 `run_worktree_setup_command`），无进度回调。
+   - **复用不触发**：当目标 `workspace_path` 已在磁盘存在目录时，`restore_worktree_for_branch`（`src-tauri/src/git/worktree.rs`）与 `recreate_issue_worktree_from_base_with_progress`（`src-tauri/src/git/worktree_create.rs`，及其无回调包装 `recreate_issue_worktree_from_base`）直接早退；多会话启动复用既有托管 worktree 时亦跳过建盘入口，均不会触发 `.worktreeinclude` 拷贝或覆盖已有工作区文件。
 2. **规则读取优先级**：
    - 优先检查主仓库 `<repo_path>/.worktreeinclude`：仅当返回 `NotFound` 时才回退读取 `<worktree_path>/.worktreeinclude`；两处同时存在且内容不同时，仅以主仓库 `.worktreeinclude` 为准。
    - 若主仓库 `.worktreeinclude` 存在但 `canonicalize()` 逃逸出主仓库根边界或不可读，记录 `info_kv`（operation `"worktree_include"`）日志并立即阻断本次拷贝，绝不静默回退到 worktree 的 `.worktreeinclude`；回退读取的 `<worktree_path>/.worktreeinclude` 同样校验不得逃逸目标 worktree 根边界。
@@ -47,9 +50,10 @@
    - 默认单次上限为 `DEFAULT_MAX_COPY_BYTES`（`2 GiB`，即 `2 * 1024 * 1024 * 1024` 字节）与 `DEFAULT_MAX_COPY_ENTRIES`（`50_000` 个条目），支持通过 `WorktreeIncludeLimits` 与 `copy_worktree_includes_with_limits` 注入测试边界。即将超出上限时将 `WorktreeIncludeCopyReport.limit_reached` 置为 `true`，记录 `info_kv` 并立即终止后续拷贝，保留已完成条目。
    - macOS（`#[cfg(target_os = "macos")]`）优先调用 `clonefile`（`flags = 0`）实现 APFS 写时复制，路径含 NUL 字节或系统调用失败时自动回退 `std::fs::copy`；非 macOS 平台直接使用 `std::fs::copy`。
    - 全路径软降级：`copy_worktree_includes` 始终返回 `WorktreeIncludeCopyReport` 而不向上返回错误；`git ls-files` 失败、单文件读写失败、安全拦截或上限命中等情况均通过 `info_kv`（`src-tauri/src/logging/mod.rs`，operation `"worktree_include"`）记录日志，绝不阻断 Worktree 创建与会话启动。
-6. **前端帮助提示与零契约扩张**：
+6. **前端帮助提示、只读探测与启动进度衔接**：
    - `ProjectDetailsForm`（`src/features/project/project-details-form.tsx`）通过可选属性 `worktreeSetupCommandHint` 与 `worktreeSetupCommandHintLabel` 在初始化命令标签旁渲染可点击 `HelpCircle` `Popover` 提示 `.worktreeinclude` 用法（不触发表单提交）；由 `GeneralSettingsPanel`（`src/features/settings/settings-general-panel.tsx`）与 `CreateProjectDialog`（`src/features/project/create-project-dialog.tsx`）透传中英文提示文案（`src/shared/i18n/locales/{zh,en}.json` 中的 `settings.worktreeSetupHelpLabel` 与 `settings.worktreeSetupWorktreeIncludeHint`）。
-   - 不新增项目级或全局 `.worktreeinclude` 开关配置项、SQLite 列或 Tauri command / DTO 契约字段。
+   - **只读探测与 `copying_worktree_includes` 阶段**：`get_project_git_branches` 经 `has_repo_worktree_include_file`（`src-tauri/src/git/worktree_include.rs`，内部复用 `worktree_include_io::inspect_scoped_include_file`）纯只读探测主仓是否存在合规 `.worktreeinclude` 并在 `ProjectGitBranchListResult` 可选返回 `hasWorktreeInclude: true`（缺省省略，不写轮询日志），供前端预置步骤进度；实际建盘/重建（涵盖 `src-tauri/src/features/agent_session/launch.rs`、`src-tauri/src/features/agent_session/standalone_prepare.rs` 与 `src-tauri/src/features/agent_session/service.rs` 中 `resume_agent_session` 重建已清理 worktree）在 `git worktree add` 后、拷贝前，仅当 `has_effective_worktree_include_file` 为 `true` 时发射 `copying_worktree_includes`（`command: ".worktreeinclude"`，位于 `creating_worktree` 后、`running_setup_command` 前；主仓规则越界/不可读阻断或复用已有目录早退均不发射）。
+   - **不新增配置开关或 SQLite 列**：仍不新增项目级或全局 `.worktreeinclude` 开关配置项或 SQLite 列，仅复用上述只读探测字段与启动进度事件载荷衔接步骤展示。
 
 ## 持久化引用计数与清理门禁
 
