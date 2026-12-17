@@ -120,8 +120,8 @@ export function buildSessionTopbarMenuItems({
   const promoteLabel =
     labels.promoteToWorkflow ??
     (isStandaloneSession || executionKind === "chat"
-      ? "转为工作流…"
-      : "升级为小队工作流…");
+      ? "转为工作流"
+      : "升级为小队工作流");
   const viewIssueLabel = labels.viewIssue ?? "查看 Issue 详情";
   const rerunUpstreamLabel = labels.rerunUpstream ?? "退回上游…";
   const rerunReviewWorkflowLabel =

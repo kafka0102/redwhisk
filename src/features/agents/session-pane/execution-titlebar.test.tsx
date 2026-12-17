@@ -260,7 +260,7 @@ describe("ExecutionTitlebar", () => {
     );
 
     const promoteItem = screen.getByRole("menuitem", {
-      name: "升级为小队工作流…",
+      name: "升级为小队工作流",
     });
     await user.click(promoteItem);
     expect(onPromoteToWorkflow).toHaveBeenCalledTimes(1);
@@ -288,7 +288,7 @@ describe("ExecutionTitlebar", () => {
       screen.queryByRole("menuitem", { name: /工作流/ }),
     ).not.toBeInTheDocument();
 
-    // isStandaloneSession={true} 下输出「转为工作流…」
+    // isStandaloneSession={true} 下输出「转为工作流」
     rerender(
       <I18nProvider fixedLocale="zh">
         <ExecutionTitlebar
@@ -310,10 +310,10 @@ describe("ExecutionTitlebar", () => {
         />
       </I18nProvider>,
     );
-    await user.click(screen.getByRole("menuitem", { name: "转为工作流…" }));
+    await user.click(screen.getByRole("menuitem", { name: "转为工作流" }));
     expect(onPromoteToWorkflow).toHaveBeenCalledTimes(2);
 
-    // executionKind="chat" 且非独立会话下同样输出「转为工作流…」
+    // executionKind="chat" 且非独立会话下同样输出「转为工作流」
     rerender(
       <I18nProvider fixedLocale="zh">
         <ExecutionTitlebar
@@ -333,7 +333,7 @@ describe("ExecutionTitlebar", () => {
       </I18nProvider>,
     );
     await user.click(screen.getByRole("button", { name: "打开状态选项" }));
-    await user.click(screen.getByRole("menuitem", { name: "转为工作流…" }));
+    await user.click(screen.getByRole("menuitem", { name: "转为工作流" }));
     expect(onPromoteToWorkflow).toHaveBeenCalledTimes(3);
   });
 
@@ -751,7 +751,7 @@ describe("ExecutionTitlebar", () => {
     );
 
     await user.click(screen.getByRole("button", { name: "打开状态选项" }));
-    await user.click(screen.getByRole("menuitem", { name: "转为工作流…" }));
+    await user.click(screen.getByRole("menuitem", { name: "转为工作流" }));
     expect(onPromoteToWorkflow).toHaveBeenCalledTimes(1);
 
     await user.click(screen.getByRole("button", { name: "编辑会话标题" }));

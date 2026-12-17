@@ -333,7 +333,7 @@ describe("SingleWindowWorkbenchApp 工作流总接线", () => {
     await user.click(await screen.findByRole("option", { name: /全部/ }));
     await user.click(await screen.findByText("自由探索会话"));
     await user.click(btn("打开状态选项"));
-    await user.click(screen.getByRole("menuitem", { name: "转为工作流…" }));
+    await user.click(screen.getByRole("menuitem", { name: "转为工作流" }));
     await waitFor(() => expect(btn("启动工作流")).toBeEnabled());
     await user.click(btn("启动工作流"));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());

@@ -256,12 +256,12 @@ describe("buildSessionTopbarMenuItems", () => {
       canPromoteToWorkflow: true,
       labels: {
         ...labels,
-        promoteToWorkflow: "升级为小队工作流…",
+        promoteToWorkflow: "升级为小队工作流",
       },
     });
     expect(agentWithPromote).toContainEqual({
       kind: "promote-to-workflow",
-      label: "升级为小队工作流…",
+      label: "升级为小队工作流",
     });
 
     const teamWithPromoteFlag = buildSessionTopbarMenuItems({
@@ -288,12 +288,12 @@ describe("buildSessionTopbarMenuItems", () => {
       canPromoteToWorkflow: true,
       labels: {
         ...labels,
-        promoteToWorkflow: "转为工作流…",
+        promoteToWorkflow: "转为工作流",
       },
     });
     expect(standaloneCompletedPromote[0]).toEqual({
       kind: "promote-to-workflow",
-      label: "转为工作流…",
+      label: "转为工作流",
     });
   });
 
@@ -415,13 +415,13 @@ describe("buildSessionTopbarMenuItems", () => {
         activeMemberTabSwitchLabel: "当前 Tab 切换 TUI",
         labels: {
           ...labels,
-          promoteToWorkflow: "升级为小队工作流…",
+          promoteToWorkflow: "升级为小队工作流",
         },
       }),
     ).toEqual([
       { kind: "toggle-active-tab-display-mode", label: "当前 Tab 切换 TUI" },
       { kind: "separator", id: "sep-active-tab" },
-      { kind: "promote-to-workflow", label: "升级为小队工作流…" },
+      { kind: "promote-to-workflow", label: "升级为小队工作流" },
     ]);
 
     expect(
@@ -453,7 +453,7 @@ describe("buildSessionTopbarMenuItems", () => {
     });
     expect(agentDefaults).toContainEqual({
       kind: "promote-to-workflow",
-      label: "升级为小队工作流…",
+      label: "升级为小队工作流",
     });
     expect(agentDefaults).toContainEqual({
       kind: "view-issue",
@@ -472,7 +472,7 @@ describe("buildSessionTopbarMenuItems", () => {
     });
     expect(chatDefaults).toContainEqual({
       kind: "promote-to-workflow",
-      label: "转为工作流…",
+      label: "转为工作流",
     });
 
     const standaloneDefaults = buildSessionTopbarMenuItems({
@@ -487,7 +487,7 @@ describe("buildSessionTopbarMenuItems", () => {
     });
     expect(standaloneDefaults).toContainEqual({
       kind: "promote-to-workflow",
-      label: "转为工作流…",
+      label: "转为工作流",
     });
 
     const teamGateDefaults = buildSessionTopbarMenuItems({
