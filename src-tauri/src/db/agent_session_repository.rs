@@ -1026,11 +1026,21 @@ impl<'connection> AgentSessionRepository<'connection> {
         )
     }
 
+    /// 只读检测是否存在进行中的 json turn，供空闲心跳短路跳过写锁。
+    pub fn has_running_json_turn(&self) -> rusqlite::Result<bool> {
+        let sql = "SELECT 1 FROM agent_sessions WHERE status = 'running' AND is_turn_running = 1 AND display_mode = 'json' AND del = 0 LIMIT 1";
+        let row = self.connection.query_row(sql, [], |_| Ok(()));
+        row.optional().map(|hit| hit.is_some())
+    }
+
     /// 活跃时长心跳：只累加 json 会话。TUI 即使 `is_turn_running=1`（hook 置位）
     /// 也不被本语句累加，避免和 TUI session log 覆盖打架。
     /// 累加值以当前 Turn 开始时刻夹取，Turn 开始之前的时间不计入本轮；漏记
     /// turn_started_at 时不累加（COALESCE 兜底为 0）。单条 UPDATE 覆盖全部命中会话。
     pub fn accumulate_active_time_ms(&self, active_ms: i64, now: i64) -> rusqlite::Result<usize> {
+        if !self.has_running_json_turn()? {
+            return Ok(0);
+        }
         self.connection.execute(
             "UPDATE agent_sessions
              SET processing_ms = processing_ms + MIN(?1, MAX(0, ?2 - COALESCE(turn_started_at, ?2)))
@@ -2013,3 +2023,7 @@ mod tests {
 #[cfg(test)]
 #[path = "agent_session_repository_tests.rs"]
 mod extra_tests;
+
+#[cfg(test)]
+#[path = "agent_session_repository_perf_tests.rs"]
+mod perf_tests;
