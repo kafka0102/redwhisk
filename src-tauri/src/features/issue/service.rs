@@ -110,14 +110,19 @@ impl<'connection> IssueService<'connection> {
     }
 
     pub fn list_issues(&self, project_id: i64) -> Result<IssueListResponse, CommandError> {
+        self.list_issues_with_source(project_id, None)
+    }
+
+    pub(crate) fn list_issues_with_source(
+        &self,
+        project_id: i64,
+        source_filter: Option<&str>,
+    ) -> Result<IssueListResponse, CommandError> {
         self.ensure_project_exists(project_id)?;
-        let issues = self
-            .issue_repository
-            .list_by_project_id(project_id)
-            .map_err(issue_database_error)?
-            .into_iter()
-            .map(|issue| self.hydrate_issue(issue))
-            .collect::<Result<Vec<_>, _>>()?;
+        let issues = self.hydrate_issue_rows(
+            self.issue_repository
+                .list_by_project_id_with_source(project_id, source_filter),
+        )?;
 
         Ok(IssueListResponse {
             issues,
@@ -133,14 +138,26 @@ impl<'connection> IssueService<'connection> {
         limit: Option<i64>,
         offset: Option<i64>,
     ) -> Result<IssueListResponse, CommandError> {
+        self.list_issues_page_with_source(project_id, None, status, limit, offset)
+    }
+
+    pub(crate) fn list_issues_page_with_source(
+        &self,
+        project_id: i64,
+        source_filter: Option<&str>,
+        status: Option<IssueStatus>,
+        limit: Option<i64>,
+        offset: Option<i64>,
+    ) -> Result<IssueListResponse, CommandError> {
         self.ensure_project_exists(project_id)?;
-        let issues = self
-            .issue_repository
-            .list_by_project_id_paged(project_id, status, limit, offset)
-            .map_err(issue_database_error)?
-            .into_iter()
-            .map(|issue| self.hydrate_issue(issue))
-            .collect::<Result<Vec<_>, _>>()?;
+        let issues =
+            self.hydrate_issue_rows(self.issue_repository.list_by_project_id_paged_with_source(
+                project_id,
+                source_filter,
+                status,
+                limit,
+                offset,
+            ))?;
 
         Ok(IssueListResponse {
             issues,
@@ -154,23 +171,50 @@ impl<'connection> IssueService<'connection> {
         project_id: i64,
         per_status_limit: i64,
     ) -> Result<IssueListResponse, CommandError> {
+        self.list_issues_per_status_with_source(project_id, None, per_status_limit)
+    }
+
+    pub(crate) fn list_issues_per_status_with_source(
+        &self,
+        project_id: i64,
+        source_filter: Option<&str>,
+        per_status_limit: i64,
+    ) -> Result<IssueListResponse, CommandError> {
         self.ensure_project_exists(project_id)?;
-        let issues = self
-            .issue_repository
-            .list_by_project_id_per_status(project_id, per_status_limit)
-            .map_err(issue_database_error)?
-            .into_iter()
-            .map(|issue| self.hydrate_issue(issue))
-            .collect::<Result<Vec<_>, _>>()?;
-        let status_totals = self
-            .issue_repository
-            .count_grouped_by_status(project_id)
-            .map_err(issue_database_error)?;
+        let issues = self.hydrate_issue_rows(
+            self.issue_repository
+                .list_by_project_id_per_status_with_source(
+                    project_id,
+                    source_filter,
+                    per_status_limit,
+                ),
+        )?;
+        let status_totals = self.count_status_totals_with_source(project_id, source_filter)?;
 
         Ok(IssueListResponse {
             issues,
             status_totals: Some(status_totals),
         })
+    }
+
+    pub(crate) fn count_status_totals_with_source(
+        &self,
+        project_id: i64,
+        source_filter: Option<&str>,
+    ) -> Result<crate::types::issue::IssueStatusTotals, CommandError> {
+        self.issue_repository
+            .count_grouped_by_status_with_source(project_id, source_filter)
+            .map_err(issue_database_error)
+    }
+
+    fn hydrate_issue_rows(
+        &self,
+        rows: rusqlite::Result<Vec<IssueRecord>>,
+    ) -> Result<Vec<IssueRecord>, CommandError> {
+        rows.map_err(issue_database_error)?
+            .into_iter()
+            .map(|issue| self.hydrate_issue(issue))
+            .collect()
     }
 
     pub fn get_issue_summary(

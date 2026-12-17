@@ -1,14 +1,13 @@
-use rusqlite::{
-    params, params_from_iter, types::Value, Connection, OptionalExtension, Transaction,
-};
+use rusqlite::{params, params_from_iter, Connection, OptionalExtension, Transaction};
 
-use crate::db::issue_session_query::{ISSUE_SELECT_SQL, PRIMARY_SESSION_ORDER_SQL};
+use crate::db::issue_session_query::{
+    add_status_count, append_issue_list_page, append_issue_list_where, BOARD_LANE_STATUSES,
+    ISSUE_SELECT_SQL, PRIMARY_SESSION_ORDER_SQL,
+};
 use crate::types::agent_session::{AgentSessionAttention, AgentSessionStatus};
 use crate::types::issue::{
     issue_status_from_str, issue_status_to_str, IssueRecord, IssueStatus, IssueStatusTotals,
 };
-
-const ISSUE_SOURCE_VISIBILITY: &str = " AND (SELECT issue_source_mode FROM projects WHERE id = issues.project_id) IN ('mixed', issues.source)";
 
 pub struct IssueRepository<'connection> {
     connection: &'connection Connection,
@@ -24,18 +23,15 @@ impl<'connection> IssueRepository<'connection> {
     }
 
     pub fn list_by_project_id(&self, project_id: i64) -> rusqlite::Result<Vec<IssueRecord>> {
-        let mut statement = self.connection.prepare(&format!(
-            "{ISSUE_SELECT_SQL}
-             WHERE issues.project_id = ?1
-               AND issues.del = 0{ISSUE_SOURCE_VISIBILITY}
-             ORDER BY issues.status_changed_at DESC, issues.created_at DESC, issues.id DESC"
-        ))?;
+        self.list_by_project_id_with_source(project_id, None)
+    }
 
-        let issues = statement
-            .query_map(params![project_id], issue_from_row)?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
-
-        Ok(issues)
+    pub fn list_by_project_id_with_source(
+        &self,
+        project_id: i64,
+        source_filter: Option<&str>,
+    ) -> rusqlite::Result<Vec<IssueRecord>> {
+        self.list_by_project_id_paged_with_source(project_id, source_filter, None, None, None)
     }
 
     /// 按 status 过滤并应用 `LIMIT`/`OFFSET` 分页；`status`/`limit`/`offset` 均可选。
@@ -47,34 +43,28 @@ impl<'connection> IssueRepository<'connection> {
         limit: Option<i64>,
         offset: Option<i64>,
     ) -> rusqlite::Result<Vec<IssueRecord>> {
-        let mut sql = format!(
-            "{ISSUE_SELECT_SQL}
-             WHERE issues.project_id = ?1
-               AND issues.del = 0{ISSUE_SOURCE_VISIBILITY}"
+        self.list_by_project_id_paged_with_source(project_id, None, status, limit, offset)
+    }
+
+    pub fn list_by_project_id_paged_with_source(
+        &self,
+        project_id: i64,
+        source_filter: Option<&str>,
+        status: Option<IssueStatus>,
+        limit: Option<i64>,
+        offset: Option<i64>,
+    ) -> rusqlite::Result<Vec<IssueRecord>> {
+        let mut sql = String::from(ISSUE_SELECT_SQL);
+        let mut bindings = Vec::new();
+        let status_str = status.as_ref().map(issue_status_to_str);
+        append_issue_list_where(
+            &mut sql,
+            &mut bindings,
+            project_id,
+            source_filter,
+            status_str,
         );
-        let mut bindings: Vec<Value> = vec![Value::Integer(project_id)];
-
-        if let Some(status) = status {
-            let idx = bindings.len() + 1;
-            sql.push_str(&format!(" AND issues.status = ?{idx}"));
-            bindings.push(Value::Text(issue_status_to_str(&status).to_string()));
-        }
-
-        sql.push_str(
-            " ORDER BY issues.status_changed_at DESC, issues.created_at DESC, issues.id DESC",
-        );
-
-        // SQLite 要求 OFFSET 必须配合 LIMIT，因此仅在提供 limit 时附加分页子句。
-        if let Some(limit) = limit {
-            let idx = bindings.len() + 1;
-            sql.push_str(&format!(" LIMIT ?{idx}"));
-            bindings.push(Value::Integer(limit));
-            if let Some(offset) = offset {
-                let offset_idx = bindings.len() + 1;
-                sql.push_str(&format!(" OFFSET ?{offset_idx}"));
-                bindings.push(Value::Integer(offset));
-            }
-        }
+        append_issue_list_page(&mut sql, &mut bindings, limit, offset);
 
         let mut statement = self.connection.prepare(&sql)?;
         let issues = statement
@@ -92,21 +82,23 @@ impl<'connection> IssueRepository<'connection> {
         project_id: i64,
         per_status_limit: i64,
     ) -> rusqlite::Result<Vec<IssueRecord>> {
-        let statuses = [
-            IssueStatus::Planning,
-            IssueStatus::Backlog,
-            IssueStatus::Running,
-            IssueStatus::Review,
-            IssueStatus::Blocked,
-            IssueStatus::Completed,
-            IssueStatus::Cancelled,
-        ];
+        self.list_by_project_id_per_status_with_source(project_id, None, per_status_limit)
+    }
+
+    pub fn list_by_project_id_per_status_with_source(
+        &self,
+        project_id: i64,
+        source_filter: Option<&str>,
+        per_status_limit: i64,
+    ) -> rusqlite::Result<Vec<IssueRecord>> {
+        let cap = per_status_limit.max(0);
         let mut all = Vec::new();
-        for status in statuses {
-            let page = self.list_by_project_id_paged(
+        for status in BOARD_LANE_STATUSES {
+            let page = self.list_by_project_id_paged_with_source(
                 project_id,
+                source_filter,
                 Some(status),
-                Some(per_status_limit),
+                Some(cap),
                 Some(0),
             )?;
             all.extend(page);
@@ -117,13 +109,25 @@ impl<'connection> IssueRepository<'connection> {
     /// 按状态分组统计项目下未删除 Issue 数量，用于看板甬道总数。
     /// 未出现的状态保持为 0，保证四个甬道都有确定计数。
     pub fn count_grouped_by_status(&self, project_id: i64) -> rusqlite::Result<IssueStatusTotals> {
-        let mut statement = self.connection.prepare(&format!(
+        self.count_grouped_by_status_with_source(project_id, None)
+    }
+
+    pub fn count_grouped_by_status_with_source(
+        &self,
+        project_id: i64,
+        source_filter: Option<&str>,
+    ) -> rusqlite::Result<IssueStatusTotals> {
+        let mut sql = String::from(
             "SELECT issues.status, COUNT(*) AS count
              FROM issues
-             WHERE issues.project_id = ?1 AND issues.del = 0{ISSUE_SOURCE_VISIBILITY}
-             GROUP BY issues.status",
-        ))?;
-        let counts = statement.query_map(params![project_id], |row| {
+             INNER JOIN projects ON projects.id = issues.project_id",
+        );
+        let mut bindings = Vec::new();
+        append_issue_list_where(&mut sql, &mut bindings, project_id, source_filter, None);
+        sql.push_str(" GROUP BY issues.status");
+
+        let mut statement = self.connection.prepare(&sql)?;
+        let counts = statement.query_map(params_from_iter(bindings.iter()), |row| {
             let status: String = row.get(0)?;
             let count: i64 = row.get(1)?;
             Ok((status, count))
@@ -131,15 +135,7 @@ impl<'connection> IssueRepository<'connection> {
         let mut totals = IssueStatusTotals::default();
         for result in counts {
             let (status, count) = result?;
-            match issue_status_from_str(&status)? {
-                IssueStatus::Planning => totals.planning = count,
-                IssueStatus::Backlog => totals.backlog = count,
-                IssueStatus::Running => totals.running = count,
-                IssueStatus::Review => totals.review = count,
-                IssueStatus::Blocked => totals.blocked = count,
-                IssueStatus::Completed => totals.completed = count,
-                IssueStatus::Cancelled => totals.cancelled = count,
-            }
+            add_status_count(&mut totals, &status, count)?;
         }
         Ok(totals)
     }
