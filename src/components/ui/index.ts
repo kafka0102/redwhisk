@@ -7,6 +7,10 @@ export {
   type AlertDialogType,
 } from "./alert-dialog";
 export { LoadingDialog, type LoadingDialogProps } from "./loading-dialog";
+export {
+  StepProgressDialog,
+  type StepProgressDialogProps,
+} from "./step-progress-dialog";
 export { useAlertDialog } from "./use-alert-dialog";
 export {
   ConfirmContent,

@@ -1,0 +1,83 @@
+.step-progress-dot-wrap {
+  position: relative;
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+}
+
+.step-progress-dot {
+  position: relative;
+  z-index: 1;
+  display: block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.step-progress-row[data-step-status="done"] .step-progress-dot {
+  background: var(--color-success);
+}
+
+.step-progress-row[data-step-status="active"] .step-progress-dot {
+  background: var(--color-text);
+}
+
+.step-progress-row[data-step-status="active"] .step-progress-dot::after {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  border: 1px solid var(--color-text-muted);
+  border-radius: 50%;
+  animation: step-progress-dot-pulse 1.6s ease-out infinite;
+}
+
+.step-progress-row[data-step-status="pending"] .step-progress-dot {
+  background: var(--color-surface);
+  border: 1.5px solid var(--color-border-strong);
+}
+
+.step-progress-row[data-step-status="done"] .step-progress-label {
+  color: var(--color-text-muted);
+}
+
+.step-progress-row[data-step-status="done"] .step-progress-detail {
+  color: var(--color-text-subtle);
+}
+
+.step-progress-row[data-step-status="active"] .step-progress-label {
+  color: var(--color-text);
+  font-weight: 600;
+}
+
+.step-progress-row[data-step-status="active"] .step-progress-detail {
+  color: var(--color-text-muted);
+}
+
+.step-progress-row[data-step-status="pending"] .step-progress-label,
+.step-progress-row[data-step-status="pending"] .step-progress-detail {
+  color: var(--color-text-subtle);
+}
+
+@keyframes step-progress-dot-pulse {
+  0% {
+    transform: scale(0.95);
+    opacity: 0.85;
+  }
+  70% {
+    transform: scale(1.45);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.45);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .step-progress-row[data-step-status="active"] .step-progress-dot::after {
+    animation: none;
+  }
+}
