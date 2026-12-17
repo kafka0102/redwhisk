@@ -1,4 +1,5 @@
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use tauri::State;
@@ -12,6 +13,7 @@ use crate::agent_skill::reconcile::{
 use crate::agent_skill::service::AgentSkillService;
 use crate::app_state::AppState;
 use crate::features::project::ProjectService;
+use crate::local_data_service::{initialize_shared_local_data, LocalDataService};
 use crate::types::agent_skill::{
     AgentSkillListResponse, AgentSkillScope, AgentSkillsUpdatedEvent, ListAgentSkillsInput,
     ReconcileSavedAgentSkillsInput, RefreshAgentSkillsInput, RefreshAgentSkillsResult,
@@ -72,40 +74,16 @@ pub async fn refresh_agent_skills(
     state: State<'_, AppState>,
     input: RefreshAgentSkillsInput,
 ) -> Result<RefreshAgentSkillsResult, CommandError> {
-    let data_dir = prepare_agent_skill_data_dir(&app, &state)?;
+    let data_dir = resolve_agent_skill_data_dir(&app)?;
+    let local_data = state.local_data.clone();
     let index = state.agent_skills.clone();
-    let project = match input.project_id {
-        Some(project_id) => {
-            let project = ProjectService::open_project_for_window_in_data_dir(
-                &data_dir,
-                OpenProjectInput { project_id },
-            )?;
-            Some((project.id, PathBuf::from(project.repo_path)))
-        }
-        None => None,
-    };
-    let workspace_path = if project.is_some() {
-        input
-            .workspace_path
-            .as_deref()
-            .and_then(trim_workspace_path)
-            .map(str::to_string)
-    } else {
-        None
-    };
-
-    let data_dir_for_worker = data_dir.clone();
-    let index_for_worker = index.clone();
-    let project_for_worker = project.clone();
-    let workspace_for_worker = workspace_path.clone();
     let (changed_count, events) = tauri::async_runtime::spawn_blocking(move || {
-        refresh_and_reconcile_with_events_blocking(
-            &index_for_worker,
-            &data_dir_for_worker,
-            project_for_worker
-                .as_ref()
-                .map(|(id, path)| (*id, path.as_path())),
-            workspace_for_worker.as_deref(),
+        refresh_agent_skills_blocking(
+            &local_data,
+            &index,
+            &data_dir,
+            input.project_id,
+            input.workspace_path.as_deref(),
             None,
         )
     })
@@ -113,7 +91,7 @@ pub async fn refresh_agent_skills(
     .map_err(|error| {
         CommandError::new(
             CommandErrorCode::SettingsPersistenceFailed,
-            "Skill 刷新失败。",
+            "Failed to refresh agent skills.",
         )
         .with_detail(ErrorDetail::new("Cause").with_value("message", error.to_string()))
     })??;
@@ -133,33 +111,20 @@ pub async fn reconcile_saved_agent_skills(
     state: State<'_, AppState>,
     input: ReconcileSavedAgentSkillsInput,
 ) -> Result<RefreshAgentSkillsResult, CommandError> {
-    let data_dir = prepare_agent_skill_data_dir(&app, &state)?;
+    let data_dir = resolve_agent_skill_data_dir(&app)?;
+    let local_data = state.local_data.clone();
     let index = state.agent_skills.clone();
 
     match input.scope {
         AgentSkillScope::Global => {
-            let data_dir_for_worker = data_dir.clone();
-            let index_for_worker = index.clone();
             let changed_count = tauri::async_runtime::spawn_blocking(move || {
-                if matches!(
-                    index_for_worker.global_status(),
-                    crate::types::agent_skill::AgentSkillRefreshStatus::Idle
-                ) {
-                    AgentSkillService::refresh_global_from_home(&index_for_worker, None);
-                }
-                let scanned = index_for_worker.snapshot_global();
-                reconcile_saved_skills_in_data_dir(
-                    &data_dir_for_worker,
-                    &scanned,
-                    &AgentSkillScope::Global,
-                    None,
-                )
+                reconcile_global_saved_skills_blocking(&local_data, &index, &data_dir)
             })
             .await
             .map_err(|error| {
                 CommandError::new(
                     CommandErrorCode::SettingsPersistenceFailed,
-                    "Skill 对账失败。",
+                    "Failed to reconcile saved agent skills.",
                 )
                 .with_detail(ErrorDetail::new("Cause").with_value("message", error.to_string()))
             })??;
@@ -173,43 +138,14 @@ pub async fn reconcile_saved_agent_skills(
                 )
                 .with_reason("projectSkillRequiresProjectId")
             })?;
-            let project = ProjectService::open_project_for_window_in_data_dir(
-                &data_dir,
-                OpenProjectInput { project_id },
-            )?;
-            let repo_path = PathBuf::from(project.repo_path);
-            let data_dir_for_worker = data_dir.clone();
-            let index_for_worker = index.clone();
             let changed_count = tauri::async_runtime::spawn_blocking(move || {
-                if matches!(
-                    index_for_worker.project_status(project_id),
-                    crate::types::agent_skill::AgentSkillRefreshStatus::Idle
-                ) {
-                    AgentSkillService::refresh_project(&index_for_worker, project_id, &repo_path);
-                }
-                if matches!(
-                    index_for_worker.global_status(),
-                    crate::types::agent_skill::AgentSkillRefreshStatus::Idle
-                ) {
-                    AgentSkillService::refresh_global_from_home(&index_for_worker, None);
-                }
-                let scanned = scanned_skills_for_reconcile(
-                    &AgentSkillScope::Project,
-                    &index_for_worker.snapshot_global(),
-                    &index_for_worker.snapshot_project(project_id),
-                );
-                reconcile_saved_skills_in_data_dir(
-                    &data_dir_for_worker,
-                    &scanned,
-                    &AgentSkillScope::Project,
-                    Some(project_id),
-                )
+                reconcile_project_saved_skills_blocking(&local_data, &index, &data_dir, project_id)
             })
             .await
             .map_err(|error| {
                 CommandError::new(
                     CommandErrorCode::SettingsPersistenceFailed,
-                    "Skill 对账失败。",
+                    "Failed to reconcile saved agent skills.",
                 )
                 .with_detail(ErrorDetail::new("Cause").with_value("message", error.to_string()))
             })??;
@@ -331,33 +267,110 @@ pub(crate) fn refresh_and_reconcile_with_events_blocking(
     Ok((changed_count, events))
 }
 
-fn prepare_agent_skill_data_dir(
-    app: &tauri::AppHandle,
-    state: &State<'_, AppState>,
-) -> Result<PathBuf, CommandError> {
-    let data_dir = crate::local_data_path::redwhisk_data_dir(app).map_err(|error| {
+fn resolve_agent_skill_data_dir(app: &tauri::AppHandle) -> Result<PathBuf, CommandError> {
+    crate::local_data_path::redwhisk_data_dir(app).map_err(|error| {
         CommandError::new(
             CommandErrorCode::ProjectPersistenceFailed,
-            "Project 读取失败。",
+            "Failed to load project data directory.",
         )
         .with_reason("loadFailed")
         .with_detail(ErrorDetail::new("Cause").with_value("message", error.to_string()))
-    })?;
+    })
+}
 
-    {
-        let mut local_data = state.local_data.lock().map_err(|_| {
-            CommandError::new(
-                CommandErrorCode::ProjectPersistenceFailed,
-                "Project 读取失败。",
-            )
-            .with_reason("loadFailed")
-        })?;
-        local_data
-            .initialize(&data_dir)
-            .map_err(CommandError::from)?;
+fn agent_skill_local_data_lock_error() -> CommandError {
+    CommandError::new(
+        CommandErrorCode::ProjectPersistenceFailed,
+        "Failed to initialize local data.",
+    )
+    .with_reason("loadFailed")
+}
+
+pub(crate) fn refresh_agent_skills_blocking(
+    local_data: &Mutex<LocalDataService>,
+    index: &AgentSkillIndex,
+    data_dir: &Path,
+    project_id: Option<i64>,
+    workspace_path: Option<&str>,
+    home_dir: Option<&Path>,
+) -> Result<(u32, Vec<AgentSkillsUpdatedEvent>), CommandError> {
+    initialize_shared_local_data(local_data, data_dir, agent_skill_local_data_lock_error)?;
+    let project = match project_id {
+        Some(project_id) => {
+            let project = ProjectService::open_project_for_window_in_data_dir(
+                data_dir,
+                OpenProjectInput { project_id },
+            )?;
+            Some((project.id, PathBuf::from(project.repo_path)))
+        }
+        None => None,
+    };
+    let workspace_path = if project.is_some() {
+        workspace_path.and_then(trim_workspace_path)
+    } else {
+        None
+    };
+
+    refresh_and_reconcile_with_events_blocking(
+        index,
+        data_dir,
+        project.as_ref().map(|(id, path)| (*id, path.as_path())),
+        workspace_path,
+        home_dir,
+    )
+}
+
+pub(crate) fn reconcile_global_saved_skills_blocking(
+    local_data: &Mutex<LocalDataService>,
+    index: &AgentSkillIndex,
+    data_dir: &Path,
+) -> Result<u32, CommandError> {
+    initialize_shared_local_data(local_data, data_dir, agent_skill_local_data_lock_error)?;
+    if matches!(
+        index.global_status(),
+        crate::types::agent_skill::AgentSkillRefreshStatus::Idle
+    ) {
+        AgentSkillService::refresh_global_from_home(index, None);
     }
+    let scanned = index.snapshot_global();
+    reconcile_saved_skills_in_data_dir(data_dir, &scanned, &AgentSkillScope::Global, None)
+}
 
-    Ok(data_dir)
+pub(crate) fn reconcile_project_saved_skills_blocking(
+    local_data: &Mutex<LocalDataService>,
+    index: &AgentSkillIndex,
+    data_dir: &Path,
+    project_id: i64,
+) -> Result<u32, CommandError> {
+    initialize_shared_local_data(local_data, data_dir, agent_skill_local_data_lock_error)?;
+    let project = ProjectService::open_project_for_window_in_data_dir(
+        data_dir,
+        OpenProjectInput { project_id },
+    )?;
+    let repo_path = PathBuf::from(project.repo_path);
+    if matches!(
+        index.project_status(project_id),
+        crate::types::agent_skill::AgentSkillRefreshStatus::Idle
+    ) {
+        AgentSkillService::refresh_project(index, project_id, &repo_path);
+    }
+    if matches!(
+        index.global_status(),
+        crate::types::agent_skill::AgentSkillRefreshStatus::Idle
+    ) {
+        AgentSkillService::refresh_global_from_home(index, None);
+    }
+    let scanned = scanned_skills_for_reconcile(
+        &AgentSkillScope::Project,
+        &index.snapshot_global(),
+        &index.snapshot_project(project_id),
+    );
+    reconcile_saved_skills_in_data_dir(
+        data_dir,
+        &scanned,
+        &AgentSkillScope::Project,
+        Some(project_id),
+    )
 }
 
 #[cfg(test)]

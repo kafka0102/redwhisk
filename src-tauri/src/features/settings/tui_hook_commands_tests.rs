@@ -1,9 +1,16 @@
 use std::fs;
+use std::sync::{Arc, Mutex};
 
 use super::tui_hook_commands::{
-    codex_feature_from_list, detect_in_data_dir, enable_feature_in_data_dir, install_in_data_dir,
+    codex_feature_from_list, detect_in_data_dir, detect_with_connection,
+    enable_feature_in_data_dir, install_in_data_dir, run_tui_hook_blocking_in_data_dir,
     uninstall_in_data_dir,
 };
+use crate::db::connection::DatabaseConfig;
+use crate::db::migrations::MigrationRunner;
+use crate::db::tui_hook_preference_repository::TuiHookPreferenceRepository;
+use crate::local_data_service::LocalDataService;
+use crate::types::errors::CommandErrorCode;
 
 use crate::features::agent_session::TuiHookAgentKind;
 
@@ -200,4 +207,96 @@ fn antigravity_command_install_detect_uninstall_and_channel_guard() {
     )
     .expect("uninstall antigravity");
     assert!(!uninstalled.antigravity_registered);
+}
+
+#[test]
+fn detect_with_connection_reads_preference_on_caller_connection() {
+    let (_data, home) = roots();
+    let conn = rusqlite::Connection::open_in_memory().expect("in memory db");
+    MigrationRunner::default().run(&conn).expect("migrate");
+
+    let initial = detect_with_connection(&conn, home.path(), COMMAND, true, feature_off())
+        .expect("initial detect_with_connection");
+    assert!(!initial.registration_allowed);
+
+    TuiHookPreferenceRepository::new(&conn)
+        .set_registration_allowed(true)
+        .expect("set allowed");
+
+    let status = detect_with_connection(&conn, home.path(), COMMAND, true, feature_off())
+        .expect("detect_with_connection");
+    assert!(status.registration_allowed);
+    assert!(!status.codex_registered);
+}
+
+#[test]
+fn run_tui_hook_blocking_initializes_shared_local_data_and_maps_failures() {
+    let (data, home) = roots();
+    let local_data = Arc::new(Mutex::new(LocalDataService::new()));
+    let home_path = home.path().to_path_buf();
+
+    let status = tauri::async_runtime::block_on(run_tui_hook_blocking_in_data_dir(
+        Arc::clone(&local_data),
+        data.path().to_path_buf(),
+        move |dir| {
+            install_in_data_dir(
+                dir,
+                &home_path,
+                COMMAND,
+                TuiHookAgentKind::Codex,
+                true,
+                feature_off(),
+            )
+        },
+    ))
+    .expect("blocking install");
+    assert!(status.codex_registered);
+    assert!(status.registration_allowed);
+    assert!(local_data.lock().expect("lock").is_initialized(data.path()));
+
+    let poisoned = Arc::new(Mutex::new(LocalDataService::new()));
+    let clone = Arc::clone(&poisoned);
+    let _ = std::thread::spawn(move || {
+        let _g = clone.lock().expect("lock");
+        panic!("poison");
+    })
+    .join();
+    let lock_err = tauri::async_runtime::block_on(run_tui_hook_blocking_in_data_dir(
+        poisoned,
+        data.path().to_path_buf(),
+        |_| unreachable!(),
+    ))
+    .expect_err("poisoned lock must fail");
+    assert_eq!(lock_err.code, CommandErrorCode::SettingsPersistenceFailed);
+    assert_eq!(lock_err.message, "Failed to update TUI hook registration.");
+
+    let join_err = tauri::async_runtime::block_on(run_tui_hook_blocking_in_data_dir(
+        local_data,
+        data.path().to_path_buf(),
+        |_| panic!("boom"),
+    ))
+    .expect_err("panic must map to JoinError");
+    assert_eq!(join_err.code, CommandErrorCode::SettingsPersistenceFailed);
+    assert_eq!(join_err.message, "Failed to update TUI hook registration.");
+    assert!(join_err.reason.is_none());
+}
+
+#[test]
+fn install_in_data_dir_returns_err_when_home_is_regular_file() {
+    let data = tempfile::tempdir().expect("data");
+    let dir = tempfile::tempdir().expect("home parent");
+    let invalid_home = dir.path().join("not-a-directory");
+    fs::write(&invalid_home, "file").expect("write file");
+    let _ = DatabaseConfig::new(data.path());
+
+    let err = install_in_data_dir(
+        data.path(),
+        &invalid_home,
+        COMMAND,
+        TuiHookAgentKind::Codex,
+        true,
+        feature_off(),
+    )
+    .expect_err("invalid home path must fail");
+    assert_eq!(err.code, CommandErrorCode::SettingsPersistenceFailed);
 }

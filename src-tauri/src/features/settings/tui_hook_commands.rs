@@ -1,4 +1,5 @@
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 
 use tauri::State;
 
@@ -9,9 +10,10 @@ use crate::db::tui_hook_preference_repository::TuiHookPreferenceRepository;
 use crate::features::agent_session::{
     apply_tui_hook_registration, channel_unavailable_error,
     detect_tui_hook_registration_with_feature, enable_codex_hooks_feature_file,
-    query_codex_hooks_feature, uninstall_tui_hook_registration,
-    CodexHooksFeature, TuiHookAgentKind, TuiHookRegistrationStatus,
+    query_codex_hooks_feature, uninstall_tui_hook_registration, CodexHooksFeature,
+    TuiHookAgentKind, TuiHookRegistrationStatus,
 };
+use crate::local_data_service::{initialize_shared_local_data, LocalDataService};
 use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
 
 #[derive(Debug, Clone, serde::Deserialize)]
@@ -21,21 +23,21 @@ pub struct TuiHookAgentInput {
 }
 
 #[tauri::command]
-pub fn detect_tui_hook_registration(
+pub async fn detect_tui_hook_registration(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
 ) -> Result<TuiHookRegistrationStatus, CommandError> {
-    let data_dir = prepare_data_dir(&app, &state)?;
-    detect_with_live_feature(
-        &data_dir,
-        &user_home()?,
-        &current_exe_path()?,
-        state.tui_hook_channel_available(),
-    )
+    let channel_available = state.tui_hook_channel_available();
+    let data_dir = resolve_tui_hook_data_dir(&app)?;
+    let local_data = state.local_data.clone();
+    run_tui_hook_blocking_in_data_dir(local_data, data_dir, move |dir| {
+        detect_with_live_feature(dir, &user_home()?, &current_exe_path()?, channel_available)
+    })
+    .await
 }
 
 #[tauri::command]
-pub fn install_tui_hook(
+pub async fn install_tui_hook(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
     input: TuiHookAgentInput,
@@ -43,58 +45,71 @@ pub fn install_tui_hook(
     if !state.tui_hook_channel_available() {
         return Err(channel_unavailable_error());
     }
-    let data_dir = prepare_data_dir(&app, &state)?;
-    install_in_data_dir(
-        &data_dir,
-        &user_home()?,
-        &current_exe_path()?,
-        input.agent,
-        true,
-        query_codex_hooks_feature(Path::new("codex")),
-    )
+    let data_dir = resolve_tui_hook_data_dir(&app)?;
+    let local_data = state.local_data.clone();
+    run_tui_hook_blocking_in_data_dir(local_data, data_dir, move |dir| {
+        install_in_data_dir(
+            dir,
+            &user_home()?,
+            &current_exe_path()?,
+            input.agent,
+            true,
+            query_codex_hooks_feature(Path::new("codex")),
+        )
+    })
+    .await
 }
 
 #[tauri::command]
-pub fn uninstall_tui_hook(
+pub async fn uninstall_tui_hook(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
     input: TuiHookAgentInput,
 ) -> Result<TuiHookRegistrationStatus, CommandError> {
-    let data_dir = prepare_data_dir(&app, &state)?;
-    uninstall_in_data_dir(
-        &data_dir,
-        &user_home()?,
-        &current_exe_path()?,
-        input.agent,
-        state.tui_hook_channel_available(),
-        query_codex_hooks_feature(Path::new("codex")),
-    )
+    let channel_available = state.tui_hook_channel_available();
+    let data_dir = resolve_tui_hook_data_dir(&app)?;
+    let local_data = state.local_data.clone();
+    run_tui_hook_blocking_in_data_dir(local_data, data_dir, move |dir| {
+        uninstall_in_data_dir(
+            dir,
+            &user_home()?,
+            &current_exe_path()?,
+            input.agent,
+            channel_available,
+            query_codex_hooks_feature(Path::new("codex")),
+        )
+    })
+    .await
 }
 
 #[tauri::command]
-pub fn enable_codex_hooks_feature(
+pub async fn enable_codex_hooks_feature(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
 ) -> Result<TuiHookRegistrationStatus, CommandError> {
-    let data_dir = prepare_data_dir(&app, &state)?;
-    enable_feature_in_data_dir(
-        &data_dir,
-        &user_home()?,
-        &current_exe_path()?,
-        state.tui_hook_channel_available(),
-        query_codex_hooks_feature(Path::new("codex")),
-    )
+    let channel_available = state.tui_hook_channel_available();
+    let data_dir = resolve_tui_hook_data_dir(&app)?;
+    let local_data = state.local_data.clone();
+    run_tui_hook_blocking_in_data_dir(local_data, data_dir, move |dir| {
+        enable_feature_in_data_dir(
+            dir,
+            &user_home()?,
+            &current_exe_path()?,
+            channel_available,
+            query_codex_hooks_feature(Path::new("codex")),
+        )
+    })
+    .await
 }
 
-pub(crate) fn detect_in_data_dir(
-    data_dir: &Path,
+pub(crate) fn detect_with_connection(
+    connection: &rusqlite::Connection,
     home: &Path,
     command_path: &str,
     channel_available: bool,
     codex_hooks_feature: Option<CodexHooksFeature>,
 ) -> Result<TuiHookRegistrationStatus, CommandError> {
-    let database = open_database(data_dir)?;
-    let allowed = TuiHookPreferenceRepository::new(&database.connection)
+    let allowed = TuiHookPreferenceRepository::new(connection)
         .registration_allowed()
         .map_err(preference_error)?;
     detect_tui_hook_registration_with_feature(
@@ -105,6 +120,23 @@ pub(crate) fn detect_in_data_dir(
         codex_hooks_feature,
     )
     .map_err(hook_io_error)
+}
+
+pub(crate) fn detect_in_data_dir(
+    data_dir: &Path,
+    home: &Path,
+    command_path: &str,
+    channel_available: bool,
+    codex_hooks_feature: Option<CodexHooksFeature>,
+) -> Result<TuiHookRegistrationStatus, CommandError> {
+    let database = open_database(data_dir)?;
+    detect_with_connection(
+        &database.connection,
+        home,
+        command_path,
+        channel_available,
+        codex_hooks_feature,
+    )
 }
 
 pub(crate) fn install_in_data_dir(
@@ -120,8 +152,8 @@ pub(crate) fn install_in_data_dir(
     TuiHookPreferenceRepository::new(&database.connection)
         .set_registration_allowed(true)
         .map_err(preference_error)?;
-    detect_in_data_dir(
-        data_dir,
+    detect_with_connection(
+        &database.connection,
         home,
         command_path,
         channel_available,
@@ -205,11 +237,8 @@ fn user_home() -> Result<PathBuf, CommandError> {
         })
 }
 
-fn prepare_data_dir(
-    app: &tauri::AppHandle,
-    state: &State<'_, AppState>,
-) -> Result<PathBuf, CommandError> {
-    super::commands::prepare_settings_data_dir_for_hooks(app, state)
+fn resolve_tui_hook_data_dir(app: &tauri::AppHandle) -> Result<PathBuf, CommandError> {
+    crate::local_data_path::redwhisk_data_dir(app).map_err(hook_io_error)
 }
 
 fn open_database(data_dir: &Path) -> Result<crate::db::connection::Database, CommandError> {
@@ -236,4 +265,30 @@ fn hook_io_error(error: impl std::fmt::Display) -> CommandError {
         "Failed to update the TUI hook registration.",
     )
     .with_detail(ErrorDetail::new("Cause").with_value("message", error.to_string()))
+}
+
+fn tui_hook_blocking_error(cause: impl Into<String>) -> CommandError {
+    CommandError::new(
+        CommandErrorCode::SettingsPersistenceFailed,
+        "Failed to update TUI hook registration.",
+    )
+    .with_detail(ErrorDetail::new("Cause").with_value("message", cause.into()))
+}
+
+pub(crate) async fn run_tui_hook_blocking_in_data_dir<F>(
+    local_data: Arc<Mutex<LocalDataService>>,
+    data_dir: PathBuf,
+    task: F,
+) -> Result<TuiHookRegistrationStatus, CommandError>
+where
+    F: FnOnce(&Path) -> Result<TuiHookRegistrationStatus, CommandError> + Send + 'static,
+{
+    tauri::async_runtime::spawn_blocking(move || {
+        initialize_shared_local_data(&local_data, &data_dir, || {
+            tui_hook_blocking_error("local_data mutex poisoned")
+        })?;
+        task(&data_dir)
+    })
+    .await
+    .map_err(|error| tui_hook_blocking_error(error.to_string()))?
 }

@@ -1,8 +1,12 @@
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+
 use serde::Serialize;
 use tauri::{Emitter, State};
 
 use super::service::SettingsService;
 use crate::app_state::AppState;
+use crate::local_data_service::{initialize_shared_local_data, LocalDataService};
 use crate::types::agent_profile::{
     AgentCommandCheckResult, AgentProfileListResponse, AgentProfileRecord, DeleteAgentProfileInput,
     ListAgentProfilesInput, PreviewAgentCommandArgsInput, SaveAgentDisplayOrderInput,
@@ -26,12 +30,19 @@ use crate::types::user_profile::{
 };
 
 #[tauri::command]
-pub fn detect_codex_command(
+pub async fn detect_codex_command(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
 ) -> Result<AgentCommandCheckResult, CommandError> {
-    let data_dir = prepare_settings_data_dir(&app, &state)?;
-    SettingsService::detect_codex_command_in_data_dir(data_dir)
+    run_settings_blocking_with_error(
+        &app,
+        &state,
+        CommandErrorCode::AgentCommandUnavailable,
+        Some("agentCommandProbeFailed"),
+        "Agent command probe failed.",
+        SettingsService::detect_codex_command_in_data_dir,
+    )
+    .await
 }
 
 #[tauri::command]
@@ -40,29 +51,27 @@ pub async fn test_agent_command(
     state: State<'_, AppState>,
     input: TestAgentCommandInput,
 ) -> Result<AgentCommandCheckResult, CommandError> {
-    let data_dir = prepare_settings_data_dir(&app, &state)?;
-    tauri::async_runtime::spawn_blocking(move || {
-        SettingsService::test_agent_command_in_data_dir(data_dir, input)
-    })
+    run_settings_blocking_with_error(
+        &app,
+        &state,
+        CommandErrorCode::AgentCommandUnavailable,
+        Some("agentCommandProbeFailed"),
+        "Agent command probe failed.",
+        move |data_dir| SettingsService::test_agent_command_in_data_dir(data_dir, input),
+    )
     .await
-    .map_err(|error| {
-        CommandError::new(
-            CommandErrorCode::AgentCommandUnavailable,
-            "Agent command probe failed.",
-        )
-        .with_reason("agentCommandProbeFailed")
-        .with_detail(ErrorDetail::new("Cause").with_value("message", error.to_string()))
-    })?
 }
 
 #[tauri::command]
-pub fn list_agent_profiles(
+pub async fn list_agent_profiles(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
     input: ListAgentProfilesInput,
 ) -> Result<AgentProfileListResponse, CommandError> {
-    let data_dir = prepare_settings_data_dir(&app, &state)?;
-    SettingsService::list_agent_profiles_in_data_dir(data_dir, input)
+    run_settings_blocking(&app, &state, move |data_dir| {
+        SettingsService::list_agent_profiles_in_data_dir(data_dir, input)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -71,38 +80,34 @@ pub async fn save_agent_profile(
     state: State<'_, AppState>,
     input: SaveAgentProfileInput,
 ) -> Result<AgentProfileRecord, CommandError> {
-    let data_dir = prepare_settings_data_dir(&app, &state)?;
-    tauri::async_runtime::spawn_blocking(move || {
+    run_settings_blocking(&app, &state, move |data_dir| {
         SettingsService::save_agent_profile_in_data_dir(data_dir, input)
     })
     .await
-    .map_err(|error| {
-        CommandError::new(
-            CommandErrorCode::SettingsPersistenceFailed,
-            "Settings persistence failed.",
-        )
-        .with_detail(ErrorDetail::new("Cause").with_value("message", error.to_string()))
-    })?
 }
 
 #[tauri::command]
-pub fn save_agent_display_order(
+pub async fn save_agent_display_order(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
     input: SaveAgentDisplayOrderInput,
 ) -> Result<(), CommandError> {
-    let data_dir = prepare_settings_data_dir(&app, &state)?;
-    SettingsService::save_agent_display_order_in_data_dir(data_dir, input)
+    run_settings_blocking(&app, &state, move |data_dir| {
+        SettingsService::save_agent_display_order_in_data_dir(data_dir, input)
+    })
+    .await
 }
 
 #[tauri::command]
-pub fn delete_agent_profile(
+pub async fn delete_agent_profile(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
     input: DeleteAgentProfileInput,
 ) -> Result<(), CommandError> {
-    let data_dir = prepare_settings_data_dir(&app, &state)?;
-    SettingsService::delete_agent_profile_in_data_dir(data_dir, input)
+    run_settings_blocking(&app, &state, move |data_dir| {
+        SettingsService::delete_agent_profile_in_data_dir(data_dir, input)
+    })
+    .await
 }
 
 /// 预览给定 profile 启动 PTY 时实际带上的 CLI 参数（ADR-0020）。
@@ -110,119 +115,124 @@ pub fn delete_agent_profile(
 /// 入参：`agentType` + `command` + `mode` + `dangerous`（profile 启动相关字段）。
 /// 出参：`Vec<String>`，参数数组（不含命令本身）；Grok 与 `dangerous=false` 返回空；OpenCode dangerous 时含 `--auto`。
 #[tauri::command]
-pub fn preview_agent_command_args(
+pub async fn preview_agent_command_args(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
     input: PreviewAgentCommandArgsInput,
 ) -> Result<Vec<String>, CommandError> {
-    let data_dir = prepare_settings_data_dir(&app, &state)?;
-    SettingsService::preview_agent_command_args_in_data_dir(data_dir, input)
+    run_settings_blocking(&app, &state, move |data_dir| {
+        SettingsService::preview_agent_command_args_in_data_dir(data_dir, input)
+    })
+    .await
 }
 
 #[tauri::command]
 pub async fn list_project_labels(
     app: tauri::AppHandle,
+    state: State<'_, AppState>,
     input: Option<ListProjectLabelsInput>,
 ) -> Result<ProjectLabelListResponse, CommandError> {
-    let data_dir = crate::local_data_path::redwhisk_data_dir(&app).map_err(|error| {
-        CommandError::new(
-            CommandErrorCode::SettingsPersistenceFailed,
-            "设置保存失败。",
-        )
-        .with_detail(ErrorDetail::new("Cause").with_value("message", error.to_string()))
-    })?;
-    tauri::async_runtime::spawn_blocking(move || {
+    run_settings_blocking(&app, &state, move |data_dir| {
         SettingsService::list_project_labels_in_data_dir(data_dir, input)
     })
     .await
-    .map_err(|error| {
-        CommandError::new(
-            CommandErrorCode::SettingsPersistenceFailed,
-            "设置查询失败。",
-        )
-        .with_reason("queryFailed")
-        .with_detail(ErrorDetail::new("Cause").with_value("message", error.to_string()))
-    })?
 }
 
 #[tauri::command]
-pub fn save_project_label(
+pub async fn save_project_label(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
     input: SaveProjectLabelInput,
 ) -> Result<ProjectLabelRecord, CommandError> {
-    let data_dir = prepare_settings_data_dir(&app, &state)?;
-    SettingsService::save_project_label_in_data_dir(data_dir, input)
+    run_settings_blocking(&app, &state, move |data_dir| {
+        SettingsService::save_project_label_in_data_dir(data_dir, input)
+    })
+    .await
 }
 
 #[tauri::command]
-pub fn get_project_label_delete_impact(
+pub async fn get_project_label_delete_impact(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
     input: GetProjectLabelDeleteImpactInput,
 ) -> Result<ProjectLabelDeleteImpact, CommandError> {
-    let data_dir = prepare_settings_data_dir(&app, &state)?;
-    SettingsService::get_project_label_delete_impact_in_data_dir(data_dir, input)
+    run_settings_blocking(&app, &state, move |data_dir| {
+        SettingsService::get_project_label_delete_impact_in_data_dir(data_dir, input)
+    })
+    .await
 }
 
 #[tauri::command]
-pub fn delete_project_label(
+pub async fn delete_project_label(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
     input: DeleteProjectLabelInput,
 ) -> Result<(), CommandError> {
-    let data_dir = prepare_settings_data_dir(&app, &state)?;
-    SettingsService::delete_project_label_in_data_dir(data_dir, input)
+    run_settings_blocking(&app, &state, move |data_dir| {
+        SettingsService::delete_project_label_in_data_dir(data_dir, input)
+    })
+    .await
 }
 
 #[tauri::command]
-pub fn list_saved_agent_skills(
+pub async fn list_saved_agent_skills(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
     input: ListSavedAgentSkillsInput,
 ) -> Result<SavedAgentSkillListResponse, CommandError> {
-    let data_dir = prepare_settings_data_dir(&app, &state)?;
-    SettingsService::list_saved_agent_skills_in_data_dir(data_dir, input)
+    run_settings_blocking(&app, &state, move |data_dir| {
+        SettingsService::list_saved_agent_skills_in_data_dir(data_dir, input)
+    })
+    .await
 }
 
 #[tauri::command]
-pub fn save_saved_agent_skill(
+pub async fn save_saved_agent_skill(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
     input: SaveSavedAgentSkillInput,
 ) -> Result<SavedAgentSkillRecord, CommandError> {
-    let data_dir = prepare_settings_data_dir(&app, &state)?;
-    SettingsService::save_saved_agent_skill_in_data_dir(data_dir, input)
+    run_settings_blocking(&app, &state, move |data_dir| {
+        SettingsService::save_saved_agent_skill_in_data_dir(data_dir, input)
+    })
+    .await
 }
 
 #[tauri::command]
-pub fn delete_saved_agent_skill(
+pub async fn delete_saved_agent_skill(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
     input: DeleteSavedAgentSkillInput,
 ) -> Result<(), CommandError> {
-    let data_dir = prepare_settings_data_dir(&app, &state)?;
-    SettingsService::delete_saved_agent_skill_in_data_dir(data_dir, input)
+    run_settings_blocking(&app, &state, move |data_dir| {
+        SettingsService::delete_saved_agent_skill_in_data_dir(data_dir, input)
+    })
+    .await
 }
 
 #[tauri::command]
-pub fn get_user_profile(
+pub async fn get_user_profile(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
 ) -> Result<UserProfileRecord, CommandError> {
-    let data_dir = prepare_settings_data_dir(&app, &state)?;
-    super::user_profile::UserProfileService::get_profile_in_data_dir(data_dir)
+    run_settings_blocking(
+        &app,
+        &state,
+        super::user_profile::UserProfileService::get_profile_in_data_dir,
+    )
+    .await
 }
 
 #[tauri::command]
-pub fn update_user_profile(
+pub async fn update_user_profile(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
     input: UpdateUserProfileInput,
 ) -> Result<UserProfileRecord, CommandError> {
-    let data_dir = prepare_settings_data_dir(&app, &state)?;
-    let profile =
-        super::user_profile::UserProfileService::update_profile_in_data_dir(data_dir, input)?;
+    let profile = run_settings_blocking(&app, &state, move |data_dir| {
+        super::user_profile::UserProfileService::update_profile_in_data_dir(data_dir, input)
+    })
+    .await?;
     emit_user_profile_changed(&app, &profile);
     Ok(profile)
 }
@@ -245,18 +255,12 @@ pub async fn get_issue_board_stage_settings(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
 ) -> Result<IssueBoardStageSettingsRecord, CommandError> {
-    let data_dir = prepare_settings_data_dir(&app, &state)?;
-    tauri::async_runtime::spawn_blocking(move || {
-        super::issue_board_stage_settings::get_issue_board_stage_settings_in_data_dir(data_dir)
-    })
+    run_settings_blocking(
+        &app,
+        &state,
+        super::issue_board_stage_settings::get_issue_board_stage_settings_in_data_dir,
+    )
     .await
-    .map_err(|error| {
-        CommandError::new(
-            CommandErrorCode::SettingsPersistenceFailed,
-            "Failed to load issue board stage settings.",
-        )
-        .with_detail(ErrorDetail::new("Cause").with_value("message", error.to_string()))
-    })?
 }
 
 #[tauri::command]
@@ -265,12 +269,11 @@ pub async fn update_issue_board_stage_settings(
     state: State<'_, AppState>,
     input: UpdateIssueBoardStageSettingsInput,
 ) -> Result<IssueBoardStageSettingsRecord, CommandError> {
-    let data_dir = prepare_settings_data_dir(&app, &state)?;
     let pty_sessions = state.pty_sessions.clone();
     let agent_sessions = state.agent_sessions.clone();
     let project_terminals = state.project_terminals.clone();
     let app_handle = app.clone();
-    tauri::async_runtime::spawn_blocking(move || {
+    run_settings_blocking(&app, &state, move |data_dir| {
         let outcome =
             super::issue_board_stage_settings::update_issue_board_stage_settings_with_outcome_in_data_dir(
                 data_dir, input,
@@ -313,13 +316,6 @@ pub async fn update_issue_board_stage_settings(
         Ok(outcome.settings)
     })
     .await
-    .map_err(|error| {
-        CommandError::new(
-            CommandErrorCode::SettingsPersistenceFailed,
-            "Failed to save issue board stage settings.",
-        )
-        .with_detail(ErrorDetail::new("Cause").with_value("message", error.to_string()))
-    })?
 }
 
 fn emit_issue_board_stage_agent_session_list_changed(
@@ -348,33 +344,118 @@ fn emit_issue_board_stage_settings_changed(
 pub(crate) fn prepare_settings_data_dir_for_hooks(
     app: &tauri::AppHandle,
     state: &State<'_, AppState>,
-) -> Result<std::path::PathBuf, CommandError> {
-    prepare_settings_data_dir(app, state)
-}
-
-fn prepare_settings_data_dir(
-    app: &tauri::AppHandle,
-    state: &State<'_, AppState>,
-) -> Result<std::path::PathBuf, CommandError> {
-    let data_dir = crate::local_data_path::redwhisk_data_dir(app).map_err(|error| {
-        CommandError::new(
+) -> Result<PathBuf, CommandError> {
+    let data_dir = resolve_settings_data_dir(app)?;
+    initialize_shared_local_data(&state.local_data, &data_dir, || {
+        settings_command_error(
             CommandErrorCode::SettingsPersistenceFailed,
-            "设置保存失败。",
+            None,
+            "Settings persistence failed.",
+            "local_data mutex poisoned",
         )
-        .with_detail(ErrorDetail::new("Cause").with_value("message", error.to_string()))
     })?;
-
-    {
-        let mut local_data = state.local_data.lock().map_err(|_| {
-            CommandError::new(
-                CommandErrorCode::SettingsPersistenceFailed,
-                "设置保存失败。",
-            )
-        })?;
-        local_data
-            .initialize(&data_dir)
-            .map_err(CommandError::from)?;
-    }
-
     Ok(data_dir)
 }
+
+fn resolve_settings_data_dir(app: &tauri::AppHandle) -> Result<PathBuf, CommandError> {
+    crate::local_data_path::redwhisk_data_dir(app).map_err(|error| {
+        settings_command_error(
+            CommandErrorCode::SettingsPersistenceFailed,
+            None,
+            "Settings persistence failed.",
+            error.to_string(),
+        )
+    })
+}
+
+fn settings_command_error(
+    code: CommandErrorCode,
+    reason: Option<&'static str>,
+    message: &'static str,
+    cause: impl Into<String>,
+) -> CommandError {
+    let mut err = CommandError::new(code, message)
+        .with_detail(ErrorDetail::new("Cause").with_value("message", cause.into()));
+    if let Some(reason) = reason {
+        err = err.with_reason(reason);
+    }
+    err
+}
+
+async fn run_settings_blocking<T, F>(
+    app: &tauri::AppHandle,
+    state: &State<'_, AppState>,
+    task: F,
+) -> Result<T, CommandError>
+where
+    T: Send + 'static,
+    F: FnOnce(PathBuf) -> Result<T, CommandError> + Send + 'static,
+{
+    run_settings_blocking_with_error(
+        app,
+        state,
+        CommandErrorCode::SettingsPersistenceFailed,
+        None,
+        "Settings persistence failed.",
+        task,
+    )
+    .await
+}
+
+async fn run_settings_blocking_with_error<T, F>(
+    app: &tauri::AppHandle,
+    state: &State<'_, AppState>,
+    join_code: CommandErrorCode,
+    join_reason: Option<&'static str>,
+    join_message: &'static str,
+    task: F,
+) -> Result<T, CommandError>
+where
+    T: Send + 'static,
+    F: FnOnce(PathBuf) -> Result<T, CommandError> + Send + 'static,
+{
+    let data_dir = resolve_settings_data_dir(app)?;
+    run_settings_blocking_in_data_dir(
+        state.local_data.clone(),
+        data_dir,
+        join_code,
+        join_reason,
+        join_message,
+        task,
+    )
+    .await
+}
+
+pub(super) async fn run_settings_blocking_in_data_dir<T, F>(
+    local_data: Arc<Mutex<LocalDataService>>,
+    data_dir: PathBuf,
+    join_code: CommandErrorCode,
+    join_reason: Option<&'static str>,
+    join_message: &'static str,
+    task: F,
+) -> Result<T, CommandError>
+where
+    T: Send + 'static,
+    F: FnOnce(PathBuf) -> Result<T, CommandError> + Send + 'static,
+{
+    let lock_code = join_code.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        initialize_shared_local_data(&local_data, &data_dir, || {
+            settings_command_error(
+                lock_code,
+                join_reason,
+                join_message,
+                "local_data mutex poisoned",
+            )
+        })?;
+        task(data_dir)
+    })
+    .await
+    .map_err(|error| {
+        settings_command_error(join_code, join_reason, join_message, error.to_string())
+    })?
+}
+
+#[cfg(test)]
+#[path = "commands_async_tests.rs"]
+mod tests;

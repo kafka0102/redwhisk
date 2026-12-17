@@ -6,7 +6,7 @@
 use std::fs;
 use std::io::{self, ErrorKind};
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Command;
 
 use serde_json::{json, Value};
 
@@ -188,16 +188,23 @@ pub(crate) fn parse_codex_hooks_feature(features_list: &str) -> Option<CodexHook
     None
 }
 
-/// 跑 `codex features list`。命令缺失、非 0、或输出里没有 `hooks` 行时返回 `None`。
+/// 跑 `codex features list`。命令缺失、非 0、超时、或输出里没有 `hooks` 行时返回 `None`。
 /// 不启动 Codex agent 会话。
 pub fn query_codex_hooks_feature(codex_bin: &Path) -> Option<CodexHooksFeature> {
-    let output = Command::new(codex_bin)
-        .args(["features", "list"])
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .output()
-        .ok()?;
+    query_codex_hooks_feature_with_timeout(
+        codex_bin,
+        crate::agent::command_lookup_process::DEFAULT_LOOKUP_TIMEOUT,
+    )
+}
+
+pub fn query_codex_hooks_feature_with_timeout(
+    codex_bin: &Path,
+    timeout: std::time::Duration,
+) -> Option<CodexHooksFeature> {
+    let mut command = Command::new(codex_bin);
+    command.args(["features", "list"]);
+    let output =
+        crate::agent::command_lookup_process::output_with_timeout(command, timeout).ok()?;
     if !output.status.success() {
         return None;
     }
@@ -430,3 +437,7 @@ pub use antigravity::{
     antigravity_hook_file_state, install_antigravity_hooks, uninstall_antigravity_hooks,
 };
 pub use file_state::{codex_hook_file_state, grok_hook_file_state, TuiHookFileState};
+
+#[cfg(test)]
+#[path = "tui_hook_install_timeout_tests.rs"]
+mod timeout_tests;
