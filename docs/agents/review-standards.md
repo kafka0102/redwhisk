@@ -75,3 +75,4 @@ diff 里每个改动文件都要能对上本票验收。对不上的，Standards
 - `display: grid` / `flex` 内嵌 Markdown、`<pre>` 或长文本区域须确认收缩链具有 `min-width: 0`，并在对应 `*.browser.test.tsx` 中放入超长 `<pre>` 验证局部横向滚动且不撑破卡片。
 - Base UI Portal 浮层（如 `SelectContent` / `Popover` / `Dialog`）挂载在 `document.body`，不得依赖触发器祖先上的局部 CSS 变量；涉及弹层宽度或长文本省略的 `*.browser.test.tsx` 须实际打开弹层测量真实尺寸与截断。
 - 位于 `.activity-keep-alive-host`（失活态带 `hidden` / `display: none`）下的弹窗与浮层须经 Portal 挂载至 `document.body`（自定义 `role="dialog"` / `aria-modal="true"` 由 `local/require-dialog-portal` 拦截），并在含真实 `.activity-keep-alive-host[hidden] { display: none; }` 样式的测试中验证跨隐藏宿主触发时的可见性。
+- 透明桌面窗口由 `<head>` 内联脚本仅向 `:root` 挂类时，若 `body` 默认有实色背景，须同时用 `:root.<cls> body` 覆盖 `<script type="module">` 执行前的首帧间隙（配对计算样式隔离测试）。

@@ -50,9 +50,13 @@ else
 fi
 
 cbc_ran_tests_file=""
+entry_budget_cache_dir=""
 cleanup_frontend_gates() {
   if [[ -n "${cbc_ran_tests_file:-}" ]]; then
     rm -f "${cbc_ran_tests_file}" 2>/dev/null || true
+  fi
+  if [[ -n "${entry_budget_cache_dir:-}" ]]; then
+    rm -rf "${entry_budget_cache_dir}" 2>/dev/null || true
   fi
   release_heavy_gate_lock
 }
@@ -71,7 +75,7 @@ usage() {
   check-frontend-gates.sh                      跑增量 format / status / 增量 lint / typecheck / 文件大小门禁 / 测试删减检查 / (按需)文档链接检查 / 改动分支覆盖率前置快检 / test（按变更文件自动触发 browser / build）
   check-frontend-gates.sh --static-only        仅跑第 1–4d 项静态门禁（跳过 pnpm test/覆盖率/browser/build，不能与 --with-build/--with-browser/--skip-browser/--changed-tests-only 同用）
   check-frontend-gates.sh --changed-tests-only 纯测试返工：仅在纯单元测试改动或非单元测试指纹与上次全量 pnpm test 一致时增量运行变更单元测试（否则自动回落全量）
-  check-frontend-gates.sh --with-browser       追加全量 pnpm test:browser（真实浏览器测量；改动 src/shared/styles/*.css、src/app/app.css、src/test/{chrome-measurement,browser-stylesheets,chrome-react-harness}.ts 或 vitest.browser.config.ts 时自动全量开启；仅改 *.browser.test.tsx 时自动增量运行）
+  check-frontend-gates.sh --with-browser       追加全量 pnpm test:browser（真实浏览器测量；改动 src/shared/styles/*.css、src/app/app.css、src/app/single-window/*.css、session-monitor-surface.css、src/test/{chrome-measurement,browser-stylesheets,chrome-react-harness}.ts 或 vitest.browser.config.ts 时自动全量开启；改动 *.browser.test.tsx、其直接依赖或传递引用含 lazy(/<Suspense 的生产组件时自动增量运行）
   check-frontend-gates.sh --skip-browser       跳过自动触发的 pnpm test:browser（仅限 CSS/DOM/浏览器测试未变且已复用同状态浏览器通过证据的纯单测返工，不能与 --with-browser/--static-only 同用）
   check-frontend-gates.sh --with-build         追加 pnpm build（依赖/构建配置/静态资源变更时自动开启：package.json / pnpm-lock.yaml / vite.config.ts / tsconfig*.json / index.html / src/assets/**）
   check-frontend-gates.sh --from <ref>         文件大小、测试删减、自动触发、文档改动检测与改动分支覆盖率改用 <ref>..HEAD 口径（提交后复查用，支持 --base 别名）
@@ -360,10 +364,11 @@ else
 fi
 
 print_pending_gate_summary() {
-  local items count
-  items="$(printf '%s\n' "${fe_checklist_output:-}" | grep -E '^[[:space:]]*- src/' || true)"
-  if [[ -n "${items}" ]]; then
-    count="$(printf '%s\n' "${items}" | wc -l | tr -d '[:space:]')"
+  local headers items count
+  headers="$(printf '%s\n' "${fe_checklist_output:-}" | grep -E '^[[:space:]]*- (src/|index\.html:)' || true)"
+  if [[ -n "${headers}" ]]; then
+    items="$(printf '%s\n' "${fe_checklist_output:-}" | grep -E '^[[:space:]]*(- (src/|index\.html:)|\[[0-9]+/[0-9]+\] )' || true)"
+    count="$(printf '%s\n' "${headers}" | wc -l | tr -d '[:space:]')"
     printf '\n==> 待锁门控摘要（共 %s 项，交审前请逐条核对删掉即红测试）\n%s\n' "${count}" "${items}"
   fi
 }
@@ -395,11 +400,177 @@ if (( !skip_browser )) && [[ -n "${changed_paths}" ]]; then
     fi
   done <<< "${changed_paths}"
 
-  if (( !run_full_browser )) && printf '%s\n' "${changed_paths}" | grep -Eq '(^src/test/(chrome-measurement|browser-stylesheets|chrome-react-harness)\.ts$|^src/shared/styles/.*\.css$|^src/app/app\.css$|^vitest\.browser\.config\.ts$)'; then
+  if (( !run_full_browser )) && printf '%s\n' "${changed_paths}" | grep -Eq '(^src/test/(chrome-measurement|browser-stylesheets|chrome-react-harness)\.ts$|^src/shared/styles/.*\.css$|^src/app/app\.css$|^src/app/single-window/.*\.css$|^src/features/agents/session-notifications/session-monitor-surface\.css$|^vitest\.browser\.config\.ts$)'; then
     run_full_browser=1
     step "检测到共享样式、浏览器测量基础设施或浏览器测试配置变更，自动追加全量 pnpm test:browser"
-  elif (( !run_full_browser && ${#changed_browser_tests[@]} > 0 )); then
-    step "检测到 ${#changed_browser_tests[@]} 个浏览器测试文件变更（未改公共样式与测量底座），自动增量运行对应 pnpm test:browser"
+  else
+    affected_browser_tests="$(
+      node - "${REPO_ROOT}" "${from_ref}" "${changed_paths}" <<'NODE'
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+
+const repoRoot = process.argv[2];
+const fromRef = process.argv[3] ?? "";
+const changedPaths = (process.argv[4] ?? "")
+  .split(/\r?\n/)
+  .map((s) => s.trim())
+  .filter(Boolean);
+
+const isProdTs = (rel) =>
+  rel.startsWith("src/") &&
+  /\.(?:ts|tsx)$/.test(rel) &&
+  !rel.endsWith(".d.ts") &&
+  !/\.(?:test|spec)\.(?:ts|tsx)$/.test(rel) &&
+  !rel.startsWith("src/test/") &&
+  fs.existsSync(path.join(repoRoot, rel));
+
+const changedProd = changedPaths.filter(isProdTs);
+if (changedProd.length === 0) process.exit(0);
+
+const LAZY_RE = /\blazy\s*\(|<Suspense\b/;
+const runGit = (args) => {
+  try {
+    return execFileSync("git", ["-C", repoRoot, ...args], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+  } catch {
+    return "";
+  }
+};
+
+const lazyChangedSet = new Set();
+for (const rel of changedProd) {
+  let diffText = "";
+  if (fromRef) {
+    diffText = runGit(["diff", "-U0", `${fromRef}..HEAD`, "--", rel]);
+  } else {
+    const tracked = runGit(["ls-files", "--error-unmatch", "--", rel]).trim();
+    if (!tracked) {
+      if (LAZY_RE.test(fs.readFileSync(path.join(repoRoot, rel), "utf8"))) {
+        lazyChangedSet.add(rel);
+      }
+      continue;
+    }
+    diffText = runGit(["diff", "-U0", "HEAD", "--", rel]);
+  }
+  const hasAddedLazy = diffText
+    .split(/\r?\n/)
+    .some((line) => line.startsWith("+") && !line.startsWith("+++") && LAZY_RE.test(line));
+  if (hasAddedLazy) lazyChangedSet.add(rel);
+}
+
+const browserTests = [];
+const walkBrowserTests = (dir) => {
+  if (!fs.existsSync(dir)) return;
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) walkBrowserTests(full);
+    else if (entry.name.endsWith(".browser.test.tsx")) {
+      browserTests.push(path.relative(repoRoot, full).replace(/\\/g, "/"));
+    }
+  }
+};
+walkBrowserTests(path.join(repoRoot, "src"));
+if (browserTests.length === 0) process.exit(0);
+
+const EXTS = ["", ".ts", ".tsx", ".js", ".jsx", "/index.ts", "/index.tsx"];
+const resolveTarget = (fromRel, spec, fromSrcAlias = false) => {
+  const base = fromSrcAlias
+    ? path.join(repoRoot, "src", spec)
+    : spec.startsWith("@/")
+      ? path.join(repoRoot, "src", spec.slice(2))
+      : path.resolve(path.dirname(path.join(repoRoot, fromRel)), spec);
+  for (const ext of EXTS) {
+    const candidate = base + ext;
+    if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+      return path.relative(repoRoot, candidate).replace(/\\/g, "/");
+    }
+  }
+  return null;
+};
+
+const extractImports = (rel, includeSrcMacro = false) => {
+  const raw = fs.readFileSync(path.join(repoRoot, rel), "utf8");
+  const cleaned = raw.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+  const out = [];
+  const esRe = /^\s*(?:import|export)\s+(?!type\b)(?:[\s\S]*?\s+from\s+)?["']([^"']+)["']/gm;
+  for (const m of cleaned.matchAll(esRe)) {
+    const spec = m[1];
+    if (spec.startsWith(".") || spec.startsWith("@/")) {
+      const target = resolveTarget(rel, spec);
+      if (target) out.push(target);
+    }
+  }
+  if (includeSrcMacro) {
+    for (const m of cleaned.matchAll(/\bsrc\(\s*["']([^"']+)["']\s*\)/g)) {
+      const target = resolveTarget(rel, m[1], true);
+      if (target) out.push(target);
+    }
+  }
+  return out;
+};
+
+const changedProdSet = new Set(changedProd);
+const graphCache = new Map();
+const getStaticDeps = (rel) => {
+  if (!graphCache.has(rel)) {
+    graphCache.set(rel, /\.(?:ts|tsx|js|jsx)$/.test(rel) ? extractImports(rel, false) : []);
+  }
+  return graphCache.get(rel);
+};
+
+const hits = [];
+for (const bt of browserTests.sort()) {
+  const directDeps = extractImports(bt, true);
+  if (directDeps.some((dep) => changedProdSet.has(dep))) {
+    hits.push(bt);
+    continue;
+  }
+  if (lazyChangedSet.size === 0) continue;
+  const seen = new Set(directDeps);
+  const queue = [...directDeps];
+  let matched = false;
+  while (queue.length > 0) {
+    const cur = queue.shift();
+    if (lazyChangedSet.has(cur)) {
+      matched = true;
+      break;
+    }
+    for (const next of getStaticDeps(cur)) {
+      if (!seen.has(next)) {
+        seen.add(next);
+        queue.push(next);
+      }
+    }
+  }
+  if (matched) hits.push(bt);
+}
+
+if (hits.length > 0) {
+  process.stdout.write(hits.join("\n") + "\n");
+}
+NODE
+    )"
+    if [[ -n "${affected_browser_tests}" ]]; then
+      while IFS= read -r affected_bt; do
+        [[ -n "${affected_bt}" ]] || continue
+        already_queued=0
+        for existing_bt in "${changed_browser_tests[@]+"${changed_browser_tests[@]}"}"; do
+          if [[ "${existing_bt}" == "${affected_bt}" ]]; then
+            already_queued=1
+            break
+          fi
+        done
+        if (( !already_queued )); then
+          changed_browser_tests+=("${affected_bt}")
+        fi
+      done <<< "${affected_browser_tests}"
+    fi
+    if (( !run_full_browser && ${#changed_browser_tests[@]} > 0 )); then
+      step "检测到 ${#changed_browser_tests[@]} 个受影响浏览器测试（含直接引用及引入 lazy/Suspense 链），自动增量运行对应 pnpm test:browser"
+    fi
   fi
 fi
 if (( !with_build )) && printf '%s\n' "${changed_paths}" | grep -Eq '(^package\.json$|^pnpm-lock\.yaml$|^vite\.config\.ts$|^tsconfig(\.node)?\.json$|^index\.html$|^src/assets/)'; then
@@ -408,6 +579,8 @@ if (( !with_build )) && printf '%s\n' "${changed_paths}" | grep -Eq '(^package\.
 fi
 
 cbc_ran_tests_file="$(mktemp)"
+entry_budget_cache_dir="$(mktemp -d)"
+export REDWHISK_ENTRY_BUDGET_SUMMARY_FILE="${entry_budget_cache_dir}/summary.json"
 step "第 5a 项：改动生产文件分支覆盖率自检（前置快检，取锁前执行）"
 if [[ -n "${from_ref}" ]]; then
   env CBC_RAN_TESTS_FILE="${cbc_ran_tests_file}" \

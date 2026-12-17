@@ -16,6 +16,7 @@ import {
   DEFAULT_CHROME_MEASUREMENT_TIMEOUT_MS,
   isTransientChromeCodeSignCloneError,
   isTransientChromeEmptyMeasurement,
+  isTransientChromeTeardownWatchdogError,
   isTransientChromeTimeoutError,
   runChromeMeasurement,
 } from "./chrome-measurement";
@@ -63,6 +64,84 @@ describe("chrome-measurement", () => {
     expect(
       isTransientChromeCodeSignCloneError("Uncaught SyntaxError: bad html"),
     ).toBe(false);
+  });
+
+  it("识别 macOS 无头 Chrome Teardown watchdog expired 瞬态退出并拒绝无关报错", () => {
+    expect(
+      isTransientChromeTeardownWatchdogError(
+        "Trying to load the allocator multiple times. This is *not* supported.\nTeardown watchdog expired; recording dump and terminating.",
+      ),
+    ).toBe(true);
+    expect(isTransientChromeTeardownWatchdogError("fatal render crash")).toBe(
+      false,
+    );
+  });
+
+  it("遇到 Teardown watchdog expired（status 2）时切换隔离 profile 重试 1 次，耗尽或无关错误不重试", () => {
+    const retryProfiles: (string | undefined)[] = [];
+    const watchdogRetrySpawn = vi
+      .fn()
+      .mockImplementationOnce((_cmd: string, args: readonly string[]) => {
+        retryProfiles.push(
+          args.find((arg) => arg.startsWith("--user-data-dir=")),
+        );
+        return makeSpawnResult({
+          status: 2,
+          stderr: "Teardown watchdog expired; recording dump and terminating.",
+        });
+      })
+      .mockImplementationOnce((_cmd: string, args: readonly string[]) => {
+        retryProfiles.push(
+          args.find((arg) => arg.startsWith("--user-data-dir=")),
+        );
+        return makeSpawnResult({
+          stdout: '<pre id="out">{"recovered":"watchdog"}</pre>',
+        });
+      });
+
+    expect(
+      runChromeMeasurement<{ recovered: string }>({
+        html: "<p>watchdog</p>",
+        tempPrefix: "redwhisk-test-chrome-",
+        spawn: watchdogRetrySpawn as never,
+        resolveBinary: () => "/mock/chrome",
+      }),
+    ).toEqual({ recovered: "watchdog" });
+    expect(watchdogRetrySpawn).toHaveBeenCalledTimes(2);
+    expect(retryProfiles[0]).toMatch(/chrome-profile-0$/);
+    expect(retryProfiles[1]).toMatch(/chrome-profile-1$/);
+
+    const exhaustedWatchdogSpawn = vi.fn(() =>
+      makeSpawnResult({
+        status: 2,
+        stderr: "Teardown watchdog expired; recording dump and terminating.",
+      }),
+    );
+    expect(() =>
+      runChromeMeasurement({
+        html: "<p>watchdog-exhausted</p>",
+        tempPrefix: "redwhisk-test-chrome-",
+        spawn: exhaustedWatchdogSpawn as never,
+        resolveBinary: () => "/mock/chrome",
+      }),
+    ).toThrow(/Chrome exited 2[\s\S]*Teardown watchdog expired/);
+    expect(exhaustedWatchdogSpawn).toHaveBeenCalledTimes(2);
+
+    const unrelatedStatusTwoSpawn = vi.fn(() =>
+      makeSpawnResult({
+        status: 2,
+        stderr: "fatal non-transient crash",
+      }),
+    );
+    expect(() =>
+      runChromeMeasurement({
+        html: "<p>status-2-fatal</p>",
+        tempPrefix: "redwhisk-test-chrome-",
+        spawn: unrelatedStatusTwoSpawn as never,
+        resolveBinary: () => "/mock/chrome",
+      }),
+    ).toThrow(/Chrome exited 2[\s\S]*fatal non-transient crash/);
+    expect(unrelatedStatusTwoSpawn).toHaveBeenCalledTimes(1);
   });
 
   it("逐条件识别无头 Chrome 瞬态空测量输出并放行确定性缺少 #out 的页面", () => {

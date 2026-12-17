@@ -16,6 +16,7 @@ const CHROME_CANDIDATES = [
 
 const TRANSIENT_CHROME_CODE_SIGN_RE =
   /com\.google\.Chrome\.code_sign_clone|Google Chrome Framework.*no such file/i;
+const TRANSIENT_CHROME_TEARDOWN_WATCHDOG_RE = /Teardown watchdog expired/i;
 const TRANSIENT_CHROME_DISPLAY_LINK_RE =
   /CVDisplayLinkCreateWithCGDisplay failed/i;
 const EMPTY_OUT_PRE_RE = /<pre id="out"[^>]*>\s*<\/pre>/;
@@ -42,6 +43,15 @@ export interface ChromeMeasurementOptions {
  */
 export function isTransientChromeCodeSignCloneError(stderr: string): boolean {
   return TRANSIENT_CHROME_CODE_SIGN_RE.test(stderr);
+}
+
+/**
+ * 识别 macOS 无头 Chrome 退出清理阶段偶发的 `Teardown watchdog expired` 瞬态异常。
+ */
+export function isTransientChromeTeardownWatchdogError(
+  stderr: string,
+): boolean {
+  return TRANSIENT_CHROME_TEARDOWN_WATCHDOG_RE.test(stderr);
 }
 
 /**
@@ -89,7 +99,7 @@ function formatChromeError(message: string, stderr: string): Error {
 }
 
 /**
- * 在临时 HTML 文件中运行无头 Chrome DOM 测量，使用隔离 profile 目录并对瞬态 `code_sign_clone`、空测量输出/`CVDisplayLink` 与 `ETIMEDOUT` 做有界重试。
+ * 在临时 HTML 文件中运行无头 Chrome DOM 测量，使用隔离 profile 目录并对瞬态 `code_sign_clone`、`Teardown watchdog expired`、空测量输出/`CVDisplayLink` 与 `ETIMEDOUT` 做有界重试。
  */
 export function runChromeMeasurement<T>(options: ChromeMeasurementOptions): T {
   const {
@@ -155,7 +165,8 @@ export function runChromeMeasurement<T>(options: ChromeMeasurementOptions): T {
 
       if (result.status !== 0) {
         if (
-          isTransientChromeCodeSignCloneError(stderr) &&
+          (isTransientChromeCodeSignCloneError(stderr) ||
+            isTransientChromeTeardownWatchdogError(stderr)) &&
           codeSignRetries < maxCodeSignRetries
         ) {
           codeSignRetries += 1;

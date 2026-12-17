@@ -791,6 +791,102 @@ if grep -Fq -- 'pnpm test:browser' "${calls_file}"; then
   fail "删除 *.browser.test.tsx 且无样式/基础设施变更时不应传不存在路径给 pnpm test:browser：$(cat "${calls_file}")"
 fi
 
+echo "==> 改动 single-window 样式或 session-monitor-surface.css 均自动触发全量 pnpm test:browser"
+mkdir -p "${sample}/src/app/single-window" "${sample}/src/features/agents/session-notifications"
+printf '%s\n' ".sw-workbench { color: inherit; }" >"${sample}/src/app/single-window/single-window-workbench-styles.css"
+: >"${calls_file}"
+PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
+  bash "${sample}/scripts/check-frontend-gates.sh" >/dev/null ||
+  fail "改动 single-window-workbench-styles.css 应通过"
+grep -Fqx -- 'pnpm test:browser --reporter=dot' "${calls_file}" ||
+  fail "改动 single-window-workbench-styles.css 应自动触发全量 pnpm test:browser：$(cat "${calls_file}")"
+rm -f "${sample}/src/app/single-window/single-window-workbench-styles.css"
+
+printf '%s\n' ".session-monitor-surface { background: transparent; }" >"${sample}/src/features/agents/session-notifications/session-monitor-surface.css"
+: >"${calls_file}"
+PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
+  bash "${sample}/scripts/check-frontend-gates.sh" >/dev/null ||
+  fail "改动 session-monitor-surface.css 应通过"
+grep -Fqx -- 'pnpm test:browser --reporter=dot' "${calls_file}" ||
+  fail "改动 session-monitor-surface.css 应自动触发全量 pnpm test:browser：$(cat "${calls_file}")"
+rm -f "${sample}/src/features/agents/session-notifications/session-monitor-surface.css"
+
+echo "==> 传递引用中新增 lazy( 的生产组件触发受影响浏览器测试，未增 lazy( 的间接依赖不误触发"
+mkdir -p "${sample}/src/features/demo"
+cat >"${sample}/src/features/demo/panel.tsx" <<'TSX'
+export function Panel() { return null; }
+TSX
+cat >"${sample}/src/features/demo/view.tsx" <<'TSX'
+import { Panel } from "./panel";
+export function View() { return <Panel />; }
+TSX
+cat >"${sample}/src/features/demo/drag.browser.test.tsx" <<'TSX'
+import { View } from "./view";
+export const x = View;
+TSX
+git -C "${sample}" add src/features/demo
+git -C "${sample}" -c commit.gpgsign=false commit -q -m "add browser dep graph"
+
+# 仅改间接依赖 panel.tsx 且未新增 lazy(/Suspense -> 不应误拉 drag.browser.test.tsx
+cat >"${sample}/src/features/demo/panel.tsx" <<'TSX'
+export function Panel() { return "updated"; }
+TSX
+: >"${calls_file}"
+PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
+  bash "${sample}/scripts/check-frontend-gates.sh" >/dev/null ||
+  fail "修改无 lazy 的间接依赖应通过"
+if grep -Fq -- 'pnpm test:browser' "${calls_file}"; then
+  fail "未引入 lazy/Suspense 的间接依赖不应误触发 browser 测试：$(cat "${calls_file}")"
+fi
+
+# 在间接依赖 panel.tsx 新增 lazy( -> 应自动增量触发 drag.browser.test.tsx
+cat >"${sample}/src/features/demo/panel.tsx" <<'TSX'
+import { lazy } from "react";
+const LazySub = lazy(() => import("./sub"));
+export function Panel() { return LazySub; }
+TSX
+: >"${calls_file}"
+PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
+  bash "${sample}/scripts/check-frontend-gates.sh" >/dev/null ||
+  fail "新增 lazy( 的传递依赖应通过"
+grep -Fqx -- 'pnpm test:browser --reporter=dot src/features/demo/drag.browser.test.tsx' "${calls_file}" ||
+  fail "新增 lazy( 的传递依赖应自动增量触发受影响浏览器测试：$(cat "${calls_file}")"
+git -C "${sample}" rm -rf -q src/features/demo
+git -C "${sample}" -c commit.gpgsign=false commit -q -m "cleanup demo"
+
+echo "==> print_pending_gate_summary 保留 index.html 与缩进子条件 [1/2]/[2/2]；REDWHISK_ENTRY_BUDGET_SUMMARY_FILE 透传并退出清理"
+cat >"${sample}/scripts/check-diff-gate-checklist.mjs" <<'JS'
+import fs from "node:fs";
+fs.appendFileSync(process.env.GATES_CALLS, "check-diff-gate-checklist.mjs " + process.argv.slice(2).join(" ") + "\n");
+console.log("diff 静态核对清单（共 1 项）:");
+console.log("  - index.html:8 -> [compound-gate] a && b");
+console.log("      [1/2] a");
+console.log("      [2/2] b");
+JS
+cat >"${bin_dir}/pnpm" <<'SH'
+#!/usr/bin/env bash
+set -euo pipefail
+printf 'pnpm %s\n' "$*" >>"${GATES_CALLS}"
+if [[ "${1:-}" == "test" ]]; then
+  printf 'ENTRY_CACHE=%s\n' "${REDWHISK_ENTRY_BUDGET_SUMMARY_FILE:-}" >>"${GATES_CALLS}"
+fi
+SH
+chmod +x "${bin_dir}/pnpm"
+: >"${calls_file}"
+summary_out="$(
+  PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
+    bash "${sample}/scripts/check-frontend-gates.sh" 2>&1
+)" || fail "带待锁清单运行门禁应通过：${summary_out}"
+[[ "${summary_out}" == *"==> 待锁门控摘要（共 1 项"* ]] || fail "缺少待锁摘要头：${summary_out}"
+[[ "${summary_out}" == *"- index.html:8 -> [compound-gate] a && b"* ]] || fail "摘要缺少 index.html 条目：${summary_out}"
+[[ "${summary_out}" == *"[1/2] a"* && "${summary_out}" == *"[2/2] b"* ]] || fail "摘要缺少缩进子条件行：${summary_out}"
+cache_path_line="$(grep -E '^ENTRY_CACHE=' "${calls_file}" | head -n1)"
+cache_path="${cache_path_line#ENTRY_CACHE=}"
+[[ -n "${cache_path}" ]] || fail "pnpm test 未收到 REDWHISK_ENTRY_BUDGET_SUMMARY_FILE"
+if [[ -e "$(dirname "${cache_path}")" ]]; then
+  fail "脚本退出后应自动清理临时缓存目录：${cache_path}"
+fi
+
 echo "==> package.json 的 format 脚本中全部非 glob 字面文件路径必须真实存在于仓库"
 node - "${repo_root}" <<'NODE'
 import fs from "node:fs";

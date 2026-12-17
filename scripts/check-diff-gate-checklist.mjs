@@ -145,9 +145,16 @@ function isProdRustFile(relPath) {
   return fs.existsSync(path.join(REPO_ROOT, relPath));
 }
 
+function isProdHtmlFile(relPath) {
+  return relPath === "index.html" && fs.existsSync(path.join(REPO_ROOT, relPath));
+}
+
 function classifyTargetKind(relPath, scope) {
   if ((scope === "all" || scope === "frontend") && isProdTsFile(relPath)) {
     return "frontend";
+  }
+  if ((scope === "all" || scope === "frontend") && isProdHtmlFile(relPath)) {
+    return "frontend-html";
   }
   if ((scope === "all" || scope === "rust") && isProdRustFile(relPath)) {
     return "rust";
@@ -156,9 +163,9 @@ function classifyTargetKind(relPath, scope) {
 }
 
 function scopeRoots(scope) {
-  if (scope === "frontend") return ["src"];
+  if (scope === "frontend") return ["src", "index.html"];
   if (scope === "rust") return ["src-tauri/src"];
-  return ["src", "src-tauri/src"];
+  return ["src", "index.html", "src-tauri/src"];
 }
 
 function parseHunkChangedLines(diffOutput) {
@@ -366,12 +373,13 @@ function flattenLogicalChain(expr, operatorKind, out = []) {
   return out;
 }
 
-function inspectFile(relPath, changedLines) {
-  const fullPath = path.join(REPO_ROOT, relPath);
-  const content = fs.readFileSync(fullPath, "utf8");
-  const scriptKind = relPath.endsWith(".tsx")
-    ? ts.ScriptKind.TSX
-    : ts.ScriptKind.TS;
+function inspectTsSource(
+  relPath,
+  content,
+  scriptKind,
+  changedLines,
+  lineOffset = 0,
+) {
   const sourceFile = ts.createSourceFile(
     relPath,
     content,
@@ -393,9 +401,12 @@ function inspectFile(relPath, changedLines) {
   function walk(node, ancestorAndClauses) {
     const startLine =
       sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line +
-      1;
+      1 +
+      lineOffset;
     const endLine =
-      sourceFile.getLineAndCharacterOfPosition(node.getEnd()).line + 1;
+      sourceFile.getLineAndCharacterOfPosition(node.getEnd()).line +
+      1 +
+      lineOffset;
 
     // 1. 可选 prop / 参数默认值
     if (
@@ -459,7 +470,9 @@ function inspectFile(relPath, changedLines) {
                 const opLine =
                   sourceFile.getLineAndCharacterOfPosition(
                     operands[idx].getStart(sourceFile),
-                  ).line + 1;
+                  ).line +
+                  1 +
+                  lineOffset;
                 addFinding(
                   "stacked-gate",
                   opLine,
@@ -515,6 +528,7 @@ function inspectFile(relPath, changedLines) {
     }
 
     if (ts.isIfStatement(node)) {
+      walk(node.expression, ancestorAndClauses);
       const currentClauses = collectAtomicAndClauses(
         node.expression,
         sourceFile,
@@ -545,6 +559,48 @@ function inspectFile(relPath, changedLines) {
   }
 
   walk(sourceFile, new Set());
+  findings.sort((a, b) => a.line - b.line);
+  return findings;
+}
+
+function inspectFile(relPath, changedLines) {
+  const fullPath = path.join(REPO_ROOT, relPath);
+  const content = fs.readFileSync(fullPath, "utf8");
+  const scriptKind = relPath.endsWith(".tsx")
+    ? ts.ScriptKind.TSX
+    : ts.ScriptKind.TS;
+  return inspectTsSource(relPath, content, scriptKind, changedLines, 0);
+}
+
+const HTML_SCRIPT_RE = /<script\b([^>]*)>([\s\S]*?)<\/script>/gi;
+const HTML_SCRIPT_SRC_RE = /\bsrc\s*=/i;
+
+function inspectHtmlFile(relPath, changedLines) {
+  const fullPath = path.join(REPO_ROOT, relPath);
+  const content = fs.readFileSync(fullPath, "utf8");
+  const findings = [];
+
+  for (const match of content.matchAll(HTML_SCRIPT_RE)) {
+    const attrs = match[1] ?? "";
+    const body = match[2] ?? "";
+    if (HTML_SCRIPT_SRC_RE.test(attrs) || body.trim() === "") {
+      continue;
+    }
+    const openTag = `<script${attrs}>`;
+    const bodyStartOffset = (match.index ?? 0) + openTag.length;
+    const lineOffset =
+      content.slice(0, bodyStartOffset).split("\n").length - 1;
+    findings.push(
+      ...inspectTsSource(
+        relPath,
+        body,
+        ts.ScriptKind.JS,
+        changedLines,
+        lineOffset,
+      ),
+    );
+  }
+
   findings.sort((a, b) => a.line - b.line);
   return findings;
 }
@@ -1449,7 +1505,9 @@ function main() {
     const findings =
       target.kind === "rust"
         ? inspectRustFile(relPath, target.changedLines)
-        : inspectFile(relPath, target.changedLines);
+        : target.kind === "frontend-html"
+          ? inspectHtmlFile(relPath, target.changedLines)
+          : inspectFile(relPath, target.changedLines);
     if (findings.length === 0) continue;
     totalFindings += findings.length;
     stackedCount += findings.filter((f) => f.kind === "stacked-gate").length;

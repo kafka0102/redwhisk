@@ -246,6 +246,12 @@ writeFileSync(process.env.BUDGET_OUT, JSON.stringify({ warnings, chunks, cssByNa
 `;
 
 async function runViteBuild(): Promise<BuildSummary> {
+  const summaryCachePath = process.env.REDWHISK_ENTRY_BUDGET_SUMMARY_FILE;
+  if (summaryCachePath && fs.existsSync(summaryCachePath)) {
+    return JSON.parse(
+      fs.readFileSync(summaryCachePath, "utf8"),
+    ) as BuildSummary;
+  }
   const dir = fs.mkdtempSync(join(tmpdir(), "redwhisk-vite-budget-"));
   const out = join(dir, "summary.json");
   try {
@@ -260,7 +266,13 @@ async function runViteBuild(): Promise<BuildSummary> {
         env: { ...process.env, BUDGET_OUT: out },
       },
     );
-    return JSON.parse(fs.readFileSync(out, "utf8")) as BuildSummary;
+    const summary = JSON.parse(fs.readFileSync(out, "utf8")) as BuildSummary;
+    if (summaryCachePath) {
+      const tmpCache = `${summaryCachePath}.tmp`;
+      fs.writeFileSync(tmpCache, JSON.stringify(summary));
+      fs.renameSync(tmpCache, summaryCachePath);
+    }
+    return summary;
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

@@ -352,4 +352,64 @@ fb_ts_count="$(printf '%s\n' "${fb_ts_out}" | grep -c '\[fallback-chain\]' || tr
 
 rm -f "${sample}/src-tauri/src/multiline_rust.rs" "${sample}/src-tauri/src/vacuous_rust.rs" "${sample}/src-tauri/src/vacuous_rust_ok.rs" "${sample}/src/demo/vacuous_ts.ts" "${sample}/src/demo/vacuous_ts_ok.ts" "${sample}/src/demo/fallback_chain.ts"
 
+echo "==> 11. index.html 内联 <script> 复合门控与叠层拦截（跳过外链 <script src=...>）"
+cat >"${sample}/index.html" <<'HTML'
+<!doctype html>
+<html>
+  <head>
+    <script>
+      (function () {
+        var params = new URLSearchParams(window.location.search);
+        if (
+          params.get("surface") === "session-monitor" &&
+          (params.get("ownerWindowLabel") || "").trim().length > 0
+        ) {
+          document.documentElement.classList.add("session-monitor-window");
+        }
+      })();
+    </script>
+  </head>
+  <body>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
+HTML
+html_out="$(run_check --scope frontend)" || fail "index.html 无叠层复合门控应退出 0：${html_out}"
+grep -Fq 'index.html:8 -> [compound-gate]' <<<"${html_out}" ||
+  fail "index.html 缺少准确行号 [compound-gate]：${html_out}"
+grep -Fq '[1/2] params.get("surface") === "session-monitor"' <<<"${html_out}" ||
+  fail "index.html 缺少 [1/2] 子条件：${html_out}"
+grep -Fq '[2/2] (params.get("ownerWindowLabel") || "").trim().length > 0' <<<"${html_out}" ||
+  fail "index.html 缺少 [2/2] 子条件：${html_out}"
+if grep -Fq '/src/main.tsx' <<<"${html_out}"; then
+  fail "外链 <script src=...> 不应进入清单：${html_out}"
+fi
+
+cat >"${sample}/index.html" <<'HTML'
+<!doctype html>
+<html>
+  <head>
+    <script>
+      function boot(ok) {
+        if (ok) {
+          if (ok) {
+            return 1;
+          }
+        }
+        return 0;
+      }
+    </script>
+  </head>
+  <body></body>
+</html>
+HTML
+set +e
+html_stack_out="$(run_check --scope frontend --files index.html --fail-on-stacking 2>&1)"
+html_stack_rc=$?
+set -e
+[[ "${html_stack_rc}" == "1" ]] || fail "index.html 内联脚本叠层门控应触发 --fail-on-stacking 退出 1：${html_stack_out}"
+grep -Fq 'index.html:7 -> [stacked-gate]' <<<"${html_stack_out}" ||
+  fail "index.html 叠层门控缺少准确行号 [stacked-gate]：${html_stack_out}"
+rm -f "${sample}/index.html"
+
 echo "PASS: diff 静态核对清单脚本符合预期"
