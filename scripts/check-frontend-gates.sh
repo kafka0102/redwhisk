@@ -23,7 +23,7 @@
 # 跨 worktree 并发控制与低优先级调度:
 #   - 第 5–6 项重型阶段自动获取 `<git-common-dir>/redwhisk-heavy-gate.lock`（与 Rust 重型门禁共用），防止多 worktree 并发争抢 CPU 引发卡顿与超时；第 5a 项改动分支覆盖率快检在取锁前执行，避免快失败阻塞排队。
 #   - typecheck / Vitest / browser / build 默认以 `nice -n 10` 执行，保持桌面与前台应用响应。
-#   - 环境变量开关：REDWHISK_GATE_NO_LOCK=1（跳过排队锁）、REDWHISK_GATE_NICE（默认 10，设 0 关闭降权）、REDWHISK_GATE_QOS=background（macOS E-core 后台调度）、REDWHISK_TYPECHECK_NO_INCREMENTAL=1（禁用 tsc 增量缓存）、VITEST_MAX_WORKERS（覆盖默认 worker 上限）。
+#   - 环境变量开关：REDWHISK_GATE_NO_LOCK=1（跳过排队锁）、REDWHISK_GATE_LOCK_TIMEOUT_SECS（等锁上限秒数，默认 180，设 0 无限等待）、REDWHISK_GATE_LOCK_ON_TIMEOUT=fail|proceed（超时退出 124 或降级无锁继续，默认 fail）、REDWHISK_GATE_NICE（默认 10，设 0 关闭降权）、REDWHISK_GATE_QOS=background（macOS E-core 后台调度）、REDWHISK_TYPECHECK_NO_INCREMENTAL=1（禁用 tsc 增量缓存）、VITEST_MAX_WORKERS（覆盖默认 worker 上限）。
 #
 # 用法:
 #   bash scripts/check-frontend-gates.sh                      常规前端改动（按改动文件自动补齐 browser / build）
@@ -90,6 +90,8 @@ usage() {
 
 并发与调度环境变量:
   - REDWHISK_GATE_NO_LOCK=1                    跳过第 5–6 项跨 worktree 重型门禁互斥锁
+  - REDWHISK_GATE_LOCK_TIMEOUT_SECS=<n>        等锁上限秒数（默认 180，设 0 无限等待）
+  - REDWHISK_GATE_LOCK_ON_TIMEOUT=<mode>       等锁超时策略：fail（默认，退出 124）或 proceed（降级无锁继续）
   - REDWHISK_GATE_NICE=<n>                     重型子进程 nice 增量（默认 10，设 0 关闭）
   - REDWHISK_GATE_QOS=background               macOS 下以 taskpolicy -b 调度到后台能效核
   - REDWHISK_TYPECHECK_NO_INCREMENTAL=1        禁用第 3 项 tsc 增量缓存（tsBuildInfoFile）

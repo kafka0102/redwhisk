@@ -273,4 +273,187 @@ qos_rc=$?
 set -e
 [[ "${qos_rc}" == "7" ]] || fail "REDWHISK_GATE_QOS=background 应透传退出码 7，实际 ${qos_rc}"
 
+echo "==> 未设 REDWHISK_GATE_LOCK_TIMEOUT_SECS 时默认启用 180s 有限上限提示"
+default_ready="${tmp_dir}/default.ready"
+default_stop="${tmp_dir}/default.stop"
+default_err="${tmp_dir}/default.err"
+/usr/bin/env bash -c '
+  set -euo pipefail
+  source "$1"
+  acquire_heavy_gate_lock "$2" "default-limit-holder"
+  : >"$3"
+  for _ in $(seq 1 400); do
+    [[ -f "$4" ]] && break
+    sleep 0.05
+  done
+  release_heavy_gate_lock
+' _ "${runtime_sh}" "${main_repo}" "${default_ready}" "${default_stop}" &
+default_holder_pid=$!
+
+for _ in $(seq 1 300); do
+  [[ -f "${default_ready}" ]] && break
+  sleep 0.05
+done
+[[ -f "${default_ready}" ]] || fail "默认超时持锁进程未就绪"
+
+env -u REDWHISK_GATE_LOCK_TIMEOUT_SECS \
+  REDWHISK_GATE_LOCK_HEARTBEAT_SECS=0.1 \
+  /usr/bin/env bash -c '
+    set -euo pipefail
+    source "$1"
+    acquire_heavy_gate_lock "$2" "default-limit-waiter"
+    release_heavy_gate_lock
+  ' _ "${runtime_sh}" "${wt_b}" 2>"${default_err}" &
+default_waiter_pid=$!
+
+for _ in $(seq 1 300); do
+  if grep -Fq '上限 180s' "${default_err}" 2>/dev/null; then
+    break
+  fi
+  if ! kill -0 "${default_waiter_pid}" 2>/dev/null; then
+    break
+  fi
+  sleep 0.05
+done
+: >"${default_stop}"
+wait "${default_waiter_pid}" || fail "默认 180s 超时等待者在锁释放后应通过：$(cat "${default_err}")"
+wait "${default_holder_pid}"
+grep -Fq '上限 180s' "${default_err}" ||
+  fail "未设 REDWHISK_GATE_LOCK_TIMEOUT_SECS 时应提示 上限 180s：$(cat "${default_err}")"
+
+echo "==> 显式 REDWHISK_GATE_LOCK_TIMEOUT_SECS=0 表示无限等待且心跳不含上限"
+inf_ready="${tmp_dir}/inf.ready"
+inf_stop="${tmp_dir}/inf.stop"
+inf_err="${tmp_dir}/inf.err"
+/usr/bin/env bash -c '
+  set -euo pipefail
+  source "$1"
+  acquire_heavy_gate_lock "$2" "inf-holder"
+  : >"$3"
+  for _ in $(seq 1 400); do
+    [[ -f "$4" ]] && break
+    sleep 0.05
+  done
+  release_heavy_gate_lock
+' _ "${runtime_sh}" "${main_repo}" "${inf_ready}" "${inf_stop}" &
+inf_holder_pid=$!
+
+for _ in $(seq 1 300); do
+  [[ -f "${inf_ready}" ]] && break
+  sleep 0.05
+done
+[[ -f "${inf_ready}" ]] || fail "无限等待持锁进程未就绪"
+
+REDWHISK_GATE_LOCK_TIMEOUT_SECS=0 \
+  REDWHISK_GATE_LOCK_HEARTBEAT_SECS=0.1 \
+  /usr/bin/env bash -c '
+    set -euo pipefail
+    source "$1"
+    acquire_heavy_gate_lock "$2" "inf-waiter"
+    release_heavy_gate_lock
+  ' _ "${runtime_sh}" "${wt_b}" 2>"${inf_err}" &
+inf_waiter_pid=$!
+
+for _ in $(seq 1 300); do
+  if grep -Fq '已等待 ' "${inf_err}" 2>/dev/null; then
+    break
+  fi
+  if ! kill -0 "${inf_waiter_pid}" 2>/dev/null; then
+    break
+  fi
+  sleep 0.05
+done
+: >"${inf_stop}"
+wait "${inf_waiter_pid}" || fail "REDWHISK_GATE_LOCK_TIMEOUT_SECS=0 锁释放后应通过：$(cat "${inf_err}")"
+wait "${inf_holder_pid}"
+inf_err_text="$(cat "${inf_err}")"
+if [[ "${inf_err_text}" == *"上限"* ]]; then
+  fail "REDWHISK_GATE_LOCK_TIMEOUT_SECS=0 心跳不应含 上限：${inf_err_text}"
+fi
+
+echo "==> 超时 fail 附带绕过指引，proceed 降级无锁继续且不破坏持锁方"
+proceed_ready="${tmp_dir}/proceed.ready"
+proceed_stop="${tmp_dir}/proceed.stop"
+/usr/bin/env bash -c '
+  set -euo pipefail
+  source "$1"
+  acquire_heavy_gate_lock "$2" "proceed-holder"
+  : >"$3"
+  for _ in $(seq 1 400); do
+    [[ -f "$4" ]] && break
+    sleep 0.05
+  done
+  release_heavy_gate_lock
+' _ "${runtime_sh}" "${main_repo}" "${proceed_ready}" "${proceed_stop}" &
+proceed_holder_pid=$!
+
+for _ in $(seq 1 300); do
+  [[ -f "${proceed_ready}" ]] && break
+  sleep 0.05
+done
+[[ -f "${proceed_ready}" ]] || fail "proceed 测试持锁进程未就绪"
+
+fail_err="${tmp_dir}/fail-timeout.err"
+set +e
+REDWHISK_GATE_LOCK_TIMEOUT_SECS=0.3 \
+  /usr/bin/env bash -c '
+    set -euo pipefail
+    source "$1"
+    acquire_heavy_gate_lock "$2" "fail-waiter"
+  ' _ "${runtime_sh}" "${wt_b}" 2>"${fail_err}"
+fail_timeout_rc=$?
+set -e
+[[ "${fail_timeout_rc}" == "124" ]] || fail "默认 fail 超时应退出 124，实际 ${fail_timeout_rc}"
+fail_err_text="$(cat "${fail_err}")"
+[[ "${fail_err_text}" == *"main-repo"* && "${fail_err_text}" == *"proceed-holder"* && "${fail_err_text}" == *"REDWHISK_GATE_NO_LOCK=1"* ]] ||
+  fail "默认超时提示应含持锁方信息与 REDWHISK_GATE_NO_LOCK=1 绕过指引：${fail_err_text}"
+
+proceed_err="${tmp_dir}/proceed-timeout.err"
+REDWHISK_GATE_LOCK_TIMEOUT_SECS=0.3 \
+  REDWHISK_GATE_LOCK_ON_TIMEOUT=proceed \
+  /usr/bin/env bash -c '
+    set -euo pipefail
+    source "$1"
+    acquire_heavy_gate_lock "$2" "proceed-waiter"
+    release_heavy_gate_lock
+  ' _ "${runtime_sh}" "${wt_b}" 2>"${proceed_err}" ||
+  fail "REDWHISK_GATE_LOCK_ON_TIMEOUT=proceed 超时后应降级放行退出 0：$(cat "${proceed_err}")"
+proceed_err_text="$(cat "${proceed_err}")"
+[[ "${proceed_err_text}" == *"REDWHISK_GATE_LOCK_ON_TIMEOUT=proceed"* ]] ||
+  fail "proceed 降级输出缺少策略标识：${proceed_err_text}"
+[[ -f "${lock_main}.meta" ]] || fail "proceed 降级调用 release 后不应删除原持锁方的 .meta"
+proceed_meta_text="$(cat "${lock_main}.meta")"
+[[ "${proceed_meta_text}" == *"main-repo"* && "${proceed_meta_text}" == *"proceed-holder"* ]] ||
+  fail "proceed 降级不应覆盖或破坏持锁方 .meta：${proceed_meta_text}"
+
+set +e
+REDWHISK_GATE_LOCK_TIMEOUT_SECS=0.3 \
+  /usr/bin/env bash -c '
+    set -euo pipefail
+    source "$1"
+    acquire_heavy_gate_lock "$2" "third-fail-waiter"
+  ' _ "${runtime_sh}" "${wt_b}" 2>/dev/null
+third_rc=$?
+set -e
+[[ "${third_rc}" == "124" ]] ||
+  fail "proceed 降级释放后原持锁方仍应独占锁（第三个 waiter 预期 124，实际 ${third_rc}）"
+
+invalid_err="${tmp_dir}/invalid-mode.err"
+set +e
+REDWHISK_GATE_LOCK_TIMEOUT_SECS=0.3 \
+  REDWHISK_GATE_LOCK_ON_TIMEOUT=invalid \
+  /usr/bin/env bash -c '
+    set -euo pipefail
+    source "$1"
+    acquire_heavy_gate_lock "$2" "invalid-waiter"
+  ' _ "${runtime_sh}" "${wt_b}" 2>"${invalid_err}"
+invalid_rc=$?
+set -e
+: >"${proceed_stop}"
+wait "${proceed_holder_pid}"
+[[ "${invalid_rc}" == "124" ]] ||
+  fail "非法 REDWHISK_GATE_LOCK_ON_TIMEOUT 应安全回落为 fail（124），实际 ${invalid_rc}"
+grep -Fq 'fail' "${invalid_err}" ||
+  fail "非法 REDWHISK_GATE_LOCK_ON_TIMEOUT 应打印回落 fail 告警：$(cat "${invalid_err}")"
+
 echo "PASS: 跨 worktree 重型门禁运行时测试全部通过"

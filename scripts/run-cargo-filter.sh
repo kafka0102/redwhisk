@@ -29,7 +29,7 @@ usage() {
 命中用例数超过 `${REDWHISK_CARGO_AUTO_THREAD_THRESHOLD:-20}` 且未显式传入 `--test-threads` 时，自动追加 `--test-threads=${REDWHISK_CARGO_TEST_THREADS:-2}` 防止高并发 PTY/子进程超时。
 全量模式（`--lib-all`）剥离宿主 `REDWHISK_*` 环境变量后执行全量 `cargo test --lib`；
 未显式传入 `--test-threads` 时，默认追加 `--test-threads=${REDWHISK_CARGO_TEST_THREADS:-1}` 防止高并发 PTY/SQLite I/O 超时抖动。
-`--changed` 模式根据 `src-tauri/` 变更自动推导全部受影响 Rust 模块与集成测试并串行执行（改动 `features/<name>/...` 且存在 `tests/<name>.rs` 时同步执行 `--test <name>`；若改到根配置/migration/`main.rs` 或 `lib.rs`/`features/mod.rs` 非纯注册/模块导出变更，则升级为单次 `--lib-all`）。支持 `--base` 作为 `--from` 别名；传入 `--changed-tests-only` 时，若改动全为 Rust 测试，或非测试 `src-tauri/` 文件指纹与上次 `--lib-all` / `--changed`（当无 `--lib-all` 升级时）通过记录一致且存在派生测试切片，则仅运行变更或派生测试切片（否则安全回落完整受影响集合或 `--lib-all`）。
+`--changed` 模式根据 `src-tauri/` 变更自动推导全部受影响 Rust 模块与集成测试并串行执行（改动 `features/<name>/...` 且存在 `tests/<name>.rs` 时同步执行 `--test <name>`；改动共享层 `git`/`agent_skill`/`db`/`agent`/`types` 非测试源码时自动反查并追加下游 `features::<name>::` 切片；`src-tauri/src/*/mod.rs` 仅含 `#[cfg(test)]` 模块注册变更按测试处理；若改到根配置/migration/`main.rs` 或 `lib.rs`/`features/mod.rs` 非纯注册/模块导出变更，则升级为单次 `--lib-all`）。支持 `--base` 作为 `--from` 别名；传入 `--changed-tests-only` 时，若改动全为 Rust 测试，或非测试 `src-tauri/` 文件指纹与上次 `--lib-all` / `--changed`（当无 `--lib-all` 升级时）通过记录一致且存在派生测试切片，则仅运行变更或派生测试切片（否则安全回落完整受影响集合或 `--lib-all`）。
 所有模式在执行后均拦截仓库根与 `src-tauri/` 下的未隔离 `.redwhisk/` 残留目录。
 USAGE
 }
@@ -190,7 +190,7 @@ run_and_verify_clean() {
 is_rust_test_path() {
   local rel="$1"
   [[ "${rel}" == src-tauri/tests/*.rs ]] && return 0
-  [[ "${rel}" =~ ^src-tauri/src/.*(_tests|_test_fixtures|_test_helpers|/tests)\.rs$ ]] && return 0
+  [[ "${rel}" =~ ^src-tauri/src/.*(_tests?|_test_fixtures|_test_helpers|_test_support|/test_support|/tests)\.rs$ ]] && return 0
   [[ "${rel}" =~ ^src-tauri/src/.*/[^/]*_tests/.*\.rs$ ]] && return 0
   return 1
 }
@@ -204,7 +204,7 @@ compute_rust_non_test_fingerprint() {
     printf 'FROM:%s\n' "${from_ref}"
     while IFS= read -r rel; do
       [[ -n "${rel}" ]] || continue
-      if is_rust_test_path "${rel}"; then
+      if is_rust_test_path "${rel}" || is_pure_cfg_test_mod_file "${rel}"; then
         continue
       fi
       if [[ -f "${REPO_ROOT}/${rel}" ]]; then
@@ -509,32 +509,42 @@ run_filtered_cargo() {
   run_and_verify_clean "${exec_args[@]}"
 }
 
-is_pure_rust_registration_diff() {
-  local rel="$1"
-  command -v python3 >/dev/null 2>&1 || return 1
-
-  local before_rev="" after_mode=""
-  local -a diff_args=()
+resolve_rust_diff_context() {
+  DIFF_BEFORE_REV=""
+  DIFF_AFTER_MODE=""
+  DIFF_RANGE=""
   if [[ -n "${from_ref}" ]]; then
-    before_rev="${from_ref}"
-    after_mode="ref:HEAD"
-    diff_args=("${from_ref}..HEAD")
+    DIFF_BEFORE_REV="${from_ref}"
+    DIFF_AFTER_MODE="ref:HEAD"
+    DIFF_RANGE="${from_ref}..HEAD"
+    return 0
   elif git -C "${REPO_ROOT}" rev-parse --verify HEAD >/dev/null 2>&1; then
-    before_rev="HEAD"
-    after_mode="worktree"
-    diff_args=("HEAD")
-  else
-    return 1
+    DIFF_BEFORE_REV="HEAD"
+    DIFF_AFTER_MODE="worktree"
+    DIFF_RANGE="HEAD"
+    return 0
   fi
+  return 1
+}
 
-  git -C "${REPO_ROOT}" cat-file -e "${before_rev}:${rel}" >/dev/null 2>&1 || return 1
-  if [[ "${after_mode}" == "ref:HEAD" ]]; then
+rust_diff_file_exists_both_sides() {
+  local rel="$1"
+  git -C "${REPO_ROOT}" cat-file -e "${DIFF_BEFORE_REV}:${rel}" >/dev/null 2>&1 || return 1
+  if [[ "${DIFF_AFTER_MODE}" == "ref:HEAD" ]]; then
     git -C "${REPO_ROOT}" cat-file -e "HEAD:${rel}" >/dev/null 2>&1 || return 1
   elif [[ ! -f "${REPO_ROOT}/${rel}" ]]; then
     return 1
   fi
+  return 0
+}
 
-  python3 - "${REPO_ROOT}" "${rel}" "${before_rev}" "${after_mode}" "${diff_args[@]}" <<'PY'
+is_pure_rust_registration_diff() {
+  local rel="$1"
+  command -v python3 >/dev/null 2>&1 || return 1
+  resolve_rust_diff_context || return 1
+  rust_diff_file_exists_both_sides "${rel}" || return 1
+
+  python3 - "${REPO_ROOT}" "${rel}" "${DIFF_BEFORE_REV}" "${DIFF_AFTER_MODE}" "${DIFF_RANGE}" <<'PY'
 import re
 import subprocess
 import sys
@@ -640,6 +650,361 @@ sys.exit(0 if saw_change else 1)
 PY
 }
 
+inspect_pure_cfg_test_mod_diff() {
+  local rel="$1"
+  command -v python3 >/dev/null 2>&1 || return 1
+  resolve_rust_diff_context || return 1
+  rust_diff_file_exists_both_sides "${rel}" || return 1
+
+  python3 - "${REPO_ROOT}" "${rel}" "${DIFF_BEFORE_REV}" "${DIFF_AFTER_MODE}" <<'PY'
+import re
+import subprocess
+import sys
+
+repo_root, rel, before_rev, after_mode = sys.argv[1:5]
+
+def git_show(rev: str) -> str:
+    return subprocess.check_output(
+        ["git", "-C", repo_root, "show", f"{rev}:{rel}"],
+        text=True,
+        encoding="utf-8",
+        errors="ignore",
+    )
+
+before_text = git_show(before_rev)
+if after_mode == "ref:HEAD":
+    after_text = git_show("HEAD")
+else:
+    with open(f"{repo_root}/{rel}", "r", encoding="utf-8", errors="ignore") as fh:
+        after_text = fh.read()
+
+cfg_test_re = re.compile(r"^#\[cfg\(test\)\]$")
+path_attr_re = re.compile(r'^#\[path\s*=\s*"([^"]+)"\]$')
+mod_decl_re = re.compile(r"^(?:pub(?:\([^)]*\))?\s+)?mod\s+([A-Za-z_][A-Za-z0-9_]*);$")
+
+def strip_cfg_test_mod_decls(text: str) -> tuple[list[str], list[tuple[str, str]]]:
+    non_test_lines: list[str] = []
+    cfg_test_mods: list[tuple[str, str]] = []
+    buf: list[str] = []
+    has_cfg_test = False
+    path_val: str | None = None
+
+    def flush_buf() -> None:
+        nonlocal buf, has_cfg_test, path_val
+        if buf:
+            non_test_lines.extend(buf)
+            buf = []
+        has_cfg_test = False
+        path_val = None
+
+    for raw in text.splitlines():
+        line = raw.rstrip()
+        if line == "":
+            flush_buf()
+            continue
+        if cfg_test_re.match(line):
+            if has_cfg_test:
+                flush_buf()
+            buf.append(line)
+            has_cfg_test = True
+            continue
+        m_path = path_attr_re.match(line)
+        if m_path:
+            if path_val is not None:
+                flush_buf()
+            buf.append(line)
+            path_val = m_path.group(1)
+            continue
+        m_mod = mod_decl_re.match(line)
+        if m_mod and has_cfg_test:
+            cfg_test_mods.append((m_mod.group(1), path_val or ""))
+            buf = []
+            has_cfg_test = False
+            path_val = None
+            continue
+        flush_buf()
+        non_test_lines.append(line)
+
+    flush_buf()
+    return non_test_lines, cfg_test_mods
+
+before_non_test, before_cfg_mods = strip_cfg_test_mod_decls(before_text)
+after_non_test, after_cfg_mods = strip_cfg_test_mod_decls(after_text)
+
+if before_non_test != after_non_test or before_cfg_mods == after_cfg_mods:
+    sys.exit(1)
+
+before_set = set(before_cfg_mods)
+seen: set[str] = set()
+for mod_name, path_val in after_cfg_mods:
+    if (mod_name, path_val) not in before_set and mod_name not in seen:
+        seen.add(mod_name)
+        print(mod_name)
+
+sys.exit(0)
+PY
+}
+
+is_pure_cfg_test_mod_file() {
+  local rel="$1"
+  [[ "${rel}" == src-tauri/src/*/mod.rs && "${rel}" != "src-tauri/src/features/mod.rs" ]] || return 1
+  inspect_pure_cfg_test_mod_diff "${rel}" >/dev/null 2>&1
+}
+
+dedup_prefix_filters() {
+  awk 'NF == 0 { next } prev != "" && index($0, prev) == 1 { next } { print; prev = $0 }'
+}
+
+discover_downstream_feature_filters() {
+  local shared_files="$1"
+  [[ -n "${shared_files}" ]] || return 0
+  command -v python3 >/dev/null 2>&1 || return 0
+  [[ -d "${CARGO_ROOT}/src/features" ]] || return 0
+
+  resolve_rust_diff_context || true
+  local before_rev="${DIFF_BEFORE_REV:-}"
+  local after_mode="${DIFF_AFTER_MODE:-worktree}"
+  local diff_range="${DIFF_RANGE:-}"
+
+  SHARED_LAYER_FILES="${shared_files}" python3 - "${REPO_ROOT}" "${CARGO_ROOT}" "${before_rev}" "${after_mode}" "${diff_range}" <<'PY'
+import os
+import re
+import subprocess
+import sys
+
+repo_root, cargo_root, before_rev, after_mode, diff_range = sys.argv[1:6]
+changed_rels = [line.strip() for line in os.environ.get("SHARED_LAYER_FILES", "").splitlines() if line.strip()]
+features_dir = os.path.join(cargo_root, "src", "features")
+if not changed_rels or not os.path.isdir(features_dir):
+    sys.exit(0)
+
+def git_show_opt(rev: str, rel: str) -> str:
+    if not rev:
+        return ""
+    res = subprocess.run(
+        ["git", "-C", repo_root, "show", f"{rev}:{rel}"],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="ignore",
+    )
+    return res.stdout if res.returncode == 0 else ""
+
+def git_exists_opt(rev: str, rel: str) -> bool:
+    if not rev:
+        return False
+    return subprocess.run(
+        ["git", "-C", repo_root, "cat-file", "-e", f"{rev}:{rel}"],
+        capture_output=True,
+    ).returncode == 0
+
+def read_after_opt(rel: str) -> str:
+    if after_mode == "ref:HEAD":
+        return git_show_opt("HEAD", rel)
+    p = os.path.join(repo_root, rel)
+    try:
+        with open(p, "r", encoding="utf-8", errors="ignore") as fh:
+            return fh.read()
+    except OSError:
+        return ""
+
+mod_only_re = re.compile(r"^(?:pub(?:\([^)]*\))?\s+)?mod\s+[A-Za-z_][A-Za-z0-9_]*;$")
+
+def is_pure_layer_mod_registration_diff(rel: str) -> bool:
+    if not diff_range or not before_rev or not git_exists_opt(before_rev, rel):
+        return False
+    if after_mode == "ref:HEAD":
+        if not git_exists_opt("HEAD", rel):
+            return False
+    elif not os.path.isfile(os.path.join(repo_root, rel)):
+        return False
+    res = subprocess.run(
+        ["git", "-C", repo_root, "diff", "-U0", diff_range, "--", rel],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="ignore",
+    )
+    if res.returncode != 0 or not res.stdout.strip():
+        return False
+    in_hunk = False
+    saw_change = False
+    for raw_line in res.stdout.splitlines():
+        if raw_line.startswith("@@ "):
+            in_hunk = True
+            continue
+        if raw_line.startswith(("diff ", "index ", "--- ", "+++ ", "new file ", "deleted file ", "\\")):
+            continue
+        if not in_hunk:
+            continue
+        if raw_line.startswith(("-", "+")):
+            saw_change = True
+            s = raw_line[1:].strip()
+            if s == "" or s.startswith("//") or (s.startswith("/*") and s.endswith("*/")):
+                continue
+            if not mod_only_re.match(s):
+                return False
+    return saw_change
+
+effective_changes: list[tuple[str, str, set[str]]] = []
+top_pub_re = re.compile(
+    r"^pub(?:\([^)]*\))?\s+(?:async\s+)?(?:unsafe\s+)?(?:fn|struct|enum|type|const|static|trait)\s+([A-Za-z_][A-Za-z0-9_]*)",
+    re.M,
+)
+
+for rel in changed_rels:
+    sub = rel.removeprefix("src-tauri/src/")
+    parts = sub.split("/")
+    if len(parts) < 2:
+        continue
+    layer = parts[0]
+    first = parts[1][:-3] if parts[1].endswith(".rs") else parts[1]
+    is_layer_mod = len(parts) == 2 and parts[1] == "mod.rs"
+    if is_layer_mod and is_pure_layer_mod_registration_diff(rel):
+        continue
+    submod = "" if is_layer_mod else first
+    syms: set[str] = set()
+    after_src = read_after_opt(rel)
+    if after_src:
+        syms.update(top_pub_re.findall(after_src))
+    before_src = git_show_opt(before_rev, rel)
+    if before_src:
+        syms.update(top_pub_re.findall(before_src))
+    effective_changes.append((layer, submod, syms))
+
+if not effective_changes:
+    sys.exit(0)
+
+target_layers = {layer for layer, _, _ in effective_changes}
+use_crate_re = re.compile(r"\buse\s+crate::([^;]+);")
+qual_crate_re = re.compile(
+    r"\bcrate::([A-Za-z_][A-Za-z0-9_]*)::([A-Za-z_][A-Za-z0-9_]*(?:::[A-Za-z_][A-Za-z0-9_]*)*)"
+)
+ident_re = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+qual_pair_re = re.compile(r"\b([A-Za-z_][A-Za-z0-9_]*)::([A-Za-z_][A-Za-z0-9_]*)")
+keywords = {"as", "self", "super", "crate"}
+
+def split_top_level_commas(expr: str) -> list[str]:
+    parts: list[str] = []
+    depth = 0
+    start = 0
+    for idx, ch in enumerate(expr):
+        if ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth = max(0, depth - 1)
+        elif ch == "," and depth == 0:
+            parts.append(expr[start:idx])
+            start = idx + 1
+    parts.append(expr[start:])
+    return parts
+
+def collect_use_paths(
+    prefix: list[str],
+    expr: str,
+    tokens_by_layer: dict[str, set[str]],
+    aliases_by_layer: dict[str, set[str]],
+) -> None:
+    for chunk in split_top_level_commas(expr):
+        c = chunk.strip()
+        if not c:
+            continue
+        brace_idx = c.find("{")
+        if brace_idx != -1:
+            rbrace_idx = c.rfind("}")
+            if rbrace_idx == -1:
+                rbrace_idx = len(c)
+            head = c[:brace_idx].strip().rstrip(":")
+            head_segs = [s.strip() for s in head.split("::") if s.strip()] if head else []
+            inner = c[brace_idx + 1 : rbrace_idx]
+            collect_use_paths(prefix + head_segs, inner, tokens_by_layer, aliases_by_layer)
+            continue
+        as_parts = re.split(r"\s+as\s+", c, maxsplit=1)
+        segs = [s.strip() for s in as_parts[0].strip().split("::") if s.strip()]
+        full_segs = prefix + segs
+        if not full_segs:
+            continue
+        if len(as_parts) == 2:
+            candidate = as_parts[1].strip()
+            alias_name = candidate if ident_re.fullmatch(candidate) else ""
+        elif full_segs[-1] == "self":
+            full_segs = full_segs[:-1]
+            alias_name = full_segs[-1] if full_segs else ""
+        elif full_segs[-1] == "*":
+            full_segs = full_segs[:-1]
+            alias_name = ""
+        else:
+            alias_name = full_segs[-1]
+        if not full_segs:
+            continue
+        layer = full_segs[0]
+        if layer not in target_layers:
+            continue
+        tok_set = tokens_by_layer.setdefault(layer, set())
+        for seg in full_segs[1:]:
+            if seg not in keywords:
+                tok_set.add(seg)
+        if alias_name and alias_name not in keywords:
+            tok_set.add(alias_name)
+            aliases_by_layer.setdefault(layer, set()).add(alias_name)
+
+feat_tokens: dict[str, dict[str, set[str]]] = {}
+feat_alias_calls: dict[str, dict[str, set[str]]] = {}
+
+for root, _, files in os.walk(features_dir):
+    rel_root = os.path.relpath(root, features_dir)
+    if rel_root == ".":
+        continue
+    feature = rel_root.split(os.sep)[0]
+    for fname in files:
+        if not fname.endswith(".rs"):
+            continue
+        fpath = os.path.join(root, fname)
+        try:
+            with open(fpath, "r", encoding="utf-8", errors="ignore") as fh:
+                content = fh.read()
+        except OSError:
+            continue
+        if "crate::" not in content:
+            continue
+        tokens_by_layer = feat_tokens.setdefault(feature, {})
+        file_aliases_by_layer: dict[str, set[str]] = {}
+        for m in use_crate_re.finditer(content):
+            cleaned_body = re.sub(r"//[^\n]*", "", m.group(1))
+            collect_use_paths([], cleaned_body, tokens_by_layer, file_aliases_by_layer)
+        for m in qual_crate_re.finditer(content):
+            layer, rest = m.group(1), m.group(2)
+            if layer not in target_layers:
+                continue
+            tok_set = tokens_by_layer.setdefault(layer, set())
+            for seg in rest.split("::"):
+                if seg and seg not in keywords:
+                    tok_set.add(seg)
+        if file_aliases_by_layer:
+            alias_calls_by_layer = feat_alias_calls.setdefault(feature, {})
+            for m in qual_pair_re.finditer(content):
+                lhs, rhs = m.group(1), m.group(2)
+                for layer, aliases in file_aliases_by_layer.items():
+                    if lhs in aliases:
+                        alias_calls_by_layer.setdefault(layer, set()).add(rhs)
+
+matched_features: set[str] = set()
+for feature, tokens_by_layer in feat_tokens.items():
+    alias_calls_by_layer = feat_alias_calls.get(feature, {})
+    for layer, submod, syms in effective_changes:
+        if layer not in tokens_by_layer:
+            continue
+        toks = tokens_by_layer[layer]
+        acalls = alias_calls_by_layer.get(layer, set())
+        if submod == "" or submod in toks or submod in acalls or (syms & toks) or (syms & acalls):
+            matched_features.add(feature)
+            break
+
+for feature in sorted(matched_features):
+    print(f"features::{feature}::")
+PY
+}
+
 run_changed_targets() {
   local changed_files
   changed_files="$(collect_changed_rust_files)"
@@ -653,11 +1018,30 @@ run_changed_targets() {
   local has_non_test_changes=0
   local lib_filters_raw=""
   local integration_tests_raw=""
+  local shared_layer_files_raw=""
   local rel sub feature stem
+  local is_test_or_cfg_test_reg added_cfg_mods dir_sub mod_prefix test_mod
 
   while IFS= read -r rel; do
     [[ -n "${rel}" ]] || continue
-    if ! is_rust_test_path "${rel}"; then
+    is_test_or_cfg_test_reg=0
+    added_cfg_mods=""
+    if is_rust_test_path "${rel}"; then
+      is_test_or_cfg_test_reg=1
+    elif [[ "${rel}" == src-tauri/src/*/mod.rs && "${rel}" != "src-tauri/src/features/mod.rs" ]]; then
+      if added_cfg_mods="$(inspect_pure_cfg_test_mod_diff "${rel}")"; then
+        is_test_or_cfg_test_reg=1
+        dir_sub="${rel#src-tauri/src/}"
+        dir_sub="${dir_sub%/mod.rs}"
+        mod_prefix="${dir_sub//\//::}"
+        while IFS= read -r test_mod; do
+          [[ -n "${test_mod}" ]] || continue
+          lib_filters_raw+="${mod_prefix}::${test_mod}::"$'\n'
+        done <<< "${added_cfg_mods}"
+        continue
+      fi
+    fi
+    if (( ! is_test_or_cfg_test_reg )); then
       has_non_test_changes=1
     fi
     case "${rel}" in
@@ -684,7 +1068,7 @@ run_changed_targets() {
         if [[ "${sub}" == */* ]]; then
           feature="${sub%%/*}"
           lib_filters_raw+="features::${feature}::"$'\n'
-          if [[ -f "${CARGO_ROOT}/tests/${feature}.rs" ]]; then
+          if (( ! is_test_or_cfg_test_reg )) && [[ -f "${CARGO_ROOT}/tests/${feature}.rs" ]]; then
             integration_tests_raw+="${feature}"$'\n'
           fi
         elif [[ "${sub}" == *.rs ]]; then
@@ -695,11 +1079,19 @@ run_changed_targets() {
         sub="${rel#src-tauri/src/}"
         stem="${sub%%/*}"
         lib_filters_raw+="${stem}::"$'\n'
+        if (( ! is_test_or_cfg_test_reg )); then
+          case "${stem}" in
+            git | agent_skill | db | agent | types)
+              shared_layer_files_raw+="${rel}"$'\n'
+              ;;
+          esac
+        fi
         ;;
       src-tauri/src/*.rs)
         sub="${rel#src-tauri/src/}"
         stem="${sub%.rs}"
         stem="${stem%_tests}"
+        stem="${stem%_test}"
         lib_filters_raw+="${stem}::"$'\n'
         ;;
       *)
@@ -707,8 +1099,26 @@ run_changed_targets() {
     esac
   done <<< "${changed_files}"
 
+  if (( needs_all_lib == 0 )) && [[ -n "${shared_layer_files_raw}" ]]; then
+    local downstream_filters="" added_downstream_raw="" downstream_filter=""
+    downstream_filters="$(discover_downstream_feature_filters "${shared_layer_files_raw}")"
+    if [[ -n "${downstream_filters}" ]]; then
+      while IFS= read -r downstream_filter; do
+        [[ -n "${downstream_filter}" ]] || continue
+        if ! grep -Fxq -- "${downstream_filter}" <<<"${lib_filters_raw}"; then
+          lib_filters_raw+="${downstream_filter}"$'\n'
+          added_downstream_raw+="${downstream_filter}"$'\n'
+        fi
+      done <<< "${downstream_filters}"
+      if [[ -n "${added_downstream_raw}" ]]; then
+        printf '==> 跨模块下游联动：追加受影响 feature 切片（%s）\n' \
+          "$(printf '%s' "${added_downstream_raw}" | tr '\n' ' ' | sed 's/[[:space:]]*$//')"
+      fi
+    fi
+  fi
+
   local lib_filters integration_tests
-  lib_filters="$(printf '%s' "${lib_filters_raw}" | sed '/^$/d' | LC_ALL=C sort -u)"
+  lib_filters="$(printf '%s' "${lib_filters_raw}" | sed '/^$/d' | LC_ALL=C sort -u | dedup_prefix_filters)"
   integration_tests="$(printf '%s' "${integration_tests_raw}" | sed '/^$/d' | LC_ALL=C sort -u)"
 
   if (( needs_all_lib == 0 )) && [[ -z "${lib_filters}" && -z "${integration_tests}" ]]; then
