@@ -1,3 +1,6 @@
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+
 use tauri::{Emitter, State};
 
 use super::commands_guard::{
@@ -7,6 +10,7 @@ use super::service::ProjectService;
 use crate::app_state::AppState;
 use crate::features::project_terminal::ProjectTerminalService;
 use crate::features::settings::agent_skill_commands::trigger_project_skill_refresh;
+use crate::local_data_service::{initialize_shared_local_data, LocalDataService};
 use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
 use crate::types::project::{
     CreateProjectInput, DeleteProjectInput, GetProjectIconInput, OpenProjectInput,
@@ -17,17 +21,20 @@ use crate::types::project::{
 };
 
 #[tauri::command]
-pub fn create_project(
+pub async fn create_project(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
     input: CreateProjectInput,
 ) -> Result<ProjectSummary, CommandError> {
-    let data_dir = prepare_project_data_dir(&app, &state)?;
-    let project = ProjectService::create_project_in_data_dir(data_dir, input)?;
+    let agent_skills = state.agent_skills.clone();
+    let project = run_project_blocking(&app, &state, move |data_dir| {
+        ProjectService::create_project_in_data_dir(data_dir, input)
+    })
+    .await?;
     emit_project_list_changed(&app, project.id, "created");
     trigger_project_skill_refresh(
         app,
-        state.agent_skills.clone(),
+        agent_skills,
         project.id,
         std::path::PathBuf::from(&project.repo_path),
     );
@@ -36,7 +43,7 @@ pub fn create_project(
 
 #[tauri::command]
 pub async fn list_projects(app: tauri::AppHandle) -> Result<ProjectListResponse, CommandError> {
-    let data_dir = project_data_dir(&app)?;
+    let data_dir = resolve_project_data_dir(&app)?;
     tauri::async_runtime::spawn_blocking(move || {
         ProjectService::list_projects_in_data_dir(data_dir)
     })
@@ -68,15 +75,15 @@ async fn run_guarded_project_removal(
     project_id: i64,
     action: ProjectRemovalAction,
 ) -> Result<(), CommandError> {
-    let data_dir = prepare_project_data_dir(&app, &state)?;
+    let data_dir = resolve_project_data_dir(&app)?;
     let reconcile_dir = data_dir.clone();
+    let local_data = state.local_data.clone();
     let pty_sessions = state.pty_sessions.clone();
     let agent_sessions = state.agent_sessions.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        reconcile_and_check_running_turn(&reconcile_dir, project_id, &pty_sessions, &agent_sessions)
+    run_project_blocking_in_data_dir(local_data, reconcile_dir, move |dir| {
+        reconcile_and_check_running_turn(&dir, project_id, &pty_sessions, &agent_sessions)
     })
-    .await
-    .map_err(project_join_error)??;
+    .await?;
 
     state.terminate_project_runtime(project_id);
 
@@ -96,7 +103,7 @@ pub async fn open_project(
     state: State<'_, AppState>,
     input: OpenProjectInput,
 ) -> Result<ProjectSummary, CommandError> {
-    let data_dir = project_data_dir(&app)?;
+    let data_dir = resolve_project_data_dir(&app)?;
     let restore_data_dir = data_dir.clone();
     let project_terminals = state.project_terminals.clone();
     let pty_sessions = state.pty_sessions.clone();
@@ -131,13 +138,15 @@ pub async fn open_project(
 }
 
 #[tauri::command]
-pub fn update_project_settings(
+pub async fn update_project_settings(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
     input: UpdateProjectSettingsInput,
 ) -> Result<ProjectSummary, CommandError> {
-    let data_dir = prepare_project_data_dir(&app, &state)?;
-    let project = ProjectService::update_project_settings_in_data_dir(data_dir, input)?;
+    let project = run_project_blocking(&app, &state, move |data_dir| {
+        ProjectService::update_project_settings_in_data_dir(data_dir, input)
+    })
+    .await?;
     emit_project_list_changed(&app, project.id, "settings_updated");
     Ok(project)
 }
@@ -148,12 +157,10 @@ pub async fn set_project_global_visibility(
     state: State<'_, AppState>,
     input: SetProjectGlobalVisibilityInput,
 ) -> Result<ProjectSummary, CommandError> {
-    let data_dir = prepare_project_data_dir(&app, &state)?;
-    let project = tauri::async_runtime::spawn_blocking(move || {
+    let project = run_project_blocking(&app, &state, move |data_dir| {
         ProjectService::set_project_global_visibility_in_data_dir(data_dir, input)
     })
-    .await
-    .map_err(project_join_error)??;
+    .await?;
     emit_project_list_changed(&app, project.id, "visibility_updated");
     Ok(project)
 }
@@ -164,12 +171,10 @@ pub async fn set_project_pinned(
     state: State<'_, AppState>,
     input: SetProjectPinnedInput,
 ) -> Result<ProjectSummary, CommandError> {
-    let data_dir = prepare_project_data_dir(&app, &state)?;
-    let project = tauri::async_runtime::spawn_blocking(move || {
+    let project = run_project_blocking(&app, &state, move |data_dir| {
         ProjectService::set_project_pinned_in_data_dir(data_dir, input)
     })
-    .await
-    .map_err(project_join_error)??;
+    .await?;
     emit_project_list_changed(&app, project.id, "pin_updated");
     Ok(project)
 }
@@ -192,12 +197,10 @@ pub async fn inspect_project_forge(
 ) -> Result<crate::types::project::ProjectForgeInspection, CommandError> {
     // 变更页和设置页挂载就会调用。gh/glab auth status 打网络且没有超时，
     // 同步 command 会占住主线程，窗口转圈、页面出不来。
-    let data_dir = prepare_project_data_dir(&app, &state)?;
-    tauri::async_runtime::spawn_blocking(move || {
+    run_project_blocking(&app, &state, move |data_dir| {
         ProjectService::inspect_forge_in_data_dir(data_dir, project_id)
     })
     .await
-    .map_err(project_join_error)?
 }
 
 #[tauri::command]
@@ -206,12 +209,10 @@ pub async fn get_project_completion_card(
     state: State<'_, AppState>,
     project_id: i64,
 ) -> Result<crate::types::project::ProjectCompletionCard, CommandError> {
-    let data_dir = prepare_project_data_dir(&app, &state)?;
-    tauri::async_runtime::spawn_blocking(move || {
+    run_project_blocking(&app, &state, move |data_dir| {
         ProjectService::get_project_completion_card_in_data_dir(data_dir, project_id)
     })
     .await
-    .map_err(project_join_error)?
 }
 
 #[tauri::command]
@@ -220,13 +221,11 @@ pub async fn get_project_icon(
     state: State<'_, AppState>,
     input: GetProjectIconInput,
 ) -> Result<ProjectIconResponse, CommandError> {
-    let data_dir = prepare_project_data_dir(&app, &state)?;
     let cache = std::sync::Arc::clone(&state.project_icons);
-    tauri::async_runtime::spawn_blocking(move || {
+    run_project_blocking(&app, &state, move |data_dir| {
         ProjectService::get_project_icon_in_data_dir(data_dir, input.project_id, &cache)
     })
     .await
-    .map_err(project_join_error)?
 }
 
 #[tauri::command]
@@ -234,7 +233,7 @@ pub async fn validate_project_repo_path(
     app: tauri::AppHandle,
     input: ValidateProjectRepoPathInput,
 ) -> Result<ValidateProjectRepoPathResponse, CommandError> {
-    let data_dir = project_data_dir(&app)?;
+    let data_dir = resolve_project_data_dir(&app)?;
     let probe_connection = input.probe_connection;
     let repo_path = input.repo_path;
     tauri::async_runtime::spawn_blocking(move || {
@@ -249,22 +248,30 @@ pub async fn validate_project_repo_path(
     .map_err(project_join_error)?
 }
 
-fn project_data_dir(app: &tauri::AppHandle) -> Result<std::path::PathBuf, CommandError> {
+pub(crate) fn resolve_project_data_dir(app: &tauri::AppHandle) -> Result<PathBuf, CommandError> {
     crate::local_data_path::redwhisk_data_dir(app).map_err(|error| {
         CommandError::new(
             CommandErrorCode::ProjectPersistenceFailed,
-            "Project 保存失败。",
+            "Project persistence failed.",
         )
         .with_reason("saveFailed")
         .with_detail(ErrorDetail::new("Cause").with_value("message", error.to_string()))
     })
 }
 
+fn project_local_data_lock_error() -> CommandError {
+    CommandError::new(
+        CommandErrorCode::ProjectPersistenceFailed,
+        "Project persistence failed.",
+    )
+    .with_reason("saveFailed")
+}
+
 /// spawn_blocking 任务 Join 失败（panic / 取消）的错误映射。
 fn project_join_error(error: impl std::fmt::Display) -> CommandError {
     CommandError::new(
         CommandErrorCode::ProjectPersistenceFailed,
-        "Project 操作失败。",
+        "Project operation failed.",
     )
     .with_reason("joinFailed")
     .with_detail(ErrorDetail::new("Cause").with_value("message", error.to_string()))
@@ -273,28 +280,42 @@ fn project_join_error(error: impl std::fmt::Display) -> CommandError {
 pub(crate) fn prepare_project_data_dir(
     app: &tauri::AppHandle,
     state: &State<'_, AppState>,
-) -> Result<std::path::PathBuf, CommandError> {
-    let data_dir = crate::local_data_path::redwhisk_data_dir(app).map_err(|error| {
-        CommandError::new(
-            CommandErrorCode::ProjectPersistenceFailed,
-            "Project 保存失败。",
-        )
-        .with_reason("saveFailed")
-        .with_detail(ErrorDetail::new("Cause").with_value("message", error.to_string()))
-    })?;
-
-    {
-        let mut local_data = state.local_data.lock().map_err(|_| {
-            CommandError::new(
-                CommandErrorCode::ProjectPersistenceFailed,
-                "Project 保存失败。",
-            )
-            .with_reason("saveFailed")
-        })?;
-        local_data
-            .initialize(&data_dir)
-            .map_err(CommandError::from)?;
-    }
-
+) -> Result<PathBuf, CommandError> {
+    let data_dir = resolve_project_data_dir(app)?;
+    initialize_shared_local_data(&state.local_data, &data_dir, project_local_data_lock_error)?;
     Ok(data_dir)
 }
+
+pub(crate) async fn run_project_blocking_in_data_dir<T, F>(
+    local_data: Arc<Mutex<LocalDataService>>,
+    data_dir: PathBuf,
+    task: F,
+) -> Result<T, CommandError>
+where
+    T: Send + 'static,
+    F: FnOnce(PathBuf) -> Result<T, CommandError> + Send + 'static,
+{
+    tauri::async_runtime::spawn_blocking(move || {
+        initialize_shared_local_data(&local_data, &data_dir, project_local_data_lock_error)?;
+        task(data_dir)
+    })
+    .await
+    .map_err(project_join_error)?
+}
+
+async fn run_project_blocking<T, F>(
+    app: &tauri::AppHandle,
+    state: &State<'_, AppState>,
+    task: F,
+) -> Result<T, CommandError>
+where
+    T: Send + 'static,
+    F: FnOnce(PathBuf) -> Result<T, CommandError> + Send + 'static,
+{
+    let data_dir = resolve_project_data_dir(app)?;
+    run_project_blocking_in_data_dir(state.local_data.clone(), data_dir, task).await
+}
+
+#[cfg(test)]
+#[path = "project_commands_async_tests.rs"]
+mod async_tests;
