@@ -791,7 +791,7 @@ describe("SingleWindowSidebar", () => {
     ).toBeInTheDocument();
   });
 
-  it("全局隐藏项目在 all 视角排除统计与列表，切入单项目穿透显示；ProjectScopePopover 按置顶/普通/隐藏分组、渲染右对齐图标与英文提示", async () => {
+  it("全局隐藏项目在 all 视角排除统计与列表，切入单项目穿透显示；ProjectScopePopover 按可见置顶/普通/隐藏分组、渲染右对齐图标与英文提示", async () => {
     const user = userEvent.setup();
     const projects: ProjectSummary[] = [
       makeProject({
@@ -911,22 +911,42 @@ describe("SingleWindowSidebar", () => {
 
     const items = within(scopeList).getAllByRole("button");
     expect(items.map((item) => item.textContent)).toEqual([
-      "pinned-hidden",
       "pinned-visible",
       "normal-visible-1",
       "normal-visible-2",
+      "pinned-hidden",
       "normal-hidden-1",
       "normal-hidden-2",
     ]);
 
     // 两条分隔线分别紧邻普通首项与隐藏首项之前
-    expect(items[2].previousElementSibling).toHaveClass("sw-popover-divider");
-    expect(items[4].previousElementSibling).toHaveClass("sw-popover-divider");
+    expect(items[1].previousElementSibling).toHaveClass("sw-popover-divider");
+    expect(items[3].previousElementSibling).toHaveClass("sw-popover-divider");
 
-    // 1) 同时置顶 + 全局隐藏：无文字角标、.sw-menu-item__main 无图标、右侧依次为隐藏与置顶图标
-    expect(items[0].querySelector(".sw-menu-item__hidden-tag")).toBeNull();
+    // 1) 置顶且可见：.sw-menu-item__main 无图标、右侧仅置顶图标
     expect(items[0].querySelector(".sw-menu-item__main svg")).toBeNull();
-    const pinnedHiddenIcons = items[0].lastElementChild as HTMLElement;
+    const pinnedVisibleIcons = items[0].lastElementChild as HTMLElement;
+    expect(pinnedVisibleIcons).toHaveClass("sw-menu-item__status-icons");
+    expect(pinnedVisibleIcons.children).toHaveLength(1);
+    expect(pinnedVisibleIcons.children[0]).toHaveClass(
+      "sw-menu-item__pin-icon",
+    );
+    expect(pinnedVisibleIcons.children[0]).toHaveAttribute(
+      "aria-hidden",
+      "true",
+    );
+    expect(pinnedVisibleIcons.children[0]).toHaveAttribute("title", "置顶");
+    expect(items[0].querySelector(".sw-menu-item__hidden-icon")).toBeNull();
+
+    // 2) 非置顶且普通：无尾标容器、无隐藏与置顶图标
+    expect(items[1].querySelector(".sw-menu-item__status-icons")).toBeNull();
+    expect(items[1].querySelector(".sw-menu-item__pin-icon")).toBeNull();
+    expect(items[1].querySelector(".sw-menu-item__hidden-icon")).toBeNull();
+
+    // 3) 同时置顶 + 全局隐藏：归入底部隐藏分组首位，无文字角标、.sw-menu-item__main 无图标、右侧依次为隐藏与置顶图标
+    expect(items[3].querySelector(".sw-menu-item__hidden-tag")).toBeNull();
+    expect(items[3].querySelector(".sw-menu-item__main svg")).toBeNull();
+    const pinnedHiddenIcons = items[3].lastElementChild as HTMLElement;
     expect(pinnedHiddenIcons).toHaveClass("sw-menu-item__status-icons");
     expect(pinnedHiddenIcons.children).toHaveLength(2);
     expect(pinnedHiddenIcons.children[0]).toHaveClass(
@@ -945,21 +965,6 @@ describe("SingleWindowSidebar", () => {
     );
     expect(pinnedHiddenIcons.children[1]).toHaveAttribute("title", "置顶");
 
-    // 2) 置顶且可见：.sw-menu-item__main 无图标、右侧仅置顶图标
-    expect(items[1].querySelector(".sw-menu-item__main svg")).toBeNull();
-    const pinnedVisibleIcons = items[1].lastElementChild as HTMLElement;
-    expect(pinnedVisibleIcons).toHaveClass("sw-menu-item__status-icons");
-    expect(pinnedVisibleIcons.children).toHaveLength(1);
-    expect(pinnedVisibleIcons.children[0]).toHaveClass(
-      "sw-menu-item__pin-icon",
-    );
-    expect(items[1].querySelector(".sw-menu-item__hidden-icon")).toBeNull();
-
-    // 3) 非置顶且普通：无尾标容器、无隐藏与置顶图标
-    expect(items[2].querySelector(".sw-menu-item__status-icons")).toBeNull();
-    expect(items[2].querySelector(".sw-menu-item__pin-icon")).toBeNull();
-    expect(items[2].querySelector(".sw-menu-item__hidden-icon")).toBeNull();
-
     // 4) 非置顶且全局隐藏：无文字角标、右侧仅隐藏图标
     expect(items[4].querySelector(".sw-menu-item__hidden-tag")).toBeNull();
     const normalHiddenIcons = items[4].lastElementChild as HTMLElement;
@@ -976,17 +981,35 @@ describe("SingleWindowSidebar", () => {
     expect(normalHiddenIcons.children[0]).toHaveAttribute("title", "全局隐藏");
     expect(items[4].querySelector(".sw-menu-item__pin-icon")).toBeNull();
 
-    // 搜索仅命中置顶项：0 条分隔线
+    // 搜索同时命中置顶可见与置顶隐藏：1 条分隔线，置顶可见在上、置顶隐藏在下
     const searchInput = screen.getByPlaceholderText("搜索项目…");
     await user.type(searchInput, "pinned-");
+    expect(scopeList.querySelectorAll(".sw-popover-divider")).toHaveLength(1);
+    const filteredPinned = within(scopeList).getAllByRole("button");
+    expect(filteredPinned.map((item) => item.textContent)).toEqual([
+      "pinned-visible",
+      "pinned-hidden",
+    ]);
+    expect(filteredPinned[1].previousElementSibling).toHaveClass(
+      "sw-popover-divider",
+    );
+
+    // 搜索仅命中置顶可见项：0 条分隔线
+    await user.clear(searchInput);
+    await user.type(searchInput, "pinned-visible");
     expect(scopeList.querySelectorAll(".sw-popover-divider")).toHaveLength(0);
+    expect(
+      within(scopeList)
+        .getAllByRole("button")
+        .map((item) => item.textContent),
+    ).toEqual(["pinned-visible"]);
 
     // 搜索仅命中普通项：0 条分隔线
     await user.clear(searchInput);
     await user.type(searchInput, "normal-visible");
     expect(scopeList.querySelectorAll(".sw-popover-divider")).toHaveLength(0);
 
-    // 搜索仅命中隐藏项：0 条分隔线
+    // 搜索仅命中普通隐藏项：0 条分隔线
     await user.clear(searchInput);
     await user.type(searchInput, "normal-hidden");
     expect(scopeList.querySelectorAll(".sw-popover-divider")).toHaveLength(0);
@@ -1006,9 +1029,15 @@ describe("SingleWindowSidebar", () => {
       "sw-popover-divider",
     );
 
-    // 清空搜索后，仍可点击全局隐藏项目切入单项目视图
+    // 搜索仅命中置顶隐藏项：0 条分隔线，点击后仍可切入单项目穿透视图
     await user.clear(searchInput);
-    await user.click(screen.getByRole("button", { name: /pinned-hidden/ }));
+    await user.type(searchInput, "pinned-hidden");
+    expect(scopeList.querySelectorAll(".sw-popover-divider")).toHaveLength(0);
+    const filteredPinnedHidden = within(scopeList).getAllByRole("button");
+    expect(filteredPinnedHidden.map((item) => item.textContent)).toEqual([
+      "pinned-hidden",
+    ]);
+    await user.click(filteredPinnedHidden[0]);
     expect(headerScope.props.onSelectProjectScope).toHaveBeenCalledWith(1);
 
     // 单项目穿透：切入被隐藏项目 1 后完整显示其会话与 Tab 计数
@@ -1070,45 +1099,78 @@ describe("SingleWindowSidebar", () => {
       pinnedAt: null,
       hiddenInAll: true,
     });
+    const pinnedHiddenProject = makeProject({
+      id: 4,
+      name: "pinned-hidden-only",
+      pinnedAt: 3_000,
+      hiddenInAll: true,
+    });
 
     const cases: Array<{
       label: string;
       projects: ProjectSummary[];
       expectedDividers: number;
+      expectedOrder: string[];
       expectedBeforeButtonText?: string;
     }> = [
       {
         label: "置顶 + 普通",
         projects: [pinnedProject, normalProject],
         expectedDividers: 1,
+        expectedOrder: ["pinned-only", "normal-only"],
         expectedBeforeButtonText: "normal-only",
       },
       {
         label: "置顶 + 隐藏",
         projects: [pinnedProject, hiddenProject],
         expectedDividers: 1,
+        expectedOrder: ["pinned-only", "hidden-only"],
         expectedBeforeButtonText: "hidden-only",
       },
       {
         label: "普通 + 隐藏",
         projects: [hiddenProject, normalProject],
         expectedDividers: 1,
+        expectedOrder: ["normal-only", "hidden-only"],
         expectedBeforeButtonText: "hidden-only",
+      },
+      {
+        label: "普通 + 置顶隐藏",
+        projects: [pinnedHiddenProject, normalProject],
+        expectedDividers: 1,
+        expectedOrder: ["normal-only", "pinned-hidden-only"],
+        expectedBeforeButtonText: "pinned-hidden-only",
+      },
+      {
+        label: "置顶可见 + 置顶隐藏",
+        projects: [pinnedHiddenProject, pinnedProject],
+        expectedDividers: 1,
+        expectedOrder: ["pinned-only", "pinned-hidden-only"],
+        expectedBeforeButtonText: "pinned-hidden-only",
+      },
+      {
+        label: "全为全局隐藏（置顶隐藏 + 普通隐藏）",
+        projects: [pinnedHiddenProject, hiddenProject],
+        expectedDividers: 0,
+        expectedOrder: ["pinned-hidden-only", "hidden-only"],
       },
       {
         label: "仅置顶",
         projects: [pinnedProject],
         expectedDividers: 0,
+        expectedOrder: ["pinned-only"],
       },
       {
         label: "仅普通",
         projects: [normalProject],
         expectedDividers: 0,
+        expectedOrder: ["normal-only"],
       },
       {
         label: "仅隐藏",
         projects: [hiddenProject],
         expectedDividers: 0,
+        expectedOrder: ["hidden-only"],
       },
     ];
 
@@ -1137,10 +1199,16 @@ describe("SingleWindowSidebar", () => {
         testCase.label,
       ).toHaveLength(testCase.expectedDividers);
 
+      const orderedButtons = within(scopeList).getAllByRole("button");
+      expect(
+        orderedButtons.map((btn) => btn.textContent),
+        testCase.label,
+      ).toEqual(testCase.expectedOrder);
+
       if (testCase.expectedBeforeButtonText) {
-        const targetBtn = within(scopeList)
-          .getAllByRole("button")
-          .find((btn) => btn.textContent === testCase.expectedBeforeButtonText);
+        const targetBtn = orderedButtons.find(
+          (btn) => btn.textContent === testCase.expectedBeforeButtonText,
+        );
         expect(targetBtn, testCase.label).toBeDefined();
         expect(targetBtn?.previousElementSibling, testCase.label).toHaveClass(
           "sw-popover-divider",

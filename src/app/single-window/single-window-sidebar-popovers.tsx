@@ -52,10 +52,11 @@ export function ProjectScopePopover({
     const hidden: ProjectSummary[] = [];
 
     for (const project of filteredProjects) {
-      if (project.pinnedAt != null) {
-        pinned.push(project);
-      } else if (project.hiddenInAll) {
+      // 先分流全局隐藏，确保置顶且隐藏的项目沉底并保留双图标
+      if (project.hiddenInAll) {
         hidden.push(project);
+      } else if (project.pinnedAt != null) {
+        pinned.push(project);
       } else {
         normal.push(project);
       }
