@@ -204,6 +204,78 @@ pub(super) fn git(repo_dir: &Path, args: &[&str]) {
     );
 }
 
+pub(super) struct NoForgeCliEnvGuard {
+    _pin: crate::agent::command_detector::TestInteractiveShellPathGuard,
+    original_path: Option<std::ffi::OsString>,
+    _temp: TempDir,
+    _lock: std::sync::MutexGuard<'static, ()>,
+}
+
+impl NoForgeCliEnvGuard {
+    pub(super) fn enter() -> Self {
+        let lock = crate::agent::test_support::pty_test_lock();
+        let original_path = std::env::var_os("PATH");
+        let temp = tempdir().expect("temp dir for no-forge PATH");
+        let orig_dirs: Vec<PathBuf> = match original_path.as_ref() {
+            Some(path) => std::env::split_paths(path).collect(),
+            None => Vec::new(),
+        };
+        let mut filtered_dirs: Vec<PathBuf> = orig_dirs
+            .iter()
+            .filter(|dir| !dir.as_os_str().is_empty())
+            .filter(|dir| !["gh", "glab"].iter().any(|cli| dir.join(cli).is_file()))
+            .cloned()
+            .collect();
+        let missing_bins: Vec<&str> = ["git", "sh"]
+            .into_iter()
+            .filter(|cmd| !filtered_dirs.iter().any(|dir| dir.join(cmd).is_file()))
+            .collect();
+        if !missing_bins.is_empty() {
+            let bin_dir = temp.path().join("bin");
+            fs::create_dir_all(&bin_dir).expect("create isolated bin dir");
+            for cmd in missing_bins {
+                if let Some(src) = orig_dirs
+                    .iter()
+                    .map(|dir| dir.join(cmd))
+                    .find(|candidate| candidate.is_file())
+                {
+                    #[cfg(unix)]
+                    std::os::unix::fs::symlink(&src, bin_dir.join(cmd))
+                        .expect("symlink binary into isolated bin");
+                }
+            }
+            filtered_dirs.insert(0, bin_dir);
+        }
+        let isolated_path = std::env::join_paths(&filtered_dirs).expect("join isolated PATH");
+        std::env::set_var("PATH", &isolated_path);
+        let pin =
+            crate::agent::command_detector::pin_test_interactive_shell_path(Some(isolated_path));
+        assert!(
+            !crate::git::forge::cli_is_installed("gh"),
+            "gh must not be visible under NoForgeCliEnvGuard"
+        );
+        assert!(
+            !crate::git::forge::cli_is_installed("glab"),
+            "glab must not be visible under NoForgeCliEnvGuard"
+        );
+        Self {
+            _pin: pin,
+            original_path,
+            _temp: temp,
+            _lock: lock,
+        }
+    }
+}
+
+impl Drop for NoForgeCliEnvGuard {
+    fn drop(&mut self) {
+        match self.original_path.take() {
+            Some(path) => std::env::set_var("PATH", path),
+            None => std::env::remove_var("PATH"),
+        }
+    }
+}
+
 pub(super) fn git_out(repo_dir: &Path, args: &[&str]) -> String {
     let out = Command::new("git")
         .args(args)

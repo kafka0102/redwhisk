@@ -398,13 +398,14 @@ fn closeout_decided_open_pr_downgraded_by_no_new_commits_clears_open_pr_action()
         CompletionEvent::CloseoutDecided {
             action: CloseoutAction::OpenPullRequest,
             base: "main".to_string(),
-            draft: true,
+            draft: false,
         },
     )
     .unwrap();
     assert_phase(&t, IssueCompletionPhase::Completed);
     assert_eq!(t.new_state.closeout_action, None);
     assert_eq!(t.new_state.closeout_base, None);
+    assert!(t.new_state.closeout_draft);
     assert!(matches!(
         t.effects.first(),
         Some(Effect::AttemptRebaseAndCleanup {
@@ -433,13 +434,14 @@ fn closeout_decided_open_pr_downgraded_by_complete_route_clears_open_pr_action()
         CompletionEvent::CloseoutDecided {
             action: CloseoutAction::OpenPullRequest,
             base: "main".to_string(),
-            draft: true,
+            draft: false,
         },
     )
     .unwrap();
     assert_phase(&t, IssueCompletionPhase::Completed);
     assert_eq!(t.new_state.closeout_action, None);
     assert_eq!(t.new_state.closeout_base, None);
+    assert!(t.new_state.closeout_draft);
     assert_eq!(t.effects.len(), 1);
     assert!(matches!(t.effects[0], Effect::CommitCompletion { .. }));
 }
@@ -467,6 +469,7 @@ fn closeout_decided_merge_to_base_with_no_new_commits_preserves_merge_action() {
         Some(CloseoutAction::MergeToBase)
     );
     assert_eq!(t.new_state.closeout_base.as_deref(), Some("main"));
+    assert!(!t.new_state.closeout_draft);
     assert!(matches!(
         t.effects.first(),
         Some(Effect::AttemptRebaseAndCleanup { .. })

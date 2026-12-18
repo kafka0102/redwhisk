@@ -81,6 +81,14 @@ impl CompletionState {
         self.failure_reason = Some(reason.into());
         self
     }
+
+    fn clear_downgraded_open_pr(&mut self) {
+        if self.closeout_action == Some(CloseoutAction::OpenPullRequest) {
+            self.closeout_action = None;
+            self.closeout_base = None;
+            self.closeout_draft = true;
+        }
+    }
 }
 
 /// machine 决策所依据的 world 事实（纯数据）。
@@ -380,22 +388,15 @@ fn after_dirty(state: &CompletionState, world: &CompletionWorld) -> Transition {
     }
     match route_closeout(closeout_context, next.closeout_action) {
         CloseoutRoute::Reconcile => {
-            clear_downgraded_open_pr(&mut next);
+            next.clear_downgraded_open_pr();
             reconcile(&next, world)
         }
         CloseoutRoute::Complete => {
-            clear_downgraded_open_pr(&mut next);
+            next.clear_downgraded_open_pr();
             complete(&next, world)
         }
         CloseoutRoute::Prompt => prompt_closeout(&next, world),
         CloseoutRoute::OpenPullRequest => open_pull_request(&next, world),
-    }
-}
-
-fn clear_downgraded_open_pr(state: &mut CompletionState) {
-    if state.closeout_action == Some(CloseoutAction::OpenPullRequest) {
-        state.closeout_action = None;
-        state.closeout_base = None;
     }
 }
 

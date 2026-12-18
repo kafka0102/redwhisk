@@ -19,7 +19,7 @@ use crate::features::issue::completion::flow::{
 use crate::features::issue::completion::formatting::completion_message;
 use crate::features::issue::completion::git_reconcile::closed_session_completion_snapshot;
 use crate::features::issue::completion::state_machine::{
-    self, CompletionEvent, CompletionState, CompletionWorld, Transition,
+    self, CompletionEvent, CompletionState, CompletionWorld, Effect, Transition,
 };
 use crate::features::issue::service::IssueService;
 use crate::features::issue::time::current_epoch_millis_for_db;
@@ -74,30 +74,13 @@ impl<'service, 'connection> CompletionFlow<'service, 'connection> {
             state.worktree_cleanup_decision = input.worktree_cleanup_decision;
         }
         let event = derive_completion_event(&input, &state);
-        // 只在用户真正选择创建 PR/MR 时检查 CLI；完成检测和弹窗渲染不做 gh/glab 探测。
-        if matches!(
+        let closeout_open_pr = matches!(
             &event,
             CompletionEvent::CloseoutDecided {
                 action: CloseoutAction::OpenPullRequest,
                 ..
             }
-        ) {
-            let host = detect_forge_host(Path::new(&session.working_dir));
-            let Some(cli) = host.cli_name() else {
-                return Err(CommandError::new(
-                    CommandErrorCode::IssueValidationFailed,
-                    "The GitHub or GitLab remote was not recognized.",
-                )
-                .with_reason("forgeUnknown"));
-            };
-            if !cli_is_installed(cli) {
-                return Err(CommandError::new(
-                    CommandErrorCode::IssueValidationFailed,
-                    "The required forge CLI is not installed.",
-                )
-                .with_reason("forgeCliMissing"));
-            }
-        }
+        );
         // closed 快速完成路径仅对 Begin 生效；非 Begin（ContinueConfirmed / CleanupDecided 等）
         // 仍读真实快照，与既有 continue_after_commit 路径一致。
         let closed_fast_path = matches!(event, CompletionEvent::Begin)
@@ -169,6 +152,30 @@ impl<'service, 'connection> CompletionFlow<'service, 'connection> {
             )
             .with_reason("completionStateMismatch")
         })?;
+        // 只在用户显式选择创建 PR/MR 且状态机确认要发 PR/MR（未降级为本地对账/直清）时检查 CLI；
+        // Begin 自动 PR 仍交由 PublishPullRequest effect 保持既有 Blocked 语义。
+        if closeout_open_pr
+            && transition
+                .effects
+                .iter()
+                .any(|effect| matches!(effect, Effect::PublishPullRequest { .. }))
+        {
+            let host = detect_forge_host(Path::new(&session.working_dir));
+            let Some(cli) = host.cli_name() else {
+                return Err(CommandError::new(
+                    CommandErrorCode::IssueValidationFailed,
+                    "The GitHub or GitLab remote was not recognized.",
+                )
+                .with_reason("forgeUnknown"));
+            };
+            if !cli_is_installed(cli) {
+                return Err(CommandError::new(
+                    CommandErrorCode::IssueValidationFailed,
+                    "The required forge CLI is not installed.",
+                )
+                .with_reason("forgeCliMissing"));
+            }
+        }
 
         self.apply_transition(
             &project.repo_path,

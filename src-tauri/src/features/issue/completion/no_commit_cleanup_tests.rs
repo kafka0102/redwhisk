@@ -1,12 +1,12 @@
 use std::fs;
 
-use rusqlite::Connection;
+use rusqlite::{params, Connection};
 use tempfile::tempdir;
 
 use super::flow::{gather_completion_world, ActualExecutionPath, ActualPathSource};
 use super::no_commit_test_support::{
     create_git_repo, default_input, git, git_out, register_lease, setup_database,
-    setup_worktree_env,
+    setup_worktree_env, NoForgeCliEnvGuard,
 };
 use crate::agent::pty_session_manager::PtySessionManager;
 use crate::agent::session_registry::AgentSessionRegistry;
@@ -19,6 +19,7 @@ use crate::git::operation_state::GitOperationState;
 use crate::git::status::GitSnapshot;
 use crate::git::worktree::{branch_exists, current_branch};
 use crate::types::agent_session::{ManagedWorktreeStatus, WorkspaceMode, WorktreeOwner};
+use crate::types::issue::IssueStatus;
 use crate::types::issue_completion::{
     CloseoutAction, CompleteIssueFlowAction, CompleteIssueFlowInput,
 };
@@ -206,18 +207,7 @@ fn github_zero_commit_worktree_skips_closeout_prompt_cleans_and_enqueues_writeba
         .unwrap();
     assert_eq!(wt.status, ManagedWorktreeStatus::Cleaned);
 
-    let mut ops: Vec<String> = conn
-        .prepare("SELECT op FROM issue_sync_outbox WHERE issue_id = 16 ORDER BY op")
-        .unwrap()
-        .query_map([], |row| row.get(0))
-        .unwrap()
-        .map(|r| r.unwrap())
-        .collect();
-    ops.sort();
-    assert_eq!(
-        ops,
-        vec!["post_comment".to_string(), "set_state".to_string()]
-    );
+    assert_remote_close_writeback_enqueued(&conn, 16);
 }
 
 #[test]
@@ -300,17 +290,12 @@ fn prompting_closeout_open_pr_downgraded_by_no_new_commits_enqueues_remote_close
     let (temp, repo_dir, worktree_dir, conn) =
         setup_worktree_env("https://github.com/acme/redwhisk.git", "issue-16", true);
     seed_remote_writeback_fixtures(&conn);
-    conn.execute(
-        "INSERT INTO issue_completion_flows (
-            issue_id, session_id, phase, ignore_dirty, updated_at
-         ) VALUES (16, 30, 'prompting_closeout_action', 0, 1)",
-        [],
-    )
-    .unwrap();
+    seed_prompting_closeout_flow(&conn);
     let svc = IssueService::new(IssueRepository::new(&conn), ProjectRepository::new(&conn));
 
-    let res = svc
-        .complete_issue_flow(
+    let res = {
+        let _no_forge = NoForgeCliEnvGuard::enter();
+        svc.complete_issue_flow(
             CompleteIssueFlowInput {
                 closeout_action: Some(CloseoutAction::OpenPullRequest),
                 closeout_base: Some("main".to_string()),
@@ -321,7 +306,8 @@ fn prompting_closeout_open_pr_downgraded_by_no_new_commits_enqueues_remote_close
             &PtySessionManager::new(),
             &AgentSessionRegistry::new(),
         )
-        .expect("complete downgraded open pr");
+        .expect("complete downgraded open pr")
+    };
 
     assert_eq!(res.action, CompleteIssueFlowAction::Completed);
     assert!(!worktree_dir.exists());
@@ -335,10 +321,128 @@ fn prompting_closeout_open_pr_downgraded_by_no_new_commits_enqueues_remote_close
         .unwrap();
     assert_eq!(pr_count, 0);
 
+    assert_remote_close_writeback_enqueued(&conn, 16);
+}
+
+#[test]
+fn prompting_closeout_open_pr_with_new_commits_rejects_missing_forge_cli() {
+    let (temp, repo_dir, worktree_dir, conn) =
+        setup_worktree_env("https://github.com/acme/redwhisk.git", "issue-16", true);
+    fs::write(worktree_dir.join("feat.txt"), "feat\n").unwrap();
+    git(&worktree_dir, &["add", "feat.txt"]);
+    git(&worktree_dir, &["commit", "-m", "feat"]);
+    seed_prompting_closeout_flow(&conn);
+    let svc = IssueService::new(IssueRepository::new(&conn), ProjectRepository::new(&conn));
+
+    let err = {
+        let _no_forge = NoForgeCliEnvGuard::enter();
+        svc.complete_issue_flow(
+            CompleteIssueFlowInput {
+                closeout_action: Some(CloseoutAction::OpenPullRequest),
+                closeout_base: Some("main".to_string()),
+                closeout_draft: Some(false),
+                ..default_input(16)
+            },
+            temp.path().join("data"),
+            &PtySessionManager::new(),
+            &AgentSessionRegistry::new(),
+        )
+        .expect_err("open pr with new commits requires forge CLI")
+    };
+
+    assert_eq!(err.reason.as_deref(), Some("forgeCliMissing"));
+    assert!(worktree_dir.is_dir());
+    assert!(branch_exists(&repo_dir, "issue-16").unwrap());
+    let issue = IssueRepository::new(&conn).find_by_id(16).unwrap().unwrap();
+    assert_eq!(issue.status, IssueStatus::Review);
+}
+
+#[test]
+fn saved_open_pr_begin_with_new_commits_blocks_when_forge_cli_missing() {
+    let (temp, repo_dir, worktree_dir, conn) =
+        setup_worktree_env("https://github.com/acme/redwhisk.git", "issue-16", false);
+    conn.execute(
+        "UPDATE projects SET completion_action = 'open_pull_request' WHERE id = 1",
+        [],
+    )
+    .unwrap();
+    fs::write(worktree_dir.join("feat.txt"), "feat\n").unwrap();
+    git(&worktree_dir, &["add", "feat.txt"]);
+    git(&worktree_dir, &["commit", "-m", "feat"]);
+    let svc = IssueService::new(IssueRepository::new(&conn), ProjectRepository::new(&conn));
+
+    let res = {
+        let _no_forge = NoForgeCliEnvGuard::enter();
+        svc.complete_issue_flow(
+            default_input(16),
+            temp.path().join("data"),
+            &PtySessionManager::new(),
+            &AgentSessionRegistry::new(),
+        )
+        .expect("saved open pr begin turns Blocked on missing CLI")
+    };
+
+    assert_eq!(res.action, CompleteIssueFlowAction::Blocked);
+    assert_eq!(
+        res.flow.as_ref().and_then(|f| f.failure_reason.as_deref()),
+        Some("forgeCliMissing")
+    );
+    assert!(worktree_dir.is_dir());
+    assert!(branch_exists(&repo_dir, "issue-16").unwrap());
+}
+
+#[test]
+fn prompting_closeout_open_pr_with_unknown_working_dir_remote_rejects_forge_unknown() {
+    let (temp, _repo_dir, worktree_dir, conn) =
+        setup_worktree_env("https://github.com/acme/redwhisk.git", "issue-16", true);
+    fs::write(worktree_dir.join("feat.txt"), "feat\n").unwrap();
+    git(&worktree_dir, &["add", "feat.txt"]);
+    git(&worktree_dir, &["commit", "-m", "feat"]);
+    let unknown_dir = temp.path().join("unknown-remote");
+    create_git_repo(&unknown_dir, "https://example.com/acme/redwhisk.git");
+    git(&unknown_dir, &["checkout", "-b", "issue-16"]);
+    conn.execute(
+        "UPDATE agent_sessions SET working_dir = ?1 WHERE id = 30",
+        params![unknown_dir.to_string_lossy().to_string()],
+    )
+    .unwrap();
+    seed_prompting_closeout_flow(&conn);
+    let svc = IssueService::new(IssueRepository::new(&conn), ProjectRepository::new(&conn));
+
+    let err = {
+        let _no_forge = NoForgeCliEnvGuard::enter();
+        svc.complete_issue_flow(
+            CompleteIssueFlowInput {
+                closeout_action: Some(CloseoutAction::OpenPullRequest),
+                closeout_base: Some("main".to_string()),
+                closeout_draft: Some(false),
+                ..default_input(16)
+            },
+            temp.path().join("data"),
+            &PtySessionManager::new(),
+            &AgentSessionRegistry::new(),
+        )
+        .expect_err("unknown working_dir forge remote must reject with forgeUnknown")
+    };
+
+    assert_eq!(err.reason.as_deref(), Some("forgeUnknown"));
+}
+
+fn seed_prompting_closeout_flow(conn: &Connection) {
+    conn.execute(
+        "INSERT INTO issue_completion_flows (
+            issue_id, session_id, phase, ignore_dirty, updated_at
+         ) VALUES (16, 30, 'prompting_closeout_action', 0, 1)",
+        [],
+    )
+    .unwrap();
+}
+
+fn assert_remote_close_writeback_enqueued(conn: &Connection, issue_id: i64) {
     let mut ops: Vec<String> = conn
-        .prepare("SELECT op FROM issue_sync_outbox WHERE issue_id = 16 ORDER BY op")
+        .prepare("SELECT op FROM issue_sync_outbox WHERE issue_id = ?1 ORDER BY op")
         .unwrap()
-        .query_map([], |row| row.get(0))
+        .query_map([issue_id], |row| row.get(0))
         .unwrap()
         .map(|r| r.unwrap())
         .collect();

@@ -1965,6 +1965,7 @@
       "worktreeNotFound": "No linked worktree found; nothing to delete.",
       "worktreeNotManaged": "The current worktree is not managed by RedWhisk and cannot be deleted.",
       "forgeNotReady": "GitHub or GitLab is not ready.",
+      "forgeUnknown": "The GitHub or GitLab remote was not recognized.",
       "forgeCliMissing": "gh / glab was not found. Install and sign in before creating a pull request or merge request.",
       "projectNotFound": "Project not found.",
       "branchMissing": "The current branch does not exist.",

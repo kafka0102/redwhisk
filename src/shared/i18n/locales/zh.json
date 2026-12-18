@@ -1965,6 +1965,7 @@
       "worktreeNotFound": "未找到关联的 worktree，无需删除。",
       "worktreeNotManaged": "当前 worktree 非 RedWhisk 管理，无法删除。",
       "forgeNotReady": "GitHub / GitLab 环境未就绪。",
+      "forgeUnknown": "未识别 GitHub 或 GitLab 远程。",
       "forgeCliMissing": "未找到 gh / glab 命令，请先安装并登录后再创建 Pull Request / Merge Request。",
       "projectNotFound": "项目不存在。",
       "branchMissing": "当前分支不存在。",
