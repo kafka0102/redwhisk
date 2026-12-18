@@ -1,5 +1,11 @@
 import { Eye, EyeOff } from "lucide-react";
-import { useEffect, useState, type ReactElement, type ReactNode } from "react";
+import {
+  memo,
+  useEffect,
+  useState,
+  type ReactElement,
+  type ReactNode,
+} from "react";
 
 import { useAlertDialog } from "../../../components/ui";
 import { CodeMarkdownPreview } from "../../code/code-markdown-preview";
@@ -25,7 +31,7 @@ interface SessionChangeDiffProps {
   workspacePath?: string | null;
 }
 
-export function SessionChangeDiff({
+export const SessionChangeDiff = memo(function SessionChangeDiff({
   projectId,
   sessionId,
   tab,
@@ -138,7 +144,7 @@ export function SessionChangeDiff({
       {alertDialog}
     </>
   );
-}
+});
 
 function useWorktreeFileExists(
   enabled: boolean,

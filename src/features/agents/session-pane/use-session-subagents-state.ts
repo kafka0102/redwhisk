@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
   shouldShowSubagentSidePanelTab,
@@ -19,17 +19,21 @@ interface UseSessionSubagentsStateOptions {
 }
 
 const EMPTY_SUBAGENTS: SubagentDisplayItem[] = [];
+const SUBAGENT_SUMMARY_THROTTLE_MS = 250;
 
-function areSubagentItemsEqual(
+type SubagentItemsDiff = "equal" | "summary_only" | "structural";
+
+function diffSubagentItems(
   prev: readonly SubagentDisplayItem[] | undefined,
   next: readonly SubagentDisplayItem[],
-): boolean {
+): SubagentItemsDiff {
   if (!prev) {
-    return next.length === 0;
+    return next.length === 0 ? "equal" : "structural";
   }
   if (prev.length !== next.length) {
-    return false;
+    return "structural";
   }
+  let summaryChanged = false;
   for (let i = 0; i < prev.length; i += 1) {
     const a = prev[i];
     const b = next[i];
@@ -38,17 +42,17 @@ function areSubagentItemsEqual(
       a.title !== b.title ||
       a.status !== b.status ||
       a.isRunning !== b.isRunning ||
-      a.latestSummary !== b.latestSummary ||
-      a.lastActivityOrder !== b.lastActivityOrder ||
-      a.endedOrder !== b.endedOrder ||
       a.startedAtMs !== b.startedAtMs ||
       a.endedAtMs !== b.endedAtMs ||
       a.ordinal !== b.ordinal
     ) {
-      return false;
+      return "structural";
+    }
+    if (a.latestSummary !== b.latestSummary) {
+      summaryChanged = true;
     }
   }
-  return true;
+  return summaryChanged ? "summary_only" : "equal";
 }
 
 /**
@@ -64,27 +68,74 @@ export function useSessionSubagentsState({
   const [subagentsBySessionId, setSubagentsBySessionId] = useState<
     Record<number, SubagentDisplayItem[]>
   >({});
+  const committedBySessionRef = useRef<Record<number, SubagentDisplayItem[]>>(
+    {},
+  );
+  const pendingBySessionRef = useRef<Record<number, SubagentDisplayItem[]>>({});
+  const timersRef = useRef<Record<number, number>>({});
+
+  const clearPendingTimer = useCallback((sessionId: number) => {
+    const timer = timersRef.current[sessionId];
+    if (timer !== undefined) {
+      window.clearTimeout(timer);
+      delete timersRef.current[sessionId];
+    }
+    delete pendingBySessionRef.current[sessionId];
+  }, []);
+
+  useEffect(() => {
+    const timers = timersRef.current;
+    const pending = pendingBySessionRef.current;
+    return () => {
+      for (const key of Object.keys(timers)) {
+        const sessionId = Number(key);
+        window.clearTimeout(timers[sessionId]);
+        delete timers[sessionId];
+        delete pending[sessionId];
+      }
+    };
+  }, []);
 
   const handleSessionSubagentsChange = useCallback(
     (sessionId: number, subagents: SubagentDisplayItem[]) => {
-      setSubagentsBySessionId((prev) => {
-        if (areSubagentItemsEqual(prev[sessionId], subagents)) {
-          return prev;
+      const committed = committedBySessionRef.current[sessionId];
+      const diff = diffSubagentItems(committed, subagents);
+      if (diff === "equal") {
+        clearPendingTimer(sessionId);
+        return;
+      }
+      if (diff === "summary_only") {
+        pendingBySessionRef.current[sessionId] = subagents;
+        if (timersRef.current[sessionId] === undefined) {
+          timersRef.current[sessionId] = window.setTimeout(() => {
+            delete timersRef.current[sessionId];
+            const pending = pendingBySessionRef.current[sessionId];
+            delete pendingBySessionRef.current[sessionId];
+            committedBySessionRef.current[sessionId] = pending;
+            setSubagentsBySessionId((prev) => ({
+              ...prev,
+              [sessionId]: pending,
+            }));
+          }, SUBAGENT_SUMMARY_THROTTLE_MS);
         }
-        if (subagents.length === 0) {
-          if (!(sessionId in prev)) {
-            return prev;
-          }
+        return;
+      }
+      clearPendingTimer(sessionId);
+      if (subagents.length === 0) {
+        delete committedBySessionRef.current[sessionId];
+        setSubagentsBySessionId((prev) => {
           const { [sessionId]: _removed, ...rest } = prev;
           return rest;
-        }
-        return {
-          ...prev,
-          [sessionId]: subagents,
-        };
-      });
+        });
+        return;
+      }
+      committedBySessionRef.current[sessionId] = subagents;
+      setSubagentsBySessionId((prev) => ({
+        ...prev,
+        [sessionId]: subagents,
+      }));
     },
-    [],
+    [clearPendingTimer],
   );
 
   const handleOpenSubagentTab = useCallback(
@@ -94,15 +145,20 @@ export function useSessionSubagentsState({
     [openSubagentTabForSession],
   );
 
-  const clearSubagentsForSession = useCallback((sessionId: number) => {
-    setSubagentsBySessionId((prev) => {
-      if (!(sessionId in prev)) {
-        return prev;
-      }
-      const { [sessionId]: _removed, ...rest } = prev;
-      return rest;
-    });
-  }, []);
+  const clearSubagentsForSession = useCallback(
+    (sessionId: number) => {
+      clearPendingTimer(sessionId);
+      delete committedBySessionRef.current[sessionId];
+      setSubagentsBySessionId((prev) => {
+        if (!(sessionId in prev)) {
+          return prev;
+        }
+        const { [sessionId]: _removed, ...rest } = prev;
+        return rest;
+      });
+    },
+    [clearPendingTimer],
+  );
 
   const activeSubagents = useMemo(
     () =>

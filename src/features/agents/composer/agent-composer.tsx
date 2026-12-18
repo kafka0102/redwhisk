@@ -6,6 +6,7 @@
 // - L214：上下文窗口用量来自 usage_updated 事件 → props.usage
 
 import {
+  memo,
   useCallback,
   useEffect,
   useMemo,
@@ -31,7 +32,7 @@ import {
 } from "./unified-composer-shell";
 import { useComposerTriggerMenu } from "./use-composer-trigger-menu";
 
-export function AgentComposer({
+export const AgentComposer = memo(function AgentComposer({
   projectId,
   sessionId,
   turnStatus,
@@ -330,4 +331,4 @@ export function AgentComposer({
       }
     />
   );
-}
+});
