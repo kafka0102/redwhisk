@@ -63,7 +63,6 @@ import {
   expectAlertDialog,
   expectNoAlertDialog,
 } from "../../test/alert-dialog-helpers";
-import { isTauriDragRegionTarget } from "../../test/tauri-drag-region";
 import {
   DEFAULT_SINGLE_WINDOW_ISSUE_SOURCE_SETTINGS,
   makeEmptyChangeRequestListResponse,
@@ -1259,46 +1258,35 @@ describe("SingleWindowWorkbenchApp", () => {
     expect(screen.queryByText(/PRDetail:/)).not.toBeInTheDocument();
   });
 
-  it("点击顶部收起按钮折叠左侧栏并展示展开按钮，点击展开按钮恢复侧栏，且 Cmd+B 仅在 sessions 视图生效", async () => {
+  it("sessions 视图移除侧栏折叠按钮与展开锚点，且 Cmd+B 与 Ctrl+B 不会折叠或隐藏侧栏", async () => {
     const user = userEvent.setup();
     const { container } = renderWorkbench();
 
-    await waitForWorkbenchReady();
-
-    // 隔离反例：非 sessions 视图（如 issues）按 Cmd+B 不折叠侧栏
-    fireEvent.keyDown(window, { key: "b", metaKey: true });
-    const workbench = container.querySelector(".sw-workbench");
-    expect(workbench).not.toHaveClass("sw-workbench--sidebar-collapsed");
-
     await openSessionsView(user);
+
+    const workbench = container.querySelector(".sw-workbench");
+    const sidebarContainer = container.querySelector(".sw-sidebar-container");
     expect(workbench).not.toHaveClass("sw-workbench--sidebar-collapsed");
-
-    const collapseBtn = screen.getByRole("button", { name: "收起侧边栏" });
-    await user.click(collapseBtn);
-
-    expect(workbench).toHaveClass("sw-workbench--sidebar-collapsed");
-    expect(container.querySelector(".sw-sidebar-container")).toHaveAttribute(
-      "hidden",
-    );
-
-    const expandBtn = screen.getByRole("button", { name: "展开侧边栏" });
-    const expandAnchor = expandBtn.closest(".sw-collapsed-expand-anchor");
-    expect(expandAnchor).not.toBeNull();
-    expect(expandAnchor).toHaveAttribute("data-tauri-drag-region", "false");
-    expect(isTauriDragRegionTarget(expandAnchor!)).toBe(false);
-    expect(isTauriDragRegionTarget(expandBtn)).toBe(false);
-
-    await user.click(expandBtn);
-    expect(workbench).not.toHaveClass("sw-workbench--sidebar-collapsed");
+    expect(sidebarContainer).toBeVisible();
+    expect(sidebarContainer).not.toHaveAttribute("hidden");
     expect(
-      container.querySelector(".sw-sidebar-container"),
-    ).not.toHaveAttribute("hidden");
+      screen.queryByRole("button", { name: "收起侧边栏" }),
+    ).not.toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "展开侧边栏" }),
     ).not.toBeInTheDocument();
+    expect(container.querySelector(".sw-collapsed-expand-anchor")).toBeNull();
+
+    fireEvent.keyDown(window, { key: "b", metaKey: true });
+    fireEvent.keyDown(window, { key: "b", ctrlKey: true });
+
+    expect(workbench).not.toHaveClass("sw-workbench--sidebar-collapsed");
+    expect(sidebarContainer).toBeVisible();
+    expect(sidebarContainer).not.toHaveAttribute("hidden");
+    expect(container.querySelector(".sw-collapsed-expand-anchor")).toBeNull();
   });
 
-  it("single-window-workbench.css 为顶栏交互控件设置 no-drag 并在折叠态对齐 Session 顶栏展开区", () => {
+  it("single-window-workbench.css 为顶栏交互控件设置 no-drag 并移除侧栏折叠样式", () => {
     const css = readFileSync(
       resolve(__dirname, "single-window-workbench.css"),
       "utf8",
@@ -1310,15 +1298,11 @@ describe("SingleWindowWorkbenchApp", () => {
       ".sw-workbench--window-fullscreen .workbench__header.sw-header",
     );
     expect(css).toContain("padding-left: 12px;");
-    expect(css).toContain(".sw-collapsed-expand-anchor");
+    expect(css).not.toContain(".sw-collapsed-expand-anchor");
+    expect(css).not.toContain(".sw-workbench--sidebar-collapsed");
+    expect(css).not.toContain(".sw-sidebar-container--collapsed");
     expect(css).not.toContain(".sw-sidebar-chrome");
     expect(css).not.toContain(".sw-workspace-bar");
-    expect(css).toContain(
-      ".sw-workbench--sidebar-collapsed .single-window-draft__topbar",
-    );
-    expect(css).toContain(
-      ".sw-workbench--sidebar-collapsed .session-workspace-tabs__topbar",
-    );
     expect(css).not.toContain(".sw-issues-drill-bar");
     expect(css).not.toContain(".sw-prs-shell");
     expect(css).toContain("-webkit-app-region: no-drag;");
@@ -1339,8 +1323,6 @@ describe("SingleWindowWorkbenchApp", () => {
     );
     expect(css).not.toContain(".sw-notice-bar");
     expect(css).toContain(".sw-window-drag-strip");
-    expect(css).toContain("left: 8px;");
-    expect(css).toContain("padding-left: 42px;");
   });
 
   it("窗口处于原生全屏时给 .sw-workbench 附加 sw-workbench--window-fullscreen，非全屏时不附加", async () => {
@@ -1395,39 +1377,6 @@ describe("SingleWindowWorkbenchApp", () => {
       expect(
         fullscreen.container.querySelector(".sw-sidebar-chrome"),
       ).toBeNull();
-    } finally {
-      windowFullscreenMocks.useWindowFullscreen.mockReturnValue(false);
-    }
-  });
-
-  it("全屏且切至 sessions 后点击收起侧栏，.sw-sidebar-container 带 hidden 且 .sw-collapsed-expand-anchor 仅包含展开按钮", async () => {
-    const user = userEvent.setup();
-    windowFullscreenMocks.useWindowFullscreen.mockReturnValue(true);
-    try {
-      const { container } = renderWorkbench();
-
-      await openSessionsView(user);
-
-      await user.click(screen.getByRole("button", { name: "收起侧边栏" }));
-
-      expect(container.querySelector(".sw-sidebar-container")).toHaveAttribute(
-        "hidden",
-      );
-
-      const expandAnchor = container.querySelector(
-        ".sw-collapsed-expand-anchor",
-      ) as HTMLElement | null;
-      expect(expandAnchor).not.toBeNull();
-      const expandButtons = within(expandAnchor as HTMLElement).getAllByRole(
-        "button",
-      );
-      expect(expandButtons).toHaveLength(1);
-      expect(expandButtons[0]).toHaveAccessibleName("展开侧边栏");
-      expect(expandAnchor?.querySelector(".sw-sidebar-brand")).toBeNull();
-      expect(
-        within(expandAnchor as HTMLElement).queryByText("RedWhisk"),
-      ).toBeNull();
-      expect(expandAnchor?.textContent?.trim()).toBe("");
     } finally {
       windowFullscreenMocks.useWindowFullscreen.mockReturnValue(false);
     }

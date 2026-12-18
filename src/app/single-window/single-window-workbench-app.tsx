@@ -1,4 +1,3 @@
-import { PanelLeftOpen } from "lucide-react";
 import {
   lazy,
   Suspense,
@@ -33,7 +32,6 @@ import type { SingleWindowQuickJumpTarget } from "./single-window-types";
 import { SingleWindowWorkspaceProjectView } from "./single-window-workspace-project-view";
 import { useSingleWindowQuickJumpShortcut } from "./use-single-window-quick-jump-shortcut";
 import { useSingleWindowSessionRename } from "./use-single-window-session-rename";
-import { useSingleWindowSidebarCollapseShortcut } from "./use-single-window-sidebar-collapse-shortcut";
 import { useSingleWindowWorkbench } from "./use-single-window-workbench";
 import "./single-window-workbench-styles.css";
 import "./single-window-workbench.css";
@@ -90,7 +88,6 @@ export function SingleWindowWorkbenchApp({
     refreshSessions: workbench.refreshSessions,
   });
   const [quickJumpOpen, setQuickJumpOpen] = useState(false);
-  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const sourceFileRequestIdRef = useRef(0);
   const [sourceFileOpenRequest, setSourceFileOpenRequest] =
     useState<SourceFileOpenRequest | null>(null);
@@ -153,15 +150,8 @@ export function SingleWindowWorkbenchApp({
     setQuickJumpOpen((current) => !current);
   }, []);
 
-  const handleToggleSidebarCollapse = useCallback(() => {
-    setIsSidebarCollapsed((current) => !current);
-  }, []);
-
   useSingleWindowQuickJumpShortcut({
     onToggle: handleToggleQuickJump,
-  });
-  useSingleWindowSidebarCollapseShortcut(handleToggleSidebarCollapse, {
-    enabled: isSessionsView,
   });
 
   const handleQuickJumpSelect = useCallback(
@@ -198,8 +188,8 @@ export function SingleWindowWorkbenchApp({
   return (
     <div
       className={`app-shell sw-workbench${
-        isSidebarCollapsed ? " sw-workbench--sidebar-collapsed" : ""
-      }${isWindowFullscreen ? " sw-workbench--window-fullscreen" : ""}`}
+        isWindowFullscreen ? " sw-workbench--window-fullscreen" : ""
+      }`}
       aria-label={t("singleWindow.workbenchAriaLabel")}
     >
       <SingleWindowHeader
@@ -230,8 +220,6 @@ export function SingleWindowWorkbenchApp({
             executionMetaBySessionId={workflowBridge.executionMetaBySessionId}
             selectedSessionId={workflowBridge.effectiveSelectedSessionId}
             isDraftActive={isDraftActive}
-            isCollapsed={isSidebarCollapsed}
-            onToggleCollapse={handleToggleSidebarCollapse}
             onStartDraft={workbench.handleStartDraft}
             onChangePanelFocus={workbench.setExecPanelFocus}
             onSelectActiveFilter={workbench.setExecActiveFilter}
@@ -244,23 +232,6 @@ export function SingleWindowWorkbenchApp({
         ) : null}
 
         <main className="sw-main">
-          {isSessionsView && isSidebarCollapsed ? (
-            <div
-              className="sw-collapsed-expand-anchor"
-              data-tauri-drag-region="false"
-            >
-              <button
-                type="button"
-                className="sw-icon-btn sw-sidebar-expand-btn"
-                aria-label={t("singleWindow.expandSidebarButton")}
-                title={t("singleWindow.expandSidebarButton")}
-                onClick={handleToggleSidebarCollapse}
-              >
-                <PanelLeftOpen aria-hidden="true" size={15} strokeWidth={1.8} />
-              </button>
-            </div>
-          ) : null}
-
           <div className="sw-main-content">
             {isDraftActive && workbench.draftProject ? (
               <SingleWindowDraftView

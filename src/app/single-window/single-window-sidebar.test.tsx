@@ -531,10 +531,8 @@ describe("SingleWindowSidebar", () => {
     expect(formatStatusTabCount(437)).toBe("100+");
   });
 
-  it("移除 .sw-sidebar-chrome/底部导航，折叠按钮并入 .sw-sidebar-head 右侧且位于 + 之后，并隔离 onToggleCollapse 与 isCollapsed 默认/显式分支", async () => {
-    const user = userEvent.setup();
-    const onToggleCollapse = vi.fn();
-    const { container, props, rerender } = renderSidebar();
+  it("移除 .sw-sidebar-chrome/底部导航与侧栏折叠，+ 按钮独占 .sw-sidebar-head__actions 最右侧且分隔条常驻", () => {
+    const { container } = renderSidebar();
 
     expect(container.querySelector(".sw-sidebar-chrome")).toBeNull();
     expect(container.querySelector(".sw-sidebar-footer")).toBeNull();
@@ -553,52 +551,22 @@ describe("SingleWindowSidebar", () => {
       ),
     ).toBe(true);
 
-    // 默认省略 onToggleCollapse：不渲染收起按钮
+    const actionButtons = within(actions as HTMLElement).getAllByRole("button");
+    expect(actionButtons).toHaveLength(1);
+    expect(actionButtons[0]).toHaveAccessibleName("新建 Session");
+    expect(isTauriDragRegionTarget(actionButtons[0])).toBe(false);
     expect(
       screen.queryByRole("button", { name: "收起侧边栏" }),
     ).not.toBeInTheDocument();
+    expect(container.querySelector(".sw-sidebar-collapse-btn")).toBeNull();
 
-    // 默认省略 isCollapsed（false）：容器不隐藏，分隔条可见
     const sidebarContainer = container.querySelector(".sw-sidebar-container");
+    expect(sidebarContainer).not.toBeNull();
     expect(sidebarContainer).not.toHaveAttribute("hidden");
     expect(sidebarContainer).not.toHaveClass("sw-sidebar-container--collapsed");
     expect(
       screen.getByRole("separator", { name: "调整侧边栏宽度" }),
     ).toBeInTheDocument();
-
-    // 传入 onToggleCollapse：渲染收起按钮并位于 + 按钮之后，点击触发回调
-    rerender(
-      <I18nProvider initialLocale="zh">
-        <SingleWindowSidebar {...props} onToggleCollapse={onToggleCollapse} />
-      </I18nProvider>,
-    );
-    const newSessionBtn = screen.getByRole("button", { name: "新建 Session" });
-    const collapseBtn = screen.getByRole("button", { name: "收起侧边栏" });
-    expect(isTauriDragRegionTarget(collapseBtn)).toBe(false);
-    expect(
-      Boolean(
-        newSessionBtn.compareDocumentPosition(collapseBtn) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-      ),
-    ).toBe(true);
-    await user.click(collapseBtn);
-    expect(onToggleCollapse).toHaveBeenCalledTimes(1);
-
-    // 传入 isCollapsed={true}：隐藏侧栏容器与分隔条
-    rerender(
-      <I18nProvider initialLocale="zh">
-        <SingleWindowSidebar
-          {...props}
-          isCollapsed={true}
-          onToggleCollapse={onToggleCollapse}
-        />
-      </I18nProvider>,
-    );
-    expect(sidebarContainer).toHaveAttribute("hidden");
-    expect(sidebarContainer).toHaveClass("sw-sidebar-container--collapsed");
-    expect(
-      screen.queryByRole("separator", { name: "调整侧边栏宽度" }),
-    ).not.toBeInTheDocument();
   });
 
   it("全部项目筛选按钮在中文显示“所有项目”、英文显示“All projects”（触发器与下拉首项均如此）", async () => {

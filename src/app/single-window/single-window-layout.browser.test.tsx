@@ -43,7 +43,7 @@ interface SingleWindowLayoutMeasurement {
     sidebarTop: number;
     sidebarHeadHeight: number;
     addSessionBtnRight: number;
-    collapseBtnLeft: number;
+    sidebarRight: number;
     cardClientWidth: number;
     cardScrollWidth: number;
     cardProjectNameClientWidth: number;
@@ -86,34 +86,14 @@ interface SingleWindowLayoutMeasurement {
     activeProjectNameColor: string;
     activeTitleColor: string;
   };
-  collapsed: {
-    sidebarWidth: number;
-    expandBtnLeft: number;
-    expandBtnTop: number;
-    expandBtnRight: number;
-    mainLeft: number;
-    sessionTopbarPaddingLeft: string;
-    sessionTabLeft: number;
-  };
-  fullscreenCollapsed: {
-    headerHeight: number;
-    headerBrandLeft: number;
-    sidebarWidth: number;
-    expandBtnLeft: number;
-    expandBtnRight: number;
-    mainLeft: number;
-    sessionTopbarPaddingLeft: string;
-    sessionTabLeft: number;
-  };
   fullscreenExpanded: {
     headerHeight: number;
     headerBrandLeft: number;
     sidebarWidth: number;
     sidebarHeadHeight: number;
     addSessionBtnRight: number;
-    collapseBtnLeft: number;
-    narrowCollapseBtnLeft: number;
-    narrowCollapseBtnRight: number;
+    sidebarRight: number;
+    narrowAddSessionBtnRight: number;
     narrowSidebarRight: number;
   };
 }
@@ -424,7 +404,6 @@ ${stylesheet()}
             </div>
             <div class="sw-sidebar-head__actions">
               <button id="add-session-btn" type="button" class="sw-icon-btn">+</button>
-              <button id="collapse-btn" type="button" class="sw-icon-btn sw-sidebar-collapse-btn">C</button>
             </div>
           </div>
           <div class="sw-session-list">
@@ -442,9 +421,6 @@ ${stylesheet()}
         </aside>
       </div>
       <main id="sw-main" class="sw-main">
-        <div id="expand-anchor" class="sw-collapsed-expand-anchor" style="display:none">
-          <button id="expand-btn" type="button" class="sw-icon-btn sw-sidebar-expand-btn">E</button>
-        </div>
         <div class="sw-main-content">
           <div id="session-topbar" class="session-workspace-tabs__topbar">
             <span id="session-topbar-tab" class="session-workspace-tabs__tab is-active">会话</span>
@@ -487,7 +463,6 @@ const sb = document.getElementById("sb");
 const sidebarHead = document.getElementById("sidebar-head");
 const addSessionBtn = document.getElementById("add-session-btn");
 const swMain = document.getElementById("sw-main");
-const collapseBtn = document.getElementById("collapse-btn");
 const card = document.getElementById("session-card");
 const cardProjectName = document.getElementById("card-project-name");
 const cardTime = document.getElementById("card-time");
@@ -497,10 +472,6 @@ const activeCard = document.getElementById("session-card-active");
 const activeCardProjectName = document.getElementById("active-card-project-name");
 const activeCardTitle = document.getElementById("active-card-title");
 const innerSb = document.getElementById("inner-sb");
-const expandAnchor = document.getElementById("expand-anchor");
-const expandBtn = document.getElementById("expand-btn");
-const sessionTopbar = document.getElementById("session-topbar");
-const sessionTopbarTab = document.getElementById("session-topbar-tab");
 
 const swHeaderRect = swHeader.getBoundingClientRect();
 const headerLogoRect = headerBrandLogo.getBoundingClientRect();
@@ -515,7 +486,6 @@ const settingsBtnRect = settingsBtn.getBoundingClientRect();
 const sbRect = sb.getBoundingClientRect();
 const sidebarHeadRect = sidebarHead.getBoundingClientRect();
 const addSessionRect = addSessionBtn.getBoundingClientRect();
-const collapseBtnRect = collapseBtn.getBoundingClientRect();
 
 const cardProjectNameRect = cardProjectName.getBoundingClientRect();
 const cardTimeRect = cardTime.getBoundingClientRect();
@@ -555,7 +525,7 @@ const expanded = {
   sidebarTop: Math.round(sbRect.top),
   sidebarHeadHeight: Math.round(sidebarHeadRect.height),
   addSessionBtnRight: Math.round(addSessionRect.right),
-  collapseBtnLeft: Math.round(collapseBtnRect.left),
+  sidebarRight: Math.round(sbRect.right),
   cardClientWidth: card.clientWidth,
   cardScrollWidth: card.scrollWidth,
   cardProjectNameClientWidth: cardProjectName.clientWidth,
@@ -610,37 +580,7 @@ const darkStyles = {
 };
 document.documentElement.removeAttribute("data-theme");
 
-wb.classList.add("sw-workbench--sidebar-collapsed");
-sbContainer.classList.add("sw-sidebar-container--collapsed");
-sbContainer.setAttribute("hidden", "");
-expandAnchor.style.display = "flex";
-
-const collapsed = {
-  sidebarWidth: Math.round(sb.getBoundingClientRect().width),
-  expandBtnLeft: Math.round(expandBtn.getBoundingClientRect().left),
-  expandBtnTop: Math.round(expandBtn.getBoundingClientRect().top),
-  expandBtnRight: Math.round(expandBtn.getBoundingClientRect().right),
-  mainLeft: Math.round(swMain.getBoundingClientRect().left),
-  sessionTopbarPaddingLeft: getComputedStyle(sessionTopbar).paddingLeft,
-  sessionTabLeft: Math.round(sessionTopbarTab.getBoundingClientRect().left),
-};
-
 wb.classList.add("sw-workbench--window-fullscreen");
-const fullscreenCollapsed = {
-  headerHeight: Math.round(swHeader.getBoundingClientRect().height),
-  headerBrandLeft: Math.round(headerBrand.getBoundingClientRect().left),
-  sidebarWidth: Math.round(sb.getBoundingClientRect().width),
-  expandBtnLeft: Math.round(expandBtn.getBoundingClientRect().left),
-  expandBtnRight: Math.round(expandBtn.getBoundingClientRect().right),
-  mainLeft: Math.round(swMain.getBoundingClientRect().left),
-  sessionTopbarPaddingLeft: getComputedStyle(sessionTopbar).paddingLeft,
-  sessionTabLeft: Math.round(sessionTopbarTab.getBoundingClientRect().left),
-};
-
-wb.classList.remove("sw-workbench--sidebar-collapsed");
-sbContainer.classList.remove("sw-sidebar-container--collapsed");
-sbContainer.removeAttribute("hidden");
-expandAnchor.style.display = "none";
 
 const fullscreenExpandedBase = {
   headerHeight: Math.round(swHeader.getBoundingClientRect().height),
@@ -648,21 +588,20 @@ const fullscreenExpandedBase = {
   sidebarWidth: Math.round(sb.getBoundingClientRect().width),
   sidebarHeadHeight: Math.round(sidebarHead.getBoundingClientRect().height),
   addSessionBtnRight: Math.round(addSessionBtn.getBoundingClientRect().right),
-  collapseBtnLeft: Math.round(collapseBtn.getBoundingClientRect().left),
+  sidebarRight: Math.round(sb.getBoundingClientRect().right),
 };
 
 sbContainer.style.setProperty("--sw-sidebar-width", "200px");
-const narrowCollapseRect = collapseBtn.getBoundingClientRect();
+const narrowAddSessionRect = addSessionBtn.getBoundingClientRect();
 const narrowSidebarRect = sb.getBoundingClientRect();
 
 const fullscreenExpanded = {
   ...fullscreenExpandedBase,
-  narrowCollapseBtnLeft: Math.round(narrowCollapseRect.left),
-  narrowCollapseBtnRight: Math.round(narrowCollapseRect.right),
+  narrowAddSessionBtnRight: Math.round(narrowAddSessionRect.right),
   narrowSidebarRight: Math.round(narrowSidebarRect.right),
 };
 
-document.getElementById("out").textContent = JSON.stringify({ expanded, lightStyles, darkStyles, collapsed, fullscreenCollapsed, fullscreenExpanded });
+document.getElementById("out").textContent = JSON.stringify({ expanded, lightStyles, darkStyles, fullscreenExpanded });
 </script>
 </body>
 </html>`;
@@ -1499,8 +1438,8 @@ describe("single-window browser layout geometry", () => {
       expect(measured.expanded.sidebarLeft).toBe(48);
       expect(measured.expanded.sidebarTop).toBe(40);
       expect(measured.expanded.sidebarHeadHeight).toBe(40);
-      expect(measured.expanded.collapseBtnLeft).toBeGreaterThan(
-        measured.expanded.addSessionBtnRight,
+      expect(measured.expanded.addSessionBtnRight).toBeLessThanOrEqual(
+        measured.expanded.sidebarRight - 8,
       );
       expect(measured.expanded.innerSidebarWidth).toBe(320);
       expect(measured.expanded.cardScrollWidth).toBeLessThanOrEqual(
@@ -1533,19 +1472,6 @@ describe("single-window browser layout geometry", () => {
             measured.expanded.cardTitleLeft,
         ),
       ).toBeLessThanOrEqual(1);
-
-      expect(measured.collapsed.sidebarWidth).toBe(0);
-      expect(
-        measured.collapsed.expandBtnLeft - measured.collapsed.mainLeft,
-      ).toBe(8);
-      expect(measured.collapsed.expandBtnTop).toBeGreaterThanOrEqual(40);
-      expect(measured.collapsed.sessionTopbarPaddingLeft).toBe("42px");
-      expect(measured.collapsed.sessionTabLeft).toBeGreaterThanOrEqual(
-        measured.collapsed.expandBtnRight,
-      );
-      expect(
-        measured.collapsed.sessionTabLeft - measured.collapsed.mainLeft,
-      ).toBeGreaterThanOrEqual(42);
 
       expect(measured.lightStyles.activeCardBackground).toBe(
         "rgb(233, 234, 238)",
@@ -1581,29 +1507,15 @@ describe("single-window browser layout geometry", () => {
       );
       expect(measured.darkStyles.activeTitleColor).toBe("rgb(255, 255, 255)");
 
-      expect(measured.fullscreenCollapsed.headerHeight).toBe(40);
-      expect(measured.fullscreenCollapsed.headerBrandLeft).toBe(12);
-      expect(measured.fullscreenCollapsed.sidebarWidth).toBe(0);
-      expect(
-        measured.fullscreenCollapsed.expandBtnLeft -
-          measured.fullscreenCollapsed.mainLeft,
-      ).toBe(8);
-      expect(measured.fullscreenCollapsed.sessionTopbarPaddingLeft).toBe(
-        "42px",
-      );
-      expect(
-        measured.fullscreenCollapsed.sessionTabLeft,
-      ).toBeGreaterThanOrEqual(measured.fullscreenCollapsed.expandBtnRight);
-
       expect(measured.fullscreenExpanded.headerHeight).toBe(40);
       expect(measured.fullscreenExpanded.headerBrandLeft).toBe(12);
       expect(measured.fullscreenExpanded.sidebarWidth).toBe(230);
       expect(measured.fullscreenExpanded.sidebarHeadHeight).toBe(40);
-      expect(measured.fullscreenExpanded.collapseBtnLeft).toBeGreaterThan(
-        measured.fullscreenExpanded.addSessionBtnRight,
-      );
       expect(
-        measured.fullscreenExpanded.narrowCollapseBtnRight,
+        measured.fullscreenExpanded.addSessionBtnRight,
+      ).toBeLessThanOrEqual(measured.fullscreenExpanded.sidebarRight - 8);
+      expect(
+        measured.fullscreenExpanded.narrowAddSessionBtnRight,
       ).toBeLessThanOrEqual(measured.fullscreenExpanded.narrowSidebarRight - 8);
     },
     CHROME_MEASUREMENT_TEST_TIMEOUT_MS,

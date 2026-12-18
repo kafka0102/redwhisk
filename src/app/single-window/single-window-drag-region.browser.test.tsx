@@ -48,7 +48,6 @@ interface DragRegionBrowserMeasurement {
   leftSidebarChromeAbsent: boolean;
   leftSidebarHeadBlank: DragProbePoint;
   leftSidebarStatusTab: DragProbePoint;
-  leftSidebarCollapseBtn: DragProbePoint;
   sessionTopbarMiddleBlank: DragProbePoint;
   sessionPrimaryTab: DragProbePoint;
   sessionClosableTabText: DragProbePoint;
@@ -103,9 +102,6 @@ interface DragRegionBrowserMeasurement {
   settingsSectionHeaderActionBtn: DragProbePoint;
   settingsAboutVerticalCenterDelta: number;
   settingsAboutPanelStretched: boolean;
-  collapsedExpandAnchorEdge: DragProbePoint;
-  collapsedExpandBtn: DragProbePoint;
-  collapsedTopbarRightOfAnchor: DragProbePoint;
 }
 
 const PROJECTS: ProjectSummary[] = [
@@ -260,7 +256,6 @@ async function measureDragRegions(): Promise<DragRegionBrowserMeasurement> {
       statusTab="running"
       selectedSessionId={SESSION.sessionId}
       isDraftActive={false}
-      onToggleCollapse={noop}
       onStartDraft={noop}
       onSelectStatusTab={noop}
       onSelectSession={noop}
@@ -671,7 +666,6 @@ const leftSidebarHeadBlank = probePoint(
   Math.round(sidebarHead.getBoundingClientRect().top + 20),
 );
 const leftSidebarStatusTab = probeRect(document.querySelector(".sw-status-select-trigger"));
-const leftSidebarCollapseBtn = probeRect(document.querySelector(".sw-sidebar-collapse-btn"));
 
 const tabsList = document.querySelector(".session-workspace-tabs__list");
 const tabsListRect = tabsList.getBoundingClientRect();
@@ -806,20 +800,6 @@ const settingsAboutVerticalCenterDelta = Math.abs(
 const settingsAboutPanelStretched =
   aboutPanelRect.height >= aboutPaneRect.height - aboutPaneVerticalPadding - 1;
 
-// 侧栏折叠态：在 main 顶部挂载折叠展开按钮锚点并切到工作区顶栏测量
-workbenchEl.classList.add("sw-workbench--sidebar-collapsed");
-document.querySelector(".sw-sidebar-container").setAttribute("hidden", "");
-document.querySelector(".sw-sidebar-container").classList.add("sw-sidebar-container--collapsed");
-const expandAnchor = document.createElement("div");
-expandAnchor.className = "sw-collapsed-expand-anchor";
-expandAnchor.setAttribute("data-tauri-drag-region", "false");
-expandAnchor.innerHTML = '<button type="button" class="sw-icon-btn sw-sidebar-expand-btn">E</button>';
-mainEl.insertBefore(expandAnchor, slot);
-slot.innerHTML = views.sessionEmpty;
-const collapsedExpandAnchorEdge = probeRect(expandAnchor, 2, 2);
-const collapsedExpandBtn = probeRect(expandAnchor.querySelector("button"));
-const collapsedTopbarRightOfAnchor = probePoint(600, Math.round(mainEl.getBoundingClientRect().top + 18));
-
 document.getElementById("out").textContent = JSON.stringify({
   headerTrafficLightBlank,
   headerBrandLogo,
@@ -830,7 +810,6 @@ document.getElementById("out").textContent = JSON.stringify({
   leftSidebarChromeAbsent,
   leftSidebarHeadBlank,
   leftSidebarStatusTab,
-  leftSidebarCollapseBtn,
   sessionTopbarMiddleBlank,
   sessionPrimaryTab,
   sessionClosableTabText,
@@ -885,9 +864,6 @@ document.getElementById("out").textContent = JSON.stringify({
   settingsSectionHeaderActionBtn,
   settingsAboutVerticalCenterDelta,
   settingsAboutPanelStretched,
-  collapsedExpandAnchorEdge,
-  collapsedExpandBtn,
-  collapsedTopbarRightOfAnchor,
 });
 } catch (error) {
   document.getElementById("out").textContent = JSON.stringify({
@@ -923,7 +899,6 @@ describe("single-window drag region browser measurements", () => {
       expect(m.leftSidebarChromeAbsent).toBe(true);
       expect(m.leftSidebarHeadBlank.dragged).toBe(false);
       expect(m.leftSidebarStatusTab.dragged).toBe(false);
-      expect(m.leftSidebarCollapseBtn.dragged).toBe(false);
 
       expect(m.sessionTopbarMiddleBlank.dragged).toBe(true);
       expect(m.sessionPrimaryTab.dragged).toBe(false);
@@ -991,10 +966,6 @@ describe("single-window drag region browser measurements", () => {
       expect(m.settingsSectionHeaderActionBtn.dragged).toBe(false);
       expect(m.settingsAboutVerticalCenterDelta).toBeLessThanOrEqual(1);
       expect(m.settingsAboutPanelStretched).toBe(true);
-
-      expect(m.collapsedExpandAnchorEdge.dragged).toBe(false);
-      expect(m.collapsedExpandBtn.dragged).toBe(false);
-      expect(m.collapsedTopbarRightOfAnchor.dragged).toBe(true);
     },
     CHROME_MEASUREMENT_TEST_TIMEOUT_MS,
   );

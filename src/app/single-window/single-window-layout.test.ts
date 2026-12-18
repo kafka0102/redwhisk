@@ -50,11 +50,8 @@ describe("single-window CSS layout contracts", () => {
     expect(swCss).toMatch(
       /\.sw-sidebar-head\s*\{[^}]*height:\s*40px[^}]*padding:\s*0\s+8px[^}]*border-bottom:\s*1px\s+solid\s+var\(--color-border\)/s,
     );
-    expect(swCss).toMatch(
-      /\.sw-collapsed-expand-anchor\s*\{[^}]*left:\s*8px[^}]*height:\s*40px/s,
-    );
-    expect(swCss).toMatch(
-      /\.sw-workbench--sidebar-collapsed\s+\.single-window-draft__topbar,[\s\S]*\.sw-workbench--sidebar-collapsed\s+\.session-workspace-tabs__topbar\s*\{[^}]*padding-left:\s*42px/s,
+    expect(swCss).not.toMatch(
+      /\.sw-collapsed-expand-anchor|\.sw-workbench--sidebar-collapsed|\.sw-sidebar-container--collapsed/,
     );
     expect(swCss).toMatch(
       /\.sw-session-row-project\s*\{[^}]*display:\s*flex[^}]*align-items:\s*center[^}]*gap:\s*6px/s,

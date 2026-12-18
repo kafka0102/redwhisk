@@ -1,9 +1,4 @@
-import {
-  CheckCircle2,
-  ChevronDown,
-  ChevronRight,
-  PanelLeftClose,
-} from "lucide-react";
+import { CheckCircle2, ChevronDown, ChevronRight } from "lucide-react";
 import {
   useCallback,
   useEffect,
@@ -56,8 +51,6 @@ export interface SingleWindowSidebarProps {
   executionMetaBySessionId?: Readonly<Record<number, ExecutionDisplayMeta>>;
   selectedSessionId: number | null;
   isDraftActive: boolean;
-  isCollapsed?: boolean;
-  onToggleCollapse?: () => void;
   onStartDraft: (projectId: number) => void;
   onSelectStatusTab?: (tab: SingleWindowSessionStatusTab) => void;
   onChangePanelFocus?: (focus: ExecutionPanelFocus) => void;
@@ -91,8 +84,6 @@ export function SingleWindowSidebar({
   executionMetaBySessionId,
   selectedSessionId,
   isDraftActive,
-  isCollapsed = false,
-  onToggleCollapse,
   onStartDraft,
   onSelectStatusTab,
   onChangePanelFocus,
@@ -316,10 +307,7 @@ export function SingleWindowSidebar({
 
   return (
     <div
-      className={`sw-sidebar-container${
-        isCollapsed ? " sw-sidebar-container--collapsed" : ""
-      }`}
-      hidden={isCollapsed}
+      className="sw-sidebar-container"
       style={{ "--sw-sidebar-width": `${sidebarWidth}px` } as CSSProperties}
     >
       <aside className="sw-sidebar exec-sidebar">
@@ -350,21 +338,6 @@ export function SingleWindowSidebar({
                 onStartDraft={onStartDraft}
                 onRequestAddProject={onRequestAddProject}
               />
-              {onToggleCollapse ? (
-                <button
-                  type="button"
-                  className="sw-icon-btn sw-sidebar-collapse-btn"
-                  aria-label={t("singleWindow.collapseSidebarButton")}
-                  title={t("singleWindow.collapseSidebarButton")}
-                  onClick={onToggleCollapse}
-                >
-                  <PanelLeftClose
-                    aria-hidden="true"
-                    size={15}
-                    strokeWidth={1.8}
-                  />
-                </button>
-              ) : null}
             </div>
           </div>
 
@@ -417,28 +390,26 @@ export function SingleWindowSidebar({
         </section>
       </aside>
 
-      {isCollapsed ? null : (
-        <div
-          role="separator"
-          tabIndex={0}
-          aria-orientation="vertical"
-          aria-label={t("singleWindow.resizeSidebarAriaLabel")}
-          aria-valuemin={SINGLE_WINDOW_SIDEBAR_MIN_WIDTH}
-          aria-valuemax={SINGLE_WINDOW_SIDEBAR_MAX_WIDTH}
-          aria-valuenow={sidebarWidth}
-          className="sw-sidebar-splitter"
-          onMouseDown={(event) => {
-            event.preventDefault();
-            dragStateRef.current = {
-              startWidth: sidebarWidth,
-              startX: event.clientX,
-            };
-            window.document.body.style.cursor = "col-resize";
-            window.document.body.style.userSelect = "none";
-          }}
-          onKeyDown={handleSplitterKeyDown}
-        />
-      )}
+      <div
+        role="separator"
+        tabIndex={0}
+        aria-orientation="vertical"
+        aria-label={t("singleWindow.resizeSidebarAriaLabel")}
+        aria-valuemin={SINGLE_WINDOW_SIDEBAR_MIN_WIDTH}
+        aria-valuemax={SINGLE_WINDOW_SIDEBAR_MAX_WIDTH}
+        aria-valuenow={sidebarWidth}
+        className="sw-sidebar-splitter"
+        onMouseDown={(event) => {
+          event.preventDefault();
+          dragStateRef.current = {
+            startWidth: sidebarWidth,
+            startX: event.clientX,
+          };
+          window.document.body.style.cursor = "col-resize";
+          window.document.body.style.userSelect = "none";
+        }}
+        onKeyDown={handleSplitterKeyDown}
+      />
     </div>
   );
 }
