@@ -29,10 +29,13 @@ import {
   type WorkspaceFileTreeNode,
 } from "../../shared/workspace/workspace-commands";
 import {
+  acquireActiveCodeFileTreeScope,
   buildCodeFileTreeCacheKey,
   buildLiveCodeFileTreeState,
   collectReachableExpandedDirectories,
-  ensureCodeFileTreeCacheEntry,
+  getCodeFileTreeGeneration,
+  isCodeFileTreeGenerationCurrent,
+  readCodeFileTreeListings,
   resolveCodeFileTreeDirectoriesToRefresh,
   type LiveFileTreeState,
   writeCodeFileTreeChangesCache,
@@ -129,7 +132,7 @@ export function useCodeWorkspaceFileTree(
       return;
     }
     const requestKey = buildCodeFileTreeCacheKey(projectId, workspacePath);
-    const listings = ensureCodeFileTreeCacheEntry(requestKey).listings;
+    const listings = readCodeFileTreeListings(requestKey);
     const reachable = new Set(collectReachableExpandedDirectories(openFolders));
     for (const directoryPath of Object.keys(listings)) {
       if (
@@ -140,6 +143,12 @@ export function useCodeWorkspaceFileTree(
       }
     }
   }, [openFolders, projectId, workspacePath]);
+
+  useEffect(
+    () =>
+      acquireActiveCodeFileTreeScope(projectId, enabled ? workspacePath : null),
+    [enabled, projectId, workspacePath],
+  );
 
   const fetchDirectory = useCallback(
     (directoryPath: string, force: boolean) => {
@@ -168,6 +177,10 @@ export function useCodeWorkspaceFileTree(
       };
       const seq = (listingSeqRef.current.get(seqKey) ?? 0) + 1;
       listingSeqRef.current.set(seqKey, seq);
+      const startCacheGeneration = getCodeFileTreeGeneration(
+        projectId,
+        workspacePath,
+      );
       const input =
         pathKey === ROOT_FILE_TREE_DIRECTORY
           ? { projectId, workspacePath }
@@ -175,7 +188,17 @@ export function useCodeWorkspaceFileTree(
       void Promise.resolve()
         .then(() => getProjectWorktreeFileTree(input))
         .then((response) => {
-          if (!response || listingSeqRef.current.get(seqKey) !== seq) return;
+          if (
+            !response ||
+            listingSeqRef.current.get(seqKey) !== seq ||
+            !isCodeFileTreeGenerationCurrent(
+              projectId,
+              workspacePath,
+              startCacheGeneration,
+            )
+          ) {
+            return;
+          }
           if (liveRef.current.cacheKey !== requestKey) return;
           clearFileTreeDirectoryLoadFailure(directoryRetryRef.current, seqKey);
           const nextListings = upsertFileTreeListing(
@@ -222,7 +245,16 @@ export function useCodeWorkspaceFileTree(
           });
         })
         .catch((error) => {
-          if (listingSeqRef.current.get(seqKey) !== seq) return;
+          if (
+            listingSeqRef.current.get(seqKey) !== seq ||
+            !isCodeFileTreeGenerationCurrent(
+              projectId,
+              workspacePath,
+              startCacheGeneration,
+            )
+          ) {
+            return;
+          }
           if (liveRef.current.cacheKey !== requestKey) return;
           markFileTreeDirectoryLoadFailed(
             directoryRetryRef.current,
@@ -289,11 +321,25 @@ export function useCodeWorkspaceFileTree(
       return;
     }
     const seq = (changesSeqRef.current += 1);
+    const startCacheGeneration = getCodeFileTreeGeneration(
+      projectId,
+      workspacePath,
+    );
     const requestKey = buildCodeFileTreeCacheKey(projectId, workspacePath);
     void Promise.resolve()
       .then(() => getProjectWorktreeChanges({ projectId, workspacePath }))
       .then((response) => {
-        if (!response || changesSeqRef.current !== seq) return;
+        if (
+          !response ||
+          changesSeqRef.current !== seq ||
+          !isCodeFileTreeGenerationCurrent(
+            projectId,
+            workspacePath,
+            startCacheGeneration,
+          )
+        ) {
+          return;
+        }
         if (liveRef.current.cacheKey !== requestKey) return;
         const unchanged =
           liveRef.current.changesSignature === response.signature;

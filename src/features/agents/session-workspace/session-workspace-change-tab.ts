@@ -6,6 +6,7 @@ import {
   buildActiveFileSignature,
   isTransientWorkspaceCapacityError,
 } from "../../../shared/workspace/use-active-file-refresh";
+import { registerWorkspaceCacheCleaner } from "../../../shared/workspace/workspace-cache-invalidation";
 import { statProjectWorktreeFile } from "../../../shared/workspace/workspace-commands";
 import type { SessionCacheUpdater } from "./session-workspace-cache-types";
 import { readProjectWorktreeDiff } from "./session-workspace-commands";
@@ -74,6 +75,51 @@ export function resetSessionChangeRefreshStateForTests(): void {
   refreshStateByKey.clear();
   inFlightByKey.clear();
 }
+
+function deleteMatchingRefreshState(
+  predicate: (projectId: number, sessionId: number) => boolean,
+): void {
+  for (const key of [...refreshStateByKey.keys()]) {
+    const [entryProjectId, entrySessionId] = JSON.parse(key) as [
+      number,
+      number,
+      string,
+    ];
+    if (predicate(entryProjectId, entrySessionId)) {
+      refreshStateByKey.delete(key);
+    }
+  }
+  for (const key of [...inFlightByKey.keys()]) {
+    const [entryProjectId, entrySessionId] = JSON.parse(key) as [
+      number,
+      number,
+      string,
+    ];
+    if (predicate(entryProjectId, entrySessionId)) {
+      inFlightByKey.delete(key);
+    }
+  }
+}
+
+/** 清理指定项目下全部 session 的单文件变更刷新状态与在途登记。 */
+export function clearSessionChangeRefreshStateForProject(
+  projectId: number,
+): void {
+  deleteMatchingRefreshState((entryProjectId) => entryProjectId === projectId);
+}
+
+/** 清理指定 session 的单文件变更刷新状态与在途登记。 */
+export function clearSessionChangeRefreshStateForSession(
+  sessionId: number,
+): void {
+  deleteMatchingRefreshState(
+    (_entryProjectId, entrySessionId) => entrySessionId === sessionId,
+  );
+}
+
+registerWorkspaceCacheCleaner({
+  clearProject: clearSessionChangeRefreshStateForProject,
+});
 
 function isDocumentVisible(): boolean {
   return (
@@ -190,6 +236,9 @@ export function useSessionActiveChangeRefresh({
       }, delay);
     };
 
+    const isCheckValid = (): boolean =>
+      !isDisposed && refreshStateByKey.get(stateKey) === state;
+
     const performCheck = async (): Promise<void> => {
       let diskSignature: string;
       try {
@@ -204,7 +253,7 @@ export function useSessionActiveChangeRefresh({
         );
       } catch (error) {
         if (isTransientWorkspaceCapacityError(error)) {
-          if (!isDisposed) {
+          if (isCheckValid()) {
             state.lastCheckedAt = Date.now();
           }
           return;
@@ -216,7 +265,7 @@ export function useSessionActiveChangeRefresh({
 
       // 首轮检测只建立磁盘与存在性基线，不重复调用 readProjectWorktreeDiff（首次打开已由 openChange 加载）。
       if (state.diskSignature == null) {
-        if (isDisposed) {
+        if (!isCheckValid()) {
           return;
         }
         state.diskSignature = diskSignature;
@@ -232,14 +281,14 @@ export function useSessionActiveChangeRefresh({
         (state.hasError && currentChangesPresence === "present");
 
       if (!shouldReadDiff) {
-        if (!isDisposed) {
+        if (isCheckValid()) {
           state.changesPresence = currentChangesPresence;
           state.lastCheckedAt = Date.now();
         }
         return;
       }
 
-      if (isDisposed) {
+      if (!isCheckValid()) {
         return;
       }
 
@@ -249,9 +298,9 @@ export function useSessionActiveChangeRefresh({
           sessionId,
           filePath,
         });
-        // 请求在途期间若已失活（切 Tab / 隐藏 / 失焦 / 卸载），不提交新签名也不交付旧响应，
+        // 请求在途期间若已失活（切 Tab / 隐藏 / 失焦 / 卸载 / 缓存清理），不提交新签名也不交付旧响应，
         // 保证恢复可见后重新检测并交付最新 diff。
-        if (isDisposed) {
+        if (!isCheckValid()) {
           return;
         }
         state.diskSignature = diskSignature;
@@ -277,7 +326,7 @@ export function useSessionActiveChangeRefresh({
           };
         });
       } catch (error) {
-        if (isDisposed) {
+        if (!isCheckValid()) {
           return;
         }
         if (isTransientWorkspaceCapacityError(error)) {
@@ -331,7 +380,7 @@ export function useSessionActiveChangeRefresh({
         if (inFlightByKey.get(stateKey) === task) {
           inFlightByKey.delete(stateKey);
         }
-        if (!isDisposed) {
+        if (isCheckValid()) {
           scheduleNextCheck();
         }
       }

@@ -7,14 +7,19 @@ import {
   type FileTreeDirectoryListing,
 } from "../../shared/workspace/file-tree-listings";
 import type { FileTreeOpenState } from "../../shared/workspace/file-tree-panel";
+import { evictLruEntries, touchLruEntry } from "../../shared/workspace/lru-map";
 import type {
   WorkspaceChangeKind,
   WorkspaceFileTreeNode,
 } from "../../shared/workspace/workspace-commands";
 
+/** 文件树 SWR 缓存 LRU 容量上限（保留最近访问的 16 个工作区）。 */
+export const MAX_CODE_FILE_TREE_CACHE_ENTRIES = 16;
+
 const EMPTY_DECORATIONS = buildFileTreeDecorations([]);
 const EMPTY_CHANGE_KINDS = EMPTY_DECORATIONS.fileKinds;
 const EMPTY_DIRECTORY_KINDS = EMPTY_DECORATIONS.directoryKinds;
+const EMPTY_LISTINGS: Record<string, FileTreeDirectoryListing> = {};
 
 /** 按 projectId + workspacePath 键控的文件树 SWR 缓存条目。 */
 export interface CodeFileTreeCacheEntry {
@@ -41,11 +46,74 @@ export interface LiveFileTreeState {
 
 export const codeFileTreeCache = new Map<string, CodeFileTreeCacheEntry>();
 
+const activeCodeFileTreeKeyCounts = new Map<string, number>();
+const codeFileTreeProjectGenerationById = new Map<number, number>();
+const codeFileTreeGenerationByKey = new Map<string, number>();
+
 export function buildCodeFileTreeCacheKey(
   projectId: number,
   workspacePath: string,
 ): string {
   return `${projectId}::${workspacePath}`;
+}
+
+function bumpCodeFileTreeProjectGeneration(projectId: number): number {
+  const next = (codeFileTreeProjectGenerationById.get(projectId) ?? 0) + 1;
+  codeFileTreeProjectGenerationById.set(projectId, next);
+  return next;
+}
+
+function bumpCodeFileTreeGenerationByKey(key: string): number {
+  const next = (codeFileTreeGenerationByKey.get(key) ?? 0) + 1;
+  codeFileTreeGenerationByKey.set(key, next);
+  return next;
+}
+
+/** 登记当前挂载可见的文件树工作区作用域，使其免于 LRU 淘汰；返回释放函数。 */
+export function acquireActiveCodeFileTreeScope(
+  projectId: number,
+  workspacePath: string | null,
+): () => void {
+  if (!workspacePath) {
+    return () => {};
+  }
+  const key = buildCodeFileTreeCacheKey(projectId, workspacePath);
+  activeCodeFileTreeKeyCounts.set(
+    key,
+    (activeCodeFileTreeKeyCounts.get(key) ?? 0) + 1,
+  );
+  return () => {
+    const current = activeCodeFileTreeKeyCounts.get(key) ?? 0;
+    if (current <= 1) {
+      activeCodeFileTreeKeyCounts.delete(key);
+    } else {
+      activeCodeFileTreeKeyCounts.set(key, current - 1);
+    }
+  };
+}
+
+/** 获取文件树缓存的当前写回代际；清理或被 LRU 淘汰后递增。 */
+export function getCodeFileTreeGeneration(
+  projectId: number,
+  workspacePath: string,
+): number {
+  return (
+    (codeFileTreeProjectGenerationById.get(projectId) ?? 0) +
+    (codeFileTreeGenerationByKey.get(
+      buildCodeFileTreeCacheKey(projectId, workspacePath),
+    ) ?? 0)
+  );
+}
+
+/** 校验在途文件树/变更请求发起时的缓存代际是否仍有效。 */
+export function isCodeFileTreeGenerationCurrent(
+  projectId: number,
+  workspacePath: string,
+  expectedGeneration: number,
+): boolean {
+  return (
+    getCodeFileTreeGeneration(projectId, workspacePath) === expectedGeneration
+  );
 }
 
 function emptyCacheEntry(): CodeFileTreeCacheEntry {
@@ -60,24 +128,36 @@ function emptyCacheEntry(): CodeFileTreeCacheEntry {
   };
 }
 
-export function ensureCodeFileTreeCacheEntry(
+function writeCodeFileTreeCacheEntry(
   key: string,
-): CodeFileTreeCacheEntry {
-  const existing = codeFileTreeCache.get(key);
-  if (existing) return existing;
-  const created = emptyCacheEntry();
-  codeFileTreeCache.set(key, created);
-  return created;
+  entry: CodeFileTreeCacheEntry,
+): void {
+  touchLruEntry(codeFileTreeCache, key, entry);
+  evictLruEntries(
+    codeFileTreeCache,
+    MAX_CODE_FILE_TREE_CACHE_ENTRIES,
+    (candidateKey) => activeCodeFileTreeKeyCounts.has(candidateKey),
+    (evictedKey) => {
+      bumpCodeFileTreeGenerationByKey(evictedKey);
+    },
+  );
+}
+
+/** 只读读取已缓存的目录 listings；未命中时不创建占位缓存条目。 */
+export function readCodeFileTreeListings(
+  key: string,
+): Record<string, FileTreeDirectoryListing> {
+  return codeFileTreeCache.get(key)?.listings ?? EMPTY_LISTINGS;
 }
 
 function readHydratableCodeFileTreeCache(
   projectId: number,
   workspacePath: string,
 ): CodeFileTreeCacheEntry | undefined {
-  const entry = codeFileTreeCache.get(
-    buildCodeFileTreeCacheKey(projectId, workspacePath),
-  );
+  const key = buildCodeFileTreeCacheKey(projectId, workspacePath);
+  const entry = codeFileTreeCache.get(key);
   if (!entry?.treeLoaded) return undefined;
+  touchLruEntry(codeFileTreeCache, key, entry);
   return entry;
 }
 
@@ -134,8 +214,8 @@ export function writeCodeFileTreeListingCache(
   tree: WorkspaceFileTreeNode[],
 ): void {
   const key = buildCodeFileTreeCacheKey(projectId, workspacePath);
-  const previous = ensureCodeFileTreeCacheEntry(key);
-  codeFileTreeCache.set(key, {
+  const previous = codeFileTreeCache.get(key) ?? emptyCacheEntry();
+  writeCodeFileTreeCacheEntry(key, {
     ...previous,
     listings,
     tree,
@@ -151,8 +231,8 @@ export function writeCodeFileTreeChangesCache(
   changesSignature: string,
 ): void {
   const key = buildCodeFileTreeCacheKey(projectId, workspacePath);
-  const previous = ensureCodeFileTreeCacheEntry(key);
-  codeFileTreeCache.set(key, {
+  const previous = codeFileTreeCache.get(key) ?? emptyCacheEntry();
+  writeCodeFileTreeCacheEntry(key, {
     ...previous,
     changedFileKinds,
     directoryKinds,
@@ -186,7 +266,7 @@ export function resolveCodeFileTreeDirectoriesToRefresh(
   openFolders: FileTreeOpenState | undefined,
 ): string[] {
   const listingKeys = fileTreeDirectoryPathsToLoad(
-    ensureCodeFileTreeCacheEntry(requestKey).listings,
+    readCodeFileTreeListings(requestKey),
   );
   if (openFolders === undefined) {
     return listingKeys;
@@ -199,7 +279,31 @@ export function resolveCodeFileTreeDirectoriesToRefresh(
   );
 }
 
+/** 清理指定项目下全部文件树 SWR 缓存并递增项目代际。 */
+export function clearCodeFileTreeCachesForProject(projectId: number): void {
+  bumpCodeFileTreeProjectGeneration(projectId);
+  const prefix = `${projectId}::`;
+  for (const key of [...codeFileTreeCache.keys()]) {
+    if (key.startsWith(prefix)) {
+      codeFileTreeCache.delete(key);
+    }
+  }
+}
+
+/** 清理指定 `(projectId, workspacePath)` worktree 的文件树 SWR 缓存并递增代际。 */
+export function clearCodeFileTreeCacheForWorktree(
+  projectId: number,
+  workspacePath: string,
+): void {
+  const key = buildCodeFileTreeCacheKey(projectId, workspacePath);
+  codeFileTreeCache.delete(key);
+  bumpCodeFileTreeGenerationByKey(key);
+}
+
 /** 测试隔离：清空模块级文件树 SWR 缓存。 */
 export function resetCodeWorkspaceFileTreeCacheForTests(): void {
   codeFileTreeCache.clear();
+  activeCodeFileTreeKeyCounts.clear();
+  codeFileTreeProjectGenerationById.clear();
+  codeFileTreeGenerationByKey.clear();
 }

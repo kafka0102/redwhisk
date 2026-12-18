@@ -19,6 +19,8 @@ import {
 } from "../../shared/workspace/workspace-commands";
 import {
   getCachedWorkspaceCommitHistory,
+  getChangesWorkspaceGeneration,
+  isChangesWorkspaceGenerationCurrent,
   setCachedWorkspaceCommitHistory,
 } from "./changes-workspace-cache";
 
@@ -132,6 +134,10 @@ export function useCodeWorkspaceCommitHistory(
       // 同一资源已在途：跳过本次（不作废在途请求）。后台刷新不会抢占 load-more，
       // 也不会因为「新请求作废旧请求」把加载态留成永久。
       if (!inFlightRequests.tryBegin(requestKey)) return;
+      const startCacheGeneration = getChangesWorkspaceGeneration(
+        projectId,
+        workspacePath,
+      );
       const requestSequence = (commitHistoryRequestSequenceRef.current += 1);
 
       // 追加 / 整窗刷新都以「当前展示的整窗」为基准：优先取快照（本工作区最近一次被
@@ -181,7 +187,12 @@ export function useCodeWorkspaceCommitHistory(
         .then((response) => {
           if (
             !response ||
-            commitHistoryRequestSequenceRef.current !== requestSequence
+            commitHistoryRequestSequenceRef.current !== requestSequence ||
+            !isChangesWorkspaceGenerationCurrent(
+              projectId,
+              workspacePath,
+              startCacheGeneration,
+            )
           ) {
             return;
           }
@@ -239,7 +250,14 @@ export function useCodeWorkspaceCommitHistory(
           }
         })
         .catch((error) => {
-          if (commitHistoryRequestSequenceRef.current !== requestSequence) {
+          if (
+            commitHistoryRequestSequenceRef.current !== requestSequence ||
+            !isChangesWorkspaceGenerationCurrent(
+              projectId,
+              workspacePath,
+              startCacheGeneration,
+            )
+          ) {
             return;
           }
           if (mode === "load-more") {

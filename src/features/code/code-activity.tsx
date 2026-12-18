@@ -33,10 +33,12 @@ import { isContentSearchShortcut } from "./is-content-search-shortcut";
 import { isFileSaveShortcut } from "./is-file-save-shortcut";
 import {
   type CodeFileTab,
+  acquireActiveCodeWorkspaceScope,
   clearCodeMarkdownPreviewState,
   clearCodeEditorReadingPositions,
   codeEditorReadingPositionKey,
   codeWorkspaceCache,
+  writeCodeWorkspaceState,
 } from "./code-workspace-cache";
 import {
   canEditCodeFileTab,
@@ -157,12 +159,17 @@ export function CodeActivity({
   });
   const { selectedRoot, selectedRootWorkspacePath, selectRoot } = shell;
 
+  useEffect(
+    () => acquireActiveCodeWorkspaceScope(projectId, selectedRootWorkspacePath),
+    [projectId, selectedRootWorkspacePath],
+  );
+
   useEffect(() => {
     tabsRef.current = tabs;
   }, [tabs]);
 
   useEffect(() => {
-    codeWorkspaceCache.set(projectId, {
+    writeCodeWorkspaceState(projectId, {
       activePath,
       contentSearch,
       openFolders,

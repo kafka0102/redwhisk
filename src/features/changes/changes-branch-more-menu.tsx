@@ -13,6 +13,7 @@ import {
 import { getCommandErrorMessage } from "../../shared/commands/command-error";
 import { useI18n } from "../../shared/i18n/i18n";
 import { toast } from "../../shared/toast";
+import { invalidateWorktreeWorkspaceCaches } from "../../shared/workspace/workspace-cache-invalidation";
 import {
   deleteCodeWorkspaceWorktree,
   pullProjectWorktree,
@@ -233,6 +234,7 @@ export function ChangesBranchMoreMenu({
         projectId,
         workspacePath,
       });
+      invalidateWorktreeWorkspaceCaches(projectId, workspacePath);
       toast.success(t("changesBranchMenu.deleteSuccess"));
     } catch (error) {
       showAlert({

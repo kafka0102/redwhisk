@@ -8,6 +8,7 @@ import {
 import type { useI18n } from "../../shared/i18n/i18n";
 import { deleteIssue } from "../../shared/issues/issue-delete-command";
 import { toast } from "../../shared/toast";
+import { invalidateWorktreeWorkspaceCaches } from "../../shared/workspace/workspace-cache-invalidation";
 import type { AgentSessionListItem } from "./agent-session-commands";
 import { clearLinkedSessionClientState } from "./clear-linked-session-client-state";
 
@@ -77,7 +78,7 @@ export function useLinkedIssueSessionDelete({
       setIsDeletingLinkedIssue(true);
 
       try {
-        await deleteIssue({
+        const deleteResult = await deleteIssue({
           projectId: deletedProjectId,
           issueId: deletedIssueId,
           syncDeleteHost,
@@ -90,6 +91,14 @@ export function useLinkedIssueSessionDelete({
           clearSubagentsForSession,
           removeCachedSession,
         });
+        const cleanedWorkspacePath =
+          deleteResult.worktreeCleanup?.workspacePath;
+        if (cleanedWorkspacePath) {
+          invalidateWorktreeWorkspaceCaches(
+            deletedProjectId,
+            cleanedWorkspacePath,
+          );
+        }
 
         onLinkedIssueDeleted?.(deletedProjectId, deletedIssueId);
 

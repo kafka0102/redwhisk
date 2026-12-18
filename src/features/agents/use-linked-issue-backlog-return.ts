@@ -16,6 +16,7 @@ import {
   getIssueWorktreeStatus,
   returnIssueToBacklog,
 } from "../../shared/issues/issue-backlog-commands";
+import { invalidateWorktreeWorkspaceCaches } from "../../shared/workspace/workspace-cache-invalidation";
 import type { AgentSessionListItem } from "./agent-session-commands";
 import { clearLinkedSessionClientState } from "./clear-linked-session-client-state";
 
@@ -142,10 +143,16 @@ export function useLinkedIssueBacklogReturn({
       let postReturnError: unknown = null;
       if (promptResult.shouldDeleteWorktree) {
         try {
-          await deleteIssueWorktree({
+          const deleteResult = await deleteIssueWorktree({
             projectId: targetProjectId,
             issueId: targetIssueId,
           });
+          if (deleteResult.deleted && deleteResult.workspacePath) {
+            invalidateWorktreeWorkspaceCaches(
+              targetProjectId,
+              deleteResult.workspacePath,
+            );
+          }
         } catch (error) {
           postReturnError = error;
         }

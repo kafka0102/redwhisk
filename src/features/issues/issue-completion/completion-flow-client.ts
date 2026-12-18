@@ -13,6 +13,7 @@ import {
   type CompletionFlowBlockedResult,
   type WorktreeMergeConflictSessionDetail,
 } from "../../../shared/issues/completion-flow-shared";
+import { invalidateWorktreeWorkspaceCaches } from "../../../shared/workspace/workspace-cache-invalidation";
 
 export {
   CompletionCancelledError,
@@ -119,6 +120,8 @@ export async function runCompletionFlow(
   let closeoutAction: CloseoutFlowDecision["action"] | null = null;
   let closeoutBase: string | null = null;
   let closeoutDraft: boolean | null = null;
+  let lastCloseoutAction: CloseoutFlowDecision["action"] | null = null;
+  let lastWorktreeCleanupDecision: boolean | null = null;
 
   while (true) {
     ports.onLoadingChange?.(true);
@@ -149,6 +152,19 @@ export async function runCompletionFlow(
 
     if (result.action === "completed") {
       ports.onLoadingChange?.(false);
+      if (
+        lastCloseoutAction !== "open_pull_request" &&
+        lastWorktreeCleanupDecision !== false &&
+        result.flow?.worktreeCleanupDecision !== false
+      ) {
+        const cleanedWorkspacePath = result.workspacePath ?? result.actualPath;
+        if (cleanedWorkspacePath) {
+          invalidateWorktreeWorkspaceCaches(
+            input.projectId,
+            cleanedWorkspacePath,
+          );
+        }
+      }
       return result.issue;
     }
 
@@ -218,6 +234,7 @@ export async function runCompletionFlow(
       worktreeCleanupDecision = await ports.confirmWorktreeCleanup(
         result.targetBranch,
       );
+      lastWorktreeCleanupDecision = worktreeCleanupDecision;
       continue;
     }
 
@@ -230,6 +247,7 @@ export async function runCompletionFlow(
         closeoutAction = decision.action;
         closeoutBase = decision.base;
         closeoutDraft = decision.draft;
+        lastCloseoutAction = decision.action;
       }
       continue;
     }

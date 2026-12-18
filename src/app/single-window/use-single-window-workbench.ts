@@ -23,6 +23,7 @@ import {
 } from "../../features/terminals/project-terminals-activity-state";
 import { getCommandErrorMessage } from "../../shared/commands/command-error";
 import { useI18n } from "../../shared/i18n/i18n";
+import { clearProjectCaches } from "./clear-project-caches";
 import type {
   SingleWindowDraftSession,
   SingleWindowPrimaryView,
@@ -119,7 +120,10 @@ export function useSingleWindowWorkbench(
     setProjectScope,
     setWorkspaceProjectId,
     onProjectCreated: touchProjectMru,
-    onProjectRemovedCleanup: removeProjectFromMruAndTerminals,
+    onProjectRemovedCleanup: (projectId) => {
+      removeProjectFromMruAndTerminals(projectId);
+      clearProjectCaches(projectId);
+    },
     setSelectedSessionId,
     setDraftSession,
   });

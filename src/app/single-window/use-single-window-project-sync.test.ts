@@ -11,9 +11,10 @@ import { PROJECT_LIST_CHANGED_EVENT } from "../../shared/commands/project-manage
 import { I18nProvider } from "../../shared/i18n/i18n";
 import { makeAgentSession } from "../../test/agent-session-fixture";
 import { makeSingleWindowProjectItem } from "./single-window-test-fixtures";
-import type {
-  SingleWindowDraftSession,
-  SingleWindowProjectScope,
+import {
+  toSingleWindowProjectSummary,
+  type SingleWindowDraftSession,
+  type SingleWindowProjectScope,
 } from "./single-window-types";
 import { useSingleWindowProjectSync } from "./use-single-window-project-sync";
 
@@ -339,5 +340,105 @@ describe("useSingleWindowProjectSync", () => {
     expect(occupiedHook.result.current.projects.map((p) => p.id)).toEqual([
       1, 3,
     ]);
+  });
+
+  it("PROJECT_LIST_CHANGED_EVENT 刷新或列表缩减时自动清理消失项目且不重复清理已移除项目", async () => {
+    const hook = setupSyncHook({});
+
+    // 1. 初始列表 [1, 2]
+    act(() => {
+      hook.result.current.applyProjectList([
+        makeSingleWindowProjectItem(1, "alpha"),
+        makeSingleWindowProjectItem(2, "beta"),
+      ]);
+    });
+    expect(hook.result.current.onProjectRemovedCleanup).not.toHaveBeenCalled();
+
+    // 2. 收到 PROJECT_LIST_CHANGED_EVENT，刷新仅剩 [1]（项目 2 消失）-> 自动触发清理 2
+    listProjectsMock.mockResolvedValueOnce({
+      projects: [makeSingleWindowProjectItem(1, "alpha")],
+    });
+    await act(async () => {
+      for (const listener of tauriEventMocks.listeners) {
+        if (listener.eventName === PROJECT_LIST_CHANGED_EVENT) {
+          listener.callback({
+            payload: { projectId: 2, reason: "deleted" },
+          });
+        }
+      }
+    });
+    await waitFor(() => {
+      expect(hook.result.current.projects.map((p) => p.id)).toEqual([1]);
+    });
+    expect(hook.result.current.onProjectRemovedCleanup).toHaveBeenCalledTimes(
+      1,
+    );
+    expect(hook.result.current.onProjectRemovedCleanup).toHaveBeenCalledWith(2);
+
+    // 3. 通过 handleCreateProjectConfirmed 新增项目 3，再通过 handleProjectUpdated 更新后，
+    //    若由 handleProjectRemoved(3) 移除，后续 refreshProjects 不重复触发清理
+    const createdProject3 = {
+      id: 3,
+      name: "gamma",
+      repoPath: "/tmp/gamma",
+      worktreeLocation: "repo_sibling" as const,
+      worktreeSetupCommand: "",
+      completionAction: "merge_to_base" as const,
+      prTarget: "issue_base" as const,
+      prDraft: false,
+      confirmCompletionAction: false,
+      createdAt: 1_700_000_000_000,
+      lastOpenedAt: 1_700_000_000_000,
+      hiddenInAll: false,
+      pinnedAt: null,
+      lastIssueActivityAt: null,
+      defaultWorkflowId: null,
+      codeWorkspaces: [],
+    };
+    createProjectMock.mockResolvedValueOnce(createdProject3);
+    await act(async () => {
+      await hook.result.current.handleCreateProjectConfirmed({
+        name: "gamma",
+        repoPath: "/tmp/gamma",
+        worktreeLocation: "repo_sibling",
+        worktreeSetupCommand: "",
+      });
+    });
+    act(() => {
+      hook.result.current.handleProjectUpdated(
+        toSingleWindowProjectSummary(
+          makeSingleWindowProjectItem(3, "gamma-renamed"),
+        ),
+      );
+      hook.result.current.handleProjectRemoved(3);
+    });
+    expect(hook.result.current.onProjectRemovedCleanup).toHaveBeenCalledTimes(
+      2,
+    );
+    expect(
+      hook.result.current.onProjectRemovedCleanup,
+    ).toHaveBeenLastCalledWith(3);
+
+    // handleProjectRemoved(3) 已从 projectsRef 移除 3，后续 listProjects 返回 [1] 不重复清理 3
+    listProjectsMock.mockResolvedValueOnce({
+      projects: [makeSingleWindowProjectItem(1, "alpha")],
+    });
+    await act(async () => {
+      await hook.result.current.refreshProjects();
+    });
+    expect(hook.result.current.onProjectRemovedCleanup).toHaveBeenCalledTimes(
+      2,
+    );
+
+    // 4. applyProjectList 若直接传空列表，也对账清理剩余的项目 1
+    act(() => {
+      hook.result.current.applyProjectList([]);
+    });
+    expect(hook.result.current.onProjectRemovedCleanup).toHaveBeenCalledTimes(
+      3,
+    );
+    expect(
+      hook.result.current.onProjectRemovedCleanup,
+    ).toHaveBeenLastCalledWith(1);
   });
 });

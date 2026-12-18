@@ -6,13 +6,22 @@
 
 import { useCallback, useEffect, useState } from "react";
 
+import {
+  evictLruEntries,
+  touchLruEntry,
+} from "../../../shared/workspace/lru-map";
 import { statProjectWorktreeFile } from "../../../shared/workspace/workspace-commands";
 import type { SessionFileLinks } from "./session-file-links";
+
+/** 文件存在性缓存 LRU 容量上限（保留最近访问的 2000 条探测结果）。 */
+export const MAX_FILE_EXISTENCE_CACHE_ENTRIES = 2000;
 
 /** 缓存 key → 是否存在。 */
 const fileExistenceCache = new Map<string, boolean>();
 /** 在途探测：同一 key 只发一次请求，流式重渲染不重复发起。 */
 const inFlightProbes = new Map<string, Promise<void>>();
+/** 清理代际：防止清理前发出的在途探测结束后把旧值回写到缓存。 */
+let fileExistenceEpoch = 0;
 
 function cacheKey(
   projectId: number,
@@ -22,10 +31,64 @@ function cacheKey(
   return `${projectId}:${sessionId}:${filePath}`;
 }
 
+function readFileExistenceCache(key: string): boolean | undefined {
+  const value = fileExistenceCache.get(key);
+  if (value !== undefined) {
+    touchLruEntry(fileExistenceCache, key, value);
+  }
+  return value;
+}
+
+function writeFileExistenceCache(key: string, exists: boolean): void {
+  touchLruEntry(fileExistenceCache, key, exists);
+  evictLruEntries(
+    fileExistenceCache,
+    MAX_FILE_EXISTENCE_CACHE_ENTRIES,
+    () => false,
+  );
+}
+
+/** 清理指定项目的文件存在性缓存与在途探测；递增 epoch 防止旧探测回写。 */
+export function clearWorkspaceFileExistenceCacheForProject(
+  projectId: number,
+): void {
+  const prefix = `${projectId}:`;
+  for (const key of [...fileExistenceCache.keys()]) {
+    if (key.startsWith(prefix)) {
+      fileExistenceCache.delete(key);
+    }
+  }
+  for (const key of [...inFlightProbes.keys()]) {
+    if (key.startsWith(prefix)) {
+      inFlightProbes.delete(key);
+    }
+  }
+  fileExistenceEpoch += 1;
+}
+
+/** 清理指定会话的文件存在性缓存与在途探测；递增 epoch 防止旧探测回写。 */
+export function clearWorkspaceFileExistenceCacheForSession(
+  sessionId: number,
+): void {
+  const expectedSession = String(sessionId);
+  for (const key of [...fileExistenceCache.keys()]) {
+    if (key.split(":", 2)[1] === expectedSession) {
+      fileExistenceCache.delete(key);
+    }
+  }
+  for (const key of [...inFlightProbes.keys()]) {
+    if (key.split(":", 2)[1] === expectedSession) {
+      inFlightProbes.delete(key);
+    }
+  }
+  fileExistenceEpoch += 1;
+}
+
 /** 清理模块级缓存；仅供测试使用。 */
 export function clearWorkspaceFileExistenceCacheForTest(): void {
   fileExistenceCache.clear();
   inFlightProbes.clear();
+  fileExistenceEpoch += 1;
 }
 
 function probeFileExistence(
@@ -39,21 +102,28 @@ function probeFileExistence(
     return inFlight;
   }
 
+  const probeEpoch = fileExistenceEpoch;
   const request = statProjectWorktreeFile({ projectId, sessionId, filePath })
     .then(() => {
-      fileExistenceCache.set(key, true);
+      if (fileExistenceEpoch === probeEpoch) {
+        writeFileExistenceCache(key, true);
+      }
     })
     .catch(() => {
-      fileExistenceCache.set(key, false);
+      if (fileExistenceEpoch === probeEpoch) {
+        writeFileExistenceCache(key, false);
+      }
     })
     .finally(() => {
-      inFlightProbes.delete(key);
+      if (inFlightProbes.get(key) === request) {
+        inFlightProbes.delete(key);
+      }
     });
   inFlightProbes.set(key, request);
   return request;
 }
 
-/** 收集候选路径里当前已确认存在的部分；只读模块级缓存。 */
+/** 收集候选路径里当前已确认存在的部分；只读模块级缓存并刷新命中项 LRU 顺序。 */
 function collectExistingPaths(
   projectId: number,
   sessionId: number,
@@ -61,7 +131,7 @@ function collectExistingPaths(
 ): Set<string> {
   const existing = new Set<string>();
   for (const filePath of candidatePaths) {
-    if (fileExistenceCache.get(cacheKey(projectId, sessionId, filePath))) {
+    if (readFileExistenceCache(cacheKey(projectId, sessionId, filePath))) {
       existing.add(filePath);
     }
   }

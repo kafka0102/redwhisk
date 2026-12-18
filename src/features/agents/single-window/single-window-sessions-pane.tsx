@@ -33,6 +33,7 @@ import {
 } from "../session-workspace/session-workspace-types";
 import { ExecutionRightDock } from "../session-side-panel/execution-right-dock";
 import type { TeamMemberCardItem } from "../session-side-panel/session-subagent-panel";
+import { useProtectedSessionWorkspaceIds } from "../session-workspace/session-workspace-cache-store";
 import { useSessionWorkspaceCache } from "../session-workspace/use-session-workspace-cache";
 import { useSessionLifecycleActions } from "../use-session-lifecycle-actions";
 import { useSessionToolTabs } from "../use-session-tool-tabs";
@@ -257,6 +258,8 @@ export function SingleWindowSessionsPane(
     clearToolTabsForSession: toolTabs.clearToolTabsForSession,
     clearSubagentsForSession: subagents.clearSubagentsForSession,
   });
+
+  useProtectedSessionWorkspaceIds(currentSessionId, actions.cachedSessionIds);
 
   const lifecycle = useSessionLifecycleActions({
     projectId: activeProjectId,
