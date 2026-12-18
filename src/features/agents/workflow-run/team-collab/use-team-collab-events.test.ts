@@ -467,4 +467,50 @@ describe("useTeamCollabEvents", () => {
     );
     expect(fifoHook.current.events.map((evt) => evt.seq)).toEqual([22]);
   });
+
+  it("addPendingSteer 透传携带的 attachments，省略时保持 undefined", async () => {
+    listWorkflowRunEventsMock.mockResolvedValue({ events: [] });
+
+    const { result } = renderHook(() =>
+      useTeamCollabEvents({ projectId: 1, runId: 10 }),
+    );
+    await waitFor(() => {
+      expect(result.current.isLoading).toBe(false);
+    });
+
+    const attachments = [
+      {
+        path: "/app/att/design.png",
+        displayName: "design.png",
+        kind: "image" as const,
+      },
+      {
+        path: "/app/att/spec.md",
+        displayName: "spec.md",
+        kind: "text" as const,
+      },
+    ];
+
+    act(() => {
+      result.current.addPendingSteer({
+        clientId: "c-with-att",
+        nodeId: "n1",
+        attempt: 1,
+        message: "附带设计稿",
+        targetMemberName: "Coder",
+        attachments,
+      });
+      result.current.addPendingSteer({
+        clientId: "c-without-att",
+        nodeId: "n1",
+        attempt: 1,
+        message: "纯文本插话",
+        targetMemberName: "Coder",
+      });
+    });
+
+    expect(result.current.pendingSteers).toHaveLength(2);
+    expect(result.current.pendingSteers[0].attachments).toEqual(attachments);
+    expect(result.current.pendingSteers[1].attachments).toBeUndefined();
+  });
 });

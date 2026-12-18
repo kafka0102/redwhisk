@@ -1,4 +1,4 @@
-import { ArrowUp, LoaderCircle, Square } from "lucide-react";
+import { ArrowUp, LoaderCircle, Plus, Square } from "lucide-react";
 import { useRef, type ReactElement } from "react";
 
 import type { DispatchWorkflowDirectiveResponse } from "../../../../shared/commands/workflow-directive-commands";
@@ -48,7 +48,6 @@ const DISABLED_REASON_I18N_KEY: Record<
   no_detail: "agentsFeature.workflowRun.composerReasonNoDetail",
 };
 
-const EMPTY_ATTACHMENTS = [] as const;
 const NOOP = (): void => {};
 
 const CLOSED_TRIGGER_MENU_PROPS: ComposerTriggerMenuProps = {
@@ -151,11 +150,21 @@ export function TeamCollabComposer({
   return (
     <div className="tf-composer">
       <UnifiedComposerShell
-        attachments={[...EMPTY_ATTACHMENTS]}
+        attachments={vm.attachments}
         headerSlot={headerSlot}
         controls={
           <div className="agents-composer__controls">
-            <div className="agents-composer__tools" />
+            <div className="agents-composer__tools">
+              <button
+                aria-label={messages.agentsFeature.addAttachment}
+                className="agents-composer__attach"
+                disabled={!vm.canAttach}
+                type="button"
+                onClick={() => void vm.handleAddAttachment()}
+              >
+                <Plus aria-hidden="true" size={16} strokeWidth={2} />
+              </button>
+            </div>
             <div className="agents-composer__actions">
               {cancelSessionId !== null ? (
                 <button
@@ -198,13 +207,14 @@ export function TeamCollabComposer({
         isReadOnly={vm.isInputReadOnly}
         placeholder={placeholder}
         readOnlyReason={vm.isInputReadOnly ? readOnlyReason : null}
-        steerTargetName={vm.isSteerMode ? vm.targetName : null}
+        showSavedAttachmentHint={false}
+        steerTargetName={null}
         text={vm.text}
         textareaRef={textareaRef}
         triggerMenuProps={CLOSED_TRIGGER_MENU_PROPS}
         onCompositionEnd={vm.handleCompositionEnd}
         onCompositionStart={vm.handleCompositionStart}
-        onRemoveAttachment={NOOP}
+        onRemoveAttachment={vm.handleRemoveAttachment}
         onSyncCursor={vm.syncCursor}
         onTextareaChange={vm.handleTextareaChange}
         onTextareaKeyDown={vm.handleKeyDown}

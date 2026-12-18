@@ -10,6 +10,7 @@ import {
 } from "react";
 
 import { getCommandErrorMessage } from "../../../../shared/commands/command-error";
+import type { AgentMessageAttachment } from "../../../../shared/commands/standalone-agent-session-commands";
 import {
   dispatchWorkflowDirective,
   type DispatchWorkflowDirectiveResponse,
@@ -29,6 +30,7 @@ import type {
   TeamCollabComposerState,
   TeamCollabDirectiveMember,
 } from "./team-collab-types";
+import { useTeamCollabAttachments } from "./use-team-collab-attachments";
 import type { AddPendingSteerInput } from "./use-team-collab-events";
 
 const EMPTY_MEMBERS: readonly TeamCollabDirectiveMember[] = [];
@@ -144,6 +146,18 @@ export function useTeamCollabComposer({
   const isSteerDisabled = composerState.disabled;
   const isInputReadOnly = isSteerDisabled && !canDirective;
   const targetName = composerState.targetMemberName ?? "";
+  const {
+    attachments,
+    canAttach,
+    handleAddAttachment,
+    handleRemoveAttachment,
+    clearAttachments,
+  } = useTeamCollabAttachments({
+    projectId,
+    runId,
+    targetSessionId: composerState.targetSessionId,
+    isSteerDisabled,
+  });
 
   const parsedDirective = useMemo(
     () =>
@@ -225,10 +239,28 @@ export function useTeamCollabComposer({
 
     const trimmed = state.text.trim();
     if (isSteerDisabled || !composerState.targetNodeId || !trimmed) return;
+    if (attachments.some((attachment) => attachment.status === "saving")) {
+      dispatch({
+        type: "patch",
+        patch: { submitError: t("agentsFeature.attachmentsUploading") },
+      });
+      return;
+    }
+
+    const payloadAttachments: AgentMessageAttachment[] = attachments
+      .filter((attachment) => attachment.status === "saved")
+      .map((attachment) => ({
+        path: attachment.savedPath,
+        displayName: attachment.displayName,
+        kind: attachment.kind,
+      }));
+    const attachmentsPayload =
+      payloadAttachments.length > 0 ? { attachments: payloadAttachments } : {};
 
     clientSeqRef.current += 1;
     const clientId = `collab-steer-${Date.now()}-${clientSeqRef.current}`;
     const nodeId = composerState.targetNodeId;
+    clearAttachments();
     dispatch({
       type: "patch",
       patch: {
@@ -244,6 +276,7 @@ export function useTeamCollabComposer({
       attempt: activeSlotAttempt,
       message: trimmed,
       targetMemberName: targetName,
+      ...attachmentsPayload,
     });
 
     try {
@@ -251,6 +284,7 @@ export function useTeamCollabComposer({
         runId,
         nodeId,
         message: trimmed,
+        ...attachmentsPayload,
       });
       if (epochRef.current !== requestEpoch) return;
       onPendingSteerConfirm?.(res.event, clientId);
@@ -331,6 +365,8 @@ export function useTeamCollabComposer({
 
   return {
     text: state.text,
+    attachments,
+    canAttach,
     isCancelling: state.isCancelling,
     submitError: state.submitError,
     canDirective,
@@ -344,6 +380,8 @@ export function useTeamCollabComposer({
     safeHighlightIndex,
     canSend,
     insertMemberMention,
+    handleAddAttachment,
+    handleRemoveAttachment,
     handleSubmit,
     handleCancel,
     handleKeyDown,

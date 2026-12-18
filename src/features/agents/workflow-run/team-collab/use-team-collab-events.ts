@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 
+import { type AgentMessageAttachment } from "../../../../shared/commands/standalone-agent-session-commands";
 import {
   listWorkflowRunEvents,
   type WorkflowProgressEvent,
@@ -25,6 +26,7 @@ export interface AddPendingSteerInput {
   message: string;
   targetMemberName: string;
   createdAt?: number;
+  attachments?: AgentMessageAttachment[];
 }
 
 export interface UseTeamCollabEventsResult {
@@ -261,6 +263,7 @@ export function useTeamCollabEvents(
           targetMemberName: item.targetMemberName,
           createdAt: item.createdAt ?? Date.now(),
           status: "delivering",
+          attachments: item.attachments,
         },
       });
     },

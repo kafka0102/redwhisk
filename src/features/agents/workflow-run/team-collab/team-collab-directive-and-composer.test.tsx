@@ -7,6 +7,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { open } from "@tauri-apps/plugin-dialog";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -21,6 +22,7 @@ import {
 } from "../../../../shared/commands/workflow-run-commands";
 import { I18nProvider } from "../../../../shared/i18n/i18n";
 import type { Locale } from "../../../../shared/i18n/i18n-constants";
+import { saveAgentAttachment } from "../../agent-session-commands";
 import { assembleTeamCollabFeed } from "./team-collab-assembler";
 import { TeamCollabComposer } from "./team-collab-composer";
 import { TeamCollabDirectiveCard } from "./team-collab-directive-card";
@@ -34,6 +36,18 @@ import type {
   TeamCollabDirectiveItem,
 } from "./team-collab-types";
 import { useTeamCollabComposer } from "./use-team-collab-composer";
+
+vi.mock("@tauri-apps/plugin-dialog", () => ({
+  open: vi.fn(),
+}));
+
+vi.mock("../../agent-session-commands", async (orig) => {
+  const actual = await orig<typeof import("../../agent-session-commands")>();
+  return {
+    ...actual,
+    saveAgentAttachment: vi.fn(),
+  };
+});
 
 vi.mock("../../../../shared/commands/workflow-run-commands", async (orig) => {
   const actual =
@@ -60,6 +74,8 @@ vi.mock(
   },
 );
 
+const openMock = vi.mocked(open);
+const saveAgentAttachmentMock = vi.mocked(saveAgentAttachment);
 const steerWorkflowRunNodeMock = vi.mocked(steerWorkflowRunNode);
 const dispatchWorkflowDirectiveMock = vi.mocked(dispatchWorkflowDirective);
 
@@ -279,6 +295,8 @@ function renderComposer(
 }
 
 beforeEach(() => {
+  openMock.mockReset();
+  saveAgentAttachmentMock.mockReset();
   steerWorkflowRunNodeMock.mockReset();
   dispatchWorkflowDirectiveMock.mockReset();
 });
@@ -484,10 +502,17 @@ describe("TeamCollabComposer — @成员补全与路由分发", () => {
     };
     dispatchWorkflowDirectiveMock.mockResolvedValue(directiveResponse);
 
-    renderComposer(makeDirectiveComposerState(), {
+    const { container } = renderComposer(makeDirectiveComposerState(), {
       onDirectiveDispatched,
       onNoticeError,
     });
+
+    expect(container.querySelector(".composer-steer-bar")).toBeNull();
+    expect(container.querySelector(".composer-steer-bar__hint")).toBeNull();
+    expect(container).not.toHaveTextContent(
+      /Shift\+Enter|⌘\+Enter|Ctrl\+Enter|Enter 发送/,
+    );
+    expect(screen.getByRole("button", { name: "添加附件" })).toBeDisabled();
 
     const textarea = screen.getByRole("textbox", { name: "消息输入" });
     expect(textarea).toBeEnabled();
@@ -596,6 +621,163 @@ describe("TeamCollabComposer — @成员补全与路由分发", () => {
       "circuit breaker tripped",
     );
     expect(onNoticeError).toHaveBeenCalledWith("circuit breaker tripped");
+  });
+
+  it("@成员指令分发不消费、不清空也不发送草稿附件（即使存在 saving 附件也不阻塞），不触发 steerWorkflowRunNode", async () => {
+    const user = userEvent.setup();
+    dispatchWorkflowDirectiveMock.mockResolvedValue({
+      event: {
+        seq: 40,
+        runId: 10,
+        issueId: 42,
+        projectId: 1,
+        nodeId: null,
+        eventType: "directive_dispatched",
+        attempt: 1,
+        reworkCount: 0,
+        payload: {},
+        createdAt: 6000,
+      },
+      sessionId: 888,
+      targetMemberId: 102,
+      targetMemberName: "开发者",
+      origin: "engine",
+      directiveRoundsUsed: 1,
+    });
+
+    const { container } = renderComposer(
+      makeDirectiveComposerState({
+        mode: "steer",
+        disabled: false,
+        reason: "steer_ready",
+        targetNodeId: "n-dev",
+        targetSessionId: 501,
+        targetMemberName: "架构师",
+        targetAgentType: "codex",
+        targetDisplayMode: "json",
+      }),
+    );
+
+    expect(container.querySelector(".composer-steer-bar")).toBeNull();
+    const attachBtn = screen.getByRole("button", { name: "添加附件" });
+    expect(attachBtn).toBeEnabled();
+
+    openMock.mockResolvedValueOnce("/tmp/report.pdf");
+    saveAgentAttachmentMock.mockResolvedValueOnce({
+      path: "/app/att/report.pdf",
+      displayName: "report.pdf",
+      kind: "pdf",
+    });
+    await user.click(attachBtn);
+    await waitFor(() =>
+      expect(
+        container.querySelector('[data-status="saved"]'),
+      ).toHaveTextContent("report.pdf"),
+    );
+
+    const textarea = screen.getByRole("textbox", { name: "消息输入" });
+    await user.type(textarea, "@开发者 补充单测");
+    await user.click(screen.getByRole("button", { name: "发送消息" }));
+
+    await waitFor(() =>
+      expect(dispatchWorkflowDirectiveMock).toHaveBeenCalledWith({
+        runId: 10,
+        targetMemberId: 102,
+        prompt: "补充单测",
+      }),
+    );
+    expect(
+      "attachments" in dispatchWorkflowDirectiveMock.mock.calls[0][0],
+    ).toBe(false);
+    expect(steerWorkflowRunNodeMock).not.toHaveBeenCalled();
+    expect(container.querySelector('[data-status="saved"]')).toHaveTextContent(
+      "report.pdf",
+    );
+    expect(textarea).toHaveValue("");
+
+    // 再追加一个 saving 附件，发送 @指令 仍优先放行且不清空附件
+    let resolveSlow!: (res: {
+      path: string;
+      displayName: string;
+      kind: "image" | "pdf" | "word" | "text" | "generic";
+    }) => void;
+    openMock.mockResolvedValueOnce("/tmp/pending.png");
+    saveAgentAttachmentMock.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveSlow = resolve;
+        }),
+    );
+    await user.click(attachBtn);
+    await waitFor(() =>
+      expect(
+        container.querySelector('[data-status="saving"]'),
+      ).toHaveTextContent("pending.png"),
+    );
+    await user.type(textarea, "@架构师 紧急核对");
+    await user.click(screen.getByRole("button", { name: "发送消息" }));
+    await waitFor(() =>
+      expect(dispatchWorkflowDirectiveMock).toHaveBeenCalledWith({
+        runId: 10,
+        targetMemberId: 101,
+        prompt: "紧急核对",
+      }),
+    );
+    expect(steerWorkflowRunNodeMock).not.toHaveBeenCalled();
+    expect(container.querySelector('[data-status="saved"]')).toHaveTextContent(
+      "report.pdf",
+    );
+    expect(container.querySelector('[data-status="saving"]')).toHaveTextContent(
+      "pending.png",
+    );
+
+    // 完成后改发普通无 @ 消息：携带全部 saved 附件走 steerWorkflowRunNode 并清空
+    await act(async () => {
+      resolveSlow({
+        path: "/app/att/pending.png",
+        displayName: "pending.png",
+        kind: "image",
+      });
+      await Promise.resolve();
+    });
+    steerWorkflowRunNodeMock.mockResolvedValueOnce({
+      event: {
+        seq: 41,
+        runId: 10,
+        issueId: 42,
+        projectId: 1,
+        nodeId: "n-dev",
+        eventType: "user_steer",
+        attempt: 1,
+        reworkCount: 0,
+        payload: {},
+        createdAt: 6100,
+      },
+      deliveryMode: "steered",
+    });
+    await user.type(textarea, "请查看两个附件");
+    await user.click(screen.getByRole("button", { name: "发送消息" }));
+    await waitFor(() => {
+      expect(steerWorkflowRunNodeMock).toHaveBeenCalledWith({
+        runId: 10,
+        nodeId: "n-dev",
+        message: "请查看两个附件",
+        attachments: [
+          {
+            path: "/app/att/report.pdf",
+            displayName: "report.pdf",
+            kind: "pdf",
+          },
+          {
+            path: "/app/att/pending.png",
+            displayName: "pending.png",
+            kind: "image",
+          },
+        ],
+      });
+      expect(textarea).toHaveValue("");
+    });
+    expect(container.querySelector(".agents-composer__attachments")).toBeNull();
   });
 
   it("覆盖 @ 补全菜单键盘导航(ArrowDown/ArrowUp/Tab/Escape)、鼠标悬停点击、缩写过滤与 epoch 防并发污染", async () => {
