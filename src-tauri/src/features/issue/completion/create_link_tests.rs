@@ -288,6 +288,7 @@ fn publish_world() -> CompletionWorld {
         current_branch: Some("feature".to_string()),
         branch_mismatch: false,
         forge_known: true,
+        worktree_has_no_new_commits: false,
         actual_path: String::new(),
         drifted: false,
         session_closed_out: false,

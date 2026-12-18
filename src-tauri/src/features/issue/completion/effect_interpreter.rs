@@ -438,6 +438,7 @@ mod tests {
             current_branch: None,
             branch_mismatch: false,
             forge_known: false,
+            worktree_has_no_new_commits: false,
             actual_path: "/tmp/repo".to_string(),
             drifted: false,
             session_closed_out: false,
@@ -883,25 +884,13 @@ mod tests {
 
         let repo_path = repo_dir.to_string_lossy().to_string();
         let world = CompletionWorld {
-            issue_status: IssueStatus::Review,
             workspace_mode: WorkspaceMode::Worktree,
-            workspace_missing: false,
             owner: WorktreeOwner::Redwhisk,
             target_branch: Some("main".to_string()),
             current_branch: Some("main".to_string()),
             branch_mismatch: true,
-            forge_known: false,
             actual_path: repo_path.clone(),
-            drifted: false,
-            session_closed_out: false,
-            missing_worktree_error: None,
-            snapshot: snapshot("abc123"),
-            attempt_option: CompletionAttemptOption::CompleteManual,
-            confirm_completion_action: true,
-            saved_closeout_action: crate::types::issue_completion::CloseoutAction::MergeToBase,
-            saved_pr_target: crate::types::project::ProjectPrTarget::IssueBase,
-            repo_default_branch: None,
-            saved_closeout_draft: true,
+            ..world("abc123")
         };
         let ctx = EffectContext {
             repo_path: repo_path.as_str(),

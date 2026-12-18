@@ -20,6 +20,12 @@ mod create_link_tests;
 #[cfg(test)]
 mod merge_writeback_tests;
 #[cfg(test)]
+mod no_commit_cleanup_tests;
+#[cfg(test)]
+mod no_commit_guard_tests;
+#[cfg(test)]
+mod no_commit_test_support;
+#[cfg(test)]
 mod state_machine_advance_tests;
 #[cfg(test)]
 mod writeback_tests;

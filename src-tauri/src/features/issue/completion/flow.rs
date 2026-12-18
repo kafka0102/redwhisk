@@ -9,7 +9,7 @@ use crate::features::issue::completion::state_machine::{
 };
 use crate::git::forge::{inspect_forge_remote, ForgeHost};
 use crate::git::status::GitSnapshot;
-use crate::git::worktree::inspect_execution_path;
+use crate::git::worktree::{inspect_execution_path, worktree_has_no_new_commits};
 use crate::types::agent_session::{
     AgentSessionRecord, AgentSessionStatus, WorkspaceMode, WorktreeOwner,
 };
@@ -102,6 +102,22 @@ pub(crate) fn gather_completion_world(
     let branch_mismatch = target_branch.as_deref() != Some(current_branch.as_str());
     let remote = inspect_forge_remote(Path::new(repo_path));
     let forge_known = remote.host != ForgeHost::None;
+    let worktree_has_no_new_commits = if let (
+        WorkspaceMode::Worktree,
+        Some(workspace_path),
+        Some(workspace_branch),
+        Some(target_branch),
+    ) = (
+        session.workspace_mode,
+        session.workspace_path.as_deref(),
+        session.workspace_branch.as_deref(),
+        target_branch.as_deref(),
+    ) {
+        worktree_has_no_new_commits(repo_path, workspace_path, target_branch, workspace_branch)
+            .unwrap_or(false)
+    } else {
+        false
+    };
     let missing_worktree_error = if workspace_missing && owner == WorktreeOwner::Redwhisk {
         redwhisk_missing_worktree_is_closed_out(repo_path, session).err()
     } else {
@@ -116,6 +132,7 @@ pub(crate) fn gather_completion_world(
         current_branch: Some(current_branch),
         branch_mismatch,
         forge_known,
+        worktree_has_no_new_commits,
         actual_path: actual.path.clone(),
         drifted: actual.drifted,
         session_closed_out: is_session_closed_out(session),

@@ -97,6 +97,7 @@ pub struct CompletionWorld {
     pub current_branch: Option<String>,
     pub branch_mismatch: bool,
     pub forge_known: bool,
+    pub worktree_has_no_new_commits: bool,
     pub actual_path: String,
     pub drifted: bool,
     pub session_closed_out: bool,
@@ -358,6 +359,7 @@ fn after_dirty(state: &CompletionState, world: &CompletionWorld) -> Transition {
         isolated_worktree,
         world.branch_mismatch,
         world.forge_known,
+        world.worktree_has_no_new_commits,
         state.closeout_action,
         world.confirm_completion_action,
         world.saved_closeout_action,
@@ -374,6 +376,7 @@ fn after_dirty(state: &CompletionState, world: &CompletionWorld) -> Transition {
         isolated_worktree,
         world.branch_mismatch,
         world.forge_known,
+        world.worktree_has_no_new_commits,
         next.closeout_action,
     ) {
         CloseoutRoute::Reconcile => reconcile(&next, world),
@@ -558,6 +561,7 @@ mod tests {
             current_branch: Some("main".to_string()),
             branch_mismatch: false,
             forge_known: false,
+            worktree_has_no_new_commits: false,
             actual_path: "/repo".to_string(),
             drifted: false,
             session_closed_out: false,
@@ -770,126 +774,5 @@ mod tests {
         .unwrap();
         assert_phase(&t, IssueCompletionPhase::Cancelled);
         assert_eq!(t.new_state.continue_after_commit, Some(false));
-    }
-
-    // ---- CleanupDecided ----
-
-    fn worktree_world(owner: WorktreeOwner, mismatch: bool) -> CompletionWorld {
-        let mut w = world_base(clean_snapshot());
-        w.workspace_mode = WorkspaceMode::Worktree;
-        w.owner = owner;
-        w.branch_mismatch = mismatch;
-        if mismatch {
-            w.current_branch = Some("issue-1".to_string());
-        }
-        w
-    }
-
-    #[test]
-    fn external_mismatch_prompts_cleanup() {
-        let w = worktree_world(WorktreeOwner::External, true);
-        let t = advance(&detecting(), &w, CompletionEvent::Begin).unwrap();
-        assert_phase(&t, IssueCompletionPhase::ConfirmingWorktreeCleanup);
-    }
-
-    #[test]
-    fn cleanup_confirmed_rebases_then_completes() {
-        let w = worktree_world(WorktreeOwner::External, true);
-        let mut state = detecting();
-        state.phase = IssueCompletionPhase::ConfirmingWorktreeCleanup;
-        let t = advance(
-            &state,
-            &w,
-            CompletionEvent::CleanupDecided { cleanup: true },
-        )
-        .unwrap();
-        assert_phase(&t, IssueCompletionPhase::Completed);
-        assert!(matches!(
-            t.effects[0],
-            Effect::AttemptRebaseAndCleanup {
-                on_failure: FailurePolicy::Block
-            }
-        ));
-        assert!(matches!(t.effects[1], Effect::CommitCompletion { .. }));
-    }
-
-    #[test]
-    fn cleanup_declined_completes_without_rebase() {
-        let w = worktree_world(WorktreeOwner::External, true);
-        let mut state = detecting();
-        state.phase = IssueCompletionPhase::ConfirmingWorktreeCleanup;
-        let t = advance(
-            &state,
-            &w,
-            CompletionEvent::CleanupDecided { cleanup: false },
-        )
-        .unwrap();
-        assert_phase(&t, IssueCompletionPhase::Completed);
-        assert!(t
-            .effects
-            .iter()
-            .all(|e| !matches!(e, Effect::AttemptRebaseAndCleanup { .. })));
-    }
-
-    #[test]
-    fn redwhisk_mismatch_rebases_then_completes() {
-        let w = worktree_world(WorktreeOwner::Redwhisk, true);
-        let t = advance(&detecting(), &w, CompletionEvent::Begin).unwrap();
-        assert_phase(&t, IssueCompletionPhase::Completed);
-        assert!(matches!(
-            t.effects[0],
-            Effect::AttemptRebaseAndCleanup {
-                on_failure: FailurePolicy::Block
-            }
-        ));
-    }
-
-    #[test]
-    fn redwhisk_missing_worktree_blocks() {
-        let mut w = worktree_world(WorktreeOwner::Redwhisk, false);
-        w.workspace_missing = true;
-        w.missing_worktree_error =
-            Some("RedWhisk worktree 路径缺失，但工作分支 issue-16 尚未合入 main。".to_string());
-        let t = advance(&detecting(), &w, CompletionEvent::Begin).unwrap();
-        assert_phase(&t, IssueCompletionPhase::Blocked);
-        assert!(t.effects.is_empty());
-        assert!(t.new_state.failure_reason.is_some());
-    }
-
-    // ---- 非法组合 ----
-
-    #[test]
-    fn cleanup_decided_rejected_from_detecting() {
-        let res = advance(
-            &detecting(),
-            &world_base(clean_snapshot()),
-            CompletionEvent::CleanupDecided { cleanup: true },
-        );
-        assert!(res.is_err());
-    }
-
-    #[test]
-    fn begin_rejected_only_from_completed() {
-        let mut state = detecting();
-        state.phase = IssueCompletionPhase::Completed;
-        let res = advance(
-            &state,
-            &world_base(clean_snapshot()),
-            CompletionEvent::Begin,
-        );
-        assert!(res.is_err());
-    }
-
-    #[test]
-    fn begin_recovers_from_cancelled() {
-        let mut state = detecting();
-        state.phase = IssueCompletionPhase::Cancelled;
-        let t = advance(
-            &state,
-            &world_base(clean_snapshot()),
-            CompletionEvent::Begin,
-        )
-        .unwrap();
-        assert_phase(&t, IssueCompletionPhase::Completed);
     }
 }

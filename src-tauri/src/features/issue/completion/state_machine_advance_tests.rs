@@ -44,6 +44,7 @@ fn worktree_world(owner: WorktreeOwner, mismatch: bool) -> CompletionWorld {
         current_branch: Some("main".to_string()),
         branch_mismatch: mismatch,
         forge_known: false,
+        worktree_has_no_new_commits: false,
         actual_path: "/repo".to_string(),
         drifted: false,
         session_closed_out: false,
@@ -221,4 +222,165 @@ fn external_worktree_cleanup_still_prompts_when_confirmation_is_declined() {
     world.saved_closeout_action = CloseoutAction::MergeToBase;
     let transition = advance(&detecting(), &world, CompletionEvent::Begin).unwrap();
     assert_phase(&transition, IssueCompletionPhase::ConfirmingWorktreeCleanup);
+}
+
+fn current_branch_world() -> CompletionWorld {
+    let mut world = worktree_world(WorktreeOwner::Redwhisk, false);
+    world.workspace_mode = WorkspaceMode::CurrentBranch;
+    world
+}
+
+#[test]
+fn external_mismatch_prompts_cleanup() {
+    let w = worktree_world(WorktreeOwner::External, true);
+    let t = advance(&detecting(), &w, CompletionEvent::Begin).unwrap();
+    assert_phase(&t, IssueCompletionPhase::ConfirmingWorktreeCleanup);
+}
+
+#[test]
+fn cleanup_confirmed_rebases_then_completes() {
+    let w = worktree_world(WorktreeOwner::External, true);
+    let mut state = detecting();
+    state.phase = IssueCompletionPhase::ConfirmingWorktreeCleanup;
+    let t = advance(
+        &state,
+        &w,
+        CompletionEvent::CleanupDecided { cleanup: true },
+    )
+    .unwrap();
+    assert_phase(&t, IssueCompletionPhase::Completed);
+    assert!(matches!(
+        t.effects[0],
+        Effect::AttemptRebaseAndCleanup {
+            on_failure: FailurePolicy::Block
+        }
+    ));
+    assert!(matches!(t.effects[1], Effect::CommitCompletion { .. }));
+}
+
+#[test]
+fn cleanup_declined_completes_without_rebase() {
+    let w = worktree_world(WorktreeOwner::External, true);
+    let mut state = detecting();
+    state.phase = IssueCompletionPhase::ConfirmingWorktreeCleanup;
+    let t = advance(
+        &state,
+        &w,
+        CompletionEvent::CleanupDecided { cleanup: false },
+    )
+    .unwrap();
+    assert_phase(&t, IssueCompletionPhase::Completed);
+    assert!(t
+        .effects
+        .iter()
+        .all(|e| !matches!(e, Effect::AttemptRebaseAndCleanup { .. })));
+}
+
+#[test]
+fn redwhisk_mismatch_rebases_then_completes() {
+    let w = worktree_world(WorktreeOwner::Redwhisk, true);
+    let t = advance(&detecting(), &w, CompletionEvent::Begin).unwrap();
+    assert_phase(&t, IssueCompletionPhase::Completed);
+    assert!(matches!(
+        t.effects[0],
+        Effect::AttemptRebaseAndCleanup {
+            on_failure: FailurePolicy::Block
+        }
+    ));
+}
+
+#[test]
+fn redwhisk_missing_worktree_blocks() {
+    let mut w = worktree_world(WorktreeOwner::Redwhisk, false);
+    w.workspace_missing = true;
+    w.missing_worktree_error =
+        Some("RedWhisk worktree 路径缺失，但工作分支 issue-16 尚未合入 main。".to_string());
+    let t = advance(&detecting(), &w, CompletionEvent::Begin).unwrap();
+    assert_phase(&t, IssueCompletionPhase::Blocked);
+    assert!(t.effects.is_empty());
+    assert!(t.new_state.failure_reason.is_some());
+}
+
+#[test]
+fn cleanup_decided_rejected_from_detecting() {
+    let res = advance(
+        &detecting(),
+        &current_branch_world(),
+        CompletionEvent::CleanupDecided { cleanup: true },
+    );
+    assert!(res.is_err());
+}
+
+#[test]
+fn begin_rejected_only_from_completed() {
+    let mut state = detecting();
+    state.phase = IssueCompletionPhase::Completed;
+    let res = advance(&state, &current_branch_world(), CompletionEvent::Begin);
+    assert!(res.is_err());
+}
+
+#[test]
+fn begin_recovers_from_cancelled() {
+    let mut state = detecting();
+    state.phase = IssueCompletionPhase::Cancelled;
+    let t = advance(&state, &current_branch_world(), CompletionEvent::Begin).unwrap();
+    assert_phase(&t, IssueCompletionPhase::Completed);
+}
+
+#[test]
+fn no_new_commits_skips_closeout_prompt_when_confirmation_is_enabled() {
+    let mut world = worktree_world(WorktreeOwner::Redwhisk, true);
+    world.forge_known = true;
+    world.confirm_completion_action = true;
+    world.worktree_has_no_new_commits = true;
+    let t = advance(&detecting(), &world, CompletionEvent::Begin).unwrap();
+    assert_phase(&t, IssueCompletionPhase::Completed);
+    assert_eq!(t.new_state.closeout_action, None);
+    assert!(matches!(
+        t.effects[0],
+        Effect::AttemptRebaseAndCleanup {
+            on_failure: FailurePolicy::Block
+        }
+    ));
+    assert!(matches!(t.effects[1], Effect::CommitCompletion { .. }));
+}
+
+#[test]
+fn no_new_commits_skips_saved_open_pr_when_confirmation_is_declined() {
+    let mut world = worktree_world(WorktreeOwner::Redwhisk, true);
+    world.forge_known = true;
+    world.confirm_completion_action = false;
+    world.saved_closeout_action = CloseoutAction::OpenPullRequest;
+    world.worktree_has_no_new_commits = true;
+    let t = advance(&detecting(), &world, CompletionEvent::Begin).unwrap();
+    assert_phase(&t, IssueCompletionPhase::Completed);
+    assert_eq!(t.new_state.closeout_action, None);
+    assert!(matches!(
+        t.effects[0],
+        Effect::AttemptRebaseAndCleanup { .. }
+    ));
+    assert!(t
+        .effects
+        .iter()
+        .all(|e| !matches!(e, Effect::PublishPullRequest { .. })));
+}
+
+#[test]
+fn no_new_commits_still_prompts_external_worktree_cleanup() {
+    let mut world = worktree_world(WorktreeOwner::External, true);
+    world.forge_known = true;
+    world.confirm_completion_action = true;
+    world.worktree_has_no_new_commits = true;
+    let t = advance(&detecting(), &world, CompletionEvent::Begin).unwrap();
+    assert_phase(&t, IssueCompletionPhase::ConfirmingWorktreeCleanup);
+}
+
+#[test]
+fn no_new_commits_still_prompts_dirty_workspace_decision() {
+    let mut world = worktree_world(WorktreeOwner::Redwhisk, true);
+    world.forge_known = true;
+    world.worktree_has_no_new_commits = true;
+    world.snapshot = dirty_snapshot();
+    let t = advance(&detecting(), &world, CompletionEvent::Begin).unwrap();
+    assert_phase(&t, IssueCompletionPhase::PromptingDirtyDecision);
 }
