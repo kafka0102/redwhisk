@@ -9,7 +9,7 @@ import { useAlertDialog } from "@/components/ui/use-alert-dialog";
 import { getCommandErrorMessage } from "@/shared/commands/command-error";
 import { useI18n } from "@/shared/i18n/i18n";
 import { useTauriEvent } from "@/shared/tauri-event/use-tauri-event";
-import { publishUserProfileAvatar } from "@/shared/user-profile/use-user-profile-avatar";
+import { publishUserProfile } from "@/shared/user-profile/use-user-profile-avatar";
 
 import {
   USER_PROFILE_CHANGED_EVENT,
@@ -127,14 +127,20 @@ export function UserProfilePanel() {
     inFlightNameSaveCountRef.current += 1;
     try {
       const profile = await updateUserProfile({ name: nextName });
-      if (
-        saveId === latestNameSaveIdRef.current &&
-        inFlightAvatarUpdateCountRef.current === 0 &&
-        requestAvatarRevision === avatarRevisionRef.current
-      ) {
-        avatarRevisionRef.current += 1;
-        setAvatarPath(profile.avatarPath);
-        publishUserProfileAvatar(profile.avatarPath);
+      if (saveId === latestNameSaveIdRef.current) {
+        if (
+          inFlightAvatarUpdateCountRef.current === 0 &&
+          requestAvatarRevision === avatarRevisionRef.current
+        ) {
+          avatarRevisionRef.current += 1;
+          setAvatarPath(profile.avatarPath);
+          publishUserProfile({
+            name: profile.name,
+            avatarPath: profile.avatarPath,
+          });
+        } else {
+          publishUserProfile({ name: profile.name });
+        }
       }
     } catch (error) {
       showAlert({ message: getCommandErrorMessage(error, t), type: "error" });
@@ -170,17 +176,21 @@ export function UserProfilePanel() {
         const profile = await updateUserProfile({
           avatarSourcePath: sourcePath,
         });
-        if (
+        const canApplyName =
           !hasPendingNameEdit() &&
-          requestNameRevision === nameRevisionRef.current
-        ) {
+          requestNameRevision === nameRevisionRef.current;
+        if (canApplyName) {
           nameRevisionRef.current += 1;
           setName(profile.name);
         }
         if (requestAvatarRevision === avatarRevisionRef.current) {
           setAvatarPath(profile.avatarPath);
           setFailedAvatarPath(null);
-          publishUserProfileAvatar(profile.avatarPath);
+          publishUserProfile(
+            canApplyName
+              ? { name: profile.name, avatarPath: profile.avatarPath }
+              : { avatarPath: profile.avatarPath },
+          );
         }
       } finally {
         inFlightAvatarUpdateCountRef.current = Math.max(

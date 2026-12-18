@@ -19,8 +19,14 @@ import type {
   AssembleTeamCollabFeedInput,
   TeamCollabFeedItem,
   TeamCollabMemberSlotItem,
+  TeamCollabPendingSteer,
   TeamCollabSlotPhase,
 } from "./team-collab-types";
+
+type AssembledMemberSlot = TeamCollabMemberSlotItem & {
+  isFirstConversationSlot: boolean;
+  pendingSteers: TeamCollabPendingSteer[];
+};
 
 export {
   mapTimelineEntriesToCollabSteps,
@@ -108,7 +114,7 @@ function buildMemberSlot(
   memberMap: ReadonlyMap<number, WorkflowSnapshotMember>,
   sessionByRunNodeId: ReadonlyMap<string, AgentSessionListItem>,
   sessionById: ReadonlyMap<number, AgentSessionListItem>,
-): TeamCollabMemberSlotItem {
+): AssembledMemberSlot {
   const isLatest = attempt === node.attempt;
   const meta = resolveMemberMeta(node, memberMap);
   const runNodeKey = `run:${detail.run.id}:node:${node.nodeId}:attempt:${attempt}`;
@@ -127,6 +133,7 @@ function buildMemberSlot(
     attempt,
     reworkCount,
     isLatestAttempt: isLatest,
+    isFirstConversationSlot: false,
     node,
     phase: resolveSlotPhase(node, isLatest),
     sessionId,
@@ -142,6 +149,7 @@ function buildMemberSlot(
     waitingReason: isLatest ? node.waitingReason : null,
     gateReason: isLatest ? node.gateReason : null,
     embeddedSteers: [],
+    pendingSteers: [],
   };
 }
 
@@ -173,7 +181,7 @@ export function assembleTeamCollabFeed(
   }
 
   const feed: TeamCollabFeedItem[] = [];
-  const slotByKey = new Map<string, TeamCollabMemberSlotItem>();
+  const slotByKey = new Map<string, AssembledMemberSlot>();
   const persistedSteerCounts = new Map<string, number>();
   const extCtx: DirectiveAssemblyContext = {
     detail,
@@ -191,7 +199,7 @@ export function assembleTeamCollabFeed(
     attempt: number,
     reworkCount: number,
     startedAtFallback: number | null,
-  ): TeamCollabMemberSlotItem => {
+  ): AssembledMemberSlot => {
     const key = `${node.nodeId}:${attempt}`;
     const existing = slotByKey.get(key);
     if (existing) {
@@ -353,6 +361,17 @@ export function assembleTeamCollabFeed(
 
   finalizeExtendedCollabFeed(extCtx);
 
+  let assignedFirstConversationSlot = false;
+  for (const item of feed) {
+    if (item.kind !== "member_slot") continue;
+    const isConversationNode =
+      item.node.nodeType === "agent" || item.node.nodeType === "interactive";
+    if (isConversationNode && !assignedFirstConversationSlot) {
+      item.isFirstConversationSlot = true;
+      assignedFirstConversationSlot = true;
+    }
+  }
+
   for (const pending of pendingSteers) {
     const dedupeKey = `${pending.nodeId}\0${pending.attempt}\0${pending.message.trim()}`;
     if (pending.status === "delivering") {
@@ -361,6 +380,10 @@ export function assembleTeamCollabFeed(
         persistedSteerCounts.set(dedupeKey, remaining - 1);
         continue;
       }
+    }
+    const targetSlot = slotByKey.get(`${pending.nodeId}:${pending.attempt}`);
+    if (targetSlot) {
+      targetSlot.pendingSteers.push(pending);
     }
     feed.push({
       kind: "user_steer",

@@ -1129,4 +1129,221 @@ describe("resolveTeamCollabComposerState", () => {
     );
     expect(nullSkip).toMatchObject({ reason: null });
   });
+
+  it("marks isFirstConversationSlot only on the first conversation slot and attaches matching pendingSteers to slot", () => {
+    const scriptNode = makeNode({
+      id: 1,
+      nodeId: "n-script",
+      nodeOrder: 0,
+      name: "运行检查",
+      nodeType: "script",
+      status: "succeeded",
+      attempt: 1,
+      sessionId: null,
+      teamMemberId: null,
+      memberNameSnapshot: null,
+      agentTypeSnapshot: null,
+    });
+    const interactiveNode = makeNode({
+      id: 2,
+      nodeId: "n-int",
+      nodeOrder: 1,
+      name: "方案对齐",
+      nodeType: "interactive",
+      status: "succeeded",
+      attempt: 1,
+      sessionId: 601,
+    });
+    const agentNode = makeNode({
+      id: 3,
+      nodeId: "n-dev",
+      nodeOrder: 2,
+      name: "编码实现",
+      nodeType: "agent",
+      status: "running",
+      attempt: 2,
+      reworkCount: 1,
+      sessionId: 602,
+    });
+    const gateNode = makeNode({
+      id: 4,
+      nodeId: "n-gate",
+      nodeOrder: 3,
+      name: "人工审批",
+      nodeType: "approval",
+      status: "waiting_approval",
+      attempt: 1,
+      sessionId: null,
+      teamMemberId: null,
+      memberNameSnapshot: null,
+      agentTypeSnapshot: null,
+    });
+
+    const attachment = {
+      path: "/data/app/agent-attachments/1/spec.png",
+      displayName: "spec.png",
+      kind: "image" as const,
+    };
+    const deliveringPending: TeamCollabPendingSteer = {
+      clientId: "c-live",
+      runId: 10,
+      nodeId: "n-dev",
+      attempt: 2,
+      message: "补个单测",
+      targetMemberName: "Coder",
+      createdAt: 9000,
+      status: "delivering",
+      attachments: [attachment],
+    };
+    const persistedDeliveringPending: TeamCollabPendingSteer = {
+      clientId: "c-dup",
+      runId: 10,
+      nodeId: "n-dev",
+      attempt: 2,
+      message: "已落盘插话",
+      targetMemberName: "Coder",
+      createdAt: 8500,
+      status: "delivering",
+    };
+    const failedPending: TeamCollabPendingSteer = {
+      clientId: "c-err",
+      runId: 10,
+      nodeId: "n-dev",
+      attempt: 2,
+      message: "失败追问",
+      targetMemberName: "Coder",
+      createdAt: 9100,
+      status: "failed",
+      errorMessage: "发送超时",
+    };
+    const orphanPending: TeamCollabPendingSteer = {
+      clientId: "c-orphan",
+      runId: 10,
+      nodeId: "n-missing",
+      attempt: 9,
+      message: "不存在槽位",
+      targetMemberName: "Coder",
+      createdAt: 9200,
+      status: "failed",
+      errorMessage: "无槽位",
+    };
+
+    const feed = assembleTeamCollabFeed({
+      detail: makeDetail([scriptNode, interactiveNode, agentNode, gateNode]),
+      events: [
+        makeEvent({
+          seq: 1,
+          nodeId: "n-script",
+          eventType: "node_started",
+          attempt: 1,
+        }),
+        makeEvent({
+          seq: 2,
+          nodeId: "n-int",
+          eventType: "node_started",
+          attempt: 1,
+        }),
+        makeEvent({
+          seq: 3,
+          nodeId: "n-dev",
+          eventType: "node_started",
+          attempt: 1,
+        }),
+        makeEvent({
+          seq: 4,
+          nodeId: "n-dev",
+          eventType: "rework",
+          attempt: 1,
+          payload: { targetNodeId: "n-dev", reason: "重试" },
+        }),
+        makeEvent({
+          seq: 5,
+          nodeId: "n-dev",
+          eventType: "node_started",
+          attempt: 2,
+          reworkCount: 1,
+        }),
+        makeEvent({
+          seq: 6,
+          nodeId: "n-dev",
+          eventType: "user_steer",
+          attempt: 2,
+          reworkCount: 1,
+          payload: { message: "已落盘插话" },
+        }),
+      ],
+      sessions: [],
+      pendingSteers: [
+        deliveringPending,
+        persistedDeliveringPending,
+        failedPending,
+        orphanPending,
+      ],
+    });
+
+    const slots = feed.filter((item) => item.kind === "member_slot");
+    expect(
+      slots.map((s) => ({
+        id: s.id,
+        isFirst: s.isFirstConversationSlot,
+      })),
+    ).toEqual([
+      { id: "slot:n-script:attempt:1", isFirst: false },
+      { id: "slot:n-int:attempt:1", isFirst: true },
+      { id: "slot:n-dev:attempt:1", isFirst: false },
+      { id: "slot:n-dev:attempt:2", isFirst: false },
+      { id: "slot:n-gate:attempt:1", isFirst: false },
+    ]);
+
+    const devAttempt2 = slots.find((s) => s.id === "slot:n-dev:attempt:2");
+    expect(devAttempt2?.pendingSteers).toEqual([
+      deliveringPending,
+      failedPending,
+    ]);
+    const devAttempt1 = slots.find((s) => s.id === "slot:n-dev:attempt:1");
+    expect(devAttempt1?.pendingSteers).toEqual([]);
+
+    // Ticket 01 期间保留顶层 user_steer 产出，确保既有 UI 行为兼容
+    expect(feed.filter((item) => item.kind === "user_steer")).toHaveLength(4);
+  });
+
+  it("marks first agent node as isFirstConversationSlot and keeps rework attempt false", () => {
+    const firstAgent = makeNode({
+      nodeId: "n-agent-first",
+      nodeType: "agent",
+      status: "running",
+      attempt: 2,
+      reworkCount: 1,
+    });
+    const feed = assembleTeamCollabFeed({
+      detail: makeDetail([firstAgent]),
+      events: [
+        makeEvent({
+          seq: 1,
+          nodeId: "n-agent-first",
+          eventType: "node_started",
+          attempt: 1,
+        }),
+        makeEvent({
+          seq: 2,
+          nodeId: "n-agent-first",
+          eventType: "node_started",
+          attempt: 2,
+          reworkCount: 1,
+        }),
+      ],
+      sessions: [],
+    });
+
+    const slots = feed.filter((item) => item.kind === "member_slot");
+    expect(
+      slots.map((s) => ({
+        id: s.id,
+        isFirst: s.isFirstConversationSlot,
+      })),
+    ).toEqual([
+      { id: "slot:n-agent-first:attempt:1", isFirst: true },
+      { id: "slot:n-agent-first:attempt:2", isFirst: false },
+    ]);
+  });
 });
