@@ -174,6 +174,24 @@ pub fn is_branch_merged(
     }
 }
 
+/// 判断隔离 worktree 相对目标分支是否没有任何新增提交（双重祖先判定）。
+///
+/// 当且仅当 `workspace_branch` 与 worktree 当前 `HEAD` 均已是 `target_branch` 的祖先时返回 `Ok(true)`；
+/// 前置校验 `repo_path` 与 `worktree_path` 均为有效目录（缺失时直接返回 `InvalidRepoPath`）。
+pub fn worktree_has_no_new_commits(
+    repo_path: impl AsRef<Path>,
+    worktree_path: impl AsRef<Path>,
+    target_branch: &str,
+    workspace_branch: &str,
+) -> Result<bool, GitWorktreeError> {
+    let repo_path = ensure_repo_dir(repo_path.as_ref())?;
+    let worktree_path = ensure_repo_dir(worktree_path.as_ref())?;
+    Ok(
+        is_branch_merged(&repo_path, target_branch, workspace_branch)?
+            && is_branch_merged(&worktree_path, target_branch, "HEAD")?,
+    )
+}
+
 pub fn rebase_branch_onto(
     repo_path: impl AsRef<Path>,
     branch: &str,
@@ -393,12 +411,23 @@ pub fn reconcile_worktree(request: WorktreeReconcileRequest<'_>) -> Result<(), G
         return Ok(());
     }
 
-    rebase_and_fast_forward(
+    if worktree_has_no_new_commits(
         request.repo_path,
         request.workspace_path,
         request.target_branch,
         request.workspace_branch,
-    )?;
+    )
+    .unwrap_or(false)
+    {
+        ensure_clean_worktree(request.workspace_path, GitWorktreeDirtyRole::Workspace)?;
+    } else {
+        rebase_and_fast_forward(
+            request.repo_path,
+            request.workspace_path,
+            request.target_branch,
+            request.workspace_branch,
+        )?;
+    }
     cleanup_worktree(
         request.repo_path,
         request.workspace_path.to_string_lossy().as_ref(),

@@ -26,3 +26,5 @@ pub mod worktree_name;
 mod worktree_include_lifecycle_tests;
 #[cfg(test)]
 mod worktree_include_probe_tests;
+#[cfg(test)]
+mod worktree_reconcile_tests;
