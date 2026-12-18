@@ -1138,7 +1138,8 @@
   overflow: hidden;
 }
 
-.sw-global-issues-body .issues-kanban {
+.sw-global-issues-body .issues-kanban,
+.sw-global-issues-body .issue-board-list {
   flex: 1;
   min-height: 0;
 }

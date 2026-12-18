@@ -407,8 +407,11 @@ describe("SingleWindowIssuesView All 视图远端入口与跨项目同步", () =
     ).toBeInTheDocument();
     expect(await screen.findByText("已同步 刚刚")).toBeInTheDocument();
     await waitFor(() => {
-      expect(screen.queryByText("正在加载 issues...")).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole("status", { name: "正在加载 issues..." }),
+      ).not.toBeInTheDocument();
     });
+    expect(screen.queryByText("正在加载 issues...")).not.toBeInTheDocument();
     expect(
       screen.queryByRole("region", { name: "全局 Issues 看板" }),
     ).not.toBeInTheDocument();
@@ -464,8 +467,11 @@ describe("SingleWindowIssuesView All 视图远端入口与跨项目同步", () =
       await screen.findByRole("region", { name: "Issues 看板" }),
     ).toBeInTheDocument();
     await waitFor(() => {
-      expect(screen.queryByText("正在加载 issues...")).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole("status", { name: "正在加载 issues..." }),
+      ).not.toBeInTheDocument();
     });
+    expect(screen.queryByText("正在加载 issues...")).not.toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "新建 Issue" }),
     ).not.toBeInTheDocument();

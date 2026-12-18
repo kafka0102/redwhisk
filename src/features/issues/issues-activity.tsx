@@ -56,6 +56,7 @@ import { IssuesActivityRunSlot } from "./issues-activity-run-slot";
 import type { IssueBoardRecord } from "./issue-mirror-commands";
 import { useIssueSyncChrome } from "./use-issue-sync-chrome";
 import { useIssueLabelCatalog } from "./use-issue-label-catalog";
+import { CenteredLoading } from "@/components/ui/centered-loading";
 import { LoadingDialog } from "@/components/ui/loading-dialog";
 import { useAlertDialog } from "@/components/ui/use-alert-dialog";
 import { useConfirmDialog } from "@/components/ui/use-confirm-dialog";
@@ -637,9 +638,10 @@ export function IssuesActivity({
       {dialogMode && isEditablePageOpen ? (
         <Suspense
           fallback={
-            <p className="activity-surface__loading" role="status">
-              {messages.settings.loading}
-            </p>
+            <CenteredLoading
+              className="activity-surface__loading"
+              label={messages.settings.loading}
+            />
           }
         >
           <IssueEditablePage

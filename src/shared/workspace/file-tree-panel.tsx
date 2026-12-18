@@ -8,6 +8,8 @@ import {
 } from "react";
 import { Tree, type TreeApi } from "react-arborist";
 
+import { CenteredLoading } from "@/components/ui/centered-loading";
+
 import {
   fileTreeChildrenAccessor,
   fileTreeDirectoryAncestors,
@@ -366,11 +368,13 @@ export const FileTreePanel = memo(function FileTreePanel({
         <p className="session-side-panel__empty">{errorMessage}</p>
       ) : null}
       {fileTree.length === 0 && !errorMessage ? (
-        <p className="session-side-panel__empty">
-          {isLoading
-            ? messages.agentsFeature.loadingFileTree
-            : messages.agentsFeature.noFiles}
-        </p>
+        isLoading ? (
+          <CenteredLoading label={messages.agentsFeature.loadingFileTree} />
+        ) : (
+          <p className="session-side-panel__empty">
+            {messages.agentsFeature.noFiles}
+          </p>
+        )
       ) : null}
       {hasFileTree ? (
         <div className="session-file-tree__viewport" ref={viewportRef}>

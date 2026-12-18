@@ -8,6 +8,7 @@ import {
 } from "react";
 
 import { AlertDialog } from "@/components/ui/alert-dialog";
+import { CenteredLoading } from "@/components/ui/centered-loading";
 import { Toaster } from "../../components/ui/sonner";
 import { SingleWindowDraftView } from "../../features/agents/single-window/single-window-draft-view";
 import type { ExecutionDisplayMeta } from "../../features/agents/single-window/execution-card-model";
@@ -180,9 +181,10 @@ export function SingleWindowWorkbenchApp({
     isSessionsPaneVisible || workflowBridge.effectiveSelectedSession !== null;
 
   const loadingFallback = (
-    <p className="activity-surface__loading" role="status">
-      {messages.settings.loading}
-    </p>
+    <CenteredLoading
+      className="activity-surface__loading"
+      label={messages.settings.loading}
+    />
   );
 
   return (

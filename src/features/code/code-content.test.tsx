@@ -98,8 +98,10 @@ vi.mock("monaco-editor", () => ({
   },
 }));
 
+const monacoReadyState = vi.hoisted(() => ({ current: true }));
+
 vi.mock("../../shared/use-monaco-editor-ready", () => ({
-  useMonacoEditorReady: () => true,
+  useMonacoEditorReady: () => monacoReadyState.current,
 }));
 
 vi.mock("@monaco-editor/react", () => ({
@@ -220,6 +222,7 @@ const PNG_BYTES_BASE64 =
 
 describe("CodeContent edit interactions", () => {
   beforeEach(() => {
+    monacoReadyState.current = true;
     resetEditorReadingPositionsForTests();
     monacoEditorApi.reset();
     lastEditorOptions.current = null;
@@ -933,5 +936,51 @@ describe("CodeContent edit interactions", () => {
       expect(screen.getByRole("status")).toHaveTextContent(text);
       unmount();
     }
+  });
+
+  it("renders centered spinner without visible loading text when tab is loading or Monaco is not ready", () => {
+    render(
+      <I18nProvider initialLocale="en">
+        <CodeContent
+          projectId={1}
+          tab={buildTab({ isLoading: true, content: null })}
+          contentFontSize={14}
+          messages={messages}
+          theme="light"
+        />
+      </I18nProvider>,
+    );
+
+    const tabLoadingStatus = screen.getByRole("status", { name: "Loading" });
+    expect(tabLoadingStatus).toHaveClass(
+      "session-viewer-state",
+      "centered-loading",
+    );
+    expect(
+      tabLoadingStatus.querySelector(".centered-loading__spinner"),
+    ).not.toBeNull();
+    expect(screen.queryByText("Loading")).toBeNull();
+
+    monacoReadyState.current = false;
+    const monacoView = render(
+      <I18nProvider initialLocale="en">
+        <CodeContent
+          projectId={1}
+          tab={buildTab()}
+          contentFontSize={14}
+          messages={messages}
+          theme="light"
+        />
+      </I18nProvider>,
+    );
+
+    const monacoStatuses = screen.getAllByRole("status", { name: "Loading" });
+    expect(monacoStatuses).toHaveLength(2);
+    expect(monacoStatuses[1]).toHaveClass(
+      "session-viewer-state",
+      "centered-loading",
+    );
+    expect(screen.queryByText("Loading")).toBeNull();
+    monacoView.unmount();
   });
 });

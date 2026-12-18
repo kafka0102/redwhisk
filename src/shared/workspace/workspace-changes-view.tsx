@@ -1,6 +1,8 @@
 import { Cloud, GitBranch } from "lucide-react";
 import { useCallback, useState } from "react";
 
+import { CenteredLoading } from "@/components/ui/centered-loading";
+
 import {
   ContextMenu,
   ContextMenuContent,
@@ -137,11 +139,17 @@ export function CommittedChangesTimeline({
     if (errorMessage) {
       return <p className="session-side-panel__empty">{errorMessage}</p>;
     }
+    if (isLoading) {
+      return (
+        <CenteredLoading
+          label={messages.agentsFeature.loadingChanges}
+          variant="compact"
+        />
+      );
+    }
     return (
       <p className="session-side-panel__empty">
-        {isLoading
-          ? messages.agentsFeature.loadingChanges
-          : messages.agentsFeature.noCommittedChanges}
+        {messages.agentsFeature.noCommittedChanges}
       </p>
     );
   }

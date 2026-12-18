@@ -2,6 +2,7 @@ import { Bot, GitPullRequest, Play } from "lucide-react";
 import { useState, type JSX, type ReactNode } from "react";
 
 import { useI18n } from "../../shared/i18n/i18n";
+import { CenteredLoading } from "@/components/ui/centered-loading";
 import { getIssueStageLabel } from "../../shared/issues/issue-stages";
 import { IssueAssigneeAvatar } from "./issue-assignee-avatar";
 import {
@@ -41,9 +42,7 @@ export function IssueBoardList({
   return (
     <section aria-label={t("issues.issueList")} className="issue-board-list">
       {isLoading ? (
-        <p className="issues-loading" role="status">
-          {t("issues.loadingIssues")}
-        </p>
+        <CenteredLoading label={t("issues.loadingIssues")} variant="overlay" />
       ) : null}
       {!isLoading && issues.length === 0 ? (
         <p className="issue-board-list__empty">{emptyLabel}</p>

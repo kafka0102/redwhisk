@@ -7,6 +7,7 @@ export {
   type AlertDialogType,
 } from "./alert-dialog";
 export { LoadingDialog, type LoadingDialogProps } from "./loading-dialog";
+export { CenteredLoading, type CenteredLoadingProps } from "./centered-loading";
 export {
   StepProgressDialog,
   type StepProgressDialogProps,

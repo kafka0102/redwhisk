@@ -16,6 +16,7 @@ import {
   type ChangeRequestData,
 } from "./use-change-request-data";
 import { useI18n } from "../../shared/i18n/i18n";
+import { CenteredLoading } from "@/components/ui/centered-loading";
 import type { ForgeProvider } from "../settings/issue-source-commands";
 
 const ChangeRequestDetailPage = lazy(async () => {
@@ -104,9 +105,10 @@ export function ChangeRequestPanel({
     return (
       <Suspense
         fallback={
-          <p className="activity-surface__loading" role="status">
-            {t("settings.loading")}
-          </p>
+          <CenteredLoading
+            className="activity-surface__loading"
+            label={t("settings.loading")}
+          />
         }
       >
         <ChangeRequestDetailPage

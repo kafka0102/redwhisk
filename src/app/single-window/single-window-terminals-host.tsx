@@ -10,6 +10,7 @@ import {
 } from "react";
 
 import { Button } from "@/components/ui/button";
+import { CenteredLoading } from "@/components/ui/centered-loading";
 import type { AgentSessionListItem } from "../../features/agents/agent-session-commands";
 import { useSessionTerminalPanelsSnapshot } from "../../features/agents/session-workspace/session-terminal-panels-store";
 import { AllProjectsTerminalsSidebar } from "../../features/terminals/all-projects-terminals-sidebar";
@@ -309,9 +310,10 @@ export function SingleWindowTerminalsHost({
   }
 
   const loadingFallback = (
-    <p className="activity-surface__loading" role="status">
-      {messages.settings.loading}
-    </p>
+    <CenteredLoading
+      className="activity-surface__loading"
+      label={messages.settings.loading}
+    />
   );
 
   const showAllEmptyMain = isAllModeActive && activeAllProjectId === null;

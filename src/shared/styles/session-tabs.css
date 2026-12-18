@@ -369,6 +369,10 @@
   justify-content: center;
 }
 
+.multi-diff-panel__body .session-viewer-state.centered-loading {
+  align-items: center;
+}
+
 /* 提交变更摘要视图：单文件面板体按 hunk 折叠，行号 + 标记 + 等宽文本的统一视图 */
 .diff-summary {
   display: flex;

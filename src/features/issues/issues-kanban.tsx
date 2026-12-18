@@ -17,6 +17,7 @@ import { issueHasVisibleLabels } from "./issue-label-partition";
 import { IssueLabelRow } from "./issue-label-row";
 import { IssueSourceMark } from "./issue-source-mark";
 import { useI18n } from "../../shared/i18n/i18n";
+import { CenteredLoading } from "@/components/ui/centered-loading";
 
 /** 滚动到距底部多少像素时触发加载下一页。 */
 const ISSUE_LANE_LOAD_MORE_THRESHOLD = 80;
@@ -80,9 +81,10 @@ export function IssuesKanban({
       style={{ "--issue-lane-count": lanes.length } as CSSProperties}
     >
       {isLoading ? (
-        <p className="issues-loading" role="status">
-          {messages.issues.loadingIssues}
-        </p>
+        <CenteredLoading
+          label={messages.issues.loadingIssues}
+          variant="overlay"
+        />
       ) : null}
       {lanes.map((lane) => {
         const laneView = laneLoadState[lane.status];

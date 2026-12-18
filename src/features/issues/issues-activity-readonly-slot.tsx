@@ -1,5 +1,7 @@
 import { lazy, Suspense, type ComponentProps, type JSX } from "react";
 
+import { CenteredLoading } from "@/components/ui/centered-loading";
+
 const IssueReadOnlyPage = lazy(async () => {
   const module = await import("./issue-detail/issue-read-only-page");
   return { default: module.IssueReadOnlyPage };
@@ -14,9 +16,10 @@ export function IssuesActivityReadonlySlot({
   return (
     <Suspense
       fallback={
-        <p className="activity-surface__loading" role="status">
-          {loadingLabel}
-        </p>
+        <CenteredLoading
+          className="activity-surface__loading"
+          label={loadingLabel}
+        />
       }
     >
       <IssueReadOnlyPage {...page} />

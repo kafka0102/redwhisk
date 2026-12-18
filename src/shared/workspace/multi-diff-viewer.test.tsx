@@ -88,7 +88,10 @@ describe("MultiDiffViewer", () => {
     expect(screen.getByText("src/a.ts")).toBeInTheDocument();
     expect(screen.getByText("b.ts")).toBeInTheDocument();
     expect(screen.getByText("src/b.ts")).toBeInTheDocument();
-    expect(screen.getAllByText("Loading diff...").length).toBeGreaterThan(0);
+    expect(
+      screen.getAllByRole("status", { name: "Loading diff..." }).length,
+    ).toBeGreaterThan(0);
+    expect(screen.queryByText("Loading diff...")).toBeNull();
 
     const headers = document.querySelectorAll(".multi-diff-panel__header");
     expect(headers).toHaveLength(2);
@@ -113,7 +116,10 @@ describe("MultiDiffViewer", () => {
       "false",
     );
     // b still loading visible; a collapsed so only one Loading if b still loading
-    expect(screen.getAllByText("Loading diff...").length).toBeGreaterThan(0);
+    expect(
+      screen.getAllByRole("status", { name: "Loading diff..." }).length,
+    ).toBeGreaterThan(0);
+    expect(screen.queryByText("Loading diff...")).toBeNull();
   });
 
   it("shows per-file error without a page-level summary bar", () => {

@@ -116,9 +116,14 @@ describe("ProjectTerminalsActivity", () => {
 
     renderProjectTerminalsActivity();
 
-    expect(screen.getByRole("status")).toHaveTextContent(
-      "Loading terminals...",
-    );
+    const loadingStatus = screen.getByRole("status", {
+      name: "Loading terminals...",
+    });
+    expect(loadingStatus).toHaveClass("centered-loading");
+    expect(
+      loadingStatus.querySelector(".centered-loading__spinner"),
+    ).not.toBeNull();
+    expect(screen.queryByText("Loading terminals...")).not.toBeInTheDocument();
 
     await waitFor(() => {
       expect(listProjectTerminalsMock).toHaveBeenCalledWith({ projectId: 1 });

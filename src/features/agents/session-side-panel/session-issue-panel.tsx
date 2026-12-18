@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Check, Copy } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { CenteredLoading } from "@/components/ui/centered-loading";
 import {
   buildRuntimeParameterItems,
   buildSessionTokenInfoItems,
@@ -240,10 +241,8 @@ export function SessionIssuePanel({
 
   if (issueId != null && isLoading) {
     return (
-      <div className="session-issue-panel">
-        <p className="session-side-panel__empty" role="status">
-          {messages.agentsFeature.loadingIssue}
-        </p>
+      <div className="session-issue-panel session-issue-panel--loading">
+        <CenteredLoading label={messages.agentsFeature.loadingIssue} />
       </div>
     );
   }

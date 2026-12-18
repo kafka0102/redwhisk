@@ -227,6 +227,11 @@
   padding: 12px;
 }
 
+.session-issue-panel--loading {
+  align-content: stretch;
+  grid-template-rows: minmax(0, 1fr);
+}
+
 .session-issue-panel__card {
   display: grid;
   gap: 10px;

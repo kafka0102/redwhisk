@@ -4,6 +4,7 @@ import { memo, useMemo, useState, type ReactNode } from "react";
 
 import type { SessionWorkspaceFileTab } from "./session-workspace-types";
 import { useAlertDialog } from "../../../components/ui";
+import { CenteredLoading } from "@/components/ui/centered-loading";
 import { CodeMarkdownPreview } from "../../code/code-markdown-preview";
 import { useI18n } from "../../../shared/i18n/i18n";
 import { useMonacoEditorReady } from "../../../shared/use-monaco-editor-ready";
@@ -98,9 +99,10 @@ export const SessionFileViewer = memo(function SessionFileViewer({
 
   if (tab.isLoading) {
     return (
-      <p className="session-viewer-state">
-        {messages.agentsFeature.loadingFile}
-      </p>
+      <CenteredLoading
+        className="session-viewer-state"
+        label={messages.agentsFeature.loadingFile}
+      />
     );
   }
 
@@ -174,9 +176,10 @@ export const SessionFileViewer = memo(function SessionFileViewer({
     );
   } else if (!isMonacoReady) {
     body = (
-      <p className="session-viewer-state">
-        {messages.agentsFeature.loadingFile}
-      </p>
+      <CenteredLoading
+        className="session-viewer-state"
+        label={messages.agentsFeature.loadingFile}
+      />
     );
   } else {
     body = (

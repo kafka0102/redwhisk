@@ -185,7 +185,14 @@ describe("DiffViewer", () => {
       );
 
       expect(getDiffAvailability(testCase.tab).kind).toBe(testCase.kind);
-      if (testCase.message) {
+      if (testCase.kind === "loading" && testCase.message) {
+        const status = screen.getByRole("status", { name: testCase.message });
+        expect(status).toHaveClass("session-viewer-state", "centered-loading");
+        expect(
+          status.querySelector(".centered-loading__spinner"),
+        ).not.toBeNull();
+        expect(screen.queryByText(testCase.message)).toBeNull();
+      } else if (testCase.message) {
         expect(screen.getByText(testCase.message)).toBeInTheDocument();
       } else {
         expect(document.querySelector(".session-viewer-state")).toBeNull();

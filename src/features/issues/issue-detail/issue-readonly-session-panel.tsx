@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 
 import { Button } from "@/components/ui/button";
+import { CenteredLoading } from "@/components/ui/centered-loading";
 import {
   listAgentSessions,
   type AgentSessionListItem,
@@ -217,9 +218,10 @@ export function IssueReadonlySessionPanel({
   if (isLoading) {
     return (
       <div className="session-issue-panel issue-readonly-session-panel">
-        <p className="session-side-panel__empty" role="status">
-          {messages.agentsFeature.loadingSessions}
-        </p>
+        <CenteredLoading
+          label={messages.agentsFeature.loadingSessions}
+          variant="compact"
+        />
       </div>
     );
   }

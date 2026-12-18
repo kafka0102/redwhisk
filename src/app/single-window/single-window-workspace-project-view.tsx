@@ -1,5 +1,7 @@
 import { lazy, Suspense, useMemo, type ReactElement } from "react";
 
+import { CenteredLoading } from "@/components/ui/centered-loading";
+
 import type { ChangedSourceFileOpenRequest } from "../../features/changes/changes-activity";
 import type { SourceFileOpenRequest } from "../../features/code/use-consume-source-file-open-request";
 import { useI18n } from "../../shared/i18n/i18n";
@@ -83,9 +85,10 @@ export function SingleWindowWorkspaceProjectView({
   }
 
   const loadingFallback = (
-    <p className="activity-surface__loading" role="status">
-      {messages.settings.loading}
-    </p>
+    <CenteredLoading
+      className="activity-surface__loading"
+      label={messages.settings.loading}
+    />
   );
 
   const allScopeBranchProps =

@@ -11,6 +11,7 @@ import {
 import { Plus } from "lucide-react";
 
 import { Button } from "../../components/ui/button";
+import { CenteredLoading } from "@/components/ui/centered-loading";
 import { getCommandErrorMessage } from "../../shared/commands/command-error";
 import { useI18n } from "../../shared/i18n/i18n";
 import { toast } from "../../shared/toast";
@@ -455,9 +456,7 @@ export function ProjectTerminalsActivity({
           hideSidebar ? " activity-surface--terminals--no-sidebar" : ""
         }`}
       >
-        <p className="project-terminals-loading" role="status">
-          {messages.settings.loadingTerminals}
-        </p>
+        <CenteredLoading label={messages.settings.loadingTerminals} />
       </main>
     );
   }

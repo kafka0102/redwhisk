@@ -2,6 +2,7 @@ import { DiffEditor } from "@monaco-editor/react";
 import { Eye, EyeOff } from "lucide-react";
 import { memo, useMemo, useState, type ReactNode } from "react";
 
+import { CenteredLoading } from "@/components/ui/centered-loading";
 import { useI18n } from "../i18n/i18n";
 import { useMonacoEditorReady } from "../use-monaco-editor-ready";
 import { getDiffAvailability } from "./diff-availability";
@@ -132,9 +133,10 @@ export const DiffViewer = memo(function DiffViewer({
 
   if (availability.kind === "loading") {
     return (
-      <p className="session-viewer-state">
-        {messages.agentsFeature.loadingDiff}
-      </p>
+      <CenteredLoading
+        className="session-viewer-state"
+        label={messages.agentsFeature.loadingDiff}
+      />
     );
   }
 
@@ -245,9 +247,10 @@ export const DiffViewer = memo(function DiffViewer({
 
   if (!isMonacoReady && bodyOverride == null) {
     return (
-      <p className="session-viewer-state">
-        {messages.agentsFeature.loadingDiff}
-      </p>
+      <CenteredLoading
+        className="session-viewer-state"
+        label={messages.agentsFeature.loadingDiff}
+      />
     );
   }
 

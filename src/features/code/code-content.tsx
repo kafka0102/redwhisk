@@ -3,6 +3,7 @@ import { Editor, type OnMount } from "@monaco-editor/react";
 import { CodeMarkdownPreview } from "./code-markdown-preview";
 import { useCallback, useEffect, useRef } from "react";
 
+import { CenteredLoading } from "@/components/ui/centered-loading";
 import { useI18n } from "../../shared/i18n/i18n";
 import type { CodeLanguageUnavailableReason } from "./code-language-commands";
 import { syncCodeLanguageMarkersToModel } from "./code-language-markers";
@@ -121,9 +122,10 @@ export function CodeContent({
 
   if (tab.isLoading) {
     return (
-      <p className="session-viewer-state">
-        {messages.agentsFeature.loadingFile}
-      </p>
+      <CenteredLoading
+        className="session-viewer-state"
+        label={messages.agentsFeature.loadingFile}
+      />
     );
   }
   if (tab.errorMessage) {
@@ -210,9 +212,10 @@ export function CodeContent({
 
   if (!isMonacoReady) {
     return (
-      <p className="session-viewer-state">
-        {messages.agentsFeature.loadingFile}
-      </p>
+      <CenteredLoading
+        className="session-viewer-state"
+        label={messages.agentsFeature.loadingFile}
+      />
     );
   }
 

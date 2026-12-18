@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 
+import { CenteredLoading } from "@/components/ui/centered-loading";
+
 import { listIssues, type IssueRecord } from "../../issues/issue-commands";
 import { getCommandErrorMessage } from "../../../shared/commands/command-error";
 import { useI18n } from "../../../shared/i18n/i18n";
@@ -89,9 +91,10 @@ export function SessionIssueDrawer({
       </div>
       <div className="agents-issue-drawer__body">
         {isLoading ? (
-          <p className="issues-status" role="status">
-            {messages.agentsFeature.loadingIssue}
-          </p>
+          <CenteredLoading
+            label={messages.agentsFeature.loadingIssue}
+            variant="compact"
+          />
         ) : errorMessage ? (
           <p className="issues-status" role="status">
             {errorMessage}

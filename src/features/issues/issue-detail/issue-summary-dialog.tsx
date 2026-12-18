@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { getIssueSummary, type IssueSummaryRecord } from "../issue-commands";
 import { getCommandErrorMessage } from "../../../shared/commands/command-error";
 import { useI18n } from "../../../shared/i18n/i18n";
+import { CenteredLoading } from "@/components/ui/centered-loading";
 import { IssueSummaryChangeRequest } from "./issue-summary-change-request";
 
 interface IssueSummaryDialogProps {
@@ -123,9 +124,10 @@ export function IssueSummaryDialog({
         <div className="issue-dialog__body issue-dialog__body--single">
           <div className="issue-dialog__editor">
             {isLoading ? (
-              <p className="issues-loading" role="status">
-                {messages.issues.loadingSummary}
-              </p>
+              <CenteredLoading
+                label={messages.issues.loadingSummary}
+                variant="compact"
+              />
             ) : null}
             {summary ? (
               <>
