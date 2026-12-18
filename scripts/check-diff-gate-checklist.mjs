@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Diff 级静态核对清单：扫描本次 diff 改动/新增生产文件（TS/TSX 与 Rust）中的
-//   1) 可选 prop / 参数默认值（optional-default）
-//   2) >= 2 个子条件的复合 && / || 门控链（compound-gate）
+//   1) 可选 prop / 参数默认值与新增可选属性（optional-default / optional-prop）
+//   2) >= 2 个子条件的复合 && / || 门控链（compound-gate）与空集合微优化守卫预警（redundant-size-guard）
 //   3) TS 多级 `??`（>= 3 操作数）与 Rust unwrap_or* / or_else 回退链（fallback-chain）
 //   4) 同函数作用域内嵌套重复的冗余子条件（stacked-gate）
 // 辅助开发者与审查者在交审前逐项核对「删掉即红」正反例隔离测试。
@@ -38,7 +38,7 @@ function printHelp() {
       "  --files f1 ...     扫描指定文件的全部目标语法",
       "",
       "说明:",
-      "  扫描 diff 新增/改动行中的可选默认值、复合 &&/|| 门控、TS 多级 ?? 与 Rust 回退链及同作用域叠层重复门控，输出逐行核对清单。",
+      "  扫描 diff 新增/改动行中的可选默认值/属性、复合 &&/|| 门控、空集合守卫预警、TS 多级 ?? 与 Rust 回退链及同作用域叠层重复门控，输出逐行核对清单。",
     ].join("\n"),
   );
 }
@@ -146,7 +146,9 @@ function isProdRustFile(relPath) {
 }
 
 function isProdHtmlFile(relPath) {
-  return relPath === "index.html" && fs.existsSync(path.join(REPO_ROOT, relPath));
+  return (
+    relPath === "index.html" && fs.existsSync(path.join(REPO_ROOT, relPath))
+  );
 }
 
 function classifyTargetKind(relPath, scope) {
@@ -373,6 +375,74 @@ function flattenLogicalChain(expr, operatorKind, out = []) {
   return out;
 }
 
+const MONITORED_INTERFACE_SUFFIX_RE =
+  /(?:Props|Options|Args|Input|Config|Context)$/;
+const SIZE_OR_LENGTH_GUARD_RE =
+  /^([A-Za-z_$][A-Za-z0-9_$.]*)\.(?:size|length)\s*(?:>|!==?)\s*0$/;
+const COLLECTION_ITERATION_RE = /\.(?:filter|map|forEach)\s*\(/;
+
+function isMonitoredOptionalProperty(node) {
+  if (!ts.isPropertySignature(node) || node.questionToken === undefined) {
+    return false;
+  }
+  const parent = node.parent;
+  if (!parent) return false;
+  if (ts.isInterfaceDeclaration(parent)) {
+    return MONITORED_INTERFACE_SUFFIX_RE.test(parent.name.text);
+  }
+  if (ts.isTypeLiteralNode(parent)) {
+    if (
+      ts.isTypeAliasDeclaration(parent.parent) &&
+      MONITORED_INTERFACE_SUFFIX_RE.test(parent.parent.name.text)
+    ) {
+      return true;
+    }
+    if (ts.isParameter(parent.parent)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function isMonitoredOptionalParameter(node) {
+  if (
+    !ts.isParameter(node) ||
+    node.questionToken === undefined ||
+    node.initializer !== undefined
+  ) {
+    return false;
+  }
+  return (
+    ts.isFunctionDeclaration(node.parent) ||
+    ts.isArrowFunction(node.parent) ||
+    ts.isFunctionExpression(node.parent) ||
+    ts.isMethodDeclaration(node.parent) ||
+    ts.isConstructorDeclaration(node.parent)
+  );
+}
+
+function detectRedundantSizeGuard(node, sourceFile) {
+  if (!ts.isConditionalExpression(node)) return null;
+  const clauses = flattenLogicalChain(
+    node.condition,
+    ts.SyntaxKind.AmpersandAmpersandToken,
+  );
+  if (clauses.length < 2) return null;
+  const clauseTexts = clauses.map((c) =>
+    c.getText(sourceFile).replace(/\s+/g, " ").trim(),
+  );
+  const truthySet = new Set(clauseTexts);
+  const matched = clauseTexts.some((text) => {
+    const m = text.match(SIZE_OR_LENGTH_GUARD_RE);
+    return m ? truthySet.has(m[1]) : false;
+  });
+  if (!matched) return null;
+  if (!COLLECTION_ITERATION_RE.test(node.whenTrue.getText(sourceFile))) {
+    return null;
+  }
+  return compactSnippet(node.condition.getText(sourceFile), 64);
+}
+
 function inspectTsSource(
   relPath,
   content,
@@ -418,6 +488,32 @@ function inspectTsSource(
         "optional-default",
         startLine,
         compactSnippet(node.getText(sourceFile)),
+      );
+    }
+
+    // 1b. 新增无默认值的可选参数或 Props/Options/Args/Input/Config/Context 可选属性
+    if (
+      (isMonitoredOptionalParameter(node) ||
+        isMonitoredOptionalProperty(node)) &&
+      isLineTouched(changedLines, startLine, startLine)
+    ) {
+      addFinding(
+        "optional-prop",
+        startLine,
+        compactSnippet(node.getText(sourceFile)),
+      );
+    }
+
+    // 1c. 空集合微优化守卫预警（非阻断，不计入 stackedCount）
+    const redundantSizeGuard = detectRedundantSizeGuard(node, sourceFile);
+    if (
+      redundantSizeGuard !== null &&
+      isLineTouched(changedLines, startLine, endLine)
+    ) {
+      addFinding(
+        "redundant-size-guard",
+        startLine,
+        `可疑空集合微优化守卫 "${redundantSizeGuard}"（若下游不依赖原引用相等，建议简化为单一判空以避免不可测红子条件）`,
       );
     }
 
@@ -588,8 +684,7 @@ function inspectHtmlFile(relPath, changedLines) {
     }
     const openTag = `<script${attrs}>`;
     const bodyStartOffset = (match.index ?? 0) + openTag.length;
-    const lineOffset =
-      content.slice(0, bodyStartOffset).split("\n").length - 1;
+    const lineOffset = content.slice(0, bodyStartOffset).split("\n").length - 1;
     findings.push(
       ...inspectTsSource(
         relPath,

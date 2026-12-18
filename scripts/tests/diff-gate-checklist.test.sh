@@ -412,4 +412,62 @@ grep -Fq 'index.html:7 -> [stacked-gate]' <<<"${html_stack_out}" ||
   fail "index.html 叠层门控缺少准确行号 [stacked-gate]：${html_stack_out}"
 rm -f "${sample}/index.html"
 
+echo "==> 12. optional-prop 与 redundant-size-guard 检出及不误报/不阻断验证"
+cat >"${sample}/src/demo/options-and-guard.ts" <<'TS'
+export interface DemoOptions {
+  hiddenSessionIds?: ReadonlySet<number>;
+}
+
+export interface RawPayload {
+  ignoredOptional?: string;
+}
+
+export type CallbackAlias = (
+  cbArg?: number,
+) => void;
+
+export function buildView(
+  list: number[],
+  options: { strictMode?: boolean },
+  fallbackLabel?: string,
+  hiddenIds?: ReadonlySet<number>,
+) {
+  const filtered =
+    hiddenIds && hiddenIds.size > 0
+      ? list.filter((item) => !hiddenIds.has(item))
+      : list;
+  const firstOnly =
+    list && list.length > 0 ? list[0] : null;
+  const mapped =
+    list && list.length > 0
+      ? list.map((item) => item + 1)
+      : list;
+  void options;
+  void fallbackLabel;
+  return { filtered, firstOnly, mapped };
+}
+TS
+opt_guard_out="$(run_check --scope frontend --files src/demo/options-and-guard.ts --fail-on-stacking 2>&1)" ||
+  fail "optional-prop 与 redundant-size-guard 不应被 --fail-on-stacking 阻断：${opt_guard_out}"
+grep -Fq 'src/demo/options-and-guard.ts:2 -> [optional-prop] hiddenSessionIds?: ReadonlySet<number>;' <<<"${opt_guard_out}" ||
+  fail "缺少 DemoOptions 可选属性检出：${opt_guard_out}"
+grep -Fq 'src/demo/options-and-guard.ts:15 -> [optional-prop] strictMode?: boolean' <<<"${opt_guard_out}" ||
+  fail "缺少内联对象参数可选属性检出：${opt_guard_out}"
+grep -Fq 'src/demo/options-and-guard.ts:16 -> [optional-prop] fallbackLabel?: string' <<<"${opt_guard_out}" ||
+  fail "缺少无默认值可选参数检出：${opt_guard_out}"
+grep -Fq 'src/demo/options-and-guard.ts:20 -> [redundant-size-guard]' <<<"${opt_guard_out}" ||
+  fail "缺少 size > 0 .filter redundant-size-guard 预警：${opt_guard_out}"
+grep -Fq 'src/demo/options-and-guard.ts:26 -> [redundant-size-guard]' <<<"${opt_guard_out}" ||
+  fail "缺少 length > 0 .map redundant-size-guard 预警：${opt_guard_out}"
+if grep -Fq 'ignoredOptional' <<<"${opt_guard_out}"; then
+  fail "普通非 Props/Options DTO 接口可选字段不应误报：${opt_guard_out}"
+fi
+if grep -Fq 'cbArg' <<<"${opt_guard_out}"; then
+  fail "回调函数类型参数可选签名不应误报：${opt_guard_out}"
+fi
+if grep -Fq 'src/demo/options-and-guard.ts:24 -> [redundant-size-guard]' <<<"${opt_guard_out}"; then
+  fail "非 filter/map/forEach 的 length > 0 守卫不应误报：${opt_guard_out}"
+fi
+rm -f "${sample}/src/demo/options-and-guard.ts"
+
 echo "PASS: diff 静态核对清单脚本符合预期"

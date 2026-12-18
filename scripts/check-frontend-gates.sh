@@ -16,7 +16,7 @@
 #   4c7. node scripts/check-browser-test-contract.mjs（校验 *.browser.test.tsx 夹具与超时常量契约）
 #   4d. 改动 Markdown 文档时运行 node scripts/check-doc-links.mjs
 #   5a. bash scripts/check-changed-branch-coverage.sh --allow-unmatched（改动前端生产文件时前置输出分支覆盖率汇总并拦截漏测；--static-only 时跳过）
-#   5. pnpm test（全量单测；--static-only 时跳过；--changed-tests-only 且符合纯测试改动或非单元测试指纹一致时只跑变更单元测试，否则自动回落全量；第 5a 项已覆盖的变更单测不再在前置快检重复执行）
+#   5. pnpm test（全量单测；--static-only 时跳过；--changed-tests-only 且符合纯测试改动或非单元测试指纹一致时只跑变更单元测试，否则自动回落全量；默认模式存在变更单元测试或改动生产文件时先分别前置快检变更测试与 vitest related 传递受影响测试，第 5a 项已覆盖的变更单测不再在前置快检重复执行）
 #   5b. pnpm test:browser（显式 --with-browser 或改动 src/shared/styles/*.css / src/app/app.css / 浏览器测量基础设施 / vitest.browser.config.ts 时跑全量；仅改动 *.browser.test.tsx 时自动增量运行变更文件；可用 --skip-browser 跳过）
 #   6. pnpm build（显式 --with-build，或改动依赖 / 构建配置 / 静态资源时自动触发）
 #
@@ -72,7 +72,7 @@ from_ref=""
 usage() {
   cat <<'USAGE'
 用法:
-  check-frontend-gates.sh                      跑增量 format / status / 增量 lint / typecheck / 文件大小门禁 / 测试删减检查 / (按需)文档链接检查 / 改动分支覆盖率前置快检 / test（按变更文件自动触发 browser / build）
+  check-frontend-gates.sh                      跑增量 format / status / 增量 lint / typecheck / 文件大小门禁 / 测试删减检查 / (按需)文档链接检查 / 改动分支覆盖率前置快检 / vitest related 与变更单测快检 / test（按变更文件自动触发 browser / build）
   check-frontend-gates.sh --static-only        仅跑第 1–4d 项静态门禁（跳过 pnpm test/覆盖率/browser/build，不能与 --with-build/--with-browser/--skip-browser/--changed-tests-only 同用）
   check-frontend-gates.sh --changed-tests-only 纯测试返工：仅在纯单元测试改动或非单元测试指纹与上次全量 pnpm test 一致时增量运行变更单元测试（否则自动回落全量）
   check-frontend-gates.sh --with-browser       追加全量 pnpm test:browser（真实浏览器测量；改动 src/shared/styles/*.css、src/app/app.css、src/app/single-window/*.css、session-monitor-surface.css、src/test/{chrome-measurement,browser-stylesheets,chrome-react-harness}.ts 或 vitest.browser.config.ts 时自动全量开启；改动 *.browser.test.tsx、其直接依赖或传递引用含 lazy(/<Suspense 的生产组件时自动增量运行）
@@ -120,6 +120,16 @@ is_unit_test_file() {
   local path="$1"
   [[ "${path}" =~ ^src/.*\.(test|spec)\.(ts|tsx)$ ]] || return 1
   [[ "${path}" =~ \.browser\.(test|spec)\.(ts|tsx)$ ]] && return 1
+  return 0
+}
+
+is_prod_ts_file() {
+  local path="$1"
+  [[ "${path}" =~ ^src/.*\.(ts|tsx)$ ]] || return 1
+  [[ "${path}" == *.d.ts ]] && return 1
+  [[ "${path}" =~ \.(test|spec)\.(ts|tsx)$ ]] && return 1
+  [[ "${path}" == src/test/* ]] && return 1
+  [[ "${path}" =~ -test-(fixtures|helpers)\.(ts|tsx)$ ]] && return 1
   return 0
 }
 
@@ -596,6 +606,7 @@ acquire_heavy_gate_lock "${REPO_ROOT}" "frontend-gates" "frontend"
 
 stamp_file="$(git rev-parse --git-dir)/redwhisk-full-frontend-test-stamp"
 changed_unit_tests=()
+changed_prod_files=()
 has_non_unit_test_changes=0
 if [[ -n "${changed_paths}" ]]; then
   while IFS= read -r changed_path; do
@@ -606,6 +617,9 @@ if [[ -n "${changed_paths}" ]]; then
       fi
     else
       has_non_unit_test_changes=1
+      if is_prod_ts_file "${changed_path}" && [[ -f "${changed_path}" ]]; then
+        changed_prod_files+=("${changed_path}")
+      fi
     fi
   done <<< "${changed_paths}"
 fi
@@ -651,6 +665,10 @@ else
     else
       step "第 5 前置快检：${#changed_unit_tests[@]} 个变更单元测试已在第 5a 项覆盖率校验中通过，跳过重复运行"
     fi
+  fi
+  if (( ${#changed_prod_files[@]} > 0 )); then
+    step "第 5 前置快检：传递受影响单元测试（vitest related，${#changed_prod_files[@]} 个改动生产文件，快失败）"
+    run_with_gate_priority env CI=true pnpm exec vitest related --run --passWithNoTests --reporter=dot "${changed_prod_files[@]}"
   fi
   step "第 5 项：pnpm test（全量单测）"
   run_with_gate_priority env CI=true pnpm test --reporter=dot

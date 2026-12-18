@@ -4,19 +4,15 @@
 
 获取评审 diff（含未跟踪文件、自动排除 `.scratch/` 与纯生成快照）首选先跑 `bash scripts/export-review-diff.sh [--base <ref>] --index-only` 拿到完整索引（避免直接 `--with-callers` 输出过长被截断），再按路径用 `git diff <base> -- <prod-files>` 读生产改动，并按索引标注的 `src L*` 行号区间定向 `read_file` 测试与调用方文件；确认 diff 极小时可直接 `--with-callers`。未传 `--base` 时默认对比 `HEAD`。具备只读命令执行能力时直接运行上述命令读取索引与定向 diff，无需在 `.scratch/` 额外落盘整票 `review-*.diff` 临时文件（仅无命令权限或需人工留档时导出到文件）。
 
-## 阅读边界
+## 阅读边界与门禁复用
 
-1. **只读真实路径**：仅读取 `bash scripts/export-review-diff.sh [--base <ref>] --index-only`、`git status --short` 或 `rg` 返回的真实路径，不凭记忆猜路径。
-2. **按索引切片读代码**：先看 `git diff <base> -- <prod-files>`，再按索引标注的 `src L*` 区间定向 `read_file` 测试与直接调用方；存量 >400 行文件仅读 diff 上下文及 diff 外被调用函数或锁作用域窄区间（≤ 80 行），不从 L1 通读全文，也不因 `AGENTS.md` §4 列表通读全套无关前后端文档。
-3. **基础设施按需读**：仅在本次 diff 改动 `scripts/check-*.{sh,mjs}`、`eslint.config.js`、`tsconfig.json`、`package.json` 时才阅读其源码。
-4. **纯测试 / 纯文档与增量复审边界**：纯测试或文档修复复审只读上一轮必须修清单、`git diff <base> -- <fixed-files>` 与所锁分支或事实源对应行号；编排者已附前序已验收事实表的纯文档审查先逐份执行 `git diff -U0 <base> -- <doc-files>`（长段落单行文档如 `CONTEXT.md`、`docs/architecture-design/tauri-contract.md`、`docs/standards/performance.md` 每批不超过 2 份），再以被取代旧表述在 `CONTEXT.md` 与 `docs/architecture-design/tauri-contract.md` 做一次全局 `rg` 核查单一事实源，仅对事实表外的新断言抽查源码对应行号。
-5. **分批控制**：大 diff 按批最多读取 4 处目标区段，不横向浏览未改动子系统目录。
+1. **按索引切片审查**：先运行 `bash scripts/export-review-diff.sh [--base <ref>] --index-only`（或直接 `git status --short`）拿到真实改动与调用方行号索引；再以 `git diff <base> -- <prod-files>` 读生产改动，仅对索引标出的 `src L*` 区间带 `StartLine`/`EndLine`（≤ 80 行）用 `read_file` 查看测试与调用方；大 diff 按批最多读取 4 处目标区段。
+2. **复用同树态门禁证据**：先核对实现回报里同一 tree state（`HEAD` 与 `git status --short` 一致）的门禁命令与结果；证据完整时直接复用，只聚焦本文下方判断类条款，无需加载已由静态门禁覆核的通用编码或拆分规范。
+3. **按需加载与复审范围**：仅当本次 diff 直接修改脚本、规则或构建配置时才打开对应配置；纯测试或纯文档复审仅重读上轮必须修清单、本次修复改动行与事实源对应行号（长段落单行文档如 `CONTEXT.md`、`docs/architecture-design/tauri-contract.md`、`docs/standards/performance.md` 每批不超过 2 份 `git diff -U0`，并以旧表述做一次全局 `rg` 核对单一事实源）。
+4. **缺失门禁时补跑与只读沙盒边界**：
 
-## 先核对已有门禁
-
-- Standards 写成通过之前，先核对实现回报里同一 tree state 的项目门禁证据（命令、结果、`HEAD` 与 `git status --short`）。证据完整且覆盖本票 diff、且 `HEAD` 与工作区状态一致时，**直接信任并复用**该门禁结果（不再逐条重复跑已包含在内的单个静态/契约子脚本），把审查集中在 diff 语义、直接调用方与下方判断类条款上，并跳过静态门禁已覆核的 `engineering-spec.md`、`coding-style.md` 与 `frontend-large-component-splitting-rules.md` 全文通读。
-- 禁止通读 `scripts/check-*.{sh,mjs}` 源码（除非本票改动了门禁脚本本身）；只需确认选项时跑 `--help`。
-- **仅当门禁证据缺失或 tree state（`HEAD` / `git status --short`）发生变化时**，才按项目门禁补跑对应检查：对 diff 里的前端文件跑 `pnpm lint`，对 diff 里的 Rust 文件跑 `bash scripts/check-rustfmt.sh --files <那些文件>`。这条和 pre-commit 的 `bash scripts/check-rustfmt.sh --cached` 是同一个脚本。CI 用 `bash scripts/check-rust-gates.sh --from <base>` 跑完整 Rust 门禁，其中包含 `check-rustfmt.sh --from`。`scripts/check-rust-file-size.sh` 只在临时副本上跑 rustfmt 来数行，不能代替格式检查。任一失败，Standards 不通过。格式化 `mod.rs` 时带上 `skip_children=true`，避免改写子模块。
+- **仅当门禁证据缺失或 tree state（`HEAD` / `git status --short`）发生变化时**，才按项目门禁补跑对应检查：对 diff 里的前端文件跑 `pnpm lint`，对 diff 里的 Rust 文件跑 `bash scripts/check-rustfmt.sh --files <那些文件>`（同 `pre-commit` 的 `bash scripts/check-rustfmt.sh --cached`）。CI 用 `bash scripts/check-rust-gates.sh --from <base>` 跑完整 Rust 门禁（含 `check-rustfmt.sh --from`）。`scripts/check-rust-file-size.sh` 只在临时副本上跑 rustfmt 来数行，不能代替格式检查。格式化 `mod.rs` 时带上 `skip_children=true`。任一失败，Standards 不通过。
+- 需要查询门禁选项时运行 `--help`，只在修改门禁脚本本身时读取其源码。
 
 若审查运行在只读或离线沙盒（`node_modules/`、`src-tauri/target/` 不可写锁且无外网/`gh` 凭据）中，若编排者已附同树态（`HEAD` + `git status --short`）门禁实测证据则直接复用，不再判缺漏；显式跳过会触碰 `src-tauri/target/` 写锁的 `run-cargo-filter.sh` 与 `cargo` 测试，以及需写 `TMPDIR`/`mktemp` 的 `scripts/tests/*.test.sh`；缺失静态证据时仅运行 `bash scripts/check-frontend-gates.sh --static-only`、`bash scripts/check-rust-gates.sh --static-only`、`bash scripts/check-shell-scripts.sh` 与 `node scripts/check-doc-links.mjs`，不直接运行 `vitest`、`cargo` 编译测试、`scripts/tests/*.test.sh` 或 `gh`；核对 `scripts/*.sh` 接口兼容性优先用 `/bin/bash -n` 与 `rg` 检索调用方，不逐文件通读未改动脚本测试；远端状态依据编排者提交的校验事实核对。
 

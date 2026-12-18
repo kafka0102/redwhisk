@@ -17,6 +17,7 @@ LIMIT_ORCHESTRATION=800
 LIMIT_HARD=1000
 LIMIT_TEST=1500
 NEAR_LIMIT_MARGIN=20
+NEAR_LIMIT_PERCENT=92
 
 # 相对仓库根的路径（用于显示与通配判定）
 relpath() {
@@ -178,9 +179,14 @@ report_with_allowlist() {
     VIOL=$((VIOL+1))
   else
     remaining=$((thr - lines))
-    if (( remaining <= NEAR_LIMIT_MARGIN )); then
-      printf '  [near-limit] %s (%s/%s lines，距阈值仅剩 %s 行，建议提前拆分)\n' \
-        "$rel" "$lines" "$thr" "$remaining"
+    if (( lines * 100 > thr * NEAR_LIMIT_PERCENT )); then
+      if [[ "$file_kind" == test ]]; then
+        printf '  [near-limit] %s (%s/%s lines，已超 %s%% 预警线，距阈值仅剩 %s 行，新用例请拆建同目录聚焦 *.test.ts(x))\n' \
+          "$rel" "$lines" "$thr" "$NEAR_LIMIT_PERCENT" "$remaining"
+      else
+        printf '  [near-limit] %s (%s/%s lines，已超 %s%% 预警线，距阈值仅剩 %s 行，建议提前拆分)\n' \
+          "$rel" "$lines" "$thr" "$NEAR_LIMIT_PERCENT" "$remaining"
+      fi
     fi
   fi
 }

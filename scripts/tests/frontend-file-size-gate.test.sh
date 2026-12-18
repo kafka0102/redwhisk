@@ -71,7 +71,7 @@ if [[ "${output_safe}" == *"[near-limit]"* ]]; then
   fail "白名单距棘轮 >20 行不应输出 [near-limit]：${output_safe}"
 fi
 
-echo "==> 非白名单文件距 500 阈值 ≤20 行输出 [near-limit] 且退出 0，超过 20 行静默通过"
+echo "==> 非白名单文件超过 92% 预警线输出 [near-limit] 且退出 0，未超过时静默通过"
 ffs_repo="${tmp_dir}/ffs-repo"
 mkdir -p "${ffs_repo}/src"
 write_lines_file() {
@@ -83,22 +83,23 @@ write_lines_file() {
     i=$((i + 1))
   done
 }
-write_lines_file "${ffs_repo}/src/near-limit.ts" 485
-write_lines_file "${ffs_repo}/src/safe-margin.ts" 450
+write_lines_file "${ffs_repo}/src/near-limit.ts" 461
+write_lines_file "${ffs_repo}/src/safe-margin.ts" 460
 : >"${tmp_dir}/empty-allowlist.txt"
 
 output_regular_near="$(
   FFS_ROOT="${ffs_repo}" FFS_ALLOWLIST="${tmp_dir}/empty-allowlist.txt" \
     bash "${gate}" --files "${ffs_repo}/src/near-limit.ts" 2>&1
-)" || fail "非白名单临界文件（485 行）应退出 0，实际失败：${output_regular_near}"
-[[ "${output_regular_near}" == *"[near-limit]"* ]] || fail "非白名单 485 行应输出 [near-limit]：${output_regular_near}"
+)" || fail "非白名单临界文件（461 行 > 92%）应退出 0，实际失败：${output_regular_near}"
+[[ "${output_regular_near}" == *"[near-limit]"* ]] || fail "非白名单 461 行应输出 [near-limit]：${output_regular_near}"
+[[ "${output_regular_near}" == *"92%"* ]] || fail "非白名单 461 行应提示 92% 预警线：${output_regular_near}"
 
 output_regular_safe="$(
   FFS_ROOT="${ffs_repo}" FFS_ALLOWLIST="${tmp_dir}/empty-allowlist.txt" \
     bash "${gate}" --files "${ffs_repo}/src/safe-margin.ts" 2>&1
-)" || fail "非白名单安全文件（450 行）应退出 0，实际失败：${output_regular_safe}"
+)" || fail "非白名单安全文件（460 行 == 92%）应退出 0，实际失败：${output_regular_safe}"
 if [[ "${output_regular_safe}" == *"[near-limit]"* ]]; then
-  fail "非白名单 450 行不应输出 [near-limit]：${output_regular_safe}"
+  fail "非白名单 460 行不应输出 [near-limit]：${output_regular_safe}"
 fi
 
 echo "==> --from HEAD 遇工作区未提交前端源码改动时输出空转告警，干净或仅测试文件不告警"
@@ -154,14 +155,24 @@ empty_src_allow="${tmp_dir}/test-gate-empty-src.txt"
 test_allow="${tmp_dir}/test-gate-allowlist.txt"
 : >"${empty_src_allow}"
 
-write_lines_file "${test_gate_repo}/src/features/demo/near-test.test.tsx" 1485
+write_lines_file "${test_gate_repo}/src/features/demo/safe-test.test.tsx" 1380
+write_lines_file "${test_gate_repo}/src/features/demo/near-test.test.tsx" 1381
 printf 'src/features/demo/allowlisted-large.test.tsx # 1520 lines, registered 2026-12-11\n' >"${test_allow}"
+
+out_test_safe="$(
+  FFS_ROOT="${test_gate_repo}" FFS_ALLOWLIST="${empty_src_allow}" FFS_TEST_ALLOWLIST="${test_allow}" \
+    bash "${gate}" --files "${test_gate_repo}/src/features/demo/safe-test.test.tsx" 2>&1
+)" || fail "1380 行测试文件应退出 0：${out_test_safe}"
+if [[ "${out_test_safe}" == *"[near-limit]"* ]]; then
+  fail "1380 行测试文件不应输出 [near-limit]：${out_test_safe}"
+fi
 
 out_test_near="$(
   FFS_ROOT="${test_gate_repo}" FFS_ALLOWLIST="${empty_src_allow}" FFS_TEST_ALLOWLIST="${test_allow}" \
     bash "${gate}" --files "${test_gate_repo}/src/features/demo/near-test.test.tsx" 2>&1
-)" || fail "1485 行测试文件应通过并触发 [near-limit]：${out_test_near}"
-[[ "${out_test_near}" == *"[near-limit]"* ]] || fail "1485 行测试文件缺少 [near-limit]：${out_test_near}"
+)" || fail "1381 行测试文件应通过并触发 [near-limit]：${out_test_near}"
+[[ "${out_test_near}" == *"[near-limit]"* ]] || fail "1381 行测试文件缺少 [near-limit]：${out_test_near}"
+[[ "${out_test_near}" == *"拆建同目录聚焦"* ]] || fail "1381 行测试文件缺少拆建同目录聚焦提示：${out_test_near}"
 
 write_lines_file "${test_gate_repo}/src/features/demo/unlisted-over.test.tsx" 1501
 if out_test_over="$(

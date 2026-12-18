@@ -887,6 +887,48 @@ if [[ -e "$(dirname "${cache_path}")" ]]; then
   fail "脚本退出后应自动清理临时缓存目录：${cache_path}"
 fi
 
+echo "==> 默认模式改动生产文件时在全量 pnpm test 之前执行 vitest related（失败即阻断），纯测试改动不误触发"
+cat >"${bin_dir}/pnpm" <<'SH'
+#!/usr/bin/env bash
+set -euo pipefail
+printf 'pnpm %s\n' "$*" >>"${GATES_CALLS}"
+if [[ "${1:-}" == "exec" && "${2:-}" == "vitest" && "${3:-}" == "related" && "${FAKE_RELATED_VITEST_FAIL:-0}" == "1" ]]; then
+  exit 1
+fi
+SH
+chmod +x "${bin_dir}/pnpm"
+
+git -C "${sample}" checkout -- src/demo.ts src/demo.test.ts
+printf '%s\n' "export const x = 8;" >"${sample}/src/demo.ts"
+: >"${calls_file}"
+PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
+  bash "${sample}/scripts/check-frontend-gates.sh" >/dev/null ||
+  fail "改动生产文件触发 vitest related 快检应通过"
+related_line="$(grep -n -F 'pnpm exec vitest related --run --passWithNoTests --reporter=dot src/demo.ts' "${calls_file}" | cut -d: -f1)"
+full_after_related_line="$(grep -n -F 'pnpm test --reporter=dot' "${calls_file}" | cut -d: -f1)"
+[[ -n "${related_line}" && -n "${full_after_related_line}" && "${related_line}" -lt "${full_after_related_line}" ]] ||
+  fail "改动生产文件应在全量 pnpm test 之前执行 vitest related：$(cat "${calls_file}")"
+
+: >"${calls_file}"
+if PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" FAKE_RELATED_VITEST_FAIL=1 \
+  bash "${sample}/scripts/check-frontend-gates.sh" >/dev/null 2>&1; then
+  fail "vitest related 失败时应立即退出非 0"
+fi
+if grep -Fq -- 'pnpm test --reporter=dot' "${calls_file}"; then
+  fail "vitest related 失败后不应继续跑全量 pnpm test：$(cat "${calls_file}")"
+fi
+
+git -C "${sample}" checkout -- src/demo.ts
+printf '%s\n' "it('pure test only', () => {});" >"${sample}/src/demo.test.ts"
+: >"${calls_file}"
+PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
+  bash "${sample}/scripts/check-frontend-gates.sh" >/dev/null ||
+  fail "纯测试改动应通过"
+if grep -Fq -- 'vitest related' "${calls_file}"; then
+  fail "仅改动测试文件时不应调用 vitest related：$(cat "${calls_file}")"
+fi
+git -C "${sample}" checkout -- src/demo.test.ts
+
 echo "==> package.json 的 format 脚本中全部非 glob 字面文件路径必须真实存在于仓库"
 node - "${repo_root}" <<'NODE'
 import fs from "node:fs";

@@ -73,7 +73,7 @@
 | UI、页面或组件                | 上述 TypeScript 文档、设计系统指南、大型组件拆分规则                        | Settings 页面布局规范、i18n 章节。改 Issues 设置或 `src/features/issues/issue-pr-workbench.prototype.html` 时，另读 [远程 Issue 与 PR 工作台设计](./superpowers/specs/2026-10-31-remote-issue-and-pr-workbench-design.md) 的「5.5 项目设置」 |
 | Agent 消息流 / 工具卡 / 链接   | [结构化消息流渲染链](./architecture-design/agent-development-rules.md#结构化消息流渲染链json-模式)、设计系统指南 | 大型组件拆分规则、测试策略        |
 | 完成回看 / 归档回看           | [完成回看](./architecture-design/agent-development-rules.md#完成回看)                                      | [ADR-0055](./adr/0055-tui-archive-user-prompt-marker-for-review-cards.md) |
-| 诊断 Agent 会话行为（权限卡、模型/权限不符、重建后续不上） | [Agent 会话诊断入口](./architecture-design/agent-session-diagnostics.md) | [Agent Provider 协议](./architecture-design/agent-provider-protocol.md)、[Tauri 契约](./architecture-design/tauri-contract.md) |
+| 诊断 Agent 会话行为（权限卡、状态点/待确认角标异常、模型/权限不符、重建后续不上） | [Agent 会话诊断入口](./architecture-design/agent-session-diagnostics.md) | [Agent Provider 协议](./architecture-design/agent-provider-protocol.md)、[Tauri 契约](./architecture-design/tauri-contract.md) |
 | 诊断 Session 输入框运行中发送长时间不进入执行 | [CONTEXT.md](../CONTEXT.md)（「Turn 插入」与「排队追问」） | composer 排队与 Codex `turn/steer` 实现 |
 | 诊断完成写回（合并到 base 未关远端、详情有待写回） | [CONTEXT.md](../CONTEXT.md)（「Issue 完成写回」） | `src-tauri/src/features/issue/completion/writeback_store.rs` 的 `after_local_completion` |
 | Tauri command、DTO、event     | [Tauri 契约](./architecture-design/tauri-contract.md)                       | Agent 开发规则、测试策略           |
