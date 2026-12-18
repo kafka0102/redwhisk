@@ -246,7 +246,8 @@ describe("SingleWindowSidebarSessionRow", () => {
         originBranch: "main",
         workspaceBranch: "feat/issue-42",
         latestOutput: "working...\nthinking\n> prompt\n已完成核心重构",
-        lastActiveAt: now - 4 * 60_000,
+        startedAt: now - 4 * 60_000,
+        lastActiveAt: now - 30_000,
       }),
       makeAgentSession({
         sessionId: 302,
@@ -266,7 +267,8 @@ describe("SingleWindowSidebarSessionRow", () => {
         originBranch: "develop",
         workspaceBranch: "feat/ignored",
         latestOutput: "input: foo\nprompt: bar\n等待用户审批",
-        lastActiveAt: now - 2 * 3_600_000,
+        startedAt: now - 2 * 3_600_000,
+        lastActiveAt: now - 60_000,
       }),
       makeAgentSession({
         sessionId: 303,
@@ -286,7 +288,8 @@ describe("SingleWindowSidebarSessionRow", () => {
         originBranch: "",
         workspaceBranch: "",
         latestOutput: "等待代码评审",
-        lastActiveAt: now - 5 * 86_400_000,
+        startedAt: now - 5 * 86_400_000,
+        lastActiveAt: now - 10 * 60_000,
       }),
       makeAgentSession({
         sessionId: 304,
@@ -303,7 +306,8 @@ describe("SingleWindowSidebarSessionRow", () => {
         agentType: "opencode",
         agentProfileName: "OpenCode",
         latestOutput: "构建全部通过",
-        lastActiveAt: now - 65 * 86_400_000,
+        startedAt: now - 65 * 86_400_000,
+        lastActiveAt: now - 2 * 86_400_000,
       }),
     ];
 
@@ -413,7 +417,8 @@ describe("SingleWindowSidebarSessionRow", () => {
       originBranch: "",
       workspaceBranch: "",
       latestOutput: "构建全部通过",
-      lastActiveAt: now - 65 * 86_400_000,
+      startedAt: now - 65 * 86_400_000,
+      lastActiveAt: now - 2 * 86_400_000,
     });
     rerender(
       <I18nProvider initialLocale="zh">
@@ -829,5 +834,113 @@ describe("SingleWindowSidebarSessionRow", () => {
     expect(runningDot).not.toBeNull();
     expect(runningDot).toHaveAttribute("aria-label", "会话状态：运行中");
     expect(runningCard.querySelector(".exec-dot--confirm")).toBeNull();
+  });
+
+  it("SingleWindowSidebarSessionRow 卡片时间仅使用 startedAt，lastActiveAt 刷新不改变右上角时间", () => {
+    const now = Date.now();
+    const session = makeAgentSession({
+      sessionId: 1901,
+      projectId: 1,
+      projectName: "redwhisk",
+      issueId: null,
+      issueNumber: null,
+      issueTitle: null,
+      issueStatus: null,
+      title: "开始时间稳定卡片",
+      status: "running",
+      isTurnRunning: true,
+      startedAt: now - 15 * 60_000,
+      lastActiveAt: now - 5_000,
+    });
+
+    const { rerender } = render(
+      <I18nProvider initialLocale="zh">
+        <div role="list">
+          <SingleWindowSidebarSessionRow
+            session={session}
+            isActive={false}
+            onSelectSession={vi.fn()}
+          />
+        </div>
+      </I18nProvider>,
+    );
+
+    const card = screen.getByRole("button", { name: /开始时间稳定卡片/ });
+    expect(card.querySelector(".sw-session-time")).toHaveTextContent(
+      "15 分钟前",
+    );
+
+    rerender(
+      <I18nProvider initialLocale="zh">
+        <div role="list">
+          <SingleWindowSidebarSessionRow
+            session={{ ...session, lastActiveAt: now - 1_000 }}
+            isActive={false}
+            onSelectSession={vi.fn()}
+          />
+        </div>
+      </I18nProvider>,
+    );
+
+    expect(
+      screen
+        .getByRole("button", { name: /开始时间稳定卡片/ })
+        .querySelector(".sw-session-time"),
+    ).toHaveTextContent("15 分钟前");
+  });
+
+  it("SingleWindowSidebarSessionRow 在 startedAt <= 0 或 NaN 时不回退 lastActiveAt 且不渲染时间节点", () => {
+    const now = Date.now();
+    const baseSession = makeAgentSession({
+      sessionId: 1902,
+      projectId: 1,
+      projectName: "redwhisk",
+      issueId: null,
+      issueNumber: null,
+      issueTitle: null,
+      issueStatus: null,
+      title: "无效开始时间卡片",
+      status: "running",
+      startedAt: 0,
+      lastActiveAt: now - 5_000,
+    });
+
+    const { rerender } = render(
+      <I18nProvider initialLocale="zh">
+        <div role="list">
+          <SingleWindowSidebarSessionRow
+            session={baseSession}
+            isActive={false}
+            onSelectSession={vi.fn()}
+          />
+        </div>
+      </I18nProvider>,
+    );
+
+    expect(
+      screen
+        .getByRole("button", { name: /无效开始时间卡片/ })
+        .querySelector(".sw-session-time"),
+    ).toBeNull();
+
+    for (const invalidStartedAt of [-100, Number.NaN]) {
+      rerender(
+        <I18nProvider initialLocale="zh">
+          <div role="list">
+            <SingleWindowSidebarSessionRow
+              session={{ ...baseSession, startedAt: invalidStartedAt }}
+              isActive={false}
+              onSelectSession={vi.fn()}
+            />
+          </div>
+        </I18nProvider>,
+      );
+
+      expect(
+        screen
+          .getByRole("button", { name: /无效开始时间卡片/ })
+          .querySelector(".sw-session-time"),
+      ).toBeNull();
+    }
   });
 });

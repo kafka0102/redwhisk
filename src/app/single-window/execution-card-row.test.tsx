@@ -32,7 +32,8 @@ describe("SingleWindowSidebarSessionRow 三行对齐执行卡片与银白扫光"
         startupModel: "claude-opus-4-6",
         workspaceMode: "worktree",
         workspaceBranch: "feat/team-branch-with-very-long-suffix-name",
-        lastActiveAt: now - 3 * 60_000,
+        startedAt: now - 3 * 60_000,
+        lastActiveAt: now - 20_000,
       }),
       makeAgentSession({
         sessionId: 12,
@@ -50,7 +51,8 @@ describe("SingleWindowSidebarSessionRow 三行对齐执行卡片与银白扫光"
         startupModel: "gpt-5.5",
         workspaceMode: "worktree",
         workspaceBranch: "feat/single-agent-wt",
-        lastActiveAt: now - 10 * 60_000,
+        startedAt: now - 10 * 60_000,
+        lastActiveAt: now - 15_000,
       }),
       makeAgentSession({
         sessionId: 13,
@@ -69,7 +71,8 @@ describe("SingleWindowSidebarSessionRow 三行对齐执行卡片与银白扫光"
         workspaceMode: "current_branch",
         originBranch: "main",
         workspaceBranch: "main",
-        lastActiveAt: now - 2 * 3_600_000,
+        startedAt: now - 2 * 3_600_000,
+        lastActiveAt: now - 5 * 60_000,
       }),
     ];
 

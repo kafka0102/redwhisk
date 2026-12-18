@@ -71,10 +71,7 @@ export function SingleWindowSidebarSessionRow({
     executionMeta,
     attentionContext,
   });
-  const timeLabel = formatRelativeSessionTime(
-    session.lastActiveAt || session.startedAt,
-    t,
-  );
+  const timeLabel = formatRelativeSessionTime(session.startedAt, t);
   const statusLabel = formatSessionStatusLabel(messages, session);
   const { Icon: KindIcon, labelKey: kindLabelKey } =
     EXECUTION_KIND_META[viewModel.kind];

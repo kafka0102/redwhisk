@@ -723,12 +723,16 @@
   font-variant-numeric: tabular-nums;
 }
 
+:root[data-theme="dark"] .sw-session-time {
+  color: #a6adb9;
+}
+
 .sw-session-item.is-active .sw-session-time {
   color: #767c86;
 }
 
 :root[data-theme="dark"] .sw-session-item.is-active .sw-session-time {
-  color: #8f96a2;
+  color: #b8bdc7;
 }
 
 /* 第 2 行：状态点槽位 + 12.5px 加粗标题 */
@@ -827,6 +831,10 @@
   min-width: 0;
 }
 
+:root[data-theme="dark"] .sw-session-meta {
+  color: #a6adb9;
+}
+
 .exec-item__left-meta {
   display: flex;
   align-items: center;
@@ -841,7 +849,7 @@
 }
 
 :root[data-theme="dark"] .sw-session-item.is-active .sw-session-meta {
-  color: #8f96a2;
+  color: #b8bdc7;
 }
 
 .agent-brand-ico {
@@ -891,6 +899,14 @@
   font-size: 11px;
   color: var(--color-text-subtle);
   flex-shrink: 0;
+}
+
+:root[data-theme="dark"] .exec-item__sep {
+  color: #a6adb9;
+}
+
+:root[data-theme="dark"] .sw-session-item.is-active .exec-item__sep {
+  color: #b8bdc7;
 }
 
 .sw-session-meta-issue {

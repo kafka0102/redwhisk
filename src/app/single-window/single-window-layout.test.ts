@@ -150,4 +150,51 @@ describe("single-window CSS layout contracts", () => {
       /\.project-terminals-card\[aria-pressed="true"\]\s+\.project-terminals-card__name\s*\{[^}]*color:\s*var\(--color-accent\)/s,
     );
   });
+
+  it("raises dark-theme session card time, meta, and separator contrast without altering light mode or global --color-text-subtle", () => {
+    const swCss = readStyleFile(
+      "src/app/single-window/single-window-workbench.css",
+    );
+    const tokensCss = readStyleFile("src/shared/styles/tokens.css");
+
+    expect(tokensCss).toMatch(
+      /:root\[data-theme="dark"\]\s*\{[^}]*--color-text-subtle:\s*#757b86;/s,
+    );
+    expect(swCss).not.toMatch(/--color-text-subtle\s*:/);
+
+    expect(swCss).toMatch(
+      /\.sw-session-time\s*\{[^}]*color:\s*var\(--color-text-subtle\)/s,
+    );
+    expect(swCss).toMatch(
+      /\.sw-session-item\.is-active\s+\.sw-session-time\s*\{[^}]*color:\s*#767c86/s,
+    );
+    expect(swCss).toMatch(
+      /\.sw-session-meta\s*\{[^}]*color:\s*var\(--color-text-subtle\)/s,
+    );
+    expect(swCss).toMatch(
+      /\.sw-session-item\.is-active\s+\.sw-session-meta\s*\{[^}]*color:\s*#767c86/s,
+    );
+    expect(swCss).toMatch(
+      /\.exec-item__sep\s*\{[^}]*color:\s*var\(--color-text-subtle\)/s,
+    );
+
+    expect(swCss).toMatch(
+      /:root\[data-theme="dark"\]\s+\.sw-session-time\s*\{[^}]*color:\s*#a6adb9;/s,
+    );
+    expect(swCss).toMatch(
+      /:root\[data-theme="dark"\]\s+\.sw-session-item\.is-active\s+\.sw-session-time\s*\{[^}]*color:\s*#b8bdc7;/s,
+    );
+    expect(swCss).toMatch(
+      /:root\[data-theme="dark"\]\s+\.sw-session-meta\s*\{[^}]*color:\s*#a6adb9;/s,
+    );
+    expect(swCss).toMatch(
+      /:root\[data-theme="dark"\]\s+\.sw-session-item\.is-active\s+\.sw-session-meta\s*\{[^}]*color:\s*#b8bdc7;/s,
+    );
+    expect(swCss).toMatch(
+      /:root\[data-theme="dark"\]\s+\.exec-item__sep\s*\{[^}]*color:\s*#a6adb9;/s,
+    );
+    expect(swCss).toMatch(
+      /:root\[data-theme="dark"\]\s+\.sw-session-item\.is-active\s+\.exec-item__sep\s*\{[^}]*color:\s*#b8bdc7;/s,
+    );
+  });
 });
