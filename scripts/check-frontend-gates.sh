@@ -9,6 +9,7 @@
 #   4b. node scripts/check-test-case-deletions.mjs（拦截既有测试文件批量净删/覆写）
 #   4c. node scripts/check-css-reduced-motion.mjs（含 @keyframes 的 CSS 须声明 prefers-reduced-motion）
 #   4c2. node scripts/check-css-tokens.mjs（新增 CSS 引用的设计 token 须已声明）
+#   4c2b. node scripts/check-css-shrink-chain.mjs（新增/改动 CSS 可伸展 flex + overflow/ellipsis/flex/grid 须含 min-width: 0）
 #   4c3. node scripts/check-frontend-suppressions.mjs（禁止新增 eslint-disable / @ts-ignore / @ts-nocheck / 跳过测试）
 #   4c4. node scripts/check-unused-i18n-keys.mjs（新增 locale 键须在生产代码中有引用）
 #   4c5. node scripts/check-unused-exports.mjs（本次 diff 新增导出与移除生产引用产生的孤儿导出须在 src/ 中被引用）
@@ -33,6 +34,7 @@
 #   bash scripts/check-frontend-gates.sh --skip-browser       跳过自动触发的 pnpm test:browser（仅限 CSS/DOM/浏览器测试未变且已复用同状态浏览器通过证据的纯单测返工）
 #   bash scripts/check-frontend-gates.sh --with-build         强制追加 pnpm build（生产类型检查与打包）
 #   bash scripts/check-frontend-gates.sh --from <ref>         已提交后用 <ref>..HEAD 口径复查文件大小、测试删减、分支覆盖率、自动触发与文档链接
+#   bash scripts/check-frontend-gates.sh --print-stamp        只读查看当前工作区最近一次前端门禁凭证（兼容 linked worktree，不写锁也不跑检查）
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -47,6 +49,7 @@ else
   acquire_heavy_gate_lock() { :; }
   release_heavy_gate_lock() { :; }
   run_with_gate_priority() { "$@"; }
+  run_with_vitest_gate_priority() { shift; "$@"; }
 fi
 
 cbc_ran_tests_file=""
@@ -67,6 +70,7 @@ with_browser=0
 skip_browser=0
 static_only=0
 changed_tests_only=0
+print_stamp=0
 from_ref=""
 
 usage() {
@@ -74,21 +78,24 @@ usage() {
 用法:
   check-frontend-gates.sh                      跑增量 format / status / 增量 lint / typecheck / 文件大小门禁 / 测试删减检查 / (按需)文档链接检查 / 改动分支覆盖率前置快检 / vitest related 与变更单测快检 / test（按变更文件自动触发 browser / build）
   check-frontend-gates.sh --static-only        仅跑第 1–4d 项静态门禁（跳过 pnpm test/覆盖率/browser/build，不能与 --with-build/--with-browser/--skip-browser/--changed-tests-only 同用）
-  check-frontend-gates.sh --changed-tests-only 纯测试返工：仅在纯单元测试改动或非单元测试指纹与上次全量 pnpm test 一致时增量运行变更单元测试（否则自动回落全量）
+  check-frontend-gates.sh --changed-tests-only 纯测试返工：仅在纯单元测试/浏览器测试改动或非测试指纹与上次全量 pnpm test 一致时增量运行变更测试或跳过全量单元测试（否则自动回落全量）
   check-frontend-gates.sh --with-browser       追加全量 pnpm test:browser（真实浏览器测量；改动 src/shared/styles/*.css、src/app/app.css、src/app/single-window/*.css、session-monitor-surface.css、src/test/{chrome-measurement,browser-stylesheets,chrome-react-harness}.ts 或 vitest.browser.config.ts 时自动全量开启；改动 *.browser.test.tsx、其直接依赖或传递引用含 lazy(/<Suspense 的生产组件时自动增量运行）
   check-frontend-gates.sh --skip-browser       跳过自动触发的 pnpm test:browser（仅限 CSS/DOM/浏览器测试未变且已复用同状态浏览器通过证据的纯单测返工，不能与 --with-browser/--static-only 同用）
   check-frontend-gates.sh --with-build         追加 pnpm build（依赖/构建配置/静态资源变更时自动开启：package.json / pnpm-lock.yaml / vite.config.ts / tsconfig*.json / index.html / src/assets/**）
   check-frontend-gates.sh --from <ref>         文件大小、测试删减、自动触发、文档改动检测与改动分支覆盖率改用 <ref>..HEAD 口径（提交后复查用，支持 --base 别名）
+  check-frontend-gates.sh --print-stamp        只读查询当前工作区与最近一次门禁通过凭证（含 coverage/unit/browser 状态与 treeMatch）
 
 子门禁脚本（按执行顺序）:
   - scripts/check-frontend-file-size.sh
   - scripts/check-test-case-deletions.mjs      （本地放行 ALLOW_TEST_DELETIONS=1；提交审计 trailer Allow-Test-Deletions: <test-file> (<reason>)）
   - scripts/check-css-reduced-motion.mjs
   - scripts/check-css-tokens.mjs
+  - scripts/check-css-shrink-chain.mjs
   - scripts/check-frontend-suppressions.mjs
   - scripts/check-unused-i18n-keys.mjs
   - scripts/check-unused-exports.mjs
   - scripts/check-diff-gate-checklist.mjs     （输出可选默认值/复合门控清单并拦截同作用域叠层门控）
+  - scripts/check-browser-test-contract.mjs
   - scripts/check-doc-links.mjs                （改动 Markdown 文档或存在删除/重命名文件时触发）
   - scripts/check-changed-branch-coverage.sh
 
@@ -123,6 +130,11 @@ is_unit_test_file() {
   return 0
 }
 
+is_browser_test_file() {
+  local path="$1"
+  [[ "${path}" =~ ^src/.*\.browser\.(test|spec)\.(ts|tsx)$ ]]
+}
+
 is_prod_ts_file() {
   local path="$1"
   [[ "${path}" =~ ^src/.*\.(ts|tsx)$ ]] || return 1
@@ -142,7 +154,7 @@ compute_non_unit_test_fingerprint() {
     printf 'FROM:%s\n' "${from_ref}"
     while IFS= read -r path; do
       [[ -n "${path}" ]] || continue
-      if is_unit_test_file "${path}"; then
+      if is_unit_test_file "${path}" || is_browser_test_file "${path}"; then
         continue
       fi
       if [[ -f "${path}" ]]; then
@@ -152,6 +164,82 @@ compute_non_unit_test_fingerprint() {
       fi
     done <<< "${paths}"
   } | git hash-object --stdin
+}
+
+compute_worktree_fingerprint() {
+  local paths="$1"
+  local head_sha
+  head_sha="$(git rev-parse HEAD 2>/dev/null || echo 'NO_HEAD')"
+  {
+    printf 'HEAD:%s\n' "${head_sha}"
+    while IFS= read -r path; do
+      [[ -n "${path}" ]] || continue
+      if [[ -f "${path}" ]]; then
+        printf 'F:%s:%s\n' "${path}" "$(git hash-object "${path}")"
+      else
+        printf 'D:%s\n' "${path}"
+      fi
+    done <<< "${paths}"
+  } | git hash-object --stdin
+}
+
+print_gate_stamp() {
+  local git_dir stamp_json legacy_stamp changed_paths head_sha wt_fp nt_fp
+  git_dir="$(git rev-parse --git-dir 2>/dev/null || true)"
+  if [[ -z "${git_dir}" ]]; then
+    echo "错误：当前不在 Git 仓库中，无法读取门禁凭证" >&2
+    return 1
+  fi
+  stamp_json="${git_dir}/redwhisk-frontend-gate-stamp.json"
+  legacy_stamp="${git_dir}/redwhisk-full-frontend-test-stamp"
+  changed_paths="$(list_changed_paths)"
+  head_sha="$(git rev-parse HEAD 2>/dev/null || echo 'NO_HEAD')"
+  wt_fp="$(compute_worktree_fingerprint "${changed_paths}")"
+  nt_fp="$(compute_non_unit_test_fingerprint "${changed_paths}")"
+
+  if [[ ! -f "${stamp_json}" ]]; then
+    printf '尚未生成前端门禁综合凭证：%s\n' "${stamp_json}"
+    printf 'currentHead=%s worktreeFingerprint=%s\n' "${head_sha}" "${wt_fp}"
+    if [[ -f "${legacy_stamp}" ]]; then
+      local legacy_fp
+      legacy_fp="$(cat "${legacy_stamp}" 2>/dev/null || true)"
+      printf 'legacyUnitStampMatch=%s legacyStamp=%s\n' "$([[ "${legacy_fp}" == "${nt_fp}" ]] && echo true || echo false)" "${legacy_stamp}"
+    fi
+    return 0
+  fi
+
+  if command -v python3 >/dev/null 2>&1; then
+    GATE_STAMP_PATH="${stamp_json}" \
+      GATE_CUR_HEAD="${head_sha}" \
+      GATE_CUR_WT_FP="${wt_fp}" \
+      GATE_CUR_NT_FP="${nt_fp}" \
+      python3 - <<'PY'
+import json
+import os
+
+path = os.environ["GATE_STAMP_PATH"]
+cur_head = os.environ["GATE_CUR_HEAD"]
+cur_wt = os.environ["GATE_CUR_WT_FP"]
+cur_nt = os.environ["GATE_CUR_NT_FP"]
+with open(path, "r", encoding="utf-8") as fh:
+    data = json.load(fh)
+tree_match = data.get("worktreeFingerprint") == cur_wt and data.get("head") == cur_head
+nt_match = data.get("nonTestFingerprint") == cur_nt and data.get("head") == cur_head
+print(f"前端门禁凭证: {path}")
+print(
+    f"treeMatch={'true' if tree_match else 'false'} "
+    f"nonTestMatch={'true' if nt_match else 'false'} "
+    f"head={data.get('head', '')} updatedAt={data.get('updatedAt', '')}"
+)
+print(
+    f"coverage={data.get('coverage', 'unknown')} "
+    f"unit={data.get('unit', 'unknown')} "
+    f"browser={data.get('browser', 'unknown')}"
+)
+PY
+  else
+    cat "${stamp_json}"
+  fi
 }
 
 list_changed_paths() {
@@ -173,6 +261,7 @@ while [[ $# -gt 0 ]]; do
     --skip-browser) skip_browser=1; shift;;
     --static-only) static_only=1; shift;;
     --changed-tests-only) changed_tests_only=1; shift;;
+    --print-stamp) print_stamp=1; shift;;
     --from|--base)
       from_ref="${2:-}"
       shift
@@ -184,6 +273,11 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+if (( print_stamp )) && { (( static_only || with_build || with_browser || skip_browser || changed_tests_only )) || [[ -n "${from_ref}" ]]; }; then
+  echo "参数冲突：--print-stamp 不能与其他门禁执行选项或 --from 同时使用" >&2
+  usage >&2
+  exit 2
+fi
 if (( static_only && (with_build || with_browser || skip_browser || changed_tests_only) )); then
   echo "参数冲突：--static-only 不能与 --with-build、--with-browser、--skip-browser 或 --changed-tests-only 同时使用" >&2
   usage >&2
@@ -193,6 +287,11 @@ if (( with_browser && skip_browser )); then
   echo "参数冲突：--with-browser 不能与 --skip-browser 同时使用" >&2
   usage >&2
   exit 2
+fi
+
+if (( print_stamp )); then
+  print_gate_stamp
+  exit $?
 fi
 
 step() {
@@ -299,6 +398,13 @@ if [[ -n "${from_ref}" ]]; then
   node "${SCRIPT_DIR}/check-css-tokens.mjs" --from "${from_ref}"
 else
   node "${SCRIPT_DIR}/check-css-tokens.mjs"
+fi
+
+step "第 4c2b 项：CSS flex 收缩链门禁"
+if [[ -n "${from_ref}" ]]; then
+  node "${SCRIPT_DIR}/check-css-shrink-chain.mjs" --from "${from_ref}"
+else
+  node "${SCRIPT_DIR}/check-css-shrink-chain.mjs"
 fi
 
 step "第 4c3 项：前端抑制注解与跳过测试门禁"
@@ -604,10 +710,13 @@ fi
 
 acquire_heavy_gate_lock "${REPO_ROOT}" "frontend-gates" "frontend"
 
-stamp_file="$(git rev-parse --git-dir)/redwhisk-full-frontend-test-stamp"
+git_dir_for_stamp="$(git rev-parse --git-dir)"
+stamp_file="${git_dir_for_stamp}/redwhisk-full-frontend-test-stamp"
+gate_stamp_json_file="${git_dir_for_stamp}/redwhisk-frontend-gate-stamp.json"
 changed_unit_tests=()
 changed_prod_files=()
 has_non_unit_test_changes=0
+has_browser_test_changes=0
 if [[ -n "${changed_paths}" ]]; then
   while IFS= read -r changed_path; do
     [[ -n "${changed_path}" ]] || continue
@@ -615,6 +724,8 @@ if [[ -n "${changed_paths}" ]]; then
       if [[ -f "${changed_path}" ]]; then
         changed_unit_tests+=("${changed_path}")
       fi
+    elif is_browser_test_file "${changed_path}"; then
+      has_browser_test_changes=1
     else
       has_non_unit_test_changes=1
       if is_prod_ts_file "${changed_path}" && [[ -f "${changed_path}" ]]; then
@@ -629,6 +740,19 @@ write_full_test_stamp() {
   fp="$(compute_non_unit_test_fingerprint "${changed_paths}")"
   mkdir -p "$(dirname "${stamp_file}")"
   printf '%s\n' "${fp}" >"${stamp_file}"
+}
+
+write_gate_stamp_json() {
+  local unit_mode="$1"
+  local browser_mode="$2"
+  local head_sha wt_fp nt_fp updated_at
+  head_sha="$(git rev-parse HEAD 2>/dev/null || echo 'NO_HEAD')"
+  wt_fp="$(compute_worktree_fingerprint "${changed_paths}")"
+  nt_fp="$(compute_non_unit_test_fingerprint "${changed_paths}")"
+  updated_at="$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+  mkdir -p "$(dirname "${gate_stamp_json_file}")"
+  printf '{\n  "head": "%s",\n  "worktreeFingerprint": "%s",\n  "nonTestFingerprint": "%s",\n  "updatedAt": "%s",\n  "coverage": "passed",\n  "unit": "%s",\n  "browser": "%s"\n}\n' \
+    "${head_sha}" "${wt_fp}" "${nt_fp}" "${updated_at}" "${unit_mode}" "${browser_mode}" >"${gate_stamp_json_file}"
 }
 
 filter_uncovered_unit_tests() {
@@ -712,31 +836,46 @@ run_incremental_unit_tests_with_dedup() {
 
   if (( ${#remaining[@]} > 0 )); then
     step "${mode_label}（${#remaining[@]} 个变更测试文件）"
-    run_with_gate_priority env CI=true pnpm exec vitest run --reporter=dot "${remaining[@]}"
+    run_with_vitest_gate_priority "${REPO_ROOT}" env CI=true pnpm exec vitest run --reporter=dot "${remaining[@]}"
   else
     step "${mode_label}（全部 $# 个变更单元测试已在第 5a 项覆盖率校验中通过，跳过重复运行）"
   fi
 }
 
+unit_gate_mode="full"
 if (( changed_tests_only )); then
-  if (( ${#changed_unit_tests[@]} == 0 )); then
-    step "第 5 项：pnpm test（未检测到常规单元测试文件变更，自动回落全量单测）"
-    run_with_gate_priority env CI=true pnpm test --reporter=dot
+  if (( ${#changed_unit_tests[@]} == 0 && !has_browser_test_changes )); then
+    step "第 5 项：pnpm test（未检测到单元测试或浏览器测试文件变更，自动回落全量单测）"
+    run_with_vitest_gate_priority "${REPO_ROOT}" env CI=true pnpm test --reporter=dot
     write_full_test_stamp
+    unit_gate_mode="full"
   elif (( has_non_unit_test_changes == 0 )); then
-    run_incremental_unit_tests_with_dedup \
-      "第 5 项：增量单元测试（纯测试改动）" \
-      "${changed_unit_tests[@]}"
+    if (( ${#changed_unit_tests[@]} > 0 )); then
+      run_incremental_unit_tests_with_dedup \
+        "第 5 项：增量单元测试（纯测试改动）" \
+        "${changed_unit_tests[@]}"
+      unit_gate_mode="incremental"
+    else
+      step "第 5 项：pnpm test（纯浏览器测试改动，跳过全量单元测试）"
+      unit_gate_mode="skipped-pure-browser"
+    fi
   else
     current_fp="$(compute_non_unit_test_fingerprint "${changed_paths}")"
     if [[ -f "${stamp_file}" && "$(cat "${stamp_file}")" == "${current_fp}" ]]; then
-      run_incremental_unit_tests_with_dedup \
-        "第 5 项：增量单元测试（非单元测试指纹与上次全量通过一致）" \
-        "${changed_unit_tests[@]}"
+      if (( ${#changed_unit_tests[@]} > 0 )); then
+        run_incremental_unit_tests_with_dedup \
+          "第 5 项：增量单元测试（非测试指纹与上次全量通过一致）" \
+          "${changed_unit_tests[@]}"
+        unit_gate_mode="incremental"
+      else
+        step "第 5 项：pnpm test（仅浏览器测试变动且非测试指纹与上次全量通过一致，跳过全量单元测试）"
+        unit_gate_mode="skipped-pure-browser"
+      fi
     else
-      step "第 5 项：pnpm test（非单元测试指纹无匹配记录或已变化，自动回落全量单测）"
-      run_with_gate_priority env CI=true pnpm test --reporter=dot
+      step "第 5 项：pnpm test（非测试指纹无匹配记录或已变化，自动回落全量单测）"
+      run_with_vitest_gate_priority "${REPO_ROOT}" env CI=true pnpm test --reporter=dot
       write_full_test_stamp
+      unit_gate_mode="full"
     fi
   fi
 else
@@ -761,30 +900,36 @@ else
     done < <(filter_uncovered_unit_tests "${fast_check_candidates[@]}")
     if (( ${#fast_check_unit_tests[@]} > 0 )); then
       step "第 5 前置快检：增量单元测试（${#fast_check_unit_tests[@]} 个快检测试文件，快失败）"
-      run_with_gate_priority env CI=true pnpm exec vitest run --reporter=dot "${fast_check_unit_tests[@]}"
+      run_with_vitest_gate_priority "${REPO_ROOT}" env CI=true pnpm exec vitest run --reporter=dot "${fast_check_unit_tests[@]}"
     else
       step "第 5 前置快检：${#fast_check_candidates[@]} 个变更单元测试已在第 5a 项覆盖率校验中通过，跳过重复运行"
     fi
   fi
   if (( ${#changed_prod_files[@]} > 0 )); then
     step "第 5 前置快检：传递受影响单元测试（vitest related，${#changed_prod_files[@]} 个改动生产文件，快失败）"
-    run_with_gate_priority env CI=true pnpm exec vitest related --run --passWithNoTests --reporter=dot "${changed_prod_files[@]}"
+    run_with_vitest_gate_priority "${REPO_ROOT}" env CI=true pnpm exec vitest related --run --passWithNoTests --reporter=dot "${changed_prod_files[@]}"
   fi
   step "第 5 项：pnpm test（全量单测）"
-  run_with_gate_priority env CI=true pnpm test --reporter=dot
+  run_with_vitest_gate_priority "${REPO_ROOT}" env CI=true pnpm test --reporter=dot
   write_full_test_stamp
+  unit_gate_mode="full"
 fi
 
+browser_gate_mode="skipped"
 if (( skip_browser )); then
   step "第 5b 项：pnpm test:browser（已加 --skip-browser，跳过；仅限 CSS/DOM/浏览器测试未变且已复用同状态浏览器证据）"
+  browser_gate_mode="skipped"
 elif (( run_full_browser )); then
   step "第 5b 项：pnpm test:browser（全量真实浏览器测量）"
   run_with_gate_priority env CI=true pnpm test:browser --reporter=dot
+  browser_gate_mode="full"
 elif (( ${#changed_browser_tests[@]} > 0 )); then
   step "第 5b 项：pnpm test:browser（增量 ${#changed_browser_tests[@]} 个变更浏览器测试）"
   run_with_gate_priority env CI=true pnpm test:browser --reporter=dot "${changed_browser_tests[@]}"
+  browser_gate_mode="incremental"
 else
   step "第 5b 项：pnpm test:browser（未命中浏览器测试变更且未加 --with-browser，跳过）"
+  browser_gate_mode="skipped"
 fi
 
 if (( with_build )); then
@@ -794,6 +939,7 @@ else
   step "第 6 项：pnpm build（未命中依赖/构建配置/静态资源变更且未加 --with-build，跳过）"
 fi
 
+write_gate_stamp_json "${unit_gate_mode}" "${browser_gate_mode}"
 release_heavy_gate_lock
 
 print_pending_gate_summary

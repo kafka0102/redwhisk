@@ -91,7 +91,7 @@ src-tauri/src/
 ## 9. 前端文案国际化
 
 - 所有用户可见文本（含 `placeholder` / `title` / `aria-label` 与空/载/错态）均须国际化，写入 `src/shared/i18n/locales/{zh,en}.json` 全部支持语言并通过 `t("namespace.key")` 读取（冻结接口 `I18nMessages` 仅作存量兼容）。
-- 新增 locale 键须与同票生产代码 `t(...)` 引用同步落地，拆票时严禁跨票预埋未消费键；重构替换旧文案时同步清理失去引用的废弃键（`check-unused-i18n-keys.mjs` 同时拦截新增死键与新增孤立旧键）；若废弃键属于存量 `I18nMessages` 接口，同步从 `src/shared/i18n/messages.ts`（或 `src/shared/i18n/messages-agents.ts`）移除，不修改 `legacy-messages-interface-keys.json`。
+- 新增 locale 键须与同票生产代码 `t(...)` 引用同步落地，拆票时严禁跨票预埋未消费键；重构替换旧文案时同步清理失去引用的废弃键（`check-unused-i18n-keys.mjs` 同时拦截新增死键与新增孤立旧键）；若废弃键属于存量 `I18nMessages` 接口，同步从 `src/shared/i18n/messages.ts`（或 `src/shared/i18n/messages-agents.ts`）移除，不修改 `src/shared/i18n/__fixtures__/legacy-messages-interface-keys.json`。
 
 ## 10. 语言与输出规则
 

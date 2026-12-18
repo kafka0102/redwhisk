@@ -1194,4 +1194,95 @@ wait "${proceed_holder_pid}"
 grep -Fq 'fail' "${invalid_err}" ||
   fail "非法 REDWHISK_GATE_LOCK_ON_TIMEOUT 应打印回落 fail 告警：$(cat "${invalid_err}")"
 
+echo "==> gate_resolve_vitest_max_workers 高负载/多域并发自适应降档与显式覆盖保留"
+[[ "$(VITEST_MAX_WORKERS=3 REDWHISK_GATE_LOAD_1M=99 REDWHISK_GATE_CPU_COUNT=10 gate_resolve_vitest_max_workers "${main_repo}")" == "" ]] ||
+  fail "已有 VITEST_MAX_WORKERS 时应返回空串保留原值"
+[[ "$(REDWHISK_VITEST_MAX_WORKERS=3 REDWHISK_GATE_LOAD_1M=99 REDWHISK_GATE_CPU_COUNT=10 gate_resolve_vitest_max_workers "${main_repo}")" == "" ]] ||
+  fail "已有 REDWHISK_VITEST_MAX_WORKERS 时应返回空串保留原值"
+[[ "$(GITHUB_ACTIONS=true REDWHISK_GATE_LOAD_1M=99 REDWHISK_GATE_CPU_COUNT=10 gate_resolve_vitest_max_workers "${main_repo}")" == "" ]] ||
+  fail "GITHUB_ACTIONS=true 时不应额外限流"
+
+idle_workers="$(
+  env -u VITEST_MAX_WORKERS -u REDWHISK_VITEST_MAX_WORKERS -u GITHUB_ACTIONS \
+    REDWHISK_GATE_CPU_COUNT=10 REDWHISK_GATE_LOAD_1M=2.0 REDWHISK_GATE_ACTIVE_SLOTS=1 \
+    /bin/bash -c 'source "$1"; gate_resolve_vitest_max_workers "$2"' _ "${runtime_sh}" "${main_repo}"
+)"
+[[ "${idle_workers}" == "" ]] ||
+  fail "低负载单槽时不应额外限制 Vitest worker，实际 '${idle_workers}'"
+
+high_load_workers="$(
+  env -u VITEST_MAX_WORKERS -u REDWHISK_VITEST_MAX_WORKERS -u GITHUB_ACTIONS \
+    REDWHISK_GATE_CPU_COUNT=10 REDWHISK_GATE_LOAD_1M=11.0 REDWHISK_GATE_ACTIVE_SLOTS=0 \
+    /bin/bash -c 'source "$1"; gate_resolve_vitest_max_workers "$2"' _ "${runtime_sh}" "${main_repo}"
+)"
+[[ "${high_load_workers}" == "2" ]] ||
+  fail "10 核 load=11.0 应降档 VITEST_MAX_WORKERS=2，实际 '${high_load_workers}'"
+
+extreme_load_workers="$(
+  env -u VITEST_MAX_WORKERS -u REDWHISK_VITEST_MAX_WORKERS -u GITHUB_ACTIONS \
+    REDWHISK_GATE_CPU_COUNT=10 REDWHISK_GATE_LOAD_1M=21.0 REDWHISK_GATE_ACTIVE_SLOTS=0 \
+    /bin/bash -c 'source "$1"; gate_resolve_vitest_max_workers "$2"' _ "${runtime_sh}" "${main_repo}"
+)"
+[[ "${extreme_load_workers}" == "1" ]] ||
+  fail "10 核极端 load=21.0 应降档 VITEST_MAX_WORKERS=1，实际 '${extreme_load_workers}'"
+
+small_cpu_high_workers="$(
+  env -u VITEST_MAX_WORKERS -u REDWHISK_VITEST_MAX_WORKERS -u GITHUB_ACTIONS \
+    REDWHISK_GATE_CPU_COUNT=4 REDWHISK_GATE_LOAD_1M=5.0 REDWHISK_GATE_ACTIVE_SLOTS=0 \
+    /bin/bash -c 'source "$1"; gate_resolve_vitest_max_workers "$2"' _ "${runtime_sh}" "${main_repo}"
+)"
+[[ "${small_cpu_high_workers}" == "1" ]] ||
+  fail "4 核高负载应降档 VITEST_MAX_WORKERS=1，实际 '${small_cpu_high_workers}'"
+
+# 真实探测 frontend + rust 双域同时各占 1 槽 -> active_slots=2 -> 自动限流为 2
+vfe_ready="${tmp_dir}/vfe.ready"
+vrust_ready="${tmp_dir}/vrust.ready"
+vhold_stop="${tmp_dir}/vhold.stop"
+REDWHISK_GATE_CPU_COUNT=10 \
+  /bin/bash -c '
+    set -euo pipefail
+    source "$1"
+    acquire_heavy_gate_lock "$2" "fe-hold" "frontend"
+    : >"$3"
+    for _ in $(seq 1 2400); do [[ -f "$4" ]] && break; sleep 0.05; done
+    release_heavy_gate_lock
+  ' _ "${runtime_sh}" "${main_repo}" "${vfe_ready}" "${vhold_stop}" &
+vfe_pid=$!
+extra_bg_pids+=("${vfe_pid}")
+
+REDWHISK_GATE_CPU_COUNT=10 \
+  /bin/bash -c '
+    set -euo pipefail
+    source "$1"
+    acquire_heavy_gate_lock "$2" "rust-hold" "rust"
+    : >"$3"
+    for _ in $(seq 1 2400); do [[ -f "$4" ]] && break; sleep 0.05; done
+    release_heavy_gate_lock
+  ' _ "${runtime_sh}" "${wt_b}" "${vrust_ready}" "${vhold_stop}" &
+vrust_pid=$!
+extra_bg_pids+=("${vrust_pid}")
+
+for _ in $(seq 1 300); do
+  [[ -f "${vfe_ready}" && -f "${vrust_ready}" ]] && break
+  sleep 0.05
+done
+[[ -f "${vfe_ready}" && -f "${vrust_ready}" ]] || fail "双域并发持锁辅助进程未就绪"
+
+multi_slot_workers="$(
+  env -u VITEST_MAX_WORKERS -u REDWHISK_VITEST_MAX_WORKERS -u GITHUB_ACTIONS -u REDWHISK_GATE_ACTIVE_SLOTS \
+    REDWHISK_GATE_CPU_COUNT=10 REDWHISK_GATE_LOAD_1M=1.0 \
+    /bin/bash -c 'source "$1"; run_with_vitest_gate_priority "$2" /bin/bash -c '\''printf "%s\n" "${VITEST_MAX_WORKERS:-UNSET}"'\''' _ "${runtime_sh}" "${main_repo}"
+)"
+preserved_workers="$(
+  VITEST_MAX_WORKERS=3 REDWHISK_GATE_CPU_COUNT=10 REDWHISK_GATE_LOAD_1M=25.0 \
+    /bin/bash -c 'source "$1"; run_with_vitest_gate_priority "$2" /bin/bash -c '\''printf "%s\n" "${VITEST_MAX_WORKERS:-UNSET}"'\''' _ "${runtime_sh}" "${main_repo}"
+)"
+: >"${vhold_stop}"
+wait "${vfe_pid}" "${vrust_pid}"
+
+[[ "${multi_slot_workers}" == "2" ]] ||
+  fail "检测到跨工作区多域并发>=2槽时应注入 VITEST_MAX_WORKERS=2，实际 '${multi_slot_workers}'"
+[[ "${preserved_workers}" == "3" ]] ||
+  fail "已有 VITEST_MAX_WORKERS=3 时 run_with_vitest_gate_priority 不应覆盖，实际 '${preserved_workers}'"
+
 echo "PASS: 跨 worktree 重型门禁运行时测试全部通过"

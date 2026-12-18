@@ -41,7 +41,7 @@ fi
 SH
 chmod +x "${sample}/scripts/check-changed-branch-coverage.sh"
 
-for mjs in check-test-case-deletions.mjs check-css-reduced-motion.mjs check-css-tokens.mjs check-frontend-suppressions.mjs check-unused-i18n-keys.mjs check-unused-exports.mjs check-diff-gate-checklist.mjs check-browser-test-contract.mjs check-doc-links.mjs check-frontend-feature-boundaries.mjs; do
+for mjs in check-test-case-deletions.mjs check-css-reduced-motion.mjs check-css-tokens.mjs check-css-shrink-chain.mjs check-frontend-suppressions.mjs check-unused-i18n-keys.mjs check-unused-exports.mjs check-diff-gate-checklist.mjs check-browser-test-contract.mjs check-doc-links.mjs check-frontend-feature-boundaries.mjs; do
   cat >"${sample}/scripts/${mjs}" <<JS
 import fs from "node:fs";
 fs.appendFileSync(process.env.GATES_CALLS, "${mjs} " + process.argv.slice(2).join(" ") + "\\n");
@@ -90,6 +90,7 @@ grep -Fq -- 'pnpm format' "${calls_file}" || fail "缺少 pnpm format"
 grep -Fq -- 'pnpm lint' "${calls_file}" || fail "缺少 pnpm lint"
 grep -Fq -- 'pnpm typecheck' "${calls_file}" || fail "缺少 pnpm typecheck"
 grep -Fq -- 'check-frontend-file-size' "${calls_file}" || fail "缺少 file-size 检查"
+grep -Fq -- 'check-css-shrink-chain.mjs' "${calls_file}" || fail "缺少 check-css-shrink-chain.mjs 检查"
 grep -Fq -- 'check-frontend-suppressions.mjs' "${calls_file}" || fail "缺少 suppressions 检查"
 grep -Fq -- 'check-unused-i18n-keys.mjs' "${calls_file}" || fail "缺少 unused-i18n-keys 检查"
 grep -Fq -- 'check-unused-exports.mjs' "${calls_file}" || fail "缺少 unused-exports 检查"
@@ -393,19 +394,53 @@ output="$(
 grep -Fqx -- 'pnpm test --reporter=dot' "${calls_file}" ||
   fail "src/test/ 夹具变更时不得误认纯单元测试，必须回落 pnpm test"
 
-echo "==> --changed-tests-only：仅改 *.browser.test.tsx 时无常规单测变更并回落全量"
+echo "==> --changed-tests-only：纯 *.browser.test.tsx 改动跳过全量 pnpm test 并仅跑增量/全量浏览器测试；生产+浏览器改动按指纹决策"
 git -C "${sample}" checkout -- src/demo.ts src/demo.test.ts src/test/helper.ts
-rm -f "${sample}/.git/redwhisk-full-frontend-test-stamp"
+rm -f "${sample}/.git/redwhisk-full-frontend-test-stamp" "${sample}/.git/redwhisk-frontend-gate-stamp.json"
 printf '%s\n' "it('browser only', () => {});" >"${sample}/src/demo.browser.test.tsx"
 : >"${calls_file}"
 output="$(
   PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
     bash "${sample}/scripts/check-frontend-gates.sh" --changed-tests-only 2>&1
-)" || fail "仅改浏览器测试时应回落全量并通过: ${output}"
-grep -Fqx -- 'pnpm test --reporter=dot' "${calls_file}" ||
-  fail "仅改 *.browser.test.tsx 时应回落全量 pnpm test"
+)" || fail "纯浏览器测试改动传 --changed-tests-only 应通过: ${output}"
+if grep -Fq -- 'pnpm test --reporter=dot' "${calls_file}"; then
+  fail "纯 *.browser.test.tsx 改动传 --changed-tests-only 时不应跑全量 pnpm test：$(cat "${calls_file}")"
+fi
 grep -Fqx -- 'pnpm test:browser --reporter=dot src/demo.browser.test.tsx' "${calls_file}" ||
-  fail "仅改动 *.browser.test.tsx 应增量触发 pnpm test:browser：$(cat "${calls_file}")"
+  fail "纯 *.browser.test.tsx 改动应增量触发 pnpm test:browser：$(cat "${calls_file}")"
+
+: >"${calls_file}"
+output="$(
+  PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
+    bash "${sample}/scripts/check-frontend-gates.sh" --changed-tests-only --with-browser 2>&1
+)" || fail "纯浏览器测试改动传 --changed-tests-only --with-browser 应通过: ${output}"
+if grep -Fq -- 'pnpm test --reporter=dot' "${calls_file}"; then
+  fail "纯 *.browser.test.tsx 改动传 --changed-tests-only --with-browser 时不应跑全量 pnpm test：$(cat "${calls_file}")"
+fi
+grep -Fqx -- 'pnpm test:browser --reporter=dot' "${calls_file}" ||
+  fail "传 --with-browser 时应运行全量 pnpm test:browser：$(cat "${calls_file}")"
+
+printf '%s\n' "export const x = 8;" >"${sample}/src/demo.ts"
+: >"${calls_file}"
+output="$(
+  PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
+    bash "${sample}/scripts/check-frontend-gates.sh" --changed-tests-only 2>&1
+)" || fail "生产 + 浏览器测试改动且无指纹时回落全量应通过: ${output}"
+grep -Fqx -- 'pnpm test --reporter=dot' "${calls_file}" ||
+  fail "含生产改动且无指纹时 --changed-tests-only 应回落全量 pnpm test"
+
+printf '%s\n' "it('browser only v2', () => {});" >"${sample}/src/demo.browser.test.tsx"
+: >"${calls_file}"
+output="$(
+  PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
+    bash "${sample}/scripts/check-frontend-gates.sh" --changed-tests-only 2>&1
+)" || fail "生产指纹命中后仅改浏览器测试应跳过全量单测: ${output}"
+if grep -Fq -- 'pnpm test --reporter=dot' "${calls_file}"; then
+  fail "生产指纹命中且仅新改浏览器测试时不应再跑全量 pnpm test：$(cat "${calls_file}")"
+fi
+grep -Fqx -- 'pnpm test:browser --reporter=dot src/demo.browser.test.tsx' "${calls_file}" ||
+  fail "应增量运行 src/demo.browser.test.tsx：$(cat "${calls_file}")"
+git -C "${sample}" checkout -- src/demo.ts
 
 echo "==> 改动 Markdown 文档且传入 --from HEAD~1 时，透传 --from HEAD~1 给 check-doc-links.mjs"
 rm -f "${sample}/src/demo.browser.test.tsx"
@@ -997,6 +1032,48 @@ if grep -Fq -- 'pnpm exec vitest run' "${calls_file}"; then
 fi
 [[ "${dedup_changed_out}" == *"已在第 5a 项覆盖率校验中通过，跳过重复运行"* ]] ||
   fail "缺少 --changed-tests-only 全跳过提示：${dedup_changed_out}"
+
+echo "==> --print-stamp 只读凭证输出、树态匹配/失效检测与参数冲突"
+git -C "${sample}" checkout -- src/features/other/alpha.test.ts
+rm -f "${sample}/.git/redwhisk-frontend-gate-stamp.json" "${sample}/.git/redwhisk-full-frontend-test-stamp"
+stamp_missing_out="$(
+  PATH="${bin_dir}:${PATH}" bash "${sample}/scripts/check-frontend-gates.sh" --print-stamp 2>&1
+)" || fail "无凭证时 --print-stamp 也应退出 0：${stamp_missing_out}"
+[[ "${stamp_missing_out}" == *"尚未生成前端门禁综合凭证"* ]] ||
+  fail "无凭证提示不符合预期：${stamp_missing_out}"
+
+: >"${calls_file}"
+PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
+  bash "${sample}/scripts/check-frontend-gates.sh" --with-browser >/dev/null ||
+  fail "写入综合凭证前全量门禁应通过"
+
+: >"${calls_file}"
+stamp_hit_out="$(
+  PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
+    bash "${sample}/scripts/check-frontend-gates.sh" --print-stamp 2>&1
+)" || fail "有凭证时 --print-stamp 应退出 0：${stamp_hit_out}"
+[[ "${stamp_hit_out}" == *"treeMatch=true"* && "${stamp_hit_out}" == *"coverage=passed"* && "${stamp_hit_out}" == *"unit=full"* && "${stamp_hit_out}" == *"browser=full"* ]] ||
+  fail "命中同树态凭证输出不符合预期：${stamp_hit_out}"
+if [[ -s "${calls_file}" ]]; then
+  fail "--print-stamp 为纯只读操作，不应调用任何 pnpm/子门禁脚本：$(cat "${calls_file}")"
+fi
+
+printf '%s\n' "export const dirty = true;" >"${sample}/src/features/other/unrelated.ts"
+stamp_miss_out="$(
+  PATH="${bin_dir}:${PATH}" bash "${sample}/scripts/check-frontend-gates.sh" --print-stamp 2>&1
+)" || fail "树态变化后 --print-stamp 应退出 0：${stamp_miss_out}"
+[[ "${stamp_miss_out}" == *"treeMatch=false"* ]] ||
+  fail "修改文件后应报告 treeMatch=false：${stamp_miss_out}"
+git -C "${sample}" checkout -- src/features/other/unrelated.ts
+
+set +e
+bash "${sample}/scripts/check-frontend-gates.sh" --print-stamp --static-only >/dev/null 2>&1
+rc_stamp_static=$?
+bash "${sample}/scripts/check-frontend-gates.sh" --print-stamp --from HEAD >/dev/null 2>&1
+rc_stamp_from=$?
+set -e
+[[ "${rc_stamp_static}" == "2" && "${rc_stamp_from}" == "2" ]] ||
+  fail "--print-stamp 与其他选项冲突应退出 2（static=${rc_stamp_static}, from=${rc_stamp_from}）"
 
 git -C "${sample}" rm -rf -q src/app/main-entry-budget.test.ts src/features/agents src/features/other
 git -C "${sample}" -c commit.gpgsign=false commit -q -m "cleanup entry budget trigger sample"
