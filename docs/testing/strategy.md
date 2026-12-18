@@ -45,7 +45,7 @@
 - 每个新状态或分支至少覆盖合法迁移、非法迁移和持久化回读。
 - event 测试覆盖乱序/重复、`epoch` 变化或 provider 不支持语义的安全降级。
 - migration 测试不能只验证空库；涉及变更/回填时必须验证历史数据。
-- **超长测试文件拆分落位**：前端测试文件由 `scripts/check-frontend-file-size.sh` 按 **1,500 行**上限执行（存量超限见 `scripts/frontend-test-file-size-allowlist.txt` 棘轮，只缩不涨）；新增特性或独立场景测试应新建同目录聚焦 `*.test.ts(x)` 文件，禁止继续向既有超长测试文件追加。
+- **超长测试文件拆分落位**：前端测试文件由 `scripts/check-frontend-file-size.sh` 按 **1,500 行**上限执行（存量超限见 `scripts/frontend-test-file-size-allowlist.txt` 棘轮，只缩不涨）；目标测试文件行数已超上限 92%（如 `> 1380/1500`）或属于超限存量文件时，新增特性或独立场景测试应直接新建同目录按场景命名的 `*.test.ts(x)` 文件，禁止继续向既有超长测试文件追加。
 - 编写测试时的跨 feature mock、共享夹具字典、Rust `git merge --no-edit` 守卫、真实浏览器测量夹具规则、文件树右键菜单测试入口与基线复现脚本见 [测试夹具与基线排查](./test-helpers.md)。
 
 ## 正式构建与测试构建

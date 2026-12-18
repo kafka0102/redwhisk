@@ -617,19 +617,108 @@ write_full_test_stamp() {
   printf '%s\n' "${fp}" >"${stamp_file}"
 }
 
+filter_uncovered_unit_tests() {
+  local test_path
+  for test_path in "$@"; do
+    [[ -n "${test_path}" ]] || continue
+    if [[ -n "${cbc_ran_tests_file:-}" && -s "${cbc_ran_tests_file}" ]] &&
+      grep -Fxq -- "${test_path}" "${cbc_ran_tests_file}"; then
+      continue
+    fi
+    printf '%s\n' "${test_path}"
+  done
+}
+
+collect_entry_budget_trigger() {
+  local budget_test="src/app/main-entry-budget.test.ts"
+  [[ -f "${budget_test}" && -n "${changed_paths}" ]] || return 0
+  node - "${budget_test}" "${changed_paths}" <<'NODE'
+import fs from "node:fs";
+
+const budgetTest = process.argv[2];
+const changedPaths = (process.argv[3] ?? "")
+  .split(/\r?\n/)
+  .map((s) => s.trim())
+  .filter(Boolean);
+
+const isBudgetWatchTarget = (rel) =>
+  rel === "vite.config.ts" ||
+  (rel.startsWith("src/") &&
+    /\.(?:ts|tsx)$/.test(rel) &&
+    !rel.endsWith(".d.ts") &&
+    !/\.(?:test|spec)\.(?:ts|tsx)$/.test(rel));
+
+const watchedChanged = changedPaths.filter(isBudgetWatchTarget);
+if (watchedChanged.length === 0) process.exit(0);
+
+const src = fs.readFileSync(budgetTest, "utf8");
+const targetBases = new Set(["vite.config.ts"]);
+const stripExt = (p) => p.replace(/\.(?:ts|tsx|js|jsx|mts|mjs|cts|cjs)$/, "");
+
+for (const m of src.matchAll(/\bsrc\/[A-Za-z0-9_./-]+\.(?:ts|tsx)\b/g)) {
+  targetBases.add(stripExt(m[0]));
+}
+for (const m of src.matchAll(
+  /\b(?:project|issues|agents|settings|changes|code|terminals|app-update)\/[A-Za-z0-9_./-]+(?:\.(?:ts|tsx))?/g,
+)) {
+  targetBases.add(stripExt(`src/features/${m[0]}`));
+}
+for (const m of src.matchAll(
+  /["'](\.\/app\/app|\.\/single-window\/[A-Za-z0-9_.-]+|\.\.\/features\/[A-Za-z0-9_./-]+|\.\.\/\.\.\/features\/[A-Za-z0-9_./-]+)["']/g,
+)) {
+  const token = m[1];
+  if (token === "./app/app") {
+    targetBases.add("src/app/app");
+  } else if (token.startsWith("./single-window/")) {
+    targetBases.add(`src/app/${token.slice(2)}`);
+  } else if (token.startsWith("../features/")) {
+    targetBases.add(`src/features/${token.slice("../features/".length)}`);
+  } else if (token.startsWith("../../features/")) {
+    targetBases.add(`src/features/${token.slice("../../features/".length)}`);
+  }
+}
+
+for (const rel of watchedChanged) {
+  if (targetBases.has(stripExt(rel))) {
+    process.stdout.write(`${budgetTest}\n`);
+    break;
+  }
+}
+NODE
+}
+
+run_incremental_unit_tests_with_dedup() {
+  local mode_label="$1"
+  shift
+  local remaining=()
+  local tf
+  while IFS= read -r tf; do
+    [[ -n "${tf}" ]] && remaining+=("${tf}")
+  done < <(filter_uncovered_unit_tests "$@")
+
+  if (( ${#remaining[@]} > 0 )); then
+    step "${mode_label}（${#remaining[@]} 个变更测试文件）"
+    run_with_gate_priority env CI=true pnpm exec vitest run --reporter=dot "${remaining[@]}"
+  else
+    step "${mode_label}（全部 $# 个变更单元测试已在第 5a 项覆盖率校验中通过，跳过重复运行）"
+  fi
+}
+
 if (( changed_tests_only )); then
   if (( ${#changed_unit_tests[@]} == 0 )); then
     step "第 5 项：pnpm test（未检测到常规单元测试文件变更，自动回落全量单测）"
     run_with_gate_priority env CI=true pnpm test --reporter=dot
     write_full_test_stamp
   elif (( has_non_unit_test_changes == 0 )); then
-    step "第 5 项：增量单元测试（${#changed_unit_tests[@]} 个变更测试文件，纯测试改动）"
-    run_with_gate_priority env CI=true pnpm exec vitest run --reporter=dot "${changed_unit_tests[@]}"
+    run_incremental_unit_tests_with_dedup \
+      "第 5 项：增量单元测试（纯测试改动）" \
+      "${changed_unit_tests[@]}"
   else
     current_fp="$(compute_non_unit_test_fingerprint "${changed_paths}")"
     if [[ -f "${stamp_file}" && "$(cat "${stamp_file}")" == "${current_fp}" ]]; then
-      step "第 5 项：增量单元测试（${#changed_unit_tests[@]} 个变更测试文件，非单元测试指纹与上次全量通过一致）"
-      run_with_gate_priority env CI=true pnpm exec vitest run --reporter=dot "${changed_unit_tests[@]}"
+      run_incremental_unit_tests_with_dedup \
+        "第 5 项：增量单元测试（非单元测试指纹与上次全量通过一致）" \
+        "${changed_unit_tests[@]}"
     else
       step "第 5 项：pnpm test（非单元测试指纹无匹配记录或已变化，自动回落全量单测）"
       run_with_gate_priority env CI=true pnpm test --reporter=dot
@@ -637,19 +726,30 @@ if (( changed_tests_only )); then
     fi
   fi
 else
-  if (( ${#changed_unit_tests[@]} > 0 )); then
-    fast_check_unit_tests=()
-    for tf in "${changed_unit_tests[@]}"; do
-      if [[ -n "${cbc_ran_tests_file:-}" && -s "${cbc_ran_tests_file}" ]] && grep -Fxq -- "${tf}" "${cbc_ran_tests_file}"; then
-        continue
+  fast_check_candidates=("${changed_unit_tests[@]+"${changed_unit_tests[@]}"}")
+  budget_fast_test="$(collect_entry_budget_trigger)"
+  if [[ -n "${budget_fast_test}" ]]; then
+    already_in_fast=0
+    for tf in "${fast_check_candidates[@]+"${fast_check_candidates[@]}"}"; do
+      if [[ "${tf}" == "${budget_fast_test}" ]]; then
+        already_in_fast=1
+        break
       fi
-      fast_check_unit_tests+=("${tf}")
     done
+    if (( !already_in_fast )); then
+      fast_check_candidates+=("${budget_fast_test}")
+    fi
+  fi
+  if (( ${#fast_check_candidates[@]} > 0 )); then
+    fast_check_unit_tests=()
+    while IFS= read -r tf; do
+      [[ -n "${tf}" ]] && fast_check_unit_tests+=("${tf}")
+    done < <(filter_uncovered_unit_tests "${fast_check_candidates[@]}")
     if (( ${#fast_check_unit_tests[@]} > 0 )); then
-      step "第 5 前置快检：增量单元测试（${#fast_check_unit_tests[@]} 个变更测试文件，快失败）"
+      step "第 5 前置快检：增量单元测试（${#fast_check_unit_tests[@]} 个快检测试文件，快失败）"
       run_with_gate_priority env CI=true pnpm exec vitest run --reporter=dot "${fast_check_unit_tests[@]}"
     else
-      step "第 5 前置快检：${#changed_unit_tests[@]} 个变更单元测试已在第 5a 项覆盖率校验中通过，跳过重复运行"
+      step "第 5 前置快检：${#fast_check_candidates[@]} 个变更单元测试已在第 5a 项覆盖率校验中通过，跳过重复运行"
     fi
   fi
   step "第 5 项：pnpm test（全量单测）"
