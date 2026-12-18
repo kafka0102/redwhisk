@@ -13,6 +13,7 @@ export type ExecutionPanelFocus = "active" | "completed";
 export interface ExecutionAttentionContext {
   pendingPermissionSessionIds: ReadonlySet<number>;
   externalWaitingConfirmSessionIds?: ReadonlySet<number>;
+  unreadSoftConfirmSessionIds?: ReadonlySet<number>;
 }
 
 export interface ExecutionSessionCounts {
@@ -26,39 +27,60 @@ export interface ExecutionSessionSnapshotState {
   category: ExecutionCategory;
   attention: AgentSessionListItem["attention"];
   externalWaiting: boolean;
+  pendingPermission: boolean;
+  isTurnActivelyRunning: boolean;
+  issueStatus: AgentSessionListItem["issueStatus"];
 }
 
 export const EMPTY_EXECUTION_ATTENTION_CONTEXT: ExecutionAttentionContext = {
   pendingPermissionSessionIds: new Set<number>(),
 };
 
+const EMPTY_SESSION_ID_SET: ReadonlySet<number> = new Set<number>();
+
 /**
- * 判断单条会话是否处于「待确认」语义：
- * - pendingPermissionSessionIds 命中（未处理权限审批）
- * - session.attention === "requested"
- * - session.issueStatus === "review" 且当前未实际运行 turn（isAgentTurnActivelyRunning 为假；若 agent 仍在跑 turn 如合并冲突追问，则优先按运行态展示）
- * - externalWaitingConfirmSessionIds 命中（供工作流等待确认注入）
+ * 判断单条会话是否处于「硬阻塞待确认」语义（未处理权限审批或工作流外部等待确认）。
  */
-export function isSessionWaitingConfirmation(
+export function isHardConfirmSession(
   session: AgentSessionListItem,
   context: ExecutionAttentionContext,
 ): boolean {
   if (context.pendingPermissionSessionIds.has(session.sessionId)) {
     return true;
   }
+  return Boolean(
+    context.externalWaitingConfirmSessionIds?.has(session.sessionId),
+  );
+}
+
+/**
+ * 判断单条会话是否处于「待确认」语义：
+ * - 硬阻塞：pendingPermissionSessionIds 或 externalWaitingConfirmSessionIds 命中；
+ * - 若传入 unreadSoftConfirmSessionIds：当未在活跃运行 turn（除非 attention === "requested"）时按是否未读软待确认判定；
+ * - 省略 unreadSoftConfirmSessionIds 时兼容无状态判定（attention === "requested" 或空闲 review）。
+ */
+export function isSessionWaitingConfirmation(
+  session: AgentSessionListItem,
+  context: ExecutionAttentionContext,
+): boolean {
+  if (isHardConfirmSession(session, context)) {
+    return true;
+  }
+  if (context.unreadSoftConfirmSessionIds !== undefined) {
+    if (
+      isAgentTurnActivelyRunning(session) &&
+      session.attention !== "requested"
+    ) {
+      return false;
+    }
+    return context.unreadSoftConfirmSessionIds.has(session.sessionId);
+  }
   if (session.attention === "requested") {
     return true;
   }
-  if (
-    session.issueStatus === "review" &&
-    !isAgentTurnActivelyRunning(session)
-  ) {
-    return true;
-  }
-  if (context.externalWaitingConfirmSessionIds?.has(session.sessionId)) {
-    return true;
-  }
-  return false;
+  return (
+    session.issueStatus === "review" && !isAgentTurnActivelyRunning(session)
+  );
 }
 
 /**
@@ -146,117 +168,148 @@ export function filterExecutionSessions(
 }
 
 /**
- * 基于会话快照跃迁更新未读待确认集合：
- * - 已完成、不再可见（backlog/planning/已删除）或已切回运行态（category !== "confirm"）的会话自动移出未读集合；
- * - 当前聚焦会话自动清出未读集合；
- * - 非当前聚焦会话若由运行态（prev.category === "running"）转入待确认、新出现 attention="requested" 或新加入外部等待集合，则加入未读。
+ * 基于会话快照跃迁更新扫光未读集合与软待确认未读集合：
+ * - hiddenSessionIds 或不可见（backlog/planning）的会话直接跳过不追踪、不入未读；
+ * - 已完成（completed）会话写入快照但清空所有未读集；
+ * - 活跃会话分别维护软待确认（turnEndedToIdle / newlyRequestedAttention / enteredReviewIdle）与硬阻塞扫光状态。
  */
 export function reconcileAttentionSnapshot({
   sessions,
   previousSnapshot,
   currentUnreadSessionIds,
+  currentUnreadSoftConfirmSessionIds = EMPTY_SESSION_ID_SET,
   pendingPermissionSessionIds,
   externalWaitingConfirmSessionIds,
+  hiddenSessionIds,
   focusedSessionId,
 }: {
   sessions: readonly AgentSessionListItem[];
   previousSnapshot: ReadonlyMap<number, ExecutionSessionSnapshotState>;
   currentUnreadSessionIds: ReadonlySet<number>;
+  currentUnreadSoftConfirmSessionIds?: ReadonlySet<number>;
   pendingPermissionSessionIds: ReadonlySet<number>;
   externalWaitingConfirmSessionIds?: ReadonlySet<number>;
+  hiddenSessionIds?: ReadonlySet<number>;
   focusedSessionId: number | null;
 }): {
   nextSnapshot: Map<number, ExecutionSessionSnapshotState>;
   nextUnreadSessionIds: Set<number>;
+  nextUnreadSoftConfirmSessionIds: Set<number>;
 } {
-  const context: ExecutionAttentionContext = {
-    pendingPermissionSessionIds,
-    externalWaitingConfirmSessionIds,
-  };
   const nextSnapshot = new Map<number, ExecutionSessionSnapshotState>();
   const nextUnreadSessionIds = new Set<number>();
+  const nextUnreadSoftConfirmSessionIds = new Set<number>();
 
   // 会话列表尚为空且无历史快照时，保留流事件预先写入的未读集合，避免首屏竞态丢失角标。
   if (sessions.length === 0 && previousSnapshot.size === 0) {
     for (const id of currentUnreadSessionIds) {
       nextUnreadSessionIds.add(id);
     }
-    return { nextSnapshot, nextUnreadSessionIds };
+    for (const id of currentUnreadSoftConfirmSessionIds) {
+      nextUnreadSoftConfirmSessionIds.add(id);
+    }
+    return {
+      nextSnapshot,
+      nextUnreadSessionIds,
+      nextUnreadSoftConfirmSessionIds,
+    };
   }
 
   for (const session of sessions) {
-    const category = getExecutionSessionCategory(session, context);
-    if (category === null) {
+    if (hiddenSessionIds?.has(session.sessionId)) {
+      continue;
+    }
+    const baseTab = getSingleWindowSessionStatusTab(session);
+    if (baseTab === null) {
       continue;
     }
 
+    const turnRunning = isAgentTurnActivelyRunning(session);
+    const pendingPermission = pendingPermissionSessionIds.has(
+      session.sessionId,
+    );
     const externalWaiting = Boolean(
       externalWaitingConfirmSessionIds?.has(session.sessionId),
     );
     const prev = previousSnapshot.get(session.sessionId);
 
+    if (baseTab === "completed") {
+      nextSnapshot.set(session.sessionId, {
+        category: "completed",
+        attention: session.attention,
+        externalWaiting,
+        pendingPermission,
+        isTurnActivelyRunning: turnRunning,
+        issueStatus: session.issueStatus,
+      });
+      continue;
+    }
+
+    const hardConfirm = pendingPermission || externalWaiting;
+    const isFocused = focusedSessionId === session.sessionId;
+    const turnEndedToIdle =
+      prev !== undefined &&
+      prev.isTurnActivelyRunning &&
+      session.status === "running" &&
+      !turnRunning &&
+      session.sessionKind !== "workflow_node";
+    const newlyRequestedAttention =
+      session.attention === "requested" && prev?.attention !== "requested";
+    const enteredReviewIdle =
+      prev !== undefined &&
+      prev.issueStatus !== "review" &&
+      session.issueStatus === "review" &&
+      !turnRunning;
+    const attentionExternallyCleared =
+      prev?.attention === "requested" && session.attention !== "requested";
+    const clearedByTurnResume =
+      turnRunning && session.attention !== "requested";
+    const wasSoftUnread = currentUnreadSoftConfirmSessionIds.has(
+      session.sessionId,
+    );
+    const keepExistingSoftUnread =
+      wasSoftUnread &&
+      !isFocused &&
+      !attentionExternallyCleared &&
+      !clearedByTurnResume;
+    const softTriggered =
+      !isFocused &&
+      (turnEndedToIdle || newlyRequestedAttention || enteredReviewIdle);
+    const isUnreadSoftConfirm = keepExistingSoftUnread || softTriggered;
+    const category: ExecutionCategory =
+      hardConfirm || isUnreadSoftConfirm ? "confirm" : "running";
+
     nextSnapshot.set(session.sessionId, {
       category,
       attention: session.attention,
       externalWaiting,
+      pendingPermission,
+      isTurnActivelyRunning: turnRunning,
+      issueStatus: session.issueStatus,
     });
 
-    if (category !== "confirm") {
-      continue;
+    if (isUnreadSoftConfirm) {
+      nextUnreadSoftConfirmSessionIds.add(session.sessionId);
     }
 
-    if (focusedSessionId === session.sessionId) {
-      continue;
-    }
-
-    if (currentUnreadSessionIds.has(session.sessionId)) {
-      nextUnreadSessionIds.add(session.sessionId);
-    }
-
-    const transitionedFromRunning =
-      prev !== undefined && prev.category === "running";
-    const newlyRequestedAttention =
-      session.attention === "requested" && prev?.attention !== "requested";
-    const newlyExternalWaiting =
-      externalWaiting && !(prev?.externalWaiting ?? false);
+    const newlyHardConfirm =
+      (pendingPermission && !(prev?.pendingPermission ?? false)) ||
+      (externalWaiting && !(prev?.externalWaiting ?? false));
 
     if (
-      transitionedFromRunning ||
-      newlyRequestedAttention ||
-      newlyExternalWaiting
+      category === "confirm" &&
+      !isFocused &&
+      (isUnreadSoftConfirm ||
+        currentUnreadSessionIds.has(session.sessionId) ||
+        newlyHardConfirm)
     ) {
       nextUnreadSessionIds.add(session.sessionId);
     }
   }
 
-  return { nextSnapshot, nextUnreadSessionIds };
-}
-
-/** 统计当前项目范围（含 hiddenProjectIds 过滤）内有效的未读待确认条数。 */
-export function countUnreadAttentionForScope(
-  sessions: readonly AgentSessionListItem[],
-  unreadSessionIds: ReadonlySet<number>,
-  scope: SingleWindowProjectScope,
-  hiddenProjectIds?: ReadonlySet<number>,
-): number {
-  if (unreadSessionIds.size === 0) {
-    return 0;
-  }
-  const scoped = filterSessionsByProjectScope(
-    sessions,
-    scope,
-    hiddenProjectIds,
-  );
-  let count = 0;
-  for (const session of scoped) {
-    if (!unreadSessionIds.has(session.sessionId)) {
-      continue;
-    }
-    const baseTab = getSingleWindowSessionStatusTab(session);
-    if (baseTab === null || baseTab === "completed") {
-      continue;
-    }
-    count += 1;
-  }
-  return count;
+  return {
+    nextSnapshot,
+    nextUnreadSessionIds,
+    nextUnreadSoftConfirmSessionIds,
+  };
 }

@@ -99,7 +99,7 @@ describe("useExecutionAttention", () => {
       },
     );
 
-    // 当前聚焦 101 收到 permission_requested：进入 pendingPermission 但不累加未读角标
+    // 当前聚焦 101 收到 permission_requested：进入 pendingPermission，不扫光（unreadAttentionSessionIds 为空），但硬阻塞仍计入待确认角标 1
     act(() => {
       emitStreamEvent({
         projectId: 1,
@@ -119,9 +119,10 @@ describe("useExecutionAttention", () => {
       });
     });
     expect(result.current.pendingPermissionSessionIds.has(101)).toBe(true);
-    expect(result.current.attentionBadgeCount).toBe(0);
+    expect(result.current.unreadAttentionSessionIds.has(101)).toBe(false);
+    expect(result.current.attentionBadgeCount).toBe(1);
 
-    // 非聚焦 102 连续收到两条 permission_requested，仅 resolve 一条仍保留待确认与未读
+    // 非聚焦 102 连续收到两条 permission_requested：开启扫光且角标升至 2
     act(() => {
       emitStreamEvent({
         projectId: 1,
@@ -157,9 +158,17 @@ describe("useExecutionAttention", () => {
       });
     });
     expect(result.current.pendingPermissionSessionIds.has(102)).toBe(true);
-    expect(result.current.attentionBadgeCount).toBe(1);
+    expect(result.current.unreadAttentionSessionIds.has(102)).toBe(true);
+    expect(result.current.attentionBadgeCount).toBe(2);
 
-    // 仅 resolve req-2，req-2b 仍在队列中，不清除未读
+    // 点击 102 标记已读：仅停止扫光（unreadAttentionSessionIds 清出），硬阻塞仍保留角标 2
+    act(() => {
+      result.current.markSessionAttentionRead(102);
+    });
+    expect(result.current.unreadAttentionSessionIds.has(102)).toBe(false);
+    expect(result.current.attentionBadgeCount).toBe(2);
+
+    // 仅 resolve req-2，req-2b 仍在队列中，不清除 pendingPermission 与角标
     act(() => {
       emitStreamEvent({
         projectId: 1,
@@ -174,9 +183,9 @@ describe("useExecutionAttention", () => {
       });
     });
     expect(result.current.pendingPermissionSessionIds.has(102)).toBe(true);
-    expect(result.current.attentionBadgeCount).toBe(1);
+    expect(result.current.attentionBadgeCount).toBe(2);
 
-    // resolve 最后一个 req-2b 后消除 102 的未读与待审批态
+    // resolve 最后一个 req-2b 后消除 102 的待审批态，角标降为 1（仅剩 101）
     act(() => {
       emitStreamEvent({
         projectId: 1,
@@ -191,6 +200,24 @@ describe("useExecutionAttention", () => {
       });
     });
     expect(result.current.pendingPermissionSessionIds.has(102)).toBe(false);
+    expect(result.current.unreadAttentionSessionIds.has(102)).toBe(false);
+    expect(result.current.attentionBadgeCount).toBe(1);
+
+    // resolve 聚焦会话 101 的 req-1 后角标归零
+    act(() => {
+      emitStreamEvent({
+        projectId: 1,
+        sessionId: 101,
+        seq: 5,
+        epoch: "epoch-1",
+        event: {
+          type: "permission_resolved",
+          requestId: "req-1",
+          resolution: "approved",
+        },
+      });
+    });
+    expect(result.current.pendingPermissionSessionIds.has(101)).toBe(false);
     expect(result.current.attentionBadgeCount).toBe(0);
   });
 
@@ -280,16 +307,26 @@ describe("useExecutionAttention", () => {
     });
     expect(result.current.attentionBadgeCount).toBe(1);
 
-    // 切回 All 并点击标记已读
+    // 切回 All 并点击标记已读 202：硬阻塞仅停扫光（unreadAttentionSessionIds 移除 202），项目 20 硬阻塞计数仍保持 1
     rerender({
       sessions: nextSessions,
       projectScope: "all",
       hiddenProjectIds: new Set([20]),
       externalWaitingConfirmSessionIds: new Set([202]),
     });
-    // 先消除 202 未读使 currentUnread 仅剩 {201}，再令 201 完成且新增 203（同等大小集合元素不同，覆盖 areSetsEqual）
+    expect(result.current.unreadAttentionSessionIds.has(202)).toBe(true);
     act(() => {
       result.current.markSessionAttentionRead(202);
+    });
+    expect(result.current.unreadAttentionSessionIds.has(202)).toBe(false);
+    expect(result.current.attentionBadgeCount).toBe(1);
+
+    // 切回项目 20 验证 202 硬阻塞点击停闪后角标仍保留 1
+    rerender({
+      sessions: nextSessions,
+      projectScope: 20,
+      hiddenProjectIds: new Set([20]),
+      externalWaitingConfirmSessionIds: new Set([202]),
     });
     expect(result.current.attentionBadgeCount).toBe(1);
 
@@ -401,7 +438,32 @@ describe("useExecutionAttention", () => {
     expect(result.current.execPanelFocus).toBe("active");
     expect(result.current.execActiveFilter).toBe("all");
 
-    // 打开待确认或已完成会话分别锁定到 confirm / completed
+    // 打开软待确认活跃会话回到 active+all；打开硬阻塞待确认会话锁定到 confirm；打开已完成锁定到 completed
+    act(() => {
+      result.current.setExecActiveFilter("confirm");
+      result.current.applyOpenedSessionFocus(confirmSession);
+    });
+    expect(result.current.execPanelFocus).toBe("active");
+    expect(result.current.execActiveFilter).toBe("all");
+
+    act(() => {
+      emitStreamEvent({
+        projectId: 1,
+        sessionId: 402,
+        seq: 10,
+        epoch: "epoch-open-hard",
+        event: {
+          type: "permission_requested",
+          request: {
+            id: "req-402",
+            kind: "tool",
+            title: "Approve",
+            description: "approve",
+            actions: [],
+          },
+        },
+      });
+    });
     act(() => {
       result.current.applyOpenedSessionFocus(confirmSession);
     });
@@ -428,6 +490,365 @@ describe("useExecutionAttention", () => {
       result.current.reconcileScopeFilter([runningSession], 1);
     });
     expect(result.current.execActiveFilter).toBe("all");
+  });
+
+  it("多后台会话 isTurnRunning true->false 累加角标 2 且 markSessionAttentionRead 依次清零，hiddenSessionIds 跳过跟踪与流事件扫光", () => {
+    const s137Running = makeAgentSession({
+      sessionId: 137,
+      projectId: 1,
+      issueStatus: "running",
+      status: "running",
+      isTurnRunning: true,
+    });
+    const s548Running = makeAgentSession({
+      sessionId: 548,
+      projectId: 1,
+      issueStatus: "running",
+      status: "running",
+      isTurnRunning: true,
+    });
+    const s999Hidden = makeAgentSession({
+      sessionId: 999,
+      projectId: 1,
+      issueStatus: "running",
+      status: "running",
+      isTurnRunning: true,
+    });
+
+    const { result, rerender } = renderHook(
+      (props: {
+        sessions: AgentSessionListItem[];
+        hiddenSessionIds?: ReadonlySet<number>;
+      }) =>
+        useExecutionAttention({
+          sessions: props.sessions,
+          activeView: "issues",
+          selectedSessionId: null,
+          isDraftActive: false,
+          projectScope: "all",
+          hiddenSessionIds: props.hiddenSessionIds,
+        }),
+      {
+        initialProps: {
+          sessions: [s137Running, s548Running, s999Hidden],
+          hiddenSessionIds: new Set<number>([999]),
+        },
+        wrapper: createI18nWrapper(),
+      },
+    );
+
+    expect(result.current.attentionBadgeCount).toBe(0);
+
+    // 隐藏子会话 999 收到 permission_requested：pendingPermission 记录以便上游归并，但自身不进扫光也不计入角标
+    act(() => {
+      emitStreamEvent({
+        projectId: 1,
+        sessionId: 999,
+        seq: 1,
+        epoch: "epoch-hidden",
+        event: {
+          type: "permission_requested",
+          request: {
+            id: "req-999",
+            kind: "tool",
+            title: "Hidden",
+            description: "hidden",
+            actions: [],
+          },
+        },
+      });
+    });
+    expect(result.current.pendingPermissionSessionIds.has(999)).toBe(true);
+    expect(result.current.unreadAttentionSessionIds.has(999)).toBe(false);
+    expect(result.current.attentionBadgeCount).toBe(0);
+
+    // 137、548 先后转空闲且 999 转空闲（被 hiddenSessionIds 跳过）
+    rerender({
+      sessions: [
+        { ...s137Running, isTurnRunning: false },
+        s548Running,
+        { ...s999Hidden, isTurnRunning: false },
+      ],
+      hiddenSessionIds: new Set<number>([999]),
+    });
+    expect(result.current.attentionBadgeCount).toBe(1);
+
+    rerender({
+      sessions: [
+        { ...s137Running, isTurnRunning: false },
+        { ...s548Running, isTurnRunning: false },
+        { ...s999Hidden, isTurnRunning: false },
+      ],
+      hiddenSessionIds: new Set<number>([999]),
+    });
+    expect(result.current.attentionBadgeCount).toBe(2);
+    expect(result.current.unreadAttentionSessionIds.has(137)).toBe(true);
+    expect(result.current.unreadAttentionSessionIds.has(548)).toBe(true);
+    expect(
+      result.current.attentionContext.unreadSoftConfirmSessionIds?.has(137),
+    ).toBe(true);
+    expect(
+      result.current.attentionContext.unreadSoftConfirmSessionIds?.has(548),
+    ).toBe(true);
+
+    // 依次点击 137、548 标记已读 -> 角标 2 -> 1 -> 0
+    act(() => {
+      result.current.markSessionAttentionRead(137);
+    });
+    expect(result.current.attentionBadgeCount).toBe(1);
+    expect(result.current.unreadAttentionSessionIds.has(137)).toBe(false);
+    expect(
+      result.current.attentionContext.unreadSoftConfirmSessionIds?.has(137),
+    ).toBe(false);
+
+    // 对已读会话再次调用 markSessionAttentionRead 为幂等 no-op
+    act(() => {
+      result.current.markSessionAttentionRead(137);
+    });
+    expect(result.current.attentionBadgeCount).toBe(1);
+
+    // 548 在已处于 unread 期间如果还收到非聚焦 permission_requested，shimmer 保持且不重复 setState
+    act(() => {
+      emitStreamEvent({
+        projectId: 1,
+        sessionId: 548,
+        seq: 2,
+        epoch: "epoch-548",
+        event: {
+          type: "permission_requested",
+          request: {
+            id: "req-548",
+            kind: "tool",
+            title: "Perm",
+            description: "perm",
+            actions: [],
+          },
+        },
+      });
+    });
+    // 解除 548 权限：由于 548 仍属 softConfirm，reconcile 后保持角标 1，最终点 548 归零
+    act(() => {
+      emitStreamEvent({
+        projectId: 1,
+        sessionId: 548,
+        seq: 3,
+        epoch: "epoch-548",
+        event: {
+          type: "permission_resolved",
+          requestId: "req-548",
+          resolution: "approved",
+        },
+      });
+    });
+    expect(result.current.attentionBadgeCount).toBe(1);
+
+    act(() => {
+      result.current.markSessionAttentionRead(548);
+    });
+    expect(result.current.attentionBadgeCount).toBe(0);
+
+    // 空 hiddenSessionIds 传参且已有 pendingPermission 的运行会话转空闲 -> shimmer 不变仅 softConfirm 变更
+    const s701Running = makeAgentSession({
+      sessionId: 701,
+      projectId: 1,
+      issueStatus: "running",
+      status: "running",
+      isTurnRunning: true,
+    });
+    rerender({
+      sessions: [s701Running],
+      hiddenSessionIds: new Set<number>(),
+    });
+    act(() => {
+      emitStreamEvent({
+        projectId: 1,
+        sessionId: 701,
+        seq: 1,
+        epoch: "epoch-701",
+        event: {
+          type: "permission_requested",
+          request: {
+            id: "req-701",
+            kind: "tool",
+            title: "Perm 701",
+            description: "perm",
+            actions: [],
+          },
+        },
+      });
+    });
+    expect(result.current.unreadAttentionSessionIds.has(701)).toBe(true);
+    expect(
+      result.current.attentionContext.unreadSoftConfirmSessionIds?.has(701),
+    ).toBe(false);
+    rerender({
+      sessions: [{ ...s701Running, isTurnRunning: false }],
+      hiddenSessionIds: new Set<number>(),
+    });
+    expect(result.current.unreadAttentionSessionIds.has(701)).toBe(true);
+    expect(
+      result.current.attentionContext.unreadSoftConfirmSessionIds?.has(701),
+    ).toBe(true);
+  });
+
+  it("onClearRequestedAttention 仅在聚焦 running 且 sessionId>0 且 attention='requested' 时触发一次，状态复原后可再次触发", () => {
+    const onClearRequestedAttention = vi.fn();
+    const baseRequested = makeAgentSession({
+      sessionId: 601,
+      projectId: 1,
+      issueStatus: "running",
+      status: "running",
+      attention: "requested",
+    });
+    const closedRequested = makeAgentSession({
+      sessionId: 602,
+      projectId: 1,
+      issueStatus: "running",
+      status: "closed",
+      attention: "requested",
+    });
+    const syntheticRequested = makeAgentSession({
+      sessionId: -603,
+      projectId: 1,
+      issueStatus: "running",
+      status: "running",
+      attention: "requested",
+    });
+    const normalRunning = makeAgentSession({
+      sessionId: 604,
+      projectId: 1,
+      issueStatus: "running",
+      status: "running",
+      attention: "none",
+    });
+
+    const { rerender } = renderHook(
+      (props: {
+        sessions: AgentSessionListItem[];
+        selectedSessionId: number | null;
+        callback?: (s: AgentSessionListItem) => void;
+      }) =>
+        useExecutionAttention({
+          sessions: props.sessions,
+          activeView: "sessions",
+          selectedSessionId: props.selectedSessionId,
+          isDraftActive: false,
+          projectScope: "all",
+          onClearRequestedAttention: props.callback,
+        }),
+      {
+        initialProps: {
+          sessions: [
+            baseRequested,
+            closedRequested,
+            syntheticRequested,
+            normalRunning,
+          ],
+          selectedSessionId: 9999 as number | null,
+          callback: onClearRequestedAttention as
+            | ((s: AgentSessionListItem) => void)
+            | undefined,
+        },
+        wrapper: createI18nWrapper(),
+      },
+    );
+
+    // 不在列表中 / 合成负 ID / status!=="running" / attention!=="requested" 均不触发
+    expect(onClearRequestedAttention).not.toHaveBeenCalled();
+
+    rerender({
+      sessions: [
+        baseRequested,
+        closedRequested,
+        syntheticRequested,
+        normalRunning,
+      ],
+      selectedSessionId: -603,
+      callback: onClearRequestedAttention,
+    });
+    rerender({
+      sessions: [
+        baseRequested,
+        closedRequested,
+        syntheticRequested,
+        normalRunning,
+      ],
+      selectedSessionId: 602,
+      callback: onClearRequestedAttention,
+    });
+    rerender({
+      sessions: [
+        baseRequested,
+        closedRequested,
+        syntheticRequested,
+        normalRunning,
+      ],
+      selectedSessionId: 604,
+      callback: onClearRequestedAttention,
+    });
+    expect(onClearRequestedAttention).not.toHaveBeenCalled();
+
+    // 聚焦 601 -> 触发 1 次；未更新列表前重渲染（含换会话再切回前先测同状态重渲染）不去重误重复触发
+    rerender({
+      sessions: [
+        baseRequested,
+        closedRequested,
+        syntheticRequested,
+        normalRunning,
+      ],
+      selectedSessionId: 601,
+      callback: onClearRequestedAttention,
+    });
+    expect(onClearRequestedAttention).toHaveBeenCalledTimes(1);
+    expect(onClearRequestedAttention).toHaveBeenCalledWith(baseRequested);
+
+    rerender({
+      sessions: [
+        baseRequested,
+        closedRequested,
+        syntheticRequested,
+        normalRunning,
+      ],
+      selectedSessionId: 601,
+      callback: onClearRequestedAttention,
+    });
+    expect(onClearRequestedAttention).toHaveBeenCalledTimes(1);
+
+    // 列表将 601 更新为 attention="none" 清理跟踪，随后再次变成 "requested" 且聚焦时重新触发
+    rerender({
+      sessions: [{ ...baseRequested, attention: "none" }],
+      selectedSessionId: 601,
+      callback: onClearRequestedAttention,
+    });
+    rerender({
+      sessions: [baseRequested],
+      selectedSessionId: 601,
+      callback: onClearRequestedAttention,
+    });
+    expect(onClearRequestedAttention).toHaveBeenCalledTimes(2);
+
+    // 省略 onClearRequestedAttention 回调时聚焦也不报错且不误调旧回调
+    rerender({
+      sessions: [{ ...baseRequested, sessionId: 605 }],
+      selectedSessionId: 605,
+      callback: undefined,
+    });
+    expect(onClearRequestedAttention).toHaveBeenCalledTimes(2);
+
+    // 非 permission 类流事件不会误改动 pendingPermission 或 unread 状态
+    act(() => {
+      emitStreamEvent({
+        projectId: 1,
+        sessionId: 605,
+        seq: 9,
+        epoch: "epoch-other",
+        event: {
+          type: "turn_completed",
+          turnId: "t-605",
+          usage: null,
+        },
+      });
+    });
   });
 });
 

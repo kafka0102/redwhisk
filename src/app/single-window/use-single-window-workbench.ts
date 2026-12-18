@@ -29,7 +29,10 @@ import type {
   SingleWindowProjectScope,
   SingleWindowQuickJumpTarget,
 } from "./single-window-types";
-import { useExecutionAttention } from "./use-execution-attention";
+import {
+  clearRequestedSessionAttention,
+  useExecutionAttention,
+} from "./use-execution-attention";
 import { useSingleWindowIssueNavigation } from "./use-single-window-issue-navigation";
 import { useSingleWindowProjectMru } from "./use-single-window-project-mru";
 import { useSingleWindowProjectSync } from "./use-single-window-project-sync";
@@ -37,6 +40,7 @@ import { useSingleWindowSessionLifecycle } from "./use-single-window-session-lif
 
 export interface UseSingleWindowWorkbenchOptions {
   externalWaitingConfirmSessionIds?: ReadonlySet<number>;
+  hiddenSessionIds?: ReadonlySet<number>;
 }
 
 export function useSingleWindowWorkbench(
@@ -128,6 +132,12 @@ export function useSingleWindowWorkbench(
     [projects],
   );
 
+  const handleClearRequestedAttention = useCallback(
+    (session: AgentSessionListItem) =>
+      clearRequestedSessionAttention(session, setAllSessions),
+    [],
+  );
+
   const {
     unreadAttentionSessionIds,
     attentionContext,
@@ -148,6 +158,8 @@ export function useSingleWindowWorkbench(
     projectScope,
     hiddenProjectIds,
     externalWaitingConfirmSessionIds: options?.externalWaitingConfirmSessionIds,
+    hiddenSessionIds: options?.hiddenSessionIds,
+    onClearRequestedAttention: handleClearRequestedAttention,
   });
 
   const noopSetLegacyStatusTab = useCallback<

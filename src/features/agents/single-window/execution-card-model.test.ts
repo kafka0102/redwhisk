@@ -425,5 +425,44 @@ describe("resolveExecutionCardViewModel", () => {
         }).statusTone,
       ).toBe("confirm");
     });
+
+    it("unreadSoftConfirmSessionIds 传空集时 review 空闲切回 in-progress 蓝点，含 ID 时普通空闲激活为 confirm 橘红点", () => {
+      const reviewIdle = makeAgentSession({
+        sessionId: 1808,
+        projectId: 2,
+        issueStatus: "review",
+        status: "running",
+        attention: "none",
+        isTurnRunning: false,
+      });
+      const plainIdle = makeAgentSession({
+        sessionId: 1809,
+        projectId: 2,
+        issueStatus: "running",
+        status: "running",
+        attention: "none",
+        isTurnRunning: false,
+      });
+
+      expect(
+        resolveExecutionCardViewModel({
+          session: reviewIdle,
+          attentionContext: {
+            pendingPermissionSessionIds: new Set(),
+            unreadSoftConfirmSessionIds: new Set(),
+          },
+        }).statusTone,
+      ).toBe("in-progress");
+
+      expect(
+        resolveExecutionCardViewModel({
+          session: plainIdle,
+          attentionContext: {
+            pendingPermissionSessionIds: new Set(),
+            unreadSoftConfirmSessionIds: new Set([1809]),
+          },
+        }).statusTone,
+      ).toBe("confirm");
+    });
   });
 });

@@ -1,19 +1,32 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type Dispatch,
+  type SetStateAction,
+} from "react";
 
-import type { AgentSessionListItem } from "../../features/agents/agent-session-commands";
+import {
+  setAgentSessionAttention,
+  type AgentSessionListItem,
+} from "../../features/agents/agent-session-commands";
 import type { AgentStreamEventEnvelope } from "../../features/agents/agent-stream-types";
 import { AGENT_SESSION_STREAM_EVENT } from "../../features/agents/message-stream/agent-stream-events";
 import {
   countExecutionSessions,
-  countUnreadAttentionForScope,
-  getExecutionSessionCategory,
+  isHardConfirmSession,
   reconcileAttentionSnapshot,
   type ExecutionActiveFilter,
   type ExecutionAttentionContext,
   type ExecutionPanelFocus,
   type ExecutionSessionSnapshotState,
 } from "../../features/agents/single-window/execution-attention";
-import type { SingleWindowProjectScope } from "../../features/agents/single-window/single-window-session-grouping";
+import {
+  getSingleWindowSessionStatusTab,
+  type SingleWindowProjectScope,
+} from "../../features/agents/single-window/single-window-session-grouping";
 import { useTauriEvent } from "../../shared/tauri-event/use-tauri-event";
 import type { SingleWindowPrimaryView } from "./single-window-types";
 
@@ -25,6 +38,8 @@ export interface UseExecutionAttentionArgs {
   projectScope: SingleWindowProjectScope;
   hiddenProjectIds?: ReadonlySet<number>;
   externalWaitingConfirmSessionIds?: ReadonlySet<number>;
+  hiddenSessionIds?: ReadonlySet<number>;
+  onClearRequestedAttention?: (session: AgentSessionListItem) => void;
 }
 
 export interface UseExecutionAttentionResult {
@@ -43,6 +58,39 @@ export interface UseExecutionAttentionResult {
     targetProjectId: number,
   ) => void;
   resetToActiveAll: () => void;
+}
+
+interface UnreadAttentionState {
+  shimmerSessionIds: Set<number>;
+  softConfirmSessionIds: Set<number>;
+}
+
+/**
+ * 乐观清零本地会话列表中目标会话的 attention 标记，并异步同步到后端持久化。
+ */
+export function clearRequestedSessionAttention(
+  session: AgentSessionListItem,
+  setAllSessions: Dispatch<SetStateAction<AgentSessionListItem[]>>,
+): void {
+  setAllSessions((prev) =>
+    prev.some(
+      (item) =>
+        item.sessionId === session.sessionId && item.attention === "requested",
+    )
+      ? prev.map((item) =>
+          item.sessionId === session.sessionId
+            ? { ...item, attention: "none" }
+            : item,
+        )
+      : prev,
+  );
+  void setAgentSessionAttention({
+    projectId: session.projectId,
+    sessionId: session.sessionId,
+    attention: "none",
+  }).catch(() => {
+    // 后台静默清零持久化，失败时不阻断当前选中切换。
+  });
 }
 
 function areSetsEqual(a: ReadonlySet<number>, b: ReadonlySet<number>): boolean {
@@ -68,12 +116,15 @@ export function useExecutionAttention({
   projectScope,
   hiddenProjectIds,
   externalWaitingConfirmSessionIds,
+  hiddenSessionIds,
+  onClearRequestedAttention,
 }: UseExecutionAttentionArgs): UseExecutionAttentionResult {
   const [pendingPermissionSessionIds, setPendingPermissionSessionIds] =
     useState<Set<number>>(() => new Set());
-  const [unreadAttentionSessionIds, setUnreadAttentionSessionIds] = useState<
-    Set<number>
-  >(() => new Set());
+  const [unreadState, setUnreadState] = useState<UnreadAttentionState>(() => ({
+    shimmerSessionIds: new Set(),
+    softConfirmSessionIds: new Set(),
+  }));
   const [execPanelFocus, setExecPanelFocus] =
     useState<ExecutionPanelFocus>("active");
   const [execActiveFilter, setExecActiveFilter] =
@@ -85,23 +136,48 @@ export function useExecutionAttention({
   const previousSnapshotRef = useRef<
     Map<number, ExecutionSessionSnapshotState>
   >(new Map());
+  const unreadStateRef = useRef<UnreadAttentionState>(unreadState);
+  const clearedAttentionSessionIdsRef = useRef<Set<number>>(new Set());
 
   const focusedSessionId =
     activeView === "sessions" && !isDraftActive ? selectedSessionId : null;
   const focusedSessionIdRef = useRef<number | null>(focusedSessionId);
+  const hiddenSessionIdsRef = useRef(hiddenSessionIds);
+  const onClearRequestedAttentionRef = useRef(onClearRequestedAttention);
   useEffect(() => {
     focusedSessionIdRef.current = focusedSessionId;
-  }, [focusedSessionId]);
+    hiddenSessionIdsRef.current = hiddenSessionIds;
+    onClearRequestedAttentionRef.current = onClearRequestedAttention;
+  }, [focusedSessionId, hiddenSessionIds, onClearRequestedAttention]);
+
+  const visibleSessions = useMemo(
+    () =>
+      hiddenSessionIds
+        ? sessions.filter((s) => !hiddenSessionIds.has(s.sessionId))
+        : sessions,
+    [hiddenSessionIds, sessions],
+  );
 
   const markSessionAttentionRead = useCallback((sessionId: number) => {
-    setUnreadAttentionSessionIds((current) => {
-      if (!current.has(sessionId)) {
-        return current;
-      }
-      const next = new Set(current);
-      next.delete(sessionId);
-      return next;
-    });
+    const current = unreadStateRef.current;
+    let changed = false;
+    const nextShimmer = new Set(current.shimmerSessionIds);
+    if (nextShimmer.delete(sessionId)) {
+      changed = true;
+    }
+    const nextSoft = new Set(current.softConfirmSessionIds);
+    if (nextSoft.delete(sessionId)) {
+      changed = true;
+    }
+    if (!changed) {
+      return;
+    }
+    const nextState: UnreadAttentionState = {
+      shimmerSessionIds: nextShimmer,
+      softConfirmSessionIds: nextSoft,
+    };
+    unreadStateRef.current = nextState;
+    setUnreadState(nextState);
   }, []);
 
   useTauriEvent<AgentStreamEventEnvelope>(
@@ -123,15 +199,21 @@ export function useExecutionAttention({
           return next;
         });
 
-        if (focusedSessionIdRef.current !== sessionId) {
-          setUnreadAttentionSessionIds((current) => {
-            if (current.has(sessionId)) {
-              return current;
-            }
-            const next = new Set(current);
-            next.add(sessionId);
-            return next;
-          });
+        if (
+          focusedSessionIdRef.current !== sessionId &&
+          !hiddenSessionIdsRef.current?.has(sessionId)
+        ) {
+          const currentUnread = unreadStateRef.current;
+          if (!currentUnread.shimmerSessionIds.has(sessionId)) {
+            const nextShimmer = new Set(currentUnread.shimmerSessionIds);
+            nextShimmer.add(sessionId);
+            const nextState: UnreadAttentionState = {
+              shimmerSessionIds: nextShimmer,
+              softConfirmSessionIds: currentUnread.softConfirmSessionIds,
+            };
+            unreadStateRef.current = nextState;
+            setUnreadState(nextState);
+          }
         }
         return;
       }
@@ -156,48 +238,103 @@ export function useExecutionAttention({
           return next;
         });
 
-        setUnreadAttentionSessionIds((current) => {
-          if (!current.has(sessionId)) {
-            return current;
-          }
-          const next = new Set(current);
-          next.delete(sessionId);
-          return next;
-        });
+        const currentUnread = unreadStateRef.current;
+        if (currentUnread.shimmerSessionIds.has(sessionId)) {
+          const nextShimmer = new Set(currentUnread.shimmerSessionIds);
+          nextShimmer.delete(sessionId);
+          const nextState: UnreadAttentionState = {
+            shimmerSessionIds: nextShimmer,
+            softConfirmSessionIds: currentUnread.softConfirmSessionIds,
+          };
+          unreadStateRef.current = nextState;
+          setUnreadState(nextState);
+        }
       }
     },
   );
 
   useEffect(() => {
-    setUnreadAttentionSessionIds((currentUnread) => {
-      const { nextSnapshot, nextUnreadSessionIds } = reconcileAttentionSnapshot(
-        {
-          sessions,
-          previousSnapshot: previousSnapshotRef.current,
-          currentUnreadSessionIds: currentUnread,
-          pendingPermissionSessionIds,
-          externalWaitingConfirmSessionIds,
-          focusedSessionId,
-        },
-      );
-      previousSnapshotRef.current = nextSnapshot;
-      return areSetsEqual(currentUnread, nextUnreadSessionIds)
-        ? currentUnread
-        : nextUnreadSessionIds;
+    const currentUnread = unreadStateRef.current;
+    const {
+      nextSnapshot,
+      nextUnreadSessionIds,
+      nextUnreadSoftConfirmSessionIds,
+    } = reconcileAttentionSnapshot({
+      sessions,
+      previousSnapshot: previousSnapshotRef.current,
+      currentUnreadSessionIds: currentUnread.shimmerSessionIds,
+      currentUnreadSoftConfirmSessionIds: currentUnread.softConfirmSessionIds,
+      pendingPermissionSessionIds,
+      externalWaitingConfirmSessionIds,
+      hiddenSessionIds,
+      focusedSessionId,
     });
+    previousSnapshotRef.current = nextSnapshot;
+    if (
+      areSetsEqual(currentUnread.shimmerSessionIds, nextUnreadSessionIds) &&
+      areSetsEqual(
+        currentUnread.softConfirmSessionIds,
+        nextUnreadSoftConfirmSessionIds,
+      )
+    ) {
+      return;
+    }
+    const nextState: UnreadAttentionState = {
+      shimmerSessionIds: nextUnreadSessionIds,
+      softConfirmSessionIds: nextUnreadSoftConfirmSessionIds,
+    };
+    unreadStateRef.current = nextState;
+    setUnreadState(nextState);
   }, [
     externalWaitingConfirmSessionIds,
     focusedSessionId,
+    hiddenSessionIds,
     pendingPermissionSessionIds,
     sessions,
   ]);
+
+  useEffect(() => {
+    const activeRequestedIds = new Set<number>();
+    for (const session of visibleSessions) {
+      if (session.attention === "requested") {
+        activeRequestedIds.add(session.sessionId);
+      }
+    }
+    for (const trackedId of clearedAttentionSessionIdsRef.current) {
+      if (!activeRequestedIds.has(trackedId)) {
+        clearedAttentionSessionIdsRef.current.delete(trackedId);
+      }
+    }
+    if (focusedSessionId === null) {
+      return;
+    }
+    const focusedSession = visibleSessions.find(
+      (session) => session.sessionId === focusedSessionId,
+    );
+    if (
+      !focusedSession ||
+      focusedSession.sessionId <= 0 ||
+      focusedSession.status !== "running" ||
+      focusedSession.attention !== "requested" ||
+      clearedAttentionSessionIdsRef.current.has(focusedSession.sessionId)
+    ) {
+      return;
+    }
+    clearedAttentionSessionIdsRef.current.add(focusedSession.sessionId);
+    onClearRequestedAttentionRef.current?.(focusedSession);
+  }, [focusedSessionId, visibleSessions]);
 
   const attentionContext = useMemo<ExecutionAttentionContext>(
     () => ({
       pendingPermissionSessionIds,
       externalWaitingConfirmSessionIds,
+      unreadSoftConfirmSessionIds: unreadState.softConfirmSessionIds,
     }),
-    [externalWaitingConfirmSessionIds, pendingPermissionSessionIds],
+    [
+      externalWaitingConfirmSessionIds,
+      pendingPermissionSessionIds,
+      unreadState.softConfirmSessionIds,
+    ],
   );
 
   const attentionContextRef = useRef(attentionContext);
@@ -207,17 +344,18 @@ export function useExecutionAttention({
 
   const applyOpenedSessionFocus = useCallback(
     (session: AgentSessionListItem) => {
-      const category = getExecutionSessionCategory(
-        session,
-        attentionContextRef.current,
-      );
-      if (category === "completed") {
+      markSessionAttentionRead(session.sessionId);
+      const baseTab = getSingleWindowSessionStatusTab(session);
+      if (baseTab === "completed") {
         setExecPanelFocus("completed");
       } else {
         setExecPanelFocus("active");
-        setExecActiveFilter(category === "confirm" ? "confirm" : "all");
+        setExecActiveFilter(
+          isHardConfirmSession(session, attentionContextRef.current)
+            ? "confirm"
+            : "all",
+        );
       }
-      markSessionAttentionRead(session.sessionId);
     },
     [markSessionAttentionRead],
   );
@@ -248,18 +386,18 @@ export function useExecutionAttention({
 
   const attentionBadgeCount = useMemo(
     () =>
-      countUnreadAttentionForScope(
-        sessions,
-        unreadAttentionSessionIds,
+      countExecutionSessions(
+        visibleSessions,
         projectScope,
+        attentionContext,
         hiddenProjectIds,
-      ),
-    [hiddenProjectIds, projectScope, sessions, unreadAttentionSessionIds],
+      ).confirm,
+    [attentionContext, hiddenProjectIds, projectScope, visibleSessions],
   );
 
   return {
     pendingPermissionSessionIds,
-    unreadAttentionSessionIds,
+    unreadAttentionSessionIds: unreadState.shimmerSessionIds,
     attentionContext,
     attentionBadgeCount,
     execPanelFocus,

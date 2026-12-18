@@ -85,6 +85,10 @@ vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn() }));
 vi.mock("../../features/agents/agent-session-commands", () => ({
   listAgentSessions: vi.fn(),
   readAgentTimeline: vi.fn(),
+  setAgentSessionAttention: vi.fn().mockResolvedValue({
+    sessionId: 0,
+    attention: "none",
+  }),
   updateAgentSessionTitle: vi.fn(),
 }));
 vi.mock("../../features/issues/issue-commands", async (importOriginal) => {
@@ -226,6 +230,7 @@ describe("SingleWindow 单项目 Session 归属检测与切换同步", () => {
           issueId: 18,
           issueTitle: "评审 API 变更",
           issueStatus: "review",
+          attention: "requested",
           status: "running",
         }),
       ],

@@ -3,9 +3,9 @@ import { describe, expect, it } from "vitest";
 import { makeAgentSession } from "../../../test/agent-session-fixture";
 import {
   countExecutionSessions,
-  countUnreadAttentionForScope,
   filterExecutionSessions,
   getExecutionSessionCategory,
+  isHardConfirmSession,
   isSessionWaitingConfirmation,
   reconcileAttentionSnapshot,
   type ExecutionAttentionContext,
@@ -257,6 +257,9 @@ describe("execution-attention", () => {
             category: "running",
             attention: "none",
             externalWaiting: false,
+            pendingPermission: false,
+            isTurnActivelyRunning: true,
+            issueStatus: "running",
           },
         ],
         [
@@ -265,6 +268,9 @@ describe("execution-attention", () => {
             category: "running",
             attention: "none",
             externalWaiting: false,
+            pendingPermission: false,
+            isTurnActivelyRunning: true,
+            issueStatus: "running",
           },
         ],
         [
@@ -273,6 +279,9 @@ describe("execution-attention", () => {
             category: "running",
             attention: "none",
             externalWaiting: false,
+            pendingPermission: false,
+            isTurnActivelyRunning: false,
+            issueStatus: "running",
           },
         ],
       ]);
@@ -315,6 +324,9 @@ describe("execution-attention", () => {
       expect([...result.nextUnreadSessionIds].sort((a, b) => a - b)).toEqual([
         301, 303,
       ]);
+      expect(
+        [...result.nextUnreadSoftConfirmSessionIds].sort((a, b) => a - b),
+      ).toEqual([301, 303]);
     });
 
     it("已进入 completed 或从列表消失的会话自动从未读集合清理", () => {
@@ -325,6 +337,9 @@ describe("execution-attention", () => {
             category: "confirm",
             attention: "requested",
             externalWaiting: false,
+            pendingPermission: false,
+            isTurnActivelyRunning: false,
+            issueStatus: "running",
           },
         ],
       ]);
@@ -340,14 +355,16 @@ describe("execution-attention", () => {
         sessions: nextSessions,
         previousSnapshot: prevMap,
         currentUnreadSessionIds: new Set<number>([401, 499]),
+        currentUnreadSoftConfirmSessionIds: new Set<number>([401, 499]),
         pendingPermissionSessionIds: new Set<number>(),
         focusedSessionId: null,
       });
 
       expect([...result.nextUnreadSessionIds]).toEqual([]);
+      expect([...result.nextUnreadSoftConfirmSessionIds]).toEqual([]);
     });
 
-    it("projectScope 与 hiddenProjectIds 精确过滤未读角标总数（backlog/planning 不计入）", () => {
+    it("projectScope 与 hiddenProjectIds 精确过滤待确认角标总数（backlog/planning 不计入）", () => {
       const sessions = [
         makeAgentSession({
           sessionId: 501,
@@ -370,40 +387,37 @@ describe("execution-attention", () => {
           issueStatus: "backlog",
         }),
       ];
-      const unread = new Set<number>([501, 502, 503, 504]);
+      const unreadSoft = new Set<number>([501, 502, 503, 504]);
       const hidden = new Set<number>([30]);
+      const ctx = makeContext({ unreadSoftConfirmSessionIds: unreadSoft });
 
+      expect(countExecutionSessions(sessions, "all", ctx, hidden).confirm).toBe(
+        2,
+      );
+      expect(countExecutionSessions(sessions, 10, ctx, hidden).confirm).toBe(1);
+      expect(countExecutionSessions(sessions, 30, ctx, hidden).confirm).toBe(1);
+      expect(countExecutionSessions(sessions, 99, ctx, hidden).confirm).toBe(0);
       expect(
-        countUnreadAttentionForScope(sessions, unread, "all", hidden),
-      ).toBe(2);
-      expect(countUnreadAttentionForScope(sessions, unread, 10, hidden)).toBe(
-        1,
-      );
-      expect(countUnreadAttentionForScope(sessions, unread, 30, hidden)).toBe(
-        1,
-      );
-      expect(countUnreadAttentionForScope(sessions, unread, 99, hidden)).toBe(
-        0,
-      );
-      expect(
-        countUnreadAttentionForScope(
+        countExecutionSessions(
           sessions,
-          new Set<number>(),
           "all",
+          makeContext({ unreadSoftConfirmSessionIds: new Set<number>() }),
           hidden,
-        ),
+        ).confirm,
       ).toBe(0);
     });
 
-    it("首屏会话列表尚为空且无历史快照时保留流事件预写入的未读 ID，completed 会话不计入未读总数", () => {
+    it("首屏会话列表尚为空且无历史快照时保留流事件预写入的未读 ID，completed 会话不计入待确认总数", () => {
       const preloaded = reconcileAttentionSnapshot({
         sessions: [],
         previousSnapshot: new Map(),
         currentUnreadSessionIds: new Set([601]),
+        currentUnreadSoftConfirmSessionIds: new Set([602]),
         pendingPermissionSessionIds: new Set([601]),
         focusedSessionId: null,
       });
       expect([...preloaded.nextUnreadSessionIds]).toEqual([601]);
+      expect([...preloaded.nextUnreadSoftConfirmSessionIds]).toEqual([602]);
 
       const completedOnly = [
         makeAgentSession({
@@ -414,7 +428,11 @@ describe("execution-attention", () => {
         }),
       ];
       expect(
-        countUnreadAttentionForScope(completedOnly, new Set([601]), "all"),
+        countExecutionSessions(
+          completedOnly,
+          "all",
+          makeContext({ unreadSoftConfirmSessionIds: new Set([601]) }),
+        ).confirm,
       ).toBe(0);
     });
 
@@ -426,6 +444,9 @@ describe("execution-attention", () => {
             category: "confirm",
             attention: "none",
             externalWaiting: true,
+            pendingPermission: false,
+            isTurnActivelyRunning: false,
+            issueStatus: "running",
           },
         ],
       ]);
@@ -470,6 +491,9 @@ describe("execution-attention", () => {
             category: "confirm",
             attention: "none",
             externalWaiting: false,
+            pendingPermission: false,
+            isTurnActivelyRunning: false,
+            issueStatus: "review",
           },
         ],
         [
@@ -478,6 +502,9 @@ describe("execution-attention", () => {
             category: "confirm",
             attention: "requested",
             externalWaiting: false,
+            pendingPermission: false,
+            isTurnActivelyRunning: false,
+            issueStatus: "running",
           },
         ],
       ]);
@@ -503,11 +530,13 @@ describe("execution-attention", () => {
         sessions,
         previousSnapshot: prevMap,
         currentUnreadSessionIds: new Set([801, 802]),
+        currentUnreadSoftConfirmSessionIds: new Set([801, 802]),
         pendingPermissionSessionIds: new Set(),
         focusedSessionId: null,
       });
 
       expect([...result.nextUnreadSessionIds]).toEqual([]);
+      expect([...result.nextUnreadSoftConfirmSessionIds]).toEqual([]);
       expect(result.nextSnapshot.get(801)?.category).toBe("running");
       expect(result.nextSnapshot.get(802)?.category).toBe("running");
     });
@@ -520,6 +549,9 @@ describe("execution-attention", () => {
             category: "confirm",
             attention: "none",
             externalWaiting: false,
+            pendingPermission: false,
+            isTurnActivelyRunning: false,
+            issueStatus: "review",
           },
         ],
         [
@@ -528,6 +560,9 @@ describe("execution-attention", () => {
             category: "confirm",
             attention: "none",
             externalWaiting: false,
+            pendingPermission: false,
+            isTurnActivelyRunning: false,
+            issueStatus: "review",
           },
         ],
       ]);
@@ -551,11 +586,13 @@ describe("execution-attention", () => {
         sessions,
         previousSnapshot: prevMap,
         currentUnreadSessionIds: new Set([811, 812]),
+        currentUnreadSoftConfirmSessionIds: new Set([811, 812]),
         pendingPermissionSessionIds: new Set(),
         focusedSessionId: 811,
       });
 
       expect([...result.nextUnreadSessionIds]).toEqual([812]);
+      expect([...result.nextUnreadSoftConfirmSessionIds]).toEqual([812]);
     });
 
     it("已读但仍处于 confirm 且 isTurnRunning=true 的会话移开焦点后不重新加回未读", () => {
@@ -566,6 +603,9 @@ describe("execution-attention", () => {
             category: "confirm",
             attention: "none",
             externalWaiting: false,
+            pendingPermission: true,
+            isTurnActivelyRunning: true,
+            issueStatus: "running",
           },
         ],
         [
@@ -574,6 +614,9 @@ describe("execution-attention", () => {
             category: "confirm",
             attention: "requested",
             externalWaiting: false,
+            pendingPermission: false,
+            isTurnActivelyRunning: true,
+            issueStatus: "running",
           },
         ],
       ]);
@@ -599,11 +642,13 @@ describe("execution-attention", () => {
         sessions,
         previousSnapshot: prevMap,
         currentUnreadSessionIds: new Set(),
+        currentUnreadSoftConfirmSessionIds: new Set(),
         pendingPermissionSessionIds: new Set([821]),
         focusedSessionId: null,
       });
 
       expect([...result.nextUnreadSessionIds]).toEqual([]);
+      expect([...result.nextUnreadSoftConfirmSessionIds]).toEqual([]);
     });
 
     it("真实 session 1807 全序列：running -> review(入未读) -> 聚焦消退 -> review+turn运行(切running且移开不回弹) -> review空闲(再入未读)", () => {
@@ -621,10 +666,12 @@ describe("execution-attention", () => {
         sessions: [{ ...base, issueStatus: "running", isTurnRunning: true }],
         previousSnapshot: new Map(),
         currentUnreadSessionIds: new Set(),
+        currentUnreadSoftConfirmSessionIds: new Set(),
         pendingPermissionSessionIds: new Set(),
         focusedSessionId: null,
       });
       expect([...step1.nextUnreadSessionIds]).toEqual([]);
+      expect([...step1.nextUnreadSoftConfirmSessionIds]).toEqual([]);
       expect(step1.nextSnapshot.get(1807)?.category).toBe("running");
 
       // 2) running -> review (turn=false) 未聚焦 -> 入未读
@@ -637,20 +684,26 @@ describe("execution-attention", () => {
         sessions: [reviewIdle],
         previousSnapshot: step1.nextSnapshot,
         currentUnreadSessionIds: step1.nextUnreadSessionIds,
+        currentUnreadSoftConfirmSessionIds:
+          step1.nextUnreadSoftConfirmSessionIds,
         pendingPermissionSessionIds: new Set(),
         focusedSessionId: null,
       });
       expect([...step2.nextUnreadSessionIds]).toEqual([1807]);
+      expect([...step2.nextUnreadSoftConfirmSessionIds]).toEqual([1807]);
 
-      // 3) 聚焦 1807 -> 消退未读
+      // 3) 聚焦 1807 -> 消退未读与软待确认
       const step3 = reconcileAttentionSnapshot({
         sessions: [reviewIdle],
         previousSnapshot: step2.nextSnapshot,
         currentUnreadSessionIds: step2.nextUnreadSessionIds,
+        currentUnreadSoftConfirmSessionIds:
+          step2.nextUnreadSoftConfirmSessionIds,
         pendingPermissionSessionIds: new Set(),
         focusedSessionId: 1807,
       });
       expect([...step3.nextUnreadSessionIds]).toEqual([]);
+      expect([...step3.nextUnreadSoftConfirmSessionIds]).toEqual([]);
 
       // 4) review + isTurnRunning=true（先聚焦再移开焦点）-> 归入 running 且不回弹未读
       const reviewRunning = {
@@ -662,30 +715,617 @@ describe("execution-attention", () => {
         sessions: [reviewRunning],
         previousSnapshot: step3.nextSnapshot,
         currentUnreadSessionIds: step3.nextUnreadSessionIds,
+        currentUnreadSoftConfirmSessionIds:
+          step3.nextUnreadSoftConfirmSessionIds,
         pendingPermissionSessionIds: new Set(),
         focusedSessionId: 1807,
       });
       expect(step4a.nextSnapshot.get(1807)?.category).toBe("running");
       expect([...step4a.nextUnreadSessionIds]).toEqual([]);
+      expect([...step4a.nextUnreadSoftConfirmSessionIds]).toEqual([]);
 
       const step4b = reconcileAttentionSnapshot({
         sessions: [reviewRunning],
         previousSnapshot: step4a.nextSnapshot,
         currentUnreadSessionIds: step4a.nextUnreadSessionIds,
+        currentUnreadSoftConfirmSessionIds:
+          step4a.nextUnreadSoftConfirmSessionIds,
         pendingPermissionSessionIds: new Set(),
         focusedSessionId: null,
       });
       expect([...step4b.nextUnreadSessionIds]).toEqual([]);
+      expect([...step4b.nextUnreadSoftConfirmSessionIds]).toEqual([]);
 
-      // 5) 冲突解决 turn 结束，未聚焦 -> 由 running 迁回 confirm，重新入未读
+      // 5) 冲突解决 turn 结束，未聚焦 -> 重新入软待确认与扫光未读
       const step5 = reconcileAttentionSnapshot({
         sessions: [reviewIdle],
         previousSnapshot: step4b.nextSnapshot,
         currentUnreadSessionIds: step4b.nextUnreadSessionIds,
+        currentUnreadSoftConfirmSessionIds:
+          step4b.nextUnreadSoftConfirmSessionIds,
         pendingPermissionSessionIds: new Set(),
         focusedSessionId: null,
       });
       expect([...step5.nextUnreadSessionIds]).toEqual([1807]);
+      expect([...step5.nextUnreadSoftConfirmSessionIds]).toEqual([1807]);
+    });
+  });
+
+  describe("Issue #573 软/硬待确认分流与快照对账状态机", () => {
+    it("isHardConfirmSession 仅命中 pendingPermissionSessionIds 或 externalWaitingConfirmSessionIds", () => {
+      const softOnly = makeAgentSession({
+        sessionId: 901,
+        issueStatus: "review",
+        attention: "requested",
+        status: "running",
+        isTurnRunning: false,
+      });
+
+      expect(isHardConfirmSession(softOnly, makeContext())).toBe(false);
+      expect(
+        isHardConfirmSession(
+          softOnly,
+          makeContext({ externalWaitingConfirmSessionIds: new Set() }),
+        ),
+      ).toBe(false);
+      expect(
+        isHardConfirmSession(
+          softOnly,
+          makeContext({ pendingPermissionSessionIds: new Set([901]) }),
+        ),
+      ).toBe(true);
+      expect(
+        isHardConfirmSession(
+          softOnly,
+          makeContext({ externalWaitingConfirmSessionIds: new Set([901]) }),
+        ),
+      ).toBe(true);
+    });
+
+    it("unreadSoftConfirmSessionIds 三态隔离：未传兼容无状态、空集屏蔽软等待、含 ID 激活普通空闲且 review 恢复跑 turn 走 running", () => {
+      const plainIdle = makeAgentSession({
+        sessionId: 911,
+        issueStatus: "running",
+        status: "running",
+        isTurnRunning: false,
+        attention: "none",
+      });
+      const requestedIdle = makeAgentSession({
+        sessionId: 912,
+        issueStatus: "running",
+        status: "running",
+        isTurnRunning: false,
+        attention: "requested",
+      });
+      const reviewIdle = makeAgentSession({
+        sessionId: 913,
+        issueStatus: "review",
+        status: "running",
+        isTurnRunning: false,
+        attention: "none",
+      });
+      const reviewRunning = makeAgentSession({
+        sessionId: 914,
+        issueStatus: "review",
+        status: "running",
+        isTurnRunning: true,
+        attention: "none",
+      });
+
+      // 1) 省略 unreadSoftConfirmSessionIds：兼容无状态判定
+      const statelessCtx = makeContext();
+      expect(isSessionWaitingConfirmation(plainIdle, statelessCtx)).toBe(false);
+      expect(isSessionWaitingConfirmation(requestedIdle, statelessCtx)).toBe(
+        true,
+      );
+      expect(isSessionWaitingConfirmation(reviewIdle, statelessCtx)).toBe(true);
+
+      // 2) 传入空集：屏蔽软等待，仅硬阻塞生效
+      const emptySoftCtx = makeContext({
+        unreadSoftConfirmSessionIds: new Set<number>(),
+      });
+      expect(isSessionWaitingConfirmation(plainIdle, emptySoftCtx)).toBe(false);
+      expect(isSessionWaitingConfirmation(requestedIdle, emptySoftCtx)).toBe(
+        false,
+      );
+      expect(isSessionWaitingConfirmation(reviewIdle, emptySoftCtx)).toBe(
+        false,
+      );
+      expect(
+        isSessionWaitingConfirmation(
+          requestedIdle,
+          makeContext({
+            pendingPermissionSessionIds: new Set([912]),
+            unreadSoftConfirmSessionIds: new Set<number>(),
+          }),
+        ),
+      ).toBe(true);
+      expect(
+        isSessionWaitingConfirmation(
+          reviewIdle,
+          makeContext({
+            externalWaitingConfirmSessionIds: new Set([913]),
+            unreadSoftConfirmSessionIds: new Set<number>(),
+          }),
+        ),
+      ).toBe(true);
+
+      // 3) 传入含目标 ID：激活普通空闲与空闲 review，但无硬阻塞且 review 恢复跑 turn 走 running（attention="requested" 时保持 confirm）
+      const populatedSoftCtx = makeContext({
+        unreadSoftConfirmSessionIds: new Set<number>([911, 913, 914]),
+      });
+      expect(isSessionWaitingConfirmation(plainIdle, populatedSoftCtx)).toBe(
+        true,
+      );
+      expect(isSessionWaitingConfirmation(reviewIdle, populatedSoftCtx)).toBe(
+        true,
+      );
+      expect(
+        isSessionWaitingConfirmation(reviewRunning, populatedSoftCtx),
+      ).toBe(false);
+      expect(
+        isSessionWaitingConfirmation(
+          { ...reviewRunning, attention: "requested" },
+          populatedSoftCtx,
+        ),
+      ).toBe(true);
+    });
+
+    it("reconcileAttentionSnapshot 的 turnEndedToIdle 正例与 5 个子条件独立反例", () => {
+      // 正例：非聚焦 running 会话 isTurnRunning true -> false
+      const step1 = reconcileAttentionSnapshot({
+        sessions: [
+          makeAgentSession({
+            sessionId: 921,
+            issueStatus: "running",
+            status: "running",
+            isTurnRunning: true,
+            attention: "none",
+          }),
+          // 反例 2：prev.isTurnActivelyRunning 已经为 false
+          makeAgentSession({
+            sessionId: 922,
+            issueStatus: "running",
+            status: "running",
+            isTurnRunning: false,
+            attention: "none",
+          }),
+          // 反例 3：prev 为 running，但本次 status !== "running"
+          makeAgentSession({
+            sessionId: 923,
+            issueStatus: "running",
+            status: "running",
+            isTurnRunning: true,
+            attention: "none",
+          }),
+          // 反例 4：仍 isTurnRunning = true
+          makeAgentSession({
+            sessionId: 924,
+            issueStatus: "running",
+            status: "running",
+            isTurnRunning: true,
+            attention: "none",
+          }),
+          // 反例 5：sessionKind === "workflow_node"
+          makeAgentSession({
+            sessionId: 925,
+            issueStatus: "running",
+            status: "running",
+            isTurnRunning: true,
+            attention: "none",
+            sessionKind: "workflow_node",
+          }),
+        ],
+        previousSnapshot: new Map(),
+        currentUnreadSessionIds: new Set(),
+        currentUnreadSoftConfirmSessionIds: new Set(),
+        pendingPermissionSessionIds: new Set(),
+        focusedSessionId: null,
+      });
+
+      const step2 = reconcileAttentionSnapshot({
+        sessions: [
+          makeAgentSession({
+            sessionId: 921,
+            issueStatus: "running",
+            status: "running",
+            isTurnRunning: false,
+            attention: "none",
+          }),
+          makeAgentSession({
+            sessionId: 922,
+            issueStatus: "running",
+            status: "running",
+            isTurnRunning: false,
+            attention: "none",
+          }),
+          makeAgentSession({
+            sessionId: 923,
+            issueStatus: "running",
+            status: "stopped",
+            isTurnRunning: false,
+            attention: "none",
+          }),
+          makeAgentSession({
+            sessionId: 924,
+            issueStatus: "running",
+            status: "running",
+            isTurnRunning: true,
+            attention: "none",
+          }),
+          makeAgentSession({
+            sessionId: 925,
+            issueStatus: "running",
+            status: "running",
+            isTurnRunning: false,
+            attention: "none",
+            sessionKind: "workflow_node",
+          }),
+          // 反例 1：无 prev 冷启动历史空闲
+          makeAgentSession({
+            sessionId: 926,
+            issueStatus: "running",
+            status: "running",
+            isTurnRunning: false,
+            attention: "none",
+          }),
+        ],
+        previousSnapshot: step1.nextSnapshot,
+        currentUnreadSessionIds: step1.nextUnreadSessionIds,
+        currentUnreadSoftConfirmSessionIds:
+          step1.nextUnreadSoftConfirmSessionIds,
+        pendingPermissionSessionIds: new Set(),
+        focusedSessionId: null,
+      });
+
+      expect([...step2.nextUnreadSoftConfirmSessionIds]).toEqual([921]);
+      expect([...step2.nextUnreadSessionIds]).toEqual([921]);
+    });
+
+    it("newlyRequestedAttention / enteredReviewIdle / attentionExternallyCleared / clearedByTurnResume 跃迁准确", () => {
+      // 冷启动：931 已有 attention="requested"，932 已有 review 空闲，933 为 running
+      const cold = reconcileAttentionSnapshot({
+        sessions: [
+          makeAgentSession({
+            sessionId: 931,
+            issueStatus: "running",
+            status: "running",
+            isTurnRunning: false,
+            attention: "requested",
+          }),
+          makeAgentSession({
+            sessionId: 932,
+            issueStatus: "review",
+            status: "running",
+            isTurnRunning: false,
+            attention: "none",
+          }),
+          makeAgentSession({
+            sessionId: 933,
+            issueStatus: "running",
+            status: "running",
+            isTurnRunning: false,
+            attention: "none",
+          }),
+          makeAgentSession({
+            sessionId: 934,
+            issueStatus: "running",
+            status: "running",
+            isTurnRunning: true,
+            attention: "requested",
+          }),
+        ],
+        previousSnapshot: new Map(),
+        currentUnreadSessionIds: new Set(),
+        currentUnreadSoftConfirmSessionIds: new Set(),
+        pendingPermissionSessionIds: new Set(),
+        focusedSessionId: null,
+      });
+
+      // 931 与 934 触发 newlyRequestedAttention；932 冷启动历史 review 不误触发
+      expect([...cold.nextUnreadSoftConfirmSessionIds].sort()).toEqual([
+        931, 934,
+      ]);
+      expect([...cold.nextUnreadSessionIds].sort()).toEqual([931, 934]);
+
+      // 下一轮：
+      // - 931 外部清零 attention -> attentionExternallyCleared 移出未读
+      // - 933 从 running 迁入空闲 review -> enteredReviewIdle 触发入未读
+      // - 934 仍在跑 turn 且 attention="requested" -> clearedByTurnResume 不误清
+      const next = reconcileAttentionSnapshot({
+        sessions: [
+          makeAgentSession({
+            sessionId: 931,
+            issueStatus: "running",
+            status: "running",
+            isTurnRunning: false,
+            attention: "none",
+          }),
+          makeAgentSession({
+            sessionId: 932,
+            issueStatus: "review",
+            status: "running",
+            isTurnRunning: false,
+            attention: "none",
+          }),
+          makeAgentSession({
+            sessionId: 933,
+            issueStatus: "review",
+            status: "running",
+            isTurnRunning: false,
+            attention: "none",
+          }),
+          makeAgentSession({
+            sessionId: 934,
+            issueStatus: "running",
+            status: "running",
+            isTurnRunning: true,
+            attention: "requested",
+          }),
+        ],
+        previousSnapshot: cold.nextSnapshot,
+        currentUnreadSessionIds: cold.nextUnreadSessionIds,
+        currentUnreadSoftConfirmSessionIds:
+          cold.nextUnreadSoftConfirmSessionIds,
+        pendingPermissionSessionIds: new Set(),
+        focusedSessionId: null,
+      });
+
+      expect([...next.nextUnreadSoftConfirmSessionIds].sort()).toEqual([
+        933, 934,
+      ]);
+      expect([...next.nextUnreadSessionIds].sort()).toEqual([933, 934]);
+
+      // 933 恢复跑 turn（attention="none"）-> clearedByTurnResume 移出
+      const resumed = reconcileAttentionSnapshot({
+        sessions: [
+          makeAgentSession({
+            sessionId: 933,
+            issueStatus: "review",
+            status: "running",
+            isTurnRunning: true,
+            attention: "none",
+          }),
+        ],
+        previousSnapshot: next.nextSnapshot,
+        currentUnreadSessionIds: next.nextUnreadSessionIds,
+        currentUnreadSoftConfirmSessionIds:
+          next.nextUnreadSoftConfirmSessionIds,
+        pendingPermissionSessionIds: new Set(),
+        focusedSessionId: null,
+      });
+
+      expect([...resumed.nextUnreadSoftConfirmSessionIds]).toEqual([]);
+      expect([...resumed.nextUnreadSessionIds]).toEqual([]);
+    });
+
+    it("hiddenSessionIds 跳过快照跟踪与未读计数，focusedSessionId 抑制且切走不回弹", () => {
+      const prevMap = new Map<number, ExecutionSessionSnapshotState>([
+        [
+          941,
+          {
+            category: "running",
+            attention: "none",
+            externalWaiting: false,
+            pendingPermission: false,
+            isTurnActivelyRunning: true,
+            issueStatus: "running",
+          },
+        ],
+        [
+          942,
+          {
+            category: "running",
+            attention: "none",
+            externalWaiting: false,
+            pendingPermission: false,
+            isTurnActivelyRunning: true,
+            issueStatus: "running",
+          },
+        ],
+      ]);
+
+      const step1 = reconcileAttentionSnapshot({
+        sessions: [
+          // 941 在 hiddenSessionIds 中，即使发生 turnEndedToIdle 与 pendingPermission 也完全跳过
+          makeAgentSession({
+            sessionId: 941,
+            issueStatus: "running",
+            status: "running",
+            isTurnRunning: false,
+            attention: "requested",
+          }),
+          // 942 当前聚焦，turn 结束不进未读
+          makeAgentSession({
+            sessionId: 942,
+            issueStatus: "running",
+            status: "running",
+            isTurnRunning: false,
+            attention: "none",
+          }),
+        ],
+        previousSnapshot: prevMap,
+        currentUnreadSessionIds: new Set([941]),
+        currentUnreadSoftConfirmSessionIds: new Set([941]),
+        pendingPermissionSessionIds: new Set([941]),
+        hiddenSessionIds: new Set([941]),
+        focusedSessionId: 942,
+      });
+
+      expect(step1.nextSnapshot.has(941)).toBe(false);
+      expect([...step1.nextUnreadSoftConfirmSessionIds]).toEqual([]);
+      expect([...step1.nextUnreadSessionIds]).toEqual([]);
+
+      // 焦点从 942 移开后，因 prev.isTurnActivelyRunning 已为 false，不误回弹未读
+      const step2 = reconcileAttentionSnapshot({
+        sessions: [
+          makeAgentSession({
+            sessionId: 942,
+            issueStatus: "running",
+            status: "running",
+            isTurnRunning: false,
+            attention: "none",
+          }),
+        ],
+        previousSnapshot: step1.nextSnapshot,
+        currentUnreadSessionIds: step1.nextUnreadSessionIds,
+        currentUnreadSoftConfirmSessionIds:
+          step1.nextUnreadSoftConfirmSessionIds,
+        pendingPermissionSessionIds: new Set(),
+        focusedSessionId: null,
+      });
+
+      expect([...step2.nextUnreadSoftConfirmSessionIds]).toEqual([]);
+      expect([...step2.nextUnreadSessionIds]).toEqual([]);
+    });
+
+    it("enteredReviewIdle 与硬阻塞持续保留 / 稳态保持隔离测试", () => {
+      const idleRunning = makeAgentSession({
+        sessionId: 951,
+        issueStatus: "running",
+        status: "running",
+        isTurnRunning: false,
+        attention: "none",
+      });
+      const busyRunning = makeAgentSession({
+        sessionId: 952,
+        issueStatus: "running",
+        status: "running",
+        isTurnRunning: true,
+        attention: "none",
+      });
+      const steadyIdle = makeAgentSession({
+        sessionId: 953,
+        issueStatus: "running",
+        status: "running",
+        isTurnRunning: false,
+        attention: "none",
+      });
+
+      const s1 = reconcileAttentionSnapshot({
+        sessions: [idleRunning, busyRunning, steadyIdle],
+        previousSnapshot: new Map(),
+        currentUnreadSessionIds: new Set([953]),
+        currentUnreadSoftConfirmSessionIds: new Set([953]),
+        pendingPermissionSessionIds: new Set(),
+        focusedSessionId: null,
+      });
+      // 953 已有软未读在稳态 tick 下通过 keepExistingSoftUnread 保留
+      expect([...s1.nextUnreadSoftConfirmSessionIds]).toEqual([953]);
+
+      // 951 isTurnRunning 始终 false，从 running 切入 review -> 仅由 enteredReviewIdle 独立触发
+      // 952 切入 review 但仍在跑 turn -> 不触发 enteredReviewIdle
+      const s2 = reconcileAttentionSnapshot({
+        sessions: [
+          { ...idleRunning, issueStatus: "review" },
+          { ...busyRunning, issueStatus: "review", isTurnRunning: true },
+          steadyIdle,
+        ],
+        previousSnapshot: s1.nextSnapshot,
+        currentUnreadSessionIds: s1.nextUnreadSessionIds,
+        currentUnreadSoftConfirmSessionIds: s1.nextUnreadSoftConfirmSessionIds,
+        pendingPermissionSessionIds: new Set([952]),
+        focusedSessionId: null,
+      });
+      expect([...s2.nextUnreadSoftConfirmSessionIds].sort()).toEqual([
+        951, 953,
+      ]);
+      expect([...s2.nextUnreadSessionIds].sort()).toEqual([951, 952, 953]);
+
+      // 952 在后续 tick 仍 pendingPermission：在 currentUnreadSessionIds 中继续闪烁，移出后停闪但保持 confirm
+      const s3 = reconcileAttentionSnapshot({
+        sessions: [
+          { ...idleRunning, issueStatus: "review" },
+          { ...busyRunning, issueStatus: "review", isTurnRunning: true },
+        ],
+        previousSnapshot: s2.nextSnapshot,
+        currentUnreadSessionIds: s2.nextUnreadSessionIds,
+        currentUnreadSoftConfirmSessionIds: s2.nextUnreadSoftConfirmSessionIds,
+        pendingPermissionSessionIds: new Set([952]),
+        focusedSessionId: null,
+      });
+      expect([...s3.nextUnreadSessionIds].sort()).toEqual([951, 952]);
+
+      // 手动将 952 移出扫光集（如点击停闪），仍为 hardConfirm 但不再进入 nextUnreadSessionIds
+      const s4 = reconcileAttentionSnapshot({
+        sessions: [
+          { ...busyRunning, issueStatus: "review", isTurnRunning: true },
+        ],
+        previousSnapshot: s3.nextSnapshot,
+        currentUnreadSessionIds: new Set(),
+        currentUnreadSoftConfirmSessionIds: new Set(),
+        pendingPermissionSessionIds: new Set([952]),
+        focusedSessionId: null,
+      });
+      expect(s4.nextSnapshot.get(952)?.category).toBe("confirm");
+      expect([...s4.nextUnreadSessionIds]).toEqual([]);
+
+      // 冷启动（prev === undefined）直接携带 pendingPermission -> 触发 newlyHardConfirm 扫光但不进入软待确认
+      const coldPerm = reconcileAttentionSnapshot({
+        sessions: [
+          makeAgentSession({
+            sessionId: 954,
+            issueStatus: "running",
+            status: "running",
+            isTurnRunning: true,
+            attention: "none",
+          }),
+        ],
+        previousSnapshot: new Map(),
+        currentUnreadSessionIds: new Set(),
+        currentUnreadSoftConfirmSessionIds: new Set(),
+        pendingPermissionSessionIds: new Set([954]),
+        focusedSessionId: null,
+      });
+      expect(coldPerm.nextSnapshot.get(954)?.category).toBe("confirm");
+      expect([...coldPerm.nextUnreadSessionIds]).toEqual([954]);
+      expect([...coldPerm.nextUnreadSoftConfirmSessionIds]).toEqual([]);
+    });
+
+    it("reconcileAttentionSnapshot 在硬阻塞会话聚焦时保留 category='confirm' 且不进入 nextUnreadSessionIds", () => {
+      const sPerm = makeAgentSession({
+        sessionId: 955,
+        issueStatus: "running",
+        status: "running",
+        isTurnRunning: true,
+        attention: "none",
+      });
+      const sExt = makeAgentSession({
+        sessionId: 956,
+        issueStatus: "running",
+        status: "running",
+        isTurnRunning: true,
+        attention: "none",
+      });
+
+      const step1 = reconcileAttentionSnapshot({
+        sessions: [sPerm, sExt],
+        previousSnapshot: new Map(),
+        currentUnreadSessionIds: new Set([955]),
+        currentUnreadSoftConfirmSessionIds: new Set(),
+        pendingPermissionSessionIds: new Set([955]),
+        externalWaitingConfirmSessionIds: new Set([956]),
+        focusedSessionId: 955,
+      });
+
+      expect(step1.nextSnapshot.get(955)?.category).toBe("confirm");
+      expect(step1.nextUnreadSessionIds.has(955)).toBe(false);
+      expect(step1.nextSnapshot.get(956)?.category).toBe("confirm");
+      expect(step1.nextUnreadSessionIds.has(956)).toBe(true);
+
+      const step2 = reconcileAttentionSnapshot({
+        sessions: [sPerm, sExt],
+        previousSnapshot: step1.nextSnapshot,
+        currentUnreadSessionIds: step1.nextUnreadSessionIds,
+        currentUnreadSoftConfirmSessionIds:
+          step1.nextUnreadSoftConfirmSessionIds,
+        pendingPermissionSessionIds: new Set([955]),
+        externalWaitingConfirmSessionIds: new Set([956]),
+        focusedSessionId: 956,
+      });
+
+      expect(step2.nextSnapshot.get(956)?.category).toBe("confirm");
+      expect(step2.nextUnreadSessionIds.has(956)).toBe(false);
     });
   });
 });

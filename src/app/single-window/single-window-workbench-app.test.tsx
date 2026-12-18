@@ -156,6 +156,10 @@ vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn() }));
 vi.mock("../../features/agents/agent-session-commands", () => ({
   listAgentSessions: vi.fn(),
   readAgentTimeline: vi.fn(),
+  setAgentSessionAttention: vi.fn().mockResolvedValue({
+    sessionId: 0,
+    attention: "none",
+  }),
   updateAgentSessionTitle: vi.fn(),
 }));
 vi.mock("../../features/issues/issue-commands", async (importOriginal) => {
@@ -553,6 +557,7 @@ describe("SingleWindowWorkbenchApp", () => {
           issueId: 18,
           issueTitle: "评审 API 变更",
           issueStatus: "review",
+          attention: "requested",
           status: "running",
         }),
       ],
@@ -627,6 +632,7 @@ describe("SingleWindowWorkbenchApp", () => {
           projectId: 1,
           projectName: "redwhisk",
           title: "单窗口运行会话",
+          isTurnRunning: true,
         }),
       ],
     });
@@ -673,7 +679,7 @@ describe("SingleWindowWorkbenchApp", () => {
       ).toBeInTheDocument();
       expect(
         screen.getByRole("combobox", { name: "会话状态筛选" }),
-      ).toHaveTextContent(/待确认/);
+      ).toHaveTextContent(/全部/);
       expect(
         within(screen.getByRole("list", { name: "会话列表" })).getByRole(
           "button",
@@ -1705,6 +1711,7 @@ describe("SingleWindowWorkbenchApp", () => {
           projectId: 1,
           projectName: "redwhisk",
           title: "单窗口运行会话",
+          isTurnRunning: true,
         }),
       ],
     });
@@ -2318,6 +2325,7 @@ describe("SingleWindowWorkbenchApp", () => {
           projectId: 1,
           projectName: "redwhisk",
           title: "单窗口运行会话",
+          isTurnRunning: true,
         }),
       ],
     });
@@ -2452,6 +2460,7 @@ describe("SingleWindowWorkbenchApp", () => {
           projectId: 1,
           projectName: "redwhisk",
           title: "单窗口运行会话",
+          isTurnRunning: true,
         }),
         makeAgentSession({
           sessionId: 202,
