@@ -331,25 +331,6 @@ export function SingleWindowTerminalsHost({
           activeProjectId={activeAllProjectId}
           creatingProjectId={pendingCreateProjectId}
           groups={allGroups}
-          renderEmptyAction={() => (
-            <SingleWindowProjectPickerPopover
-              align="start"
-              listAriaLabel={t(
-                "terminalsWorkspace.newTerminalProjectListAriaLabel",
-              )}
-              projects={projects}
-              renderTrigger={() => (
-                <Button size="sm" type="button" variant="outline">
-                  <Plus aria-hidden="true" size={13} strokeWidth={2} />
-                  <span>
-                    {t("terminalsWorkspace.selectProjectToCreateTerminal")}
-                  </span>
-                </Button>
-              )}
-              onRequestAddProject={onRequestAddProject}
-              onSelectProject={handleCreateTerminalInAllProject}
-            />
-          )}
           renderGlobalCreateButton={() => (
             <SingleWindowProjectPickerPopover
               align="end"

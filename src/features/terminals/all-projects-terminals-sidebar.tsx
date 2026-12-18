@@ -23,7 +23,6 @@ export interface AllProjectsTerminalsSidebarProps {
   creatingProjectId?: number | null;
   mutatingProjectId?: number | null;
   renderGlobalCreateButton?: () => ReactNode;
-  renderEmptyAction?: () => ReactNode;
   onSelectTerminal: (projectId: number, configId: number) => void;
   onCreateTerminalInProject: (projectId: number) => void;
   onResetTerminalsInProject?: (projectId: number) => void;
@@ -46,7 +45,6 @@ export function AllProjectsTerminalsSidebar({
   creatingProjectId = null,
   mutatingProjectId = null,
   renderGlobalCreateButton,
-  renderEmptyAction,
   onSelectTerminal,
   onCreateTerminalInProject,
   onResetTerminalsInProject = NOOP,
@@ -79,14 +77,6 @@ export function AllProjectsTerminalsSidebar({
             <div className="project-terminals-all-empty__title">
               {t("terminalsWorkspace.allProjectsEmptyTitle")}
             </div>
-            <p className="project-terminals-all-empty__hint">
-              {t("terminalsWorkspace.allProjectsEmptyHint")}
-            </p>
-            {renderEmptyAction ? (
-              <div className="project-terminals-all-empty__action">
-                {renderEmptyAction()}
-              </div>
-            ) : null}
           </div>
         ) : (
           visibleGroups.map((group) => {

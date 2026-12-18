@@ -97,7 +97,7 @@ describe("ProjectTerminalCard", () => {
 
 describe("AllProjectsTerminalsSidebar", () => {
   it("renders cold-start empty state and custom create slots when groups is empty, and hides empty/hiddenInAll groups", () => {
-    const { rerender } = render(
+    const { container, rerender } = render(
       <I18nProvider initialLocale="zh">
         <AllProjectsTerminalsSidebar
           groups={[]}
@@ -106,7 +106,6 @@ describe("AllProjectsTerminalsSidebar", () => {
           renderGlobalCreateButton={() => (
             <button type="button">全局新建终端</button>
           )}
-          renderEmptyAction={() => <button type="button">空态选项目</button>}
           onSelectTerminal={vi.fn()}
           onCreateTerminalInProject={vi.fn()}
           onEditTerminal={vi.fn()}
@@ -118,10 +117,21 @@ describe("AllProjectsTerminalsSidebar", () => {
     expect(
       screen.getByRole("button", { name: "全局新建终端" }),
     ).toBeInTheDocument();
-    expect(screen.getByText("当前无已激活终端")).toBeInTheDocument();
+    const emptyEl = container.querySelector(".project-terminals-all-empty");
+    expect(emptyEl).not.toBeNull();
+    expect(emptyEl?.children).toHaveLength(1);
+    expect(emptyEl?.firstElementChild).toHaveClass(
+      "project-terminals-all-empty__title",
+    );
+    expect(emptyEl?.firstElementChild).toHaveTextContent("当前无已激活终端");
     expect(
-      screen.getByRole("button", { name: "空态选项目" }),
-    ).toBeInTheDocument();
+      container.querySelector(".project-terminals-all-empty__hint"),
+    ).toBeNull();
+    expect(
+      container.querySelector(".project-terminals-all-empty__action"),
+    ).toBeNull();
+    expect(emptyEl?.querySelector("button")).toBeNull();
+    expect(screen.queryByText(/所有项目模式下不显示 worktree 终端/)).toBeNull();
 
     // 传入 hiddenInAll=true 或 terminalCards=[] 的项目组也应被过滤并呈现空态，且省略可选插槽不崩溃
     rerender(
@@ -161,7 +171,20 @@ describe("AllProjectsTerminalsSidebar", () => {
 
     expect(screen.queryByText("hidden-proj")).not.toBeInTheDocument();
     expect(screen.queryByText("empty-proj")).not.toBeInTheDocument();
-    expect(screen.getByText("当前无已激活终端")).toBeInTheDocument();
+    const rerenderedEmpty = container.querySelector(
+      ".project-terminals-all-empty",
+    );
+    expect(rerenderedEmpty).not.toBeNull();
+    expect(rerenderedEmpty?.children).toHaveLength(1);
+    expect(rerenderedEmpty?.firstElementChild).toHaveTextContent(
+      "当前无已激活终端",
+    );
+    expect(
+      container.querySelector(".project-terminals-all-empty__hint"),
+    ).toBeNull();
+    expect(
+      container.querySelector(".project-terminals-all-empty__action"),
+    ).toBeNull();
   });
 
   it("renders bordered collapse groups expanded by default, toggles --open class, isolates active/closing/creating states, and dispatches callbacks without session terminals", async () => {

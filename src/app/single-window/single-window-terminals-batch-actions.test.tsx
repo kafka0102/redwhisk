@@ -306,6 +306,24 @@ describe("SingleWindowTerminalsHost batch actions in All mode", () => {
       screen.queryByText("选择项目新建终端以激活 PTY"),
     ).not.toBeInTheDocument();
 
+    const sidebar = screen.getByRole("complementary", { name: "所有项目终端" });
+    const emptyEl = sidebar.querySelector(".project-terminals-all-empty");
+    expect(emptyEl).not.toBeNull();
+    expect(emptyEl?.children).toHaveLength(1);
+    expect(emptyEl?.firstElementChild).toHaveTextContent("当前无已激活终端");
+    expect(
+      sidebar.querySelector(".project-terminals-all-empty__hint"),
+    ).toBeNull();
+    expect(
+      sidebar.querySelector(".project-terminals-all-empty__action"),
+    ).toBeNull();
+    expect(
+      within(sidebar).queryByRole("button", { name: "选择项目新建" }),
+    ).toBeNull();
+    expect(
+      within(sidebar).getByRole("button", { name: "选择项目新建终端" }),
+    ).toBeInTheDocument();
+
     const emptyCreateButton = screen.getByRole("button", { name: "新建终端" });
     expect(emptyCreateButton).toHaveClass(
       "project-terminals-workspace__empty-create-button",
