@@ -230,6 +230,20 @@ function AgentSessionViewInner({
     ],
   );
 
+  const streamViewState = useMemo(
+    () =>
+      outputView.entries === state.entries
+        ? state
+        : { ...state, entries: outputView.entries },
+    [outputView.entries, state],
+  );
+  const handleMessageSent = useCallback(
+    (message: string) => {
+      dispatch({ type: "OPTIMISTIC_USER_MESSAGE", text: message });
+    },
+    [dispatch],
+  );
+
   return (
     <div
       className="agents-session-view"
@@ -237,11 +251,7 @@ function AgentSessionViewInner({
     >
       {/* 消息流区域先显示轻量加载态，再恢复缓存或历史 timeline。 */}
       <AgentMessageStreamView
-        state={
-          outputView.entries === state.entries
-            ? state
-            : { ...state, entries: outputView.entries }
-        }
+        state={streamViewState}
         sourceEntries={state.entries}
         activityEntries={state.entries}
         isTurnRunning={canUseExternalTurnRunning && isTurnRunning}
@@ -289,9 +299,7 @@ function AgentSessionViewInner({
             onBeforeSend={resumeBeforeSend}
             onBeforeSelectModel={resumeBeforeSend}
             onBeforeSetEffort={resumeBeforeSend}
-            onMessageSent={(message) => {
-              dispatch({ type: "OPTIMISTIC_USER_MESSAGE", text: message });
-            }}
+            onMessageSent={handleMessageSent}
           />
         </>
       )}

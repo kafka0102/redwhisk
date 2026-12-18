@@ -17,10 +17,16 @@ export type ScrollNavTarget = "hidden" | "to-bottom" | "to-top";
 /** 最近一次滚动方向；null 表示打开后还没有滚动。 */
 type ScrollDirection = "down" | "up" | null;
 
+export interface ScrollNavMetrics {
+  scrollHeight: number;
+  clientHeight: number;
+  scrollTop: number;
+}
+
 interface ScrollNavState {
   navTarget: ScrollNavTarget;
-  /** 内容变化后重新测量按钮方向。 */
-  measureNav: () => void;
+  /** 内容变化后重新测量按钮方向；传入预读指标时直接复用，避免重复读取 DOM。 */
+  measureNav: (premeasuredMetrics?: ScrollNavMetrics) => void;
   /** 供滚动容器 onScroll 调用：记录方向并刷新按钮。 */
   handleScroll: (node: HTMLElement) => void;
 }
@@ -33,31 +39,42 @@ export function useScrollNav(
   const lastScrollTopRef = useRef<number | null>(null);
   const scrollDirectionRef = useRef<ScrollDirection>(null);
 
-  const measureNav = useCallback(() => {
-    const node = scrollRef.current;
-    if (!node) {
-      return;
-    }
-    const { scrollHeight, clientHeight, scrollTop } = node;
-    const longEnough = scrollHeight > clientHeight * 2;
-    const distanceFromBottom = scrollHeight - scrollTop - clientHeight;
-    const direction = scrollDirectionRef.current;
-    let next: ScrollNavTarget = "hidden";
-    if (longEnough) {
-      const atTop = scrollTop <= SCROLL_EDGE_THRESHOLD_PX;
-      const atBottom = distanceFromBottom <= SCROLL_EDGE_THRESHOLD_PX;
-      if (atTop) {
-        next = "to-bottom";
-      } else if (atBottom) {
-        next = "to-top";
-      } else if (direction === "up") {
-        next = "to-top";
-      } else {
-        next = "to-bottom";
+  const measureNav = useCallback(
+    (premeasuredMetrics?: ScrollNavMetrics) => {
+      let metrics = premeasuredMetrics;
+      if (!metrics) {
+        const node = scrollRef.current;
+        if (!node) {
+          return;
+        }
+        metrics = {
+          scrollHeight: node.scrollHeight,
+          clientHeight: node.clientHeight,
+          scrollTop: node.scrollTop,
+        };
       }
-    }
-    setNavTarget((prev) => (prev === next ? prev : next));
-  }, [scrollRef]);
+      const { scrollHeight, clientHeight, scrollTop } = metrics;
+      const longEnough = scrollHeight > clientHeight * 2;
+      const distanceFromBottom = scrollHeight - scrollTop - clientHeight;
+      const direction = scrollDirectionRef.current;
+      let next: ScrollNavTarget = "hidden";
+      if (longEnough) {
+        const atTop = scrollTop <= SCROLL_EDGE_THRESHOLD_PX;
+        const atBottom = distanceFromBottom <= SCROLL_EDGE_THRESHOLD_PX;
+        if (atTop) {
+          next = "to-bottom";
+        } else if (atBottom) {
+          next = "to-top";
+        } else if (direction === "up") {
+          next = "to-top";
+        } else {
+          next = "to-bottom";
+        }
+      }
+      setNavTarget((prev) => (prev === next ? prev : next));
+    },
+    [scrollRef],
+  );
 
   const handleScroll = useCallback(
     (node: HTMLElement) => {

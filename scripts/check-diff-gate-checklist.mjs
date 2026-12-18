@@ -361,6 +361,179 @@ function collectAtomicAndClauses(expr, sourceFile, out = []) {
   return out;
 }
 
+function collectAtomicOrClauses(expr, sourceFile, out = []) {
+  const unwrapped = ts.isParenthesizedExpression(expr) ? expr.expression : expr;
+  if (
+    ts.isBinaryExpression(unwrapped) &&
+    unwrapped.operatorToken.kind === ts.SyntaxKind.BarBarToken
+  ) {
+    collectAtomicOrClauses(unwrapped.left, sourceFile, out);
+    collectAtomicOrClauses(unwrapped.right, sourceFile, out);
+    return out;
+  }
+  out.push(unwrapped);
+  return out;
+}
+
+function collectAtomicConditionNodes(expr, out = []) {
+  const unwrapped = ts.isParenthesizedExpression(expr) ? expr.expression : expr;
+  if (
+    ts.isBinaryExpression(unwrapped) &&
+    isLogicalGateOperator(unwrapped.operatorToken.kind)
+  ) {
+    collectAtomicConditionNodes(unwrapped.left, out);
+    collectAtomicConditionNodes(unwrapped.right, out);
+    return out;
+  }
+  out.push(unwrapped);
+  return out;
+}
+
+const ASSIGNMENT_OPERATOR_KINDS = new Set([
+  ts.SyntaxKind.EqualsToken,
+  ts.SyntaxKind.PlusEqualsToken,
+  ts.SyntaxKind.MinusEqualsToken,
+  ts.SyntaxKind.AsteriskEqualsToken,
+  ts.SyntaxKind.AsteriskAsteriskEqualsToken,
+  ts.SyntaxKind.SlashEqualsToken,
+  ts.SyntaxKind.PercentEqualsToken,
+  ts.SyntaxKind.LessThanLessThanEqualsToken,
+  ts.SyntaxKind.GreaterThanGreaterThanEqualsToken,
+  ts.SyntaxKind.GreaterThanGreaterThanGreaterThanEqualsToken,
+  ts.SyntaxKind.AmpersandEqualsToken,
+  ts.SyntaxKind.BarEqualsToken,
+  ts.SyntaxKind.CaretEqualsToken,
+  ts.SyntaxKind.BarBarEqualsToken,
+  ts.SyntaxKind.AmpersandAmpersandEqualsToken,
+  ts.SyntaxKind.QuestionQuestionEqualsToken,
+]);
+
+function containsSideEffectOrCall(node) {
+  let found = false;
+  function visit(cur) {
+    if (found) return;
+    if (
+      ts.isCallExpression(cur) ||
+      ts.isNewExpression(cur) ||
+      ts.isAwaitExpression(cur) ||
+      ts.isYieldExpression(cur) ||
+      (ts.isPrefixUnaryExpression(cur) &&
+        (cur.operator === ts.SyntaxKind.PlusPlusToken ||
+          cur.operator === ts.SyntaxKind.MinusMinusToken)) ||
+      ts.isPostfixUnaryExpression(cur) ||
+      (ts.isBinaryExpression(cur) &&
+        ASSIGNMENT_OPERATOR_KINDS.has(cur.operatorToken.kind))
+    ) {
+      found = true;
+      return;
+    }
+    ts.forEachChild(cur, visit);
+  }
+  visit(node);
+  return found;
+}
+
+function collectExprIdentifierInfo(node) {
+  const identifiers = new Set();
+  let hasMemberAccess = false;
+  function visit(cur) {
+    if (
+      ts.isPropertyAccessExpression(cur) ||
+      ts.isElementAccessExpression(cur)
+    ) {
+      hasMemberAccess = true;
+    }
+    if (ts.isIdentifier(cur)) {
+      identifiers.add(cur.text);
+    }
+    ts.forEachChild(cur, visit);
+  }
+  visit(node);
+  return { identifiers, hasMemberAccess };
+}
+
+function collectAssignedTargetNames(node, out = new Set()) {
+  if (ts.isIdentifier(node)) {
+    out.add(node.text);
+  } else if (
+    ts.isPropertyAccessExpression(node) ||
+    ts.isElementAccessExpression(node)
+  ) {
+    collectAssignedTargetNames(node.expression, out);
+    if (ts.isPropertyAccessExpression(node)) {
+      out.add(node.name.text);
+    }
+  } else if (
+    ts.isObjectBindingPattern(node) ||
+    ts.isArrayBindingPattern(node) ||
+    ts.isObjectLiteralExpression(node) ||
+    ts.isArrayLiteralExpression(node) ||
+    ts.isBindingElement(node) ||
+    ts.isPropertyAssignment(node) ||
+    ts.isShorthandPropertyAssignment(node) ||
+    ts.isSpreadAssignment(node) ||
+    ts.isSpreadElement(node) ||
+    ts.isParenthesizedExpression(node)
+  ) {
+    ts.forEachChild(node, (child) => collectAssignedTargetNames(child, out));
+  }
+  return out;
+}
+
+function inspectStatementEffects(stmt) {
+  const assigned = new Set();
+  let hasInvocation = false;
+  function visit(cur) {
+    if (
+      ts.isCallExpression(cur) ||
+      ts.isNewExpression(cur) ||
+      ts.isAwaitExpression(cur) ||
+      ts.isYieldExpression(cur)
+    ) {
+      hasInvocation = true;
+    }
+    if (
+      ts.isBinaryExpression(cur) &&
+      ASSIGNMENT_OPERATOR_KINDS.has(cur.operatorToken.kind)
+    ) {
+      collectAssignedTargetNames(cur.left, assigned);
+    } else if (
+      (ts.isPrefixUnaryExpression(cur) &&
+        (cur.operator === ts.SyntaxKind.PlusPlusToken ||
+          cur.operator === ts.SyntaxKind.MinusMinusToken)) ||
+      ts.isPostfixUnaryExpression(cur)
+    ) {
+      collectAssignedTargetNames(cur.operand, assigned);
+    } else if (ts.isVariableDeclaration(cur) && cur.initializer) {
+      collectAssignedTargetNames(cur.name, assigned);
+    }
+    ts.forEachChild(cur, visit);
+  }
+  visit(stmt);
+  return { assigned, hasInvocation };
+}
+
+function statementAlwaysExits(stmt) {
+  if (
+    ts.isReturnStatement(stmt) ||
+    ts.isThrowStatement(stmt) ||
+    ts.isBreakStatement(stmt) ||
+    ts.isContinueStatement(stmt)
+  ) {
+    return true;
+  }
+  if (ts.isBlock(stmt)) {
+    return stmt.statements.some((inner) => statementAlwaysExits(inner));
+  }
+  if (ts.isIfStatement(stmt) && stmt.elseStatement) {
+    return (
+      statementAlwaysExits(stmt.thenStatement) &&
+      statementAlwaysExits(stmt.elseStatement)
+    );
+  }
+  return false;
+}
+
 function flattenLogicalChain(expr, operatorKind, out = []) {
   const unwrapped = ts.isParenthesizedExpression(expr) ? expr.expression : expr;
   if (
@@ -468,7 +641,106 @@ function inspectTsSource(
     findings.push({ kind, line, snippet, subClauses });
   }
 
-  function walk(node, ancestorAndClauses) {
+  function collectClosureAssignedIds(fnNode) {
+    const closureAssigned = new Set();
+    function scan(cur, insideNestedFn) {
+      if (ts.isFunctionLike(cur) && cur !== fnNode) {
+        const effects = inspectStatementEffects(cur);
+        for (const id of effects.assigned) {
+          closureAssigned.add(id);
+        }
+        return;
+      }
+      ts.forEachChild(cur, (child) => scan(child, insideNestedFn));
+    }
+    ts.forEachChild(fnNode, (child) => scan(child, false));
+    return closureAssigned;
+  }
+
+  function invalidateClausesForStatement(earlyExited, stmt, closureAssigned) {
+    if (earlyExited.size === 0) return;
+    const { assigned, hasInvocation } = inspectStatementEffects(stmt);
+    for (const [key, entry] of earlyExited.entries()) {
+      let invalidated = false;
+      for (const id of entry.identifiers) {
+        if (assigned.has(id) || (hasInvocation && closureAssigned.has(id))) {
+          invalidated = true;
+          break;
+        }
+      }
+      if (!invalidated && hasInvocation && entry.hasMemberAccess) {
+        invalidated = true;
+      }
+      if (invalidated) {
+        earlyExited.delete(key);
+      }
+    }
+  }
+
+  function checkEarlyExitRepeats(expr, earlyExited) {
+    if (earlyExited.size === 0) return;
+    for (const clauseNode of collectAtomicConditionNodes(expr)) {
+      if (containsSideEffectOrCall(clauseNode)) continue;
+      const key = compactSnippet(clauseNode.getText(sourceFile), 200);
+      if (!earlyExited.has(key)) continue;
+      const clauseLine =
+        sourceFile.getLineAndCharacterOfPosition(
+          clauseNode.getStart(sourceFile),
+        ).line +
+        1 +
+        lineOffset;
+      if (isLineTouched(changedLines, clauseLine, clauseLine)) {
+        addFinding(
+          "stacked-gate",
+          clauseLine,
+          `早退已排除 "${compactSnippet(key, 48)}"，后续重复判断属于不可达/冗余条件`,
+        );
+      }
+    }
+  }
+
+  function recordEarlyExitClauses(ifNode, earlyExited) {
+    if (ifNode.elseStatement || !statementAlwaysExits(ifNode.thenStatement)) {
+      return;
+    }
+    for (const clauseNode of collectAtomicOrClauses(
+      ifNode.expression,
+      sourceFile,
+    )) {
+      if (containsSideEffectOrCall(clauseNode)) continue;
+      const key = compactSnippet(clauseNode.getText(sourceFile), 200);
+      if (!key) continue;
+      const { identifiers, hasMemberAccess } =
+        collectExprIdentifierInfo(clauseNode);
+      earlyExited.set(key, { identifiers, hasMemberAccess });
+    }
+  }
+
+  function walkStatements(
+    statements,
+    ancestorAndClauses,
+    inheritedEarlyExited,
+    closureAssigned,
+  ) {
+    const localEarlyExited = new Map(inheritedEarlyExited);
+    for (const stmt of statements) {
+      if (ts.isIfStatement(stmt)) {
+        checkEarlyExitRepeats(stmt.expression, localEarlyExited);
+      }
+      walk(stmt, ancestorAndClauses, localEarlyExited, closureAssigned);
+      invalidateClausesForStatement(localEarlyExited, stmt, closureAssigned);
+      if (ts.isIfStatement(stmt)) {
+        recordEarlyExitClauses(stmt, localEarlyExited);
+      }
+    }
+  }
+
+  function walk(
+    node,
+    ancestorAndClauses,
+    earlyExited = new Map(),
+    closureAssigned = new Set(),
+  ) {
     const startLine =
       sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line +
       1 +
@@ -616,15 +888,58 @@ function inspectTsSource(
       }
     }
 
-    // 3. 同函数作用域嵌套重复的 && 子条件（stacked-gate）
+    // 3. 同函数作用域嵌套重复的 && 子条件与早退顺序重复条件（stacked-gate）
     if (ts.isFunctionLike(node)) {
       // 函数边界隔离，不穿透外部条件的闭包作用域
-      ts.forEachChild(node, (child) => walk(child, new Set()));
+      const fnClosureAssigned = collectClosureAssignedIds(node);
+      ts.forEachChild(node, (child) =>
+        walk(child, new Set(), new Map(), fnClosureAssigned),
+      );
+      return;
+    }
+
+    if (
+      ts.isForStatement(node) ||
+      ts.isForInStatement(node) ||
+      ts.isForOfStatement(node) ||
+      ts.isWhileStatement(node) ||
+      ts.isDoStatement(node)
+    ) {
+      // 循环跨迭代会改变变量状态，循环体内不沿用外部早退假设
+      ts.forEachChild(node, (child) =>
+        walk(child, ancestorAndClauses, new Map(), closureAssigned),
+      );
+      return;
+    }
+
+    if (ts.isTryStatement(node)) {
+      walk(node.tryBlock, ancestorAndClauses, earlyExited, closureAssigned);
+      if (node.catchClause) {
+        walk(node.catchClause, ancestorAndClauses, new Map(), closureAssigned);
+      }
+      if (node.finallyBlock) {
+        walk(node.finallyBlock, ancestorAndClauses, new Map(), closureAssigned);
+      }
+      return;
+    }
+
+    if (
+      ts.isBlock(node) ||
+      ts.isSourceFile(node) ||
+      ts.isCaseClause(node) ||
+      ts.isDefaultClause(node)
+    ) {
+      walkStatements(
+        node.statements,
+        ancestorAndClauses,
+        earlyExited,
+        closureAssigned,
+      );
       return;
     }
 
     if (ts.isIfStatement(node)) {
-      walk(node.expression, ancestorAndClauses);
+      walk(node.expression, ancestorAndClauses, earlyExited, closureAssigned);
       const currentClauses = collectAtomicAndClauses(
         node.expression,
         sourceFile,
@@ -644,17 +959,24 @@ function inspectTsSource(
       for (const c of currentClauses) {
         nextAncestors.add(c);
       }
-      walk(node.thenStatement, nextAncestors);
+      walk(node.thenStatement, nextAncestors, earlyExited, closureAssigned);
       if (node.elseStatement) {
-        walk(node.elseStatement, ancestorAndClauses);
+        walk(
+          node.elseStatement,
+          ancestorAndClauses,
+          earlyExited,
+          closureAssigned,
+        );
       }
       return;
     }
 
-    ts.forEachChild(node, (child) => walk(child, ancestorAndClauses));
+    ts.forEachChild(node, (child) =>
+      walk(child, ancestorAndClauses, earlyExited, closureAssigned),
+    );
   }
 
-  walk(sourceFile, new Set());
+  walk(sourceFile, new Set(), new Map(), new Set());
   findings.sort((a, b) => a.line - b.line);
   return findings;
 }

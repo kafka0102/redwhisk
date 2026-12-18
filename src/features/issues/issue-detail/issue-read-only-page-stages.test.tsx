@@ -1098,9 +1098,9 @@ describe("IssueReadOnlyPage stageSettings 默认值与透传隔离", () => {
     );
 
     expect(
-      within(
+      await within(
         await screen.findByRole("region", { name: "项目与关联" }),
-      ).getByText("acme/initial-a"),
+      ).findByText("acme/initial-a"),
     ).toBeInTheDocument();
 
     emitDetailChanged({ issueId: 999 });
@@ -1108,9 +1108,9 @@ describe("IssueReadOnlyPage stageSettings 默认值与透传隔离", () => {
 
     emitDetailChanged({ issueId: 431 });
     expect(
-      within(
+      await within(
         await screen.findByRole("region", { name: "项目与关联" }),
-      ).getByText("acme/updated-a"),
+      ).findByText("acme/updated-a"),
     ).toBeInTheDocument();
 
     emitDetailChanged({ issueId: 431 });
@@ -1138,9 +1138,9 @@ describe("IssueReadOnlyPage stageSettings 默认值与透传隔离", () => {
     );
 
     expect(
-      within(
+      await within(
         await screen.findByRole("region", { name: "项目与关联" }),
-      ).getByText("acme/initial-b"),
+      ).findByText("acme/initial-b"),
     ).toBeInTheDocument();
 
     await act(async () => {

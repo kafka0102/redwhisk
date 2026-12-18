@@ -1,6 +1,6 @@
 import { DiffEditor } from "@monaco-editor/react";
 import { Eye, EyeOff } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { memo, useMemo, useState, type ReactNode } from "react";
 
 import { useI18n } from "../i18n/i18n";
 import { useMonacoEditorReady } from "../use-monaco-editor-ready";
@@ -87,7 +87,7 @@ const CHANGE_KIND_KEY: Record<WorkspaceChangeKind, string> = {
   modified: "agentsFeature.changeKindModified",
 };
 
-export function DiffViewer({
+export const DiffViewer = memo(function DiffViewer({
   tab,
   showStatusBar = true,
   heightMode = "fill",
@@ -101,6 +101,26 @@ export function DiffViewer({
     filePath: string;
     mode: SvgPreviewView;
   } | null>(null);
+  const diffOptions = useMemo(
+    () => ({
+      fontSize: contentFontSize,
+      minimap: { enabled: false },
+      readOnly: true,
+      renderSideBySide: true,
+      useInlineViewWhenSpaceIsLimited: false,
+      scrollBeyondLastLine: false,
+      ...(heightMode === "content"
+        ? {
+            scrollbar: {
+              vertical: "hidden" as const,
+              handleMouseWheel: false,
+            },
+            overviewRulerLanes: 0,
+          }
+        : {}),
+    }),
+    [contentFontSize, heightMode],
+  );
 
   if (availability.kind === "none") {
     return (
@@ -278,25 +298,9 @@ export function DiffViewer({
           language={diff.language ?? undefined}
           modified={diff.modifiedContent}
           original={diff.originalContent}
-          options={{
-            fontSize: contentFontSize,
-            minimap: { enabled: false },
-            readOnly: true,
-            renderSideBySide: true,
-            useInlineViewWhenSpaceIsLimited: false,
-            scrollBeyondLastLine: false,
-            ...(heightMode === "content"
-              ? {
-                  scrollbar: {
-                    vertical: "hidden" as const,
-                    handleMouseWheel: false,
-                  },
-                  overviewRulerLanes: 0,
-                }
-              : {}),
-          }}
+          options={diffOptions}
         />
       )}
     </section>
   );
-}
+});

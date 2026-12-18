@@ -123,6 +123,26 @@ function collectJsonImagePaths(
   }
 }
 
+type UnknownToolCallDetail = Extract<ToolCallDetail, { type: "unknown" }>;
+
+const unknownDetailImagePathsCache = new WeakMap<
+  ToolCallDetail,
+  readonly string[]
+>();
+
+function appendUniqueImagePath(
+  candidate: string,
+  seen: Set<string>,
+  result: string[],
+): void {
+  const trimmed = candidate.trim();
+  if (!hasImageExtension(trimmed) || seen.has(trimmed)) {
+    return;
+  }
+  seen.add(trimmed);
+  result.push(trimmed);
+}
+
 function extractPathsFromUnknownRaw(
   raw: string | undefined,
   onPath: (candidate: string) => void,
@@ -138,21 +158,30 @@ function extractPathsFromUnknownRaw(
   }
 }
 
+function getUnknownDetailImagePaths(
+  detail: UnknownToolCallDetail,
+): readonly string[] {
+  const cached = unknownDetailImagePathsCache.get(detail);
+  if (cached !== undefined) {
+    return cached;
+  }
+  const paths: string[] = [];
+  const seen = new Set<string>();
+  const collectPath = (candidate: string) => {
+    appendUniqueImagePath(candidate, seen, paths);
+  };
+  extractPathsFromUnknownRaw(detail.rawInput, collectPath);
+  extractPathsFromUnknownRaw(detail.rawOutput, collectPath);
+  unknownDetailImagePathsCache.set(detail, paths);
+  return paths;
+}
+
 /** 从 WorkLog 条目列表抽取读取/编辑/写入/查看过的图片路径，按首次出现顺序去重。 */
 export function extractWorklogImagePaths(
   entries: readonly MessageStreamEntry[],
 ): string[] {
   const result: string[] = [];
   const seen = new Set<string>();
-
-  const addCandidate = (candidate: string) => {
-    const trimmed = candidate.trim();
-    if (!hasImageExtension(trimmed) || seen.has(trimmed)) {
-      return;
-    }
-    seen.add(trimmed);
-    result.push(trimmed);
-  };
 
   for (const entry of entries) {
     if (entry.item.type !== "tool_call") {
@@ -164,10 +193,11 @@ export function extractWorklogImagePaths(
       detail.type === "write" ||
       detail.type === "edit"
     ) {
-      addCandidate(detail.path);
+      appendUniqueImagePath(detail.path, seen, result);
     } else if (detail.type === "unknown") {
-      extractPathsFromUnknownRaw(detail.rawInput, addCandidate);
-      extractPathsFromUnknownRaw(detail.rawOutput, addCandidate);
+      for (const path of getUnknownDetailImagePaths(detail)) {
+        appendUniqueImagePath(path, seen, result);
+      }
     }
   }
 

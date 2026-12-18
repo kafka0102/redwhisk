@@ -929,6 +929,78 @@ if grep -Fq -- 'vitest related' "${calls_file}"; then
 fi
 git -C "${sample}" checkout -- src/demo.test.ts
 
+echo "==> 修改 main-entry-budget 引用路径时第 5 前置快检自动纳入 main-entry-budget.test.ts，未命中不误触发"
+mkdir -p "${sample}/src/app" "${sample}/src/features/agents/session-workspace" "${sample}/src/features/other"
+cat >"${sample}/src/app/main-entry-budget.test.ts" <<'TS'
+const ref = "agents/session-workspace/session-workspace-tabs.tsx";
+export { ref };
+TS
+printf '%s\n' "export const tabs = 1;" >"${sample}/src/features/agents/session-workspace/session-workspace-tabs.tsx"
+printf '%s\n' "export const unrelated = 1;" >"${sample}/src/features/other/unrelated.ts"
+git -C "${sample}" add src/app/main-entry-budget.test.ts src/features/agents/session-workspace/session-workspace-tabs.tsx src/features/other/unrelated.ts
+git -C "${sample}" -c commit.gpgsign=false commit -q -m "add entry budget trigger sample"
+
+printf '%s\n' "export const unrelated = 2;" >"${sample}/src/features/other/unrelated.ts"
+: >"${calls_file}"
+PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
+  bash "${sample}/scripts/check-frontend-gates.sh" >/dev/null ||
+  fail "修改无关文件应正常通过"
+if grep -Fq -- 'src/app/main-entry-budget.test.ts' "${calls_file}"; then
+  fail "未命中 main-entry-budget 监控列表时不应误触发前置快检：$(cat "${calls_file}")"
+fi
+
+git -C "${sample}" checkout -- src/features/other/unrelated.ts
+printf '%s\n' "export const tabs = 2;" >"${sample}/src/features/agents/session-workspace/session-workspace-tabs.tsx"
+: >"${calls_file}"
+PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
+  bash "${sample}/scripts/check-frontend-gates.sh" >/dev/null ||
+  fail "修改受监控懒加载路径应通过"
+grep -Fqx -- 'pnpm exec vitest run --reporter=dot src/app/main-entry-budget.test.ts' "${calls_file}" ||
+  fail "修改受监控路径时第 5 前置快检应自动执行 main-entry-budget.test.ts：$(cat "${calls_file}")"
+budget_line="$(grep -Fn -m1 -- 'pnpm exec vitest run --reporter=dot src/app/main-entry-budget.test.ts' "${calls_file}" | cut -d: -f1)"
+full_test_line="$(grep -Fn -m1 -- 'pnpm test --reporter=dot' "${calls_file}" | cut -d: -f1)"
+(( budget_line < full_test_line )) || fail "main-entry-budget 快检必须在全量 pnpm test 之前执行"
+
+echo "==> --changed-tests-only 复用 CBC_RAN_TESTS_FILE 跳过第 5a 项已跑过的变更单元测试"
+git -C "${sample}" checkout -- src/features/agents/session-workspace/session-workspace-tabs.tsx
+printf '%s\n' "it('x', () => {});" >"${sample}/src/features/other/alpha.test.ts"
+printf '%s\n' "it('y', () => {});" >"${sample}/src/features/other/beta.test.ts"
+
+cat >"${sample}/scripts/check-changed-branch-coverage.sh" <<'SH'
+#!/usr/bin/env bash
+printf 'check-changed-branch-coverage %s\n' "$*" >>"${GATES_CALLS}"
+if [[ -n "${CBC_RAN_TESTS_FILE:-}" ]]; then
+  printf '%s\n' "src/features/other/alpha.test.ts" >"${CBC_RAN_TESTS_FILE}"
+fi
+SH
+chmod +x "${sample}/scripts/check-changed-branch-coverage.sh"
+git -C "${sample}" add -A
+git -C "${sample}" -c commit.gpgsign=false commit -q -m "prepare clean sample for changed-tests-only dedup"
+
+printf '%s\n' "it('x2', () => {});" >"${sample}/src/features/other/alpha.test.ts"
+printf '%s\n' "it('y2', () => {});" >"${sample}/src/features/other/beta.test.ts"
+: >"${calls_file}"
+PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
+  bash "${sample}/scripts/check-frontend-gates.sh" --changed-tests-only >/dev/null ||
+  fail "--changed-tests-only 去重部分跳过应通过"
+grep -Fqx -- 'pnpm exec vitest run --reporter=dot src/features/other/beta.test.ts' "${calls_file}" ||
+  fail "--changed-tests-only 应仅跑未被第 5a 项覆盖的 beta.test.ts：$(cat "${calls_file}")"
+
+git -C "${sample}" checkout -- src/features/other/beta.test.ts
+: >"${calls_file}"
+dedup_changed_out="$(
+  PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
+    bash "${sample}/scripts/check-frontend-gates.sh" --changed-tests-only 2>&1
+)" || fail "--changed-tests-only 全去重应通过：${dedup_changed_out}"
+if grep -Fq -- 'pnpm exec vitest run' "${calls_file}"; then
+  fail "全部变更单测已由第 5a 项覆盖时 --changed-tests-only 不应重复执行 vitest：$(cat "${calls_file}")"
+fi
+[[ "${dedup_changed_out}" == *"已在第 5a 项覆盖率校验中通过，跳过重复运行"* ]] ||
+  fail "缺少 --changed-tests-only 全跳过提示：${dedup_changed_out}"
+
+git -C "${sample}" rm -rf -q src/app/main-entry-budget.test.ts src/features/agents src/features/other
+git -C "${sample}" -c commit.gpgsign=false commit -q -m "cleanup entry budget trigger sample"
+
 echo "==> package.json 的 format 脚本中全部非 glob 字面文件路径必须真实存在于仓库"
 node - "${repo_root}" <<'NODE'
 import fs from "node:fs";

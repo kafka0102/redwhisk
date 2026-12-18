@@ -138,6 +138,11 @@ export const AgentMessageCards = memo(function AgentMessageCards({
               blockIndex,
               reasoningInProgress,
             )}
+            isStreaming={
+              reasoningInProgress &&
+              blockIndex === blocks.length - 1 &&
+              block.entry.item.type === "assistant_message"
+            }
             isDetailOpen={expandedEntryIds.includes(block.entry.id)}
             loadError={entryLoadErrors[block.entry.id]}
             onEntryExpandedChange={onEntryExpandedChange}
@@ -168,6 +173,7 @@ export const AgentMessageCards = memo(function AgentMessageCards({
 interface MessageCardProps {
   entry: MessageStreamEntry;
   reasoningInProgress: boolean;
+  isStreaming?: boolean;
   isDetailOpen: boolean;
   loadError?: string;
   onEntryExpandedChange?: (entryId: string, expanded: boolean) => void;
@@ -209,6 +215,7 @@ function areMessageCardPropsEqual(
   return (
     prev.entry === next.entry &&
     prev.reasoningInProgress === next.reasoningInProgress &&
+    prev.isStreaming === next.isStreaming &&
     prev.isDetailOpen === next.isDetailOpen &&
     prev.loadError === next.loadError &&
     prev.onEntryExpandedChange === next.onEntryExpandedChange &&
@@ -225,6 +232,7 @@ function areMessageCardPropsEqual(
 const MessageCard = memo(function MessageCard({
   entry,
   reasoningInProgress,
+  isStreaming,
   isDetailOpen,
   loadError,
   onEntryExpandedChange,
@@ -248,6 +256,7 @@ const MessageCard = memo(function MessageCard({
       return (
         <AssistantMessageCard
           item={item}
+          isStreaming={isStreaming}
           sessionFileLinks={sessionFileLinks}
           workspaceHtmlPreviewPaths={workspaceHtmlPreviewPaths}
           onOpenImageLightbox={onOpenSingleImageLightbox}
@@ -316,11 +325,13 @@ function UserMessageCard({
 
 function AssistantMessageCard({
   item,
+  isStreaming,
   sessionFileLinks,
   workspaceHtmlPreviewPaths,
   onOpenImageLightbox,
 }: {
   item: Extract<AgentTimelineItem, { type: "assistant_message" }>;
+  isStreaming?: boolean;
   sessionFileLinks: SessionFileLinks | undefined;
   workspaceHtmlPreviewPaths?: readonly string[];
   onOpenImageLightbox: (image: MessageLightboxImage) => void;
@@ -329,6 +340,7 @@ function AssistantMessageCard({
     <article className="agents-message__entry agents-message__entry--assistant">
       <div className="agents-message__bubble agents-message__bubble--assistant">
         <AgentMarkdown
+          isStreaming={isStreaming}
           sessionFileLinks={sessionFileLinks}
           workspaceHtmlPreviewPaths={workspaceHtmlPreviewPaths}
           onOpenImageLightbox={onOpenImageLightbox}

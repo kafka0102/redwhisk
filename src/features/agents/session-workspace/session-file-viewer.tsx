@@ -1,6 +1,6 @@
 import { Editor } from "@monaco-editor/react";
 import { Eye, EyeOff } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { memo, useMemo, useState, type ReactNode } from "react";
 
 import type { SessionWorkspaceFileTab } from "./session-workspace-types";
 import { useAlertDialog } from "../../../components/ui";
@@ -39,7 +39,7 @@ interface SessionFileViewerProps {
  * 按「项目 + session + 文件路径」缓存阅读位置，跨 Activity 切换、同 Session 内
  * Tab 遮蔽后重新可见、以及卸载后重新挂载都回到原位置（时序策略见共享 hook）。
  */
-export function SessionFileViewer({
+export const SessionFileViewer = memo(function SessionFileViewer({
   projectId,
   sessionId,
   tab,
@@ -86,6 +86,15 @@ export function SessionFileViewer({
       content: tab.content,
     }),
   });
+  const editorOptions = useMemo(
+    () => ({
+      readOnly: true,
+      minimap: { enabled: false },
+      scrollBeyondLastLine: false,
+      fontSize: contentFontSize,
+    }),
+    [contentFontSize],
+  );
 
   if (tab.isLoading) {
     return (
@@ -175,12 +184,7 @@ export function SessionFileViewer({
         height="100%"
         theme={theme === "dark" ? "vs-dark" : "light"}
         language={tab.content.language ?? undefined}
-        options={{
-          readOnly: true,
-          minimap: { enabled: false },
-          scrollBeyondLastLine: false,
-          fontSize: contentFontSize,
-        }}
+        options={editorOptions}
         value={tab.content.content}
         onMount={handleEditorMount}
       />
@@ -262,7 +266,7 @@ export function SessionFileViewer({
       {body}
     </section>
   );
-}
+});
 
 function hasWorkspaceRoot(
   workspacePath: string | null | undefined,

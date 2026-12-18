@@ -470,4 +470,77 @@ if grep -Fq 'src/demo/options-and-guard.ts:24 -> [redundant-size-guard]' <<<"${o
 fi
 rm -f "${sample}/src/demo/options-and-guard.ts"
 
+echo "==> 13. TS 早退后顺序重复门控拦截（|| 早退与单句早退）及重赋值/函数调用/未改动行防误报"
+cat >"${sample}/src/demo/early_exit_repeat.ts" <<'TS'
+export function dupAfterEarlyReturn(x: string | undefined, y: boolean): number {
+  if (x === undefined) {
+    return 0;
+  }
+  if (x === undefined || !y) {
+    return 1;
+  }
+  return 2;
+}
+
+export function dupFromOrEarlyReturn(a: boolean, b: boolean): number {
+  if (a || b) return 0;
+  if (b) return 1;
+  return 2;
+}
+TS
+set +e
+early_fail_out="$(run_check --scope frontend --files src/demo/early_exit_repeat.ts --fail-on-stacking 2>&1)"
+early_fail_rc=$?
+set -e
+[[ "${early_fail_rc}" == "1" ]] || fail "TS 早退后顺序重复条件应触发 --fail-on-stacking 退出 1：${early_fail_out}"
+early_stack_count="$(printf '%s\n' "${early_fail_out}" | grep -c '\[stacked-gate\]' || true)"
+[[ "${early_stack_count}" == "2" ]] || fail "TS 早退重复条件应命中 2 条 stacked-gate，实际 ${early_stack_count}：${early_fail_out}"
+grep -Fq 'src/demo/early_exit_repeat.ts:5 -> [stacked-gate]' <<<"${early_fail_out}" ||
+  fail "缺少第 5 行早退重复条件告警：${early_fail_out}"
+grep -Fq 'src/demo/early_exit_repeat.ts:13 -> [stacked-gate]' <<<"${early_fail_out}" ||
+  fail "缺少第 13 行 || 早退子条件重复告警：${early_fail_out}"
+
+cat >"${sample}/src/demo/early_exit_safe.ts" <<'TS'
+export function reassignedAndCalls(
+  initX: string | undefined,
+  next: () => string | undefined,
+  hasMore: () => boolean,
+): number {
+  let x = initX;
+  if (x === undefined) return 0;
+  x = next();
+  if (x === undefined) return 1;
+  if (hasMore()) return 2;
+  if (hasMore()) return 3;
+  return 4;
+}
+TS
+run_check --scope frontend --files src/demo/early_exit_safe.ts --fail-on-stacking >/dev/null ||
+  fail "重赋值与含函数调用早退不应误报"
+rm -f "${sample}/src/demo/early_exit_repeat.ts" "${sample}/src/demo/early_exit_safe.ts"
+
+cat >"${sample}/src/demo/early_exit_untouched.ts" <<'TS'
+export function legacyRepeat(x: string | undefined): number {
+  if (x === undefined) return 0;
+  if (x === undefined) return 1;
+  return 2;
+}
+TS
+git -C "${sample}" add src/demo/early_exit_untouched.ts
+git -C "${sample}" commit -q -m "add untouched legacy early exit"
+cat >"${sample}/src/demo/early_exit_untouched.ts" <<'TS'
+export function legacyRepeat(x: string | undefined): number {
+  if (x === undefined) return 0;
+  if (x === undefined) return 1;
+  const untouchedEdit = 42;
+  return untouchedEdit;
+}
+TS
+untouched_early_out="$(run_check --scope frontend --fail-on-stacking)" ||
+  fail "未触及的历史早退重复行不应误报退出非 0：${untouched_early_out}"
+if grep -Fq 'early_exit_untouched.ts:3' <<<"${untouched_early_out}"; then
+  fail "未触及的历史早退重复行不应进入 stacked-gate：${untouched_early_out}"
+fi
+git -C "${sample}" checkout -- src/demo/early_exit_untouched.ts
+
 echo "PASS: diff 静态核对清单脚本符合预期"

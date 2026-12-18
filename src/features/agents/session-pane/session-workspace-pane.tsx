@@ -40,6 +40,8 @@ import {
 import { AgentSessionView } from "./agent-session-view";
 import { AgentTuiArchiveMarkdownView } from "./agent-tui-archive-markdown-view";
 
+const EMPTY_SUBAGENT_TABS: SessionWorkspaceSubagentTab[] = [];
+
 const LazyAgentTuiSessionView = lazy(async () => {
   const module = await import("./agent-tui-session-view");
   return { default: module.AgentTuiSessionView };
@@ -164,7 +166,7 @@ export const SessionWorkspacePane = memo(function SessionWorkspacePane({
           sessionContent={null}
           sessionId={workspace.sessionId}
           singleRowTopbar={singleRowTopbar}
-          subagentTabs={[]}
+          subagentTabs={EMPTY_SUBAGENT_TABS}
           teamCollabContent={teamCollabContent}
           toolTabs={workspace.toolTabs}
           workspacePath={workspace.workspacePath}
@@ -245,7 +247,7 @@ export const SessionWorkspacePane = memo(function SessionWorkspacePane({
         sessionContent={sessionContent}
         sessionId={workspace.sessionId}
         singleRowTopbar={singleRowTopbar}
-        subagentTabs={[]}
+        subagentTabs={EMPTY_SUBAGENT_TABS}
         teamCollabContent={teamCollabContent ?? workspace.teamCollabContent}
         toolTabs={workspace.toolTabs}
         workspacePath={workspace.workspacePath}
@@ -365,52 +367,74 @@ function JsonSessionWorkspaceHost({
     [onOpenSubagentTab, workspace.sessionId],
   );
 
+  const handleCloseTab = useCallback(
+    (tab: Exclude<SessionWorkspaceTabKind, "session">) =>
+      onCloseWorkspaceTab(workspace.sessionId, tab),
+    [onCloseWorkspaceTab, workspace.sessionId],
+  );
+  const handleCreateBrowserTab = useCallback(
+    () => onCreateBrowserTab(workspace.sessionId),
+    [onCreateBrowserTab, workspace.sessionId],
+  );
+  const handleCreateTerminalTab = useCallback(
+    () => onCreateTerminalTab(workspace.sessionId),
+    [onCreateTerminalTab, workspace.sessionId],
+  );
+  const handleSelectTab = useCallback(
+    (tab: SessionWorkspaceTabKind) =>
+      onSelectWorkspaceTab(workspace.sessionId, tab),
+    [onSelectWorkspaceTab, workspace.sessionId],
+  );
+  const handleBackToMain = useCallback(
+    () => onSelectWorkspaceTab(workspace.sessionId, "session"),
+    [onSelectWorkspaceTab, workspace.sessionId],
+  );
+
   const subagentsById = useMemo(
     () => new Map(sortedSubagents.map((item) => [item.subagentId, item])),
     [sortedSubagents],
   );
-  const subagentTabs = useMemo<SessionWorkspaceSubagentTab[]>(
-    () =>
-      (workspace.openSubagentIds ?? []).map((subagentId) => {
-        const subagent = subagentsById.get(subagentId) ?? null;
-        const tabId = toSubagentWorkspaceTab(subagentId);
-        return {
-          id: tabId,
-          subagentId,
-          label: subagent?.title ?? subagentId,
-          status: subagent?.status ?? "ended",
-          isRunning: subagent?.isRunning ?? false,
-          content: (
-            <SessionSubagentTabView
-              agentLabel={agentLabel}
-              agentType={workspace.agentType}
-              isActive={isCurrent && workspace.activeWorkspaceTab === tabId}
-              onBackToMain={() =>
-                onSelectWorkspaceTab(workspace.sessionId, "session")
-              }
-              onEntryExpandedChange={onEntryExpandedChange}
-              sessionFileLinks={sessionFileLinks}
-              streamState={stream.state}
-              subagent={subagent}
-              subagentId={subagentId}
-            />
-          ),
-        };
-      }),
-    [
-      agentLabel,
-      isCurrent,
-      onEntryExpandedChange,
-      onSelectWorkspaceTab,
-      sessionFileLinks,
-      stream.state,
-      subagentsById,
-      workspace.activeWorkspaceTab,
-      workspace.agentType,
-      workspace.openSubagentIds,
-      workspace.sessionId,
-    ],
-  );
+  const openSubagentIds = workspace.openSubagentIds;
+  const subagentTabs = useMemo<SessionWorkspaceSubagentTab[]>(() => {
+    if (!openSubagentIds || openSubagentIds.length === 0) {
+      return EMPTY_SUBAGENT_TABS;
+    }
+    return openSubagentIds.map((subagentId) => {
+      const subagent = subagentsById.get(subagentId) ?? null;
+      const tabId = toSubagentWorkspaceTab(subagentId);
+      return {
+        id: tabId,
+        subagentId,
+        label: subagent?.title ?? subagentId,
+        status: subagent?.status ?? "ended",
+        isRunning: subagent?.isRunning ?? false,
+        content: (
+          <SessionSubagentTabView
+            agentLabel={agentLabel}
+            agentType={workspace.agentType}
+            isActive={isCurrent && workspace.activeWorkspaceTab === tabId}
+            onBackToMain={handleBackToMain}
+            onEntryExpandedChange={onEntryExpandedChange}
+            sessionFileLinks={sessionFileLinks}
+            streamState={stream.state}
+            subagent={subagent}
+            subagentId={subagentId}
+          />
+        ),
+      };
+    });
+  }, [
+    agentLabel,
+    handleBackToMain,
+    isCurrent,
+    onEntryExpandedChange,
+    openSubagentIds,
+    sessionFileLinks,
+    stream.state,
+    subagentsById,
+    workspace.activeWorkspaceTab,
+    workspace.agentType,
+  ]);
 
   const sessionContent = (
     <AgentSessionView
@@ -455,10 +479,10 @@ function JsonSessionWorkspaceHost({
         teamCollabContent={teamCollabContent ?? workspace.teamCollabContent}
         toolTabs={workspace.toolTabs}
         workspacePath={workspace.workspacePath}
-        onCloseTab={(tab) => onCloseWorkspaceTab(workspace.sessionId, tab)}
-        onCreateBrowserTab={() => onCreateBrowserTab(workspace.sessionId)}
-        onCreateTerminalTab={() => onCreateTerminalTab(workspace.sessionId)}
-        onSelectTab={(tab) => onSelectWorkspaceTab(workspace.sessionId, tab)}
+        onCloseTab={handleCloseTab}
+        onCreateBrowserTab={handleCreateBrowserTab}
+        onCreateTerminalTab={handleCreateTerminalTab}
+        onSelectTab={handleSelectTab}
       />
     </div>
   );

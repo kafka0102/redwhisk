@@ -1,5 +1,5 @@
 import { GitBranch, Globe, Plus, Terminal, Users, X } from "lucide-react";
-import { Suspense, type ReactNode } from "react";
+import { memo, type ReactNode } from "react";
 
 import {
   DropdownMenu,
@@ -12,6 +12,14 @@ import {
   LazySessionChangeDiff,
   LazySessionFileViewer,
 } from "./session-workspace-lazy-views";
+import {
+  ChangeDiffTabPane,
+  FileViewerTabPane,
+  MemberTabPane,
+  PrimarySessionTabPane,
+  SubagentTabPane,
+  ToolTabPane,
+} from "./session-workspace-tab-panes";
 import {
   useSessionChangeDiffMarkdownPreviewCleanup,
   useSessionFileReadingPositionCleanup,
@@ -88,7 +96,10 @@ interface SessionWorkspaceTabsProps {
   onSelectTab: (tab: SessionWorkspaceTabKind) => void;
 }
 
-export function SessionWorkspaceTabs({
+const EMPTY_MEMBER_TABS: SessionWorkspaceMemberTab[] = [];
+const EMPTY_SUBAGENT_TABS: SessionWorkspaceSubagentTab[] = [];
+
+export const SessionWorkspaceTabs = memo(function SessionWorkspaceTabs({
   activeTab,
   changeTab,
   fileTab,
@@ -99,8 +110,8 @@ export function SessionWorkspaceTabs({
   executionKind,
   sessionContent,
   teamCollabContent,
-  memberTabs = [],
-  subagentTabs = [],
+  memberTabs = EMPTY_MEMBER_TABS,
+  subagentTabs = EMPTY_SUBAGENT_TABS,
   toolTabs,
   singleRowTopbar = false,
   rightActions,
@@ -307,82 +318,57 @@ export function SessionWorkspaceTabs({
             这是切 tab 主线程卡顿的根因（违反 agent-development-rules.md L153/L225
             「不得卸载结构化消息流」）。 */}
         {primarySessionContent ? (
-          <div
-            className="session-workspace-tabs__pane"
-            hidden={selectedTab !== "session"}
-          >
-            {primarySessionContent}
-          </div>
+          <PrimarySessionTabPane
+            content={primarySessionContent}
+            selected={selectedTab === "session"}
+          />
         ) : null}
         {memberTabs.map((tab) => (
-          <div
+          <MemberTabPane
             key={tab.id}
-            className="session-workspace-tabs__pane"
-            hidden={selectedTab !== tab.id}
-          >
-            {tab.content}
-          </div>
+            content={tab.content}
+            selected={selectedTab === tab.id}
+          />
         ))}
         {subagentTabs.map((tab) => (
-          <div
+          <SubagentTabPane
             key={tab.id}
-            className="session-workspace-tabs__pane"
-            hidden={selectedTab !== tab.id}
-          >
-            {tab.content}
-          </div>
+            content={tab.content}
+            selected={selectedTab === tab.id}
+          />
         ))}
         {toolTabs.map((tab) => (
-          <div
+          <ToolTabPane
             key={tab.id}
-            className="session-workspace-tabs__pane"
-            hidden={selectedTab !== tab.id}
-          >
-            {tab.content}
-          </div>
+            content={tab.content}
+            selected={selectedTab === tab.id}
+          />
         ))}
         {fileTab ? (
-          <div
-            className="session-workspace-tabs__pane"
-            hidden={selectedTab !== "file"}
-          >
-            <Suspense fallback={null}>
-              <LazySessionFileViewer
-                projectId={projectId}
-                sessionId={sessionId}
-                tab={fileTab}
-                workspacePath={workspacePath}
-              />
-            </Suspense>
-          </div>
+          <FileViewerTabPane
+            Viewer={LazySessionFileViewer}
+            fileTab={fileTab}
+            projectId={projectId}
+            selected={selectedTab === "file"}
+            sessionId={sessionId}
+            workspacePath={workspacePath}
+          />
         ) : null}
         {changeTab ? (
-          <div
-            className="session-workspace-tabs__pane"
-            hidden={selectedTab !== "changes"}
-          >
-            <Suspense fallback={null}>
-              {changeTab.mode === "multi" ? (
-                <LazyMultiDiffViewer
-                  key={changeTab.commitHash}
-                  state={changeTab.multiDiff}
-                />
-              ) : (
-                <LazySessionChangeDiff
-                  key={`${changeTab.commitHash ?? "worktree"}:${changeTab.filePath}`}
-                  projectId={projectId}
-                  sessionId={sessionId}
-                  tab={changeTab}
-                  workspacePath={workspacePath}
-                />
-              )}
-            </Suspense>
-          </div>
+          <ChangeDiffTabPane
+            MultiViewer={LazyMultiDiffViewer}
+            SingleViewer={LazySessionChangeDiff}
+            changeTab={changeTab}
+            projectId={projectId}
+            selected={selectedTab === "changes"}
+            sessionId={sessionId}
+            workspacePath={workspacePath}
+          />
         ) : null}
       </div>
     </div>
   );
-}
+});
 
 interface ClosableWorkspaceTabProps {
   closeLabel: string;

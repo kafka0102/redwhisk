@@ -9,6 +9,10 @@
 - 构造 `IssueBoardRecord` / 工作流节点测试数据时优先复用集中夹具工厂（`src/test/issue-fixture.ts` 的 `makeIssueBoardRecord` 与各域共享 fixture，后端 Rust 复用 `src-tauri/src/features/workflow/engine/state_machine_test_fixtures.rs`），禁止在新增测试中手写完整对象字面量，降低 DTO 扩展时的跨文件改动成本。
 - jsdom 驱动富文本编辑器（Quill）输入统一复用 `src/test/rich-text-editor-helpers.ts` 的 `setRichTextEditorValue`。
 - 断言确认弹窗（底层为 `role="dialog"` + `[data-slot="alert-dialog-icon"]`，非 `role="alertdialog"`）统一复用 `src/test/alert-dialog-helpers.ts` 的 `expectAlertDialog` / `expectNoAlertDialog`。
+- 窗口焦点响应式 mock 统一复用 `src/test/window-focus-mock.ts` 的 `useMockWindowFocus` / `setMockWindowFocused` / `resetMockWindowFocus`（配合 `vi.mock` 异步导入避开 hoisting，兼容 `React.memo` 叶子组件订阅）。
+- 异步子内容断言禁止对常驻容器使用 `within(await screen.findByRole(...)).getByText(...)` 竞态写法（父容器先行就绪会导致 `.getByText` 抢跑），应对目标子文本自身 `await within(region).findByText(...)`。
+- 临时突变验证（「删掉即红」）后优先用 `git checkout -- <file>` 还原干净基线生产文件（若该文件已有本地未提交改动，先做最小单行替换并核对 `git diff` 还原），避免反复手工改写。
+- 共享秒级定时器与自定义 ESLint 规则指针：参见 [性能与并发规范](../standards/performance.md#7-后台失焦不轮询聚焦门控) 与 `eslint-rules/no-raw-set-interval.js`，新增多组件共享时钟优先集中放入 `src/shared/workspace/` 底座，避免在业务目录分散改动 `eslint.config.js` 触发全仓 `format` / `lint`。
 
 ## Rust `git merge --no-edit` 锁定
 
