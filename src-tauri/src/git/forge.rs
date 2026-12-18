@@ -243,9 +243,49 @@ fn cli_command(cli: &str, args: &[&str]) -> Command {
     command
 }
 
+#[cfg(test)]
+thread_local! {
+    static TEST_CLI_SEARCH_PATH: std::cell::RefCell<Option<Option<OsString>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(test)]
+pub(crate) struct TestForgeCliSearchPathGuard {
+    previous: Option<Option<OsString>>,
+}
+
+#[cfg(test)]
+impl Drop for TestForgeCliSearchPathGuard {
+    fn drop(&mut self) {
+        TEST_CLI_SEARCH_PATH.with(|slot| *slot.borrow_mut() = self.previous.take());
+    }
+}
+
+/// 测试专用：固定当前线程 `cli_is_installed` 的搜索路径（`None` 表示空搜索路径），
+/// 不修改进程级 `PATH`，避免与并发单测产生 `PATH` 竞态；drop 时恢复先前覆盖。
+#[cfg(test)]
+pub(crate) fn pin_test_forge_cli_search_path(
+    path: Option<OsString>,
+) -> TestForgeCliSearchPathGuard {
+    let previous = TEST_CLI_SEARCH_PATH.with(|slot| slot.replace(Some(path)));
+    TestForgeCliSearchPathGuard { previous }
+}
+
 /// 只做 PATH 查找，不启动 CLI。`auth status` / `--version` 都可能触发
 /// 包装脚本、冷启动或网络等待，不能用于「是否安装」这种高频判断。
 pub fn cli_is_installed(cli: &str) -> bool {
+    let search_paths = cli_search_paths();
+    search_paths.iter().any(|path| {
+        std::env::split_paths(path)
+            .any(|dir| !dir.as_os_str().is_empty() && dir.join(cli).is_file())
+    })
+}
+
+fn cli_search_paths() -> Vec<OsString> {
+    #[cfg(test)]
+    if let Some(overridden) = TEST_CLI_SEARCH_PATH.with(|slot| slot.borrow().clone()) {
+        return overridden.into_iter().collect();
+    }
     let mut search_paths: Vec<OsString> = Vec::new();
     // Forge connection inspection runs in a blocking background command. Waiting for the
     // interactive PATH here prevents a cold GUI PATH from being cached as `cli_missing`.
@@ -255,10 +295,7 @@ pub fn cli_is_installed(cli: &str) -> bool {
     if let Some(path) = std::env::var_os("PATH") {
         search_paths.push(path);
     }
-    search_paths.iter().any(|path| {
-        std::env::split_paths(path)
-            .any(|dir| !dir.as_os_str().is_empty() && dir.join(cli).is_file())
-    })
+    search_paths
 }
 
 fn cli_is_authenticated(cli: &str) -> bool {
@@ -283,7 +320,7 @@ mod tests {
 
     use super::{
         cli_command, cli_is_installed, detect_forge_host, inspect_forge_remote, parse_forge_url,
-        ForgeHost,
+        pin_test_forge_cli_search_path, ForgeHost,
     };
 
     #[test]
@@ -300,6 +337,45 @@ mod tests {
         .expect("join path");
         let _pin = pin_test_interactive_shell_path(Some(path));
 
+        assert!(cli_is_installed("redwhisk-forge-probe"));
+    }
+
+    #[test]
+    fn pin_test_forge_cli_search_path_isolates_current_thread_and_restores_nested_guards() {
+        let temp = tempdir().expect("temp dir");
+        let cli = temp.path().join("redwhisk-forge-probe");
+        fs::write(&cli, "#!/bin/sh\nexit 0\n").expect("probe");
+        fs::set_permissions(&cli, fs::Permissions::from_mode(0o755)).expect("chmod probe");
+        let path_with_probe = std::env::join_paths([
+            temp.path(),
+            std::path::Path::new("/usr/bin"),
+            std::path::Path::new("/bin"),
+        ])
+        .expect("join path");
+        let _interactive_pin = pin_test_interactive_shell_path(Some(path_with_probe.clone()));
+
+        assert!(cli_is_installed("redwhisk-forge-probe"));
+
+        let outer = pin_test_forge_cli_search_path(None);
+        assert!(!cli_is_installed("redwhisk-forge-probe"));
+
+        let worker_path = path_with_probe.clone();
+        let other_thread_sees_probe = std::thread::spawn(move || {
+            let _worker_interactive = pin_test_interactive_shell_path(Some(worker_path));
+            cli_is_installed("redwhisk-forge-probe")
+        })
+        .join()
+        .expect("join worker thread");
+        assert!(other_thread_sees_probe);
+
+        let inner = pin_test_forge_cli_search_path(Some(path_with_probe));
+        assert!(cli_is_installed("redwhisk-forge-probe"));
+        assert!(!cli_is_installed("redwhisk-missing-probe"));
+
+        drop(inner);
+        assert!(!cli_is_installed("redwhisk-forge-probe"));
+
+        drop(outer);
         assert!(cli_is_installed("redwhisk-forge-probe"));
     }
 
