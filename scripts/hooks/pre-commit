@@ -31,6 +31,7 @@ node scripts/check-unused-i18n-keys.mjs --cached
 node scripts/check-unused-exports.mjs --cached
 node scripts/check-diff-gate-checklist.mjs --cached --fail-on-stacking
 node scripts/check-browser-test-contract.mjs --cached
+node scripts/check-eslint-exemptions.mjs --cached
 
 staged="$(git diff --cached --name-only --diff-filter=ACMR)"
 staged_deleted_or_renamed="$(git diff --cached --name-only --diff-filter=DR)"

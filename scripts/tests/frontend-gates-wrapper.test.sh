@@ -41,7 +41,7 @@ fi
 SH
 chmod +x "${sample}/scripts/check-changed-branch-coverage.sh"
 
-for mjs in check-test-case-deletions.mjs check-css-reduced-motion.mjs check-css-tokens.mjs check-frontend-suppressions.mjs check-unused-i18n-keys.mjs check-unused-exports.mjs check-diff-gate-checklist.mjs check-browser-test-contract.mjs check-doc-links.mjs check-frontend-feature-boundaries.mjs; do
+for mjs in check-test-case-deletions.mjs check-css-reduced-motion.mjs check-css-tokens.mjs check-frontend-suppressions.mjs check-unused-i18n-keys.mjs check-unused-exports.mjs check-diff-gate-checklist.mjs check-browser-test-contract.mjs check-eslint-exemptions.mjs check-doc-links.mjs check-frontend-feature-boundaries.mjs; do
   cat >"${sample}/scripts/${mjs}" <<JS
 import fs from "node:fs";
 fs.appendFileSync(process.env.GATES_CALLS, "${mjs} " + process.argv.slice(2).join(" ") + "\\n");
@@ -97,6 +97,8 @@ grep -Fqx -- 'check-diff-gate-checklist.mjs --scope frontend --fail-on-stacking'
   fail "缺少 check-diff-gate-checklist.mjs --scope frontend --fail-on-stacking"
 grep -Fqx -- 'check-browser-test-contract.mjs ' "${calls_file}" || grep -Fqx -- 'check-browser-test-contract.mjs' "${calls_file}" ||
   fail "缺少 check-browser-test-contract.mjs"
+grep -Fqx -- 'check-eslint-exemptions.mjs ' "${calls_file}" || grep -Fqx -- 'check-eslint-exemptions.mjs' "${calls_file}" ||
+  fail "缺少 check-eslint-exemptions.mjs"
 if grep -Fq -- 'pnpm test' "${calls_file}"; then
   fail "--static-only 不应执行 pnpm test"
 fi
@@ -457,6 +459,8 @@ grep -Fqx -- 'check-doc-links.mjs --from HEAD~1' "${calls_file}" ||
   fail "改动文档且传 --from HEAD~1 时应透传给 check-doc-links.mjs：$(cat "${calls_file}")"
 grep -Fqx -- 'check-diff-gate-checklist.mjs --scope frontend --fail-on-stacking --from HEAD~1' "${calls_file}" ||
   fail "--from HEAD~1 应透传给 check-diff-gate-checklist.mjs：$(cat "${calls_file}")"
+grep -Fqx -- 'check-eslint-exemptions.mjs --from HEAD~1' "${calls_file}" ||
+  fail "--from HEAD~1 应透传给 check-eslint-exemptions.mjs：$(cat "${calls_file}")"
 
 echo "==> 默认模式下存在变更单元测试时先快检，失败时不触发全量 pnpm test"
 printf '%s\n' "it('fast fail target', () => {});" >"${sample}/src/demo.test.ts"
@@ -487,6 +491,7 @@ for expected_token in \
   'scripts/check-unused-i18n-keys.mjs' \
   'scripts/check-unused-exports.mjs' \
   'scripts/check-diff-gate-checklist.mjs' \
+  'scripts/check-eslint-exemptions.mjs' \
   'src/shared/styles/*.css' \
   'src/app/app.css' \
   'ALLOW_TEST_DELETIONS=1' \

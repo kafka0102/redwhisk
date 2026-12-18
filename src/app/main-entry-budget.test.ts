@@ -298,27 +298,50 @@ function getCoreChunks(chunks: readonly ChunkInfo[]) {
   };
 }
 
-function chunkClosure(
+interface ChunkClosureNode {
+  readonly chunk: ChunkInfo;
+  readonly chain: readonly string[];
+}
+
+function traceChunkClosure(
   root: ChunkInfo,
   byName: ReadonlyMap<string, ChunkInfo>,
-): ChunkInfo[] {
+): ChunkClosureNode[] {
   const seen = new Set([root.fileName]);
-  const q = [root];
-  const res: ChunkInfo[] = [];
+  const q: ChunkClosureNode[] = [{ chunk: root, chain: [root.fileName] }];
+  const res: ChunkClosureNode[] = [];
   while (q.length > 0) {
     const cur = q.shift();
     if (!cur) continue;
     res.push(cur);
-    for (const imp of cur.imports) {
+    for (const imp of cur.chunk.imports) {
       if (!seen.has(imp)) {
         seen.add(imp);
         const n = byName.get(imp);
-        if (n) q.push(n);
+        if (n) {
+          q.push({ chunk: n, chain: [...cur.chain, n.fileName] });
+        }
       }
     }
   }
   return res;
 }
+
+const formatModuleSample = (chunk: ChunkInfo): string =>
+  chunk.moduleIds
+    .map((id) => toRel(id))
+    .slice(0, 8)
+    .join(", ");
+
+const VENDOR_PACKAGE_RULES: ReadonlyArray<
+  readonly [vendorChunk: string, pattern: RegExp]
+> = [
+  ["vendor-mermaid", /\/node_modules\/(?:mermaid|@mermaid-js)\//],
+  ["vendor-xterm", /\/node_modules\/@xterm\//],
+  ["vendor-monaco", /\/node_modules\/(?:@monaco-editor|monaco-editor)\//],
+  ["vendor-quill", /\/node_modules\/(?:quill|parchment|quill-delta)\//],
+  ["vendor-arborist", /\/node_modules\/react-arborist\//],
+];
 
 const isVendorFile = (file: string, vendor: string): boolean =>
   new RegExp(`(?:^|/)${vendor}-[^/]+\\.js$`).test(file);
@@ -444,32 +467,68 @@ describe("vite production bundle isolation", () => {
   it("keeps entry, workbench, and session-monitor static chunk closures free of heavy vendors", () => {
     const byName = new Map(summary.chunks.map((c) => [c.fileName, c]));
     const { entry, workbench, monitor } = getCoreChunks(summary.chunks);
-    const closures = [
-      chunkClosure(entry, byName),
-      chunkClosure(workbench, byName),
-      chunkClosure(monitor, byName),
+    const namedClosures: ReadonlyArray<
+      readonly [name: string, nodes: ChunkClosureNode[]]
+    > = [
+      ["entry", traceChunkClosure(entry, byName)],
+      ["workbench", traceChunkClosure(workbench, byName)],
+      ["monitor", traceChunkClosure(monitor, byName)],
     ];
-    for (const cl of closures) {
-      expect(
-        cl.flatMap((c) =>
-          c.moduleIds.map(norm).filter((id) => FORBIDDEN_NM_RE.test(id)),
-        ),
-      ).toEqual([]);
-      expect(
-        cl.flatMap((c) =>
-          VENDOR_CHUNKS.flatMap((v) => [
-            ...(isVendorFile(c.fileName, v) ? [c.fileName] : []),
-            ...c.imports.filter((i) => isVendorFile(i, v)),
-          ]),
-        ),
-      ).toEqual([]);
+    const diagnostics: string[] = [];
+    for (const [rootName, nodes] of namedClosures) {
+      for (const { chunk, chain } of nodes) {
+        const forbiddenModules = chunk.moduleIds
+          .map(norm)
+          .filter((id) => FORBIDDEN_NM_RE.test(id))
+          .map((id) => toRel(id));
+        if (forbiddenModules.length > 0) {
+          diagnostics.push(
+            `[${rootName}] ${chain.join(" -> ")} 包含禁止依赖 [${forbiddenModules.join(", ")}]（chunk 模块样本: ${formatModuleSample(chunk)}）`,
+          );
+        }
+        const leakedVendors = VENDOR_CHUNKS.flatMap((v) => [
+          ...(isVendorFile(chunk.fileName, v) ? [chunk.fileName] : []),
+          ...chunk.imports.filter((i) => isVendorFile(i, v)),
+        ]);
+        if (leakedVendors.length > 0) {
+          diagnostics.push(
+            `[${rootName}] ${chain.join(" -> ")} 静态引入重依赖分块 [${leakedVendors.join(", ")}]（chunk 模块样本: ${formatModuleSample(chunk)}）`,
+          );
+        }
+      }
     }
-    const entryFiles = new Set(closures[0].map((c) => c.fileName));
+    expect(diagnostics).toEqual([]);
+
+    const entryFiles = new Set(
+      namedClosures[0][1].map((n) => n.chunk.fileName),
+    );
     expect(entryFiles.has(workbench.fileName)).toBe(false);
     expect(entryFiles.has(monitor.fileName)).toBe(false);
     expect(
-      new Set(closures[2].map((c) => c.fileName)).has(workbench.fileName),
+      new Set(namedClosures[2][1].map((n) => n.chunk.fileName)).has(
+        workbench.fileName,
+      ),
     ).toBe(false);
+  });
+
+  it("keeps heavy vendor packages and scoped sub-packages inside their dedicated vendor-* chunks", () => {
+    const leaks: string[] = [];
+    for (const chunk of summary.chunks) {
+      for (const [vendorChunk, pattern] of VENDOR_PACKAGE_RULES) {
+        if (isVendorFile(chunk.fileName, vendorChunk)) continue;
+        const hits = chunk.moduleIds.map(norm).filter((id) => pattern.test(id));
+        if (hits.length > 0) {
+          const srcSample = chunk.moduleIds
+            .map(toRel)
+            .filter((rel) => rel.startsWith("src/"))
+            .slice(0, 5);
+          leaks.push(
+            `${chunk.fileName} 混入应归属 ${vendorChunk} 的依赖 [${hits.map(toRel).slice(0, 4).join(", ")}]（同分块 src 模块: ${srcSample.join(", ") || "无"}）`,
+          );
+        }
+      }
+    }
+    expect(leaks).toEqual([]);
   });
 
   it("keeps entry CSS transparent for session-monitor-window without workbench selectors", () => {

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Diff 级静态核对清单：扫描本次 diff 改动/新增生产文件（TS/TSX 与 Rust）中的
-//   1) 可选 prop / 参数默认值与新增可选属性（optional-default / optional-prop）
-//   2) >= 2 个子条件的复合 && / || 门控链（compound-gate）与空集合微优化守卫预警（redundant-size-guard）
+//   1) 可选 prop / 参数默认值与新增可选属性（optional-default / optional-prop）及 JSX 调用点透传预警（optional-prop-wiring）
+//   2) >= 2 个子条件的复合 && / || 门控链（compound-gate）、空集合微优化守卫预警（redundant-size-guard）与 React 19 不可测红卸载 setState 守卫预警（untestable-unmount-setstate）
 //   3) TS 多级 `??`（>= 3 操作数）与 Rust unwrap_or* / or_else 回退链（fallback-chain）
 //   4) 同函数作用域内嵌套重复的冗余子条件（stacked-gate）
 // 辅助开发者与审查者在交审前逐项核对「删掉即红」正反例隔离测试。
@@ -38,7 +38,7 @@ function printHelp() {
       "  --files f1 ...     扫描指定文件的全部目标语法",
       "",
       "说明:",
-      "  扫描 diff 新增/改动行中的可选默认值/属性、复合 &&/|| 门控、空集合守卫预警、TS 多级 ?? 与 Rust 回退链及同作用域叠层重复门控，输出逐行核对清单。",
+      "  扫描 diff 新增/改动行中的可选默认值/属性（含 JSX 调用点透传 optional-prop-wiring）、复合 &&/|| 门控、空集合守卫预警、React 19 仅守卫 setState 的不可测红卸载守卫（untestable-unmount-setstate）、TS 多级 ?? 与 Rust 回退链及同作用域叠层重复门控，输出逐行核对清单。",
     ].join("\n"),
   );
 }
@@ -550,9 +550,126 @@ function flattenLogicalChain(expr, operatorKind, out = []) {
 
 const MONITORED_INTERFACE_SUFFIX_RE =
   /(?:Props|Options|Args|Input|Config|Context)$/;
+const IGNORED_JSX_PROP_NAMES = new Set([
+  "className",
+  "style",
+  "children",
+  "key",
+  "id",
+  "ref",
+  "title",
+  "disabled",
+  "hidden",
+  "tabIndex",
+  "role",
+  "type",
+  "value",
+  "name",
+]);
+const UNMOUNT_REF_CLAUSE_RE = /^!\s*[A-Za-z_$][\w$]*MountedRef\.current$/;
+const REACT_SET_STATE_ID_RE = /^set[A-Z]/;
 const SIZE_OR_LENGTH_GUARD_RE =
   /^([A-Za-z_$][A-Za-z0-9_$.]*)\.(?:size|length)\s*(?:>|!==?)\s*0$/;
 const COLLECTION_ITERATION_RE = /\.(?:filter|map|forEach)\s*\(/;
+
+function readPropertyNameText(nameNode) {
+  if (!nameNode) return null;
+  if (ts.isIdentifier(nameNode) || ts.isStringLiteral(nameNode)) {
+    return nameNode.text;
+  }
+  return null;
+}
+
+function isReactComponentPropsBinding(bindingNode) {
+  if (!ts.isBindingElement(bindingNode)) return false;
+  const pattern = bindingNode.parent;
+  if (!pattern || !ts.isObjectBindingPattern(pattern)) return false;
+  const param = pattern.parent;
+  if (!param || !ts.isParameter(param)) return false;
+  if (
+    param.type &&
+    ts.isTypeReferenceNode(param.type) &&
+    ts.isIdentifier(param.type.typeName) &&
+    /Props$/.test(param.type.typeName.text)
+  ) {
+    return true;
+  }
+  const fn = param.parent;
+  if (
+    fn &&
+    ts.isFunctionDeclaration(fn) &&
+    fn.name &&
+    /^[A-Z]/.test(fn.name.text)
+  ) {
+    return true;
+  }
+  if (
+    fn &&
+    (ts.isArrowFunction(fn) || ts.isFunctionExpression(fn)) &&
+    fn.parent &&
+    ts.isVariableDeclaration(fn.parent) &&
+    ts.isIdentifier(fn.parent.name) &&
+    /^[A-Z]/.test(fn.parent.name.text)
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function getDeclaredBindingPropName(bindingNode) {
+  if (bindingNode.propertyName) {
+    return readPropertyNameText(bindingNode.propertyName);
+  }
+  return readPropertyNameText(bindingNode.name);
+}
+
+function isPureReactSetStateTail(statements) {
+  if (statements.length === 0) return false;
+  let setStateCount = 0;
+  let hasUnsafeEffect = false;
+
+  function visit(cur) {
+    if (hasUnsafeEffect) return;
+    if (
+      ts.isThrowStatement(cur) ||
+      ts.isNewExpression(cur) ||
+      ts.isAwaitExpression(cur) ||
+      ts.isYieldExpression(cur)
+    ) {
+      hasUnsafeEffect = true;
+      return;
+    }
+    if (
+      (ts.isPrefixUnaryExpression(cur) &&
+        (cur.operator === ts.SyntaxKind.PlusPlusToken ||
+          cur.operator === ts.SyntaxKind.MinusMinusToken)) ||
+      ts.isPostfixUnaryExpression(cur) ||
+      (ts.isBinaryExpression(cur) &&
+        ASSIGNMENT_OPERATOR_KINDS.has(cur.operatorToken.kind))
+    ) {
+      hasUnsafeEffect = true;
+      return;
+    }
+    if (ts.isCallExpression(cur)) {
+      if (
+        ts.isIdentifier(cur.expression) &&
+        REACT_SET_STATE_ID_RE.test(cur.expression.text)
+      ) {
+        setStateCount += 1;
+      } else {
+        hasUnsafeEffect = true;
+        return;
+      }
+    }
+    ts.forEachChild(cur, visit);
+  }
+
+  for (const stmt of statements) {
+    visit(stmt);
+    if (hasUnsafeEffect) return false;
+  }
+  return setStateCount > 0;
+}
 
 function isMonitoredOptionalProperty(node) {
   if (!ts.isPropertySignature(node) || node.questionToken === undefined) {
@@ -622,6 +739,7 @@ function inspectTsSource(
   scriptKind,
   changedLines,
   lineOffset = 0,
+  declaredOptionalPropNames = null,
 ) {
   const sourceFile = ts.createSourceFile(
     relPath,
@@ -634,8 +752,8 @@ function inspectTsSource(
   const findings = [];
   const seenKeys = new Set();
 
-  function addFinding(kind, line, snippet, subClauses = null) {
-    const key = `${kind}:${line}`;
+  function addFinding(kind, line, snippet, subClauses = null, extraKey = "") {
+    const key = extraKey ? `${kind}:${line}:${extraKey}` : `${kind}:${line}`;
     if (seenKeys.has(key)) return;
     seenKeys.add(key);
     findings.push({ kind, line, snippet, subClauses });
@@ -716,6 +834,45 @@ function inspectTsSource(
     }
   }
 
+  function checkUntestableUnmountSetState(ifNode, remainingStatements) {
+    if (ifNode.elseStatement || !statementAlwaysExits(ifNode.thenStatement)) {
+      return;
+    }
+    const stmtStartLine =
+      sourceFile.getLineAndCharacterOfPosition(ifNode.getStart(sourceFile))
+        .line +
+      1 +
+      lineOffset;
+    const exprEndLine =
+      sourceFile.getLineAndCharacterOfPosition(ifNode.expression.getEnd())
+        .line +
+      1 +
+      lineOffset;
+    if (!isLineTouched(changedLines, stmtStartLine, exprEndLine)) {
+      return;
+    }
+    const matchedClause = collectAtomicOrClauses(
+      ifNode.expression,
+      sourceFile,
+    ).find((clauseNode) =>
+      UNMOUNT_REF_CLAUSE_RE.test(
+        clauseNode.getText(sourceFile).replace(/\s+/g, " ").trim(),
+      ),
+    );
+    if (!matchedClause) {
+      return;
+    }
+    if (!isPureReactSetStateTail(remainingStatements)) {
+      return;
+    }
+    const clauseText = compactSnippet(matchedClause.getText(sourceFile), 64);
+    addFinding(
+      "untestable-unmount-setstate",
+      stmtStartLine,
+      `早退守卫 "${clauseText}" 后续仅调用 React setState（React 19 卸载后 setState 为 no-op，该条件不可测红；请改用 requestSeq/scope 守卫或移除）`,
+    );
+  }
+
   function walkStatements(
     statements,
     ancestorAndClauses,
@@ -723,9 +880,11 @@ function inspectTsSource(
     closureAssigned,
   ) {
     const localEarlyExited = new Map(inheritedEarlyExited);
-    for (const stmt of statements) {
+    for (let idx = 0; idx < statements.length; idx += 1) {
+      const stmt = statements[idx];
       if (ts.isIfStatement(stmt)) {
         checkEarlyExitRepeats(stmt.expression, localEarlyExited);
+        checkUntestableUnmountSetState(stmt, statements.slice(idx + 1));
       }
       walk(stmt, ancestorAndClauses, localEarlyExited, closureAssigned);
       invalidateClausesForStatement(localEarlyExited, stmt, closureAssigned);
@@ -761,6 +920,12 @@ function inspectTsSource(
         startLine,
         compactSnippet(node.getText(sourceFile)),
       );
+      if (declaredOptionalPropNames && isReactComponentPropsBinding(node)) {
+        const propName = getDeclaredBindingPropName(node);
+        if (propName && !IGNORED_JSX_PROP_NAMES.has(propName)) {
+          declaredOptionalPropNames.add(propName);
+        }
+      }
     }
 
     // 1b. 新增无默认值的可选参数或 Props/Options/Args/Input/Config/Context 可选属性
@@ -774,6 +939,12 @@ function inspectTsSource(
         startLine,
         compactSnippet(node.getText(sourceFile)),
       );
+      if (declaredOptionalPropNames && isMonitoredOptionalProperty(node)) {
+        const propName = readPropertyNameText(node.name);
+        if (propName && !IGNORED_JSX_PROP_NAMES.has(propName)) {
+          declaredOptionalPropNames.add(propName);
+        }
+      }
     }
 
     // 1c. 空集合微优化守卫预警（非阻断，不计入 stackedCount）
@@ -981,13 +1152,79 @@ function inspectTsSource(
   return findings;
 }
 
-function inspectFile(relPath, changedLines) {
+function inspectJsxOptionalPropWiring(
+  relPath,
+  changedLines,
+  declaredOptionalPropNames,
+) {
+  if (!relPath.endsWith(".tsx") || declaredOptionalPropNames.size === 0) {
+    return [];
+  }
+  const fullPath = path.join(REPO_ROOT, relPath);
+  const content = fs.readFileSync(fullPath, "utf8");
+  const sourceFile = ts.createSourceFile(
+    relPath,
+    content,
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.TSX,
+  );
+  const findings = [];
+  const seenKeys = new Set();
+
+  function getComponentLeafTagName(tagNameNode) {
+    const rawText = tagNameNode.getText(sourceFile);
+    const parts = rawText.split(".");
+    const leaf = parts[parts.length - 1] ?? "";
+    return /^[A-Z]/.test(leaf) ? rawText : null;
+  }
+
+  function visit(node) {
+    if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
+      const tagText = getComponentLeafTagName(node.tagName);
+      if (tagText) {
+        for (const attr of node.attributes.properties) {
+          if (!ts.isJsxAttribute(attr)) continue;
+          const propName = attr.name.getText(sourceFile);
+          if (!declaredOptionalPropNames.has(propName)) continue;
+          const attrLine =
+            sourceFile.getLineAndCharacterOfPosition(attr.getStart(sourceFile))
+              .line + 1;
+          if (!isLineTouched(changedLines, attrLine, attrLine)) continue;
+          const dedupKey = `${attrLine}:${tagText}:${propName}`;
+          if (seenKeys.has(dedupKey)) continue;
+          seenKeys.add(dedupKey);
+          findings.push({
+            kind: "optional-prop-wiring",
+            line: attrLine,
+            snippet: `<${tagText} ${propName}={...}>（新增可选 prop 调用点透传，须真实渲染调用方锁定删掉即红）`,
+            subClauses: null,
+          });
+        }
+      }
+    }
+    ts.forEachChild(node, visit);
+  }
+
+  visit(sourceFile);
+  findings.sort((a, b) => a.line - b.line);
+  return findings;
+}
+
+function inspectFile(relPath, changedLines, declaredOptionalPropNames = null) {
   const fullPath = path.join(REPO_ROOT, relPath);
   const content = fs.readFileSync(fullPath, "utf8");
   const scriptKind = relPath.endsWith(".tsx")
     ? ts.ScriptKind.TSX
     : ts.ScriptKind.TS;
-  return inspectTsSource(relPath, content, scriptKind, changedLines, 0);
+  return inspectTsSource(
+    relPath,
+    content,
+    scriptKind,
+    changedLines,
+    0,
+    declaredOptionalPropNames,
+  );
 }
 
 const HTML_SCRIPT_RE = /<script\b([^>]*)>([\s\S]*?)<\/script>/gi;
@@ -1915,6 +2152,8 @@ function main() {
   let totalFindings = 0;
   let stackedCount = 0;
   const grouped = [];
+  const groupedByPath = new Map();
+  const diffOptionalPropNames = new Set();
 
   for (const [relPath, target] of [...targets.entries()].sort((a, b) =>
     a[0].localeCompare(b[0]),
@@ -1924,11 +2163,38 @@ function main() {
         ? inspectRustFile(relPath, target.changedLines)
         : target.kind === "frontend-html"
           ? inspectHtmlFile(relPath, target.changedLines)
-          : inspectFile(relPath, target.changedLines);
+          : inspectFile(relPath, target.changedLines, diffOptionalPropNames);
     if (findings.length === 0) continue;
     totalFindings += findings.length;
     stackedCount += findings.filter((f) => f.kind === "stacked-gate").length;
-    grouped.push({ relPath, findings });
+    const entry = { relPath, findings };
+    grouped.push(entry);
+    groupedByPath.set(relPath, entry);
+  }
+
+  if (diffOptionalPropNames.size > 0) {
+    for (const [relPath, target] of [...targets.entries()].sort((a, b) =>
+      a[0].localeCompare(b[0]),
+    )) {
+      if (target.kind !== "frontend" || !relPath.endsWith(".tsx")) continue;
+      const wiringFindings = inspectJsxOptionalPropWiring(
+        relPath,
+        target.changedLines,
+        diffOptionalPropNames,
+      );
+      if (wiringFindings.length === 0) continue;
+      totalFindings += wiringFindings.length;
+      const existing = groupedByPath.get(relPath);
+      if (existing) {
+        existing.findings.push(...wiringFindings);
+        existing.findings.sort((a, b) => a.line - b.line);
+      } else {
+        const entry = { relPath, findings: wiringFindings };
+        grouped.push(entry);
+        groupedByPath.set(relPath, entry);
+      }
+    }
+    grouped.sort((a, b) => a.relPath.localeCompare(b.relPath));
   }
 
   if (totalFindings === 0) {

@@ -98,9 +98,9 @@ export default tseslint.config(
     },
   },
   {
-    // 25 处既有测试文件存量 mock-call-only waitFor 紧邻负向断言棘轮豁免；新增测试文件严格拦截。
+    name: "ratchet/local/no-waitfor-mock-call-only",
+    // 21 处既有测试文件存量 mock-call-only waitFor 紧邻负向断言棘轮豁免；新增测试文件严格拦截。
     files: [
-      "src/app/app.test.tsx",
       "src/app/single-window/single-window-issues-view.test.tsx",
       "src/features/agents/composer/agent-composer.test.tsx",
       "src/features/agents/composer/use-agent-composer.test.tsx",
@@ -117,39 +117,46 @@ export default tseslint.config(
       "src/features/code/code-activity.test.tsx",
       "src/features/issues/issue-detail/issue-create-source.test.tsx",
       "src/features/issues/issue-detail/issue-detail-by-status-source.test.tsx",
-      "src/features/issues/issue-detail/issue-detail-host-card-loading.test.tsx",
-      "src/features/issues/issue-detail/issue-timeline.test.tsx",
-      "src/features/issues/issue-mirror-board.test.tsx",
       "src/features/issues/issue-run/issue-run-dialog.test.tsx",
       "src/features/issues/issues-activity.test.tsx",
       "src/features/settings/settings-issues-panel.test.tsx",
-      "src/features/settings/unified-settings-panels-regression.test.tsx",
       "src/features/terminals/project-terminals-activity.test.tsx",
+      "src/features/issues/issue-mirror-board.test.tsx",
     ],
     rules: {
       "local/no-waitfor-mock-call-only": "off",
     },
   },
   {
-    // UI primitive 实现层与 2 处既有存量自由文本 <input> 棘轮豁免；新增业务文件禁止绕过 @/components/ui。
-    files: [
-      "src/components/ui/**/*.{ts,tsx}",
-      "src/features/code/code-search-filter-tags.tsx",
-      "src/features/issues/issue-board-mode-bar.tsx",
-    ],
+    // UI primitive 实现层永久允许使用原生表单元素。
+    files: ["src/components/ui/**/*.{ts,tsx}"],
     rules: {
       "local/no-raw-form-primitives": "off",
     },
   },
   {
-    // Base UI 封装组件与 7 处存量未迁移 Portal 的自定义弹窗棘轮豁免；新增或已迁入 createPortal 的业务弹窗须严格受检。
+    name: "ratchet/local/no-raw-form-primitives",
+    // 1 处既有存量自由文本 <input> 棘轮豁免；新增业务文件禁止绕过 @/components/ui。
+    files: ["src/features/code/code-search-filter-tags.tsx"],
+    rules: {
+      "local/no-raw-form-primitives": "off",
+    },
+  },
+  {
+    // Base UI 封装组件永久允许自主管理弹窗挂载。
+    files: ["src/components/ui/**/*.{ts,tsx}"],
+    rules: {
+      "local/require-dialog-portal": "off",
+    },
+  },
+  {
+    name: "ratchet/local/require-dialog-portal",
+    // 6 处存量未迁移 Portal 的自定义弹窗棘轮豁免；新增或已迁入 createPortal 的业务弹窗须严格受检。
     files: [
-      "src/components/ui/**/*.{ts,tsx}",
       "src/features/agents/message-stream/html-prototype-card.tsx",
       "src/features/agents/message-stream/message-image-lightbox.tsx",
       "src/features/issues/issue-detail/issue-summary-dialog.tsx",
       "src/features/issues/issue-form/issue-attachment-preview-dialog.tsx",
-      "src/features/issues/issue-run/issue-run-dialog.tsx",
       "src/features/project/create-project-dialog.tsx",
       "src/features/terminals/terminal-shortcut-commands-dialog.tsx",
     ],
@@ -170,6 +177,7 @@ export default tseslint.config(
     },
   },
   {
+    name: "ratchet/local/no-unbounded-grid-fr",
     // 2 处既有存量 grid-cols-[auto_1fr] 棘轮豁免；新增业务文件禁止在 grid-cols-[...] 裸写 *fr。
     files: [
       "src/features/agents/session-pane/standalone-worktree-complete-dialog.tsx",
@@ -180,6 +188,7 @@ export default tseslint.config(
     },
   },
   {
+    name: "ratchet/@typescript-eslint/no-non-null-assertion",
     // 19 处既有存量非空断言棘轮豁免；新增与未豁免生产文件禁止使用 `!` 非空断言。
     files: [
       "src/app/single-window/single-window-terminals-host-model.ts",
@@ -221,16 +230,20 @@ export default tseslint.config(
     },
   },
   {
-    // 条件轮询底层与 7 处存量 setInterval 棘轮豁免；新增轮询须走 useConditionalPolling 并接入聚焦门控。
+    // 条件轮询底层封装永久允许使用 setInterval。
+    files: ["src/shared/workspace/use-conditional-polling.ts"],
+    rules: {
+      "local/no-raw-set-interval": "off",
+    },
+  },
+  {
+    name: "ratchet/local/no-raw-set-interval",
+    // 4 处存量 setInterval 棘轮豁免；新增或已迁移至 useConditionalPolling 的文件须从本表移除。
     files: [
-      "src/shared/workspace/use-conditional-polling.ts",
-      "src/features/agents/session-notifications/agent-session-monitor-button.tsx",
       "src/features/changes/use-changes-auto-refresh.ts",
       "src/features/code/use-code-workspace-file-tree.ts",
       "src/features/issues/use-change-request-detail.ts",
-      "src/features/terminals/project-terminal-status-bar.tsx",
       "src/features/terminals/terminal-status-poll.ts",
-      "src/shared/workspace/use-code-workspace-roots.ts",
     ],
     rules: {
       "local/no-raw-set-interval": "off",
