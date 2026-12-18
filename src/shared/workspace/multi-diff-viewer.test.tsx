@@ -1,22 +1,52 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { I18nProvider } from "../i18n/i18n";
 import { estimateDiffEditorContentHeightPx } from "./estimate-diff-editor-content-height";
 import type { MultiDiffViewState } from "./multi-diff-types";
 import { MultiDiffViewer } from "./multi-diff-viewer";
 
-const { multiDiffEditorHeightProp } = vi.hoisted(() => ({
+const {
+  diffEditorRenderCounts,
+  multiDiffEditorHeightProp,
+  renderStatusIconCalls,
+} = vi.hoisted(() => ({
+  diffEditorRenderCounts: new Map<string, number>(),
   multiDiffEditorHeightProp: {
     current: undefined as string | number | undefined,
   },
+  renderStatusIconCalls: {
+    count: 0,
+  },
 }));
 
+vi.mock("./workspace-commit-file-status", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("./workspace-commit-file-status")>();
+  return {
+    ...actual,
+    renderCommitFileStatusIcon: (
+      status: Parameters<typeof actual.renderCommitFileStatusIcon>[0],
+    ) => {
+      renderStatusIconCalls.count += 1;
+      return actual.renderCommitFileStatusIcon(status);
+    },
+  };
+});
+
 vi.mock("@monaco-editor/react", () => ({
-  DiffEditor: ({ height }: { height?: string | number }) => {
+  DiffEditor: ({
+    height,
+    original,
+  }: {
+    height?: string | number;
+    original?: string;
+  }) => {
     multiDiffEditorHeightProp.current = height;
-    return null;
+    const key = (original ?? "").split("\n")[0];
+    diffEditorRenderCounts.set(key, (diffEditorRenderCounts.get(key) ?? 0) + 1);
+    return <div data-testid={`mock-diff-editor-${key}`} />;
   },
 }));
 
@@ -61,7 +91,126 @@ const loadedState: MultiDiffViewState = {
   ],
 };
 
+function makeTextFiles(
+  count: number,
+  prefix = "file",
+): MultiDiffViewState["files"] {
+  return Array.from({ length: count }, (_, index) => {
+    const fileName = `${prefix}-${index}.ts`;
+    const filePath = `src/${fileName}`;
+    return {
+      fileName,
+      filePath,
+      status: "M",
+      kind: "modified",
+      diff: {
+        filePath,
+        oldPath: null,
+        kind: "modified",
+        language: "typescript",
+        originalContent: `orig-${index}\nline2\nline3`,
+        modifiedContent: `mod-${index}\nline2\nline3`,
+        isBinary: false,
+        isTooLarge: false,
+        previewKind: null,
+        originalPreviewBytesBase64: "",
+        modifiedPreviewBytesBase64: "",
+      },
+      isLoading: false,
+      errorMessage: null,
+    };
+  });
+}
+
+interface MockObserverControl {
+  optionsHistory: Array<IntersectionObserverInit | undefined>;
+  observedElements: Set<Element>;
+  trigger: (
+    entries: Array<{ target: Element; isIntersecting: boolean }>,
+  ) => void;
+}
+
+function installMockIntersectionObserver(): MockObserverControl {
+  const optionsHistory: Array<IntersectionObserverInit | undefined> = [];
+  const observedElements = new Set<Element>();
+  let latestCallback: IntersectionObserverCallback | null = null;
+
+  class MockIntersectionObserver implements IntersectionObserver {
+    readonly root: Element | Document | null;
+    readonly rootMargin: string;
+    readonly thresholds: ReadonlyArray<number>;
+
+    constructor(
+      callback: IntersectionObserverCallback,
+      options?: IntersectionObserverInit,
+    ) {
+      latestCallback = callback;
+      optionsHistory.push(options);
+      this.root = options?.root ?? null;
+      this.rootMargin = options?.rootMargin ?? "0px";
+      this.thresholds = [0];
+    }
+
+    disconnect(): void {
+      observedElements.clear();
+    }
+
+    observe(target: Element): void {
+      observedElements.add(target);
+    }
+
+    takeRecords(): IntersectionObserverEntry[] {
+      return [];
+    }
+
+    unobserve(target: Element): void {
+      observedElements.delete(target);
+    }
+  }
+
+  vi.stubGlobal("IntersectionObserver", MockIntersectionObserver);
+
+  return {
+    optionsHistory,
+    observedElements,
+    trigger: (entries) => {
+      if (!latestCallback) {
+        return;
+      }
+      const mapped = entries.map(
+        ({ target, isIntersecting }) =>
+          ({
+            target,
+            isIntersecting,
+            boundingClientRect: target.getBoundingClientRect(),
+            intersectionRatio: isIntersecting ? 1 : 0,
+            intersectionRect: target.getBoundingClientRect(),
+            rootBounds: null,
+            time: 0,
+          }) as IntersectionObserverEntry,
+      );
+      latestCallback(mapped, {} as IntersectionObserver);
+    },
+  };
+}
+
 describe("MultiDiffViewer", () => {
+  afterEach(() => {
+    diffEditorRenderCounts.clear();
+    renderStatusIconCalls.count = 0;
+    vi.unstubAllGlobals();
+  });
+
+  it("renders prompt state when state is null", () => {
+    render(
+      <I18nProvider initialLocale="en">
+        <MultiDiffViewer state={null} />
+      </I18nProvider>,
+    );
+
+    expect(screen.getByText("Select a changed file.")).toBeInTheDocument();
+  });
+
   it("renders empty state when the commit has no files", () => {
     render(
       <I18nProvider initialLocale="en">
@@ -305,5 +454,463 @@ describe("MultiDiffViewer", () => {
 
     expect(screen.getByLabelText("Commit all changes")).toBeInTheDocument();
     expect(screen.queryByLabelText("Commit change summary")).toBeNull();
+  });
+
+  it("auto-collapses files after index 4 in details mode when file count exceeds 15", () => {
+    const files = makeTextFiles(20);
+    render(
+      <I18nProvider initialLocale="en">
+        <MultiDiffViewer
+          state={{ commitHash: "large-details", mode: "details", files }}
+        />
+      </I18nProvider>,
+    );
+
+    for (let index = 0; index < 5; index += 1) {
+      expect(
+        screen.getByRole("button", { name: `Collapse file-${index}.ts` }),
+      ).toHaveAttribute("aria-expanded", "true");
+    }
+    for (let index = 5; index < 20; index += 1) {
+      expect(
+        screen.getByRole("button", { name: `Expand file-${index}.ts` }),
+      ).toHaveAttribute("aria-expanded", "false");
+    }
+    expect(screen.getAllByTestId(/^mock-diff-editor-orig-/)).toHaveLength(5);
+  });
+
+  it("keeps all panels expanded in details mode when file count is 15 or fewer", () => {
+    const files = makeTextFiles(15);
+    render(
+      <I18nProvider initialLocale="en">
+        <MultiDiffViewer
+          state={{ commitHash: "boundary-15", mode: "details", files }}
+        />
+      </I18nProvider>,
+    );
+
+    for (let index = 0; index < 15; index += 1) {
+      expect(
+        screen.getByRole("button", { name: `Collapse file-${index}.ts` }),
+      ).toHaveAttribute("aria-expanded", "true");
+    }
+    expect(screen.getAllByTestId(/^mock-diff-editor-orig-/)).toHaveLength(15);
+  });
+
+  it("keeps all panels expanded in summary mode even when file count exceeds 15", () => {
+    const files = makeTextFiles(18);
+    render(
+      <I18nProvider initialLocale="en">
+        <MultiDiffViewer
+          state={{ commitHash: "large-summary", mode: "summary", files }}
+        />
+      </I18nProvider>,
+    );
+
+    for (let index = 0; index < 18; index += 1) {
+      expect(
+        screen.getByRole("button", { name: `Collapse file-${index}.ts` }),
+      ).toHaveAttribute("aria-expanded", "true");
+    }
+    expect(document.querySelectorAll(".diff-summary__hunk")).toHaveLength(18);
+  });
+
+  it("lazy-mounts expanded panels via IntersectionObserver with 600px overscan and preserves measured placeholder heights", () => {
+    const observer = installMockIntersectionObserver();
+    const files: MultiDiffViewState["files"] = [
+      ...makeTextFiles(2),
+      {
+        fileName: "loading.ts",
+        filePath: "src/loading.ts",
+        status: "A",
+        kind: "added",
+        diff: null,
+        isLoading: true,
+        errorMessage: null,
+      },
+      {
+        fileName: "bin.png",
+        filePath: "assets/bin.png",
+        status: "M",
+        kind: "modified",
+        diff: {
+          filePath: "assets/bin.png",
+          oldPath: null,
+          kind: "modified",
+          language: "plaintext",
+          originalContent: "",
+          modifiedContent: "",
+          isBinary: true,
+          isTooLarge: false,
+          previewKind: null,
+          originalPreviewBytesBase64: "",
+          modifiedPreviewBytesBase64: "",
+        },
+        isLoading: false,
+        errorMessage: null,
+      },
+    ];
+
+    render(
+      <I18nProvider initialLocale="en">
+        <MultiDiffViewer
+          state={{ commitHash: "io-commit", mode: "details", files }}
+        />
+      </I18nProvider>,
+    );
+
+    const rootContainer = document.querySelector(".multi-diff-viewer");
+    expect(observer.optionsHistory[0]).toEqual({
+      root: rootContainer,
+      rootMargin: "600px 0px",
+    });
+
+    // 初始均未相交：不挂载 DiffEditor，展示估算/默认高度占位
+    expect(screen.queryByTestId(/^mock-diff-editor-/)).toBeNull();
+    const placeholders = screen.getAllByTestId("multi-diff-placeholder");
+    expect(placeholders).toHaveLength(4);
+    expect(placeholders[0]).toHaveStyle({
+      height: `${estimateDiffEditorContentHeightPx(
+        files[0].diff!.originalContent,
+        files[0].diff!.modifiedContent,
+        14,
+      )}px`,
+    });
+    expect(placeholders[2]).toHaveStyle({ height: "140px" });
+    expect(placeholders[3]).toHaveStyle({ height: "200px" });
+
+    const body0 = document.querySelector(
+      '[data-diff-panel-path="src/file-0.ts"]',
+    ) as HTMLElement;
+    expect(body0).toBeTruthy();
+
+    // 进入视口：挂载 file-0
+    act(() => {
+      observer.trigger([{ target: body0, isIntersecting: true }]);
+    });
+    expect(screen.getByTestId("mock-diff-editor-orig-0")).toBeInTheDocument();
+
+    // 离开视口前测量实测高度并保留占位高度
+    vi.spyOn(body0, "getBoundingClientRect").mockReturnValue({
+      height: 412,
+    } as DOMRect);
+    act(() => {
+      observer.trigger([{ target: body0, isIntersecting: false }]);
+    });
+
+    expect(screen.queryByTestId("mock-diff-editor-orig-0")).toBeNull();
+    const updatedPlaceholders = screen.getAllByTestId("multi-diff-placeholder");
+    expect(updatedPlaceholders[0]).toHaveStyle({ height: "412px" });
+  });
+
+  it("resets collapsed state, visibility, and measured heights when commitHash or mode changes", async () => {
+    const user = userEvent.setup();
+    const observer = installMockIntersectionObserver();
+    const filesA = makeTextFiles(16, "alpha");
+    const filesB = makeTextFiles(2, "beta");
+
+    const { rerender } = render(
+      <I18nProvider initialLocale="en">
+        <MultiDiffViewer
+          state={{ commitHash: "commit-a", mode: "details", files: filesA }}
+        />
+      </I18nProvider>,
+    );
+
+    const bodyA0 = document.querySelector(
+      '[data-diff-panel-path="src/alpha-0.ts"]',
+    ) as HTMLElement;
+    vi.spyOn(bodyA0, "getBoundingClientRect").mockReturnValue({
+      height: 360,
+    } as DOMRect);
+    act(() => {
+      observer.trigger([
+        { target: bodyA0, isIntersecting: true },
+        { target: bodyA0, isIntersecting: false },
+      ]);
+    });
+    expect(screen.getAllByTestId("multi-diff-placeholder")[0]).toHaveStyle({
+      height: "360px",
+    });
+
+    // 手动展开第 6 个文件并折叠第 1 个文件
+    await user.click(screen.getByRole("button", { name: "Expand alpha-5.ts" }));
+    await user.click(
+      screen.getByRole("button", { name: "Collapse alpha-0.ts" }),
+    );
+    expect(
+      screen.getByRole("button", { name: "Collapse alpha-5.ts" }),
+    ).toHaveAttribute("aria-expanded", "true");
+    expect(
+      screen.getByRole("button", { name: "Expand alpha-0.ts" }),
+    ).toHaveAttribute("aria-expanded", "false");
+
+    // 切换到 commit-b 后再切回 commit-a：折叠态和已测高度都应重置
+    rerender(
+      <I18nProvider initialLocale="en">
+        <MultiDiffViewer
+          state={{ commitHash: "commit-b", mode: "details", files: filesB }}
+        />
+      </I18nProvider>,
+    );
+    rerender(
+      <I18nProvider initialLocale="en">
+        <MultiDiffViewer
+          state={{ commitHash: "commit-a", mode: "details", files: filesA }}
+        />
+      </I18nProvider>,
+    );
+
+    expect(
+      screen.getByRole("button", { name: "Collapse alpha-0.ts" }),
+    ).toHaveAttribute("aria-expanded", "true");
+    expect(
+      screen.getByRole("button", { name: "Expand alpha-5.ts" }),
+    ).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getAllByTestId("multi-diff-placeholder")[0]).not.toHaveStyle({
+      height: "360px",
+    });
+
+    // 同 commitHash 从 details 切换到 summary，也应重置折叠态与可见性
+    rerender(
+      <I18nProvider initialLocale="en">
+        <MultiDiffViewer
+          state={{ commitHash: "commit-a", mode: "summary", files: filesA }}
+        />
+      </I18nProvider>,
+    );
+    expect(
+      screen.getByRole("button", { name: "Collapse alpha-5.ts" }),
+    ).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("does not re-render unaffected DiffViewer panels when one file finishes loading or toggles", async () => {
+    const user = userEvent.setup();
+    const initialFiles = makeTextFiles(2);
+    const loadingSecond: MultiDiffViewState["files"] = [
+      initialFiles[0],
+      {
+        ...initialFiles[1],
+        diff: null,
+        isLoading: true,
+      },
+    ];
+
+    const { rerender } = render(
+      <I18nProvider initialLocale="en">
+        <MultiDiffViewer
+          state={{ commitHash: "memo", mode: "details", files: loadingSecond }}
+        />
+      </I18nProvider>,
+    );
+
+    const firstOriginal = "orig-0";
+    expect(diffEditorRenderCounts.get(firstOriginal)).toBe(1);
+
+    // 仅更新第 2 个文件，第 1 个文件引用不变，不应重渲染第 1 个 MultiDiffPanel 或 DiffViewer
+    const iconCallsBeforeUpdate = renderStatusIconCalls.count;
+    rerender(
+      <I18nProvider initialLocale="en">
+        <MultiDiffViewer
+          state={{
+            commitHash: "memo",
+            mode: "details",
+            files: [initialFiles[0], initialFiles[1]],
+          }}
+        />
+      </I18nProvider>,
+    );
+    expect(diffEditorRenderCounts.get(firstOriginal)).toBe(1);
+    expect(renderStatusIconCalls.count - iconCallsBeforeUpdate).toBe(1);
+
+    // 折叠第 2 个文件触发父级状态变化，第 1 个面板也不应因 onToggle 引用变化而重渲染
+    const iconCallsBeforeToggle = renderStatusIconCalls.count;
+    await user.click(
+      screen.getByRole("button", { name: "Collapse file-1.ts" }),
+    );
+    expect(diffEditorRenderCounts.get(firstOriginal)).toBe(1);
+    expect(renderStatusIconCalls.count - iconCallsBeforeToggle).toBe(1);
+  });
+
+  it("falls back to offsetHeight when getBoundingClientRect height is 0, ignores 0 heights, and handles all fallback kinds", () => {
+    const observer = installMockIntersectionObserver();
+    const files: MultiDiffViewState["files"] = [
+      ...makeTextFiles(1),
+      {
+        fileName: "too-large.ts",
+        filePath: "src/too-large.ts",
+        status: "M",
+        kind: "modified",
+        diff: {
+          filePath: "src/too-large.ts",
+          oldPath: null,
+          kind: "modified",
+          language: "typescript",
+          originalContent: "",
+          modifiedContent: "",
+          isBinary: false,
+          isTooLarge: true,
+          previewKind: null,
+          originalPreviewBytesBase64: "",
+          modifiedPreviewBytesBase64: "",
+        },
+        isLoading: false,
+        errorMessage: null,
+      },
+      {
+        fileName: "pic.png",
+        filePath: "assets/pic.png",
+        status: "M",
+        kind: "modified",
+        diff: {
+          filePath: "assets/pic.png",
+          oldPath: null,
+          kind: "modified",
+          language: "plaintext",
+          originalContent: "",
+          modifiedContent: "",
+          isBinary: false,
+          isTooLarge: false,
+          previewKind: "image",
+          originalPreviewBytesBase64: "",
+          modifiedPreviewBytesBase64: "",
+        },
+        isLoading: false,
+        errorMessage: null,
+      },
+      {
+        fileName: "err.ts",
+        filePath: "src/err.ts",
+        status: "M",
+        kind: "modified",
+        diff: null,
+        isLoading: false,
+        errorMessage: "failed",
+      },
+    ];
+
+    render(
+      <I18nProvider initialLocale="en">
+        <MultiDiffViewer
+          state={{ commitHash: "fallback-kinds", mode: "details", files }}
+        />
+      </I18nProvider>,
+    );
+
+    const placeholders = screen.getAllByTestId("multi-diff-placeholder");
+    expect(placeholders).toHaveLength(4);
+    expect(placeholders[1]).toHaveStyle({ height: "200px" });
+    expect(placeholders[2]).toHaveStyle({ height: "200px" });
+    expect(placeholders[3]).toHaveStyle({ height: "200px" });
+
+    const body0 = document.querySelector(
+      '[data-diff-panel-path="src/file-0.ts"]',
+    ) as HTMLElement;
+    const body1 = document.querySelector(
+      '[data-diff-panel-path="src/too-large.ts"]',
+    ) as HTMLElement;
+
+    // 初始未相交触发 false，不记录占位高度；进入后再重复 true 不重复变更
+    act(() => {
+      observer.trigger([
+        { target: body1, isIntersecting: false },
+        { target: body0, isIntersecting: true },
+      ]);
+      observer.trigger([{ target: body0, isIntersecting: true }]);
+    });
+    expect(screen.getByTestId("mock-diff-editor-orig-0")).toBeInTheDocument();
+
+    // getBoundingClientRect().height 为 0 时回退 offsetHeight
+    vi.spyOn(body0, "getBoundingClientRect").mockReturnValue({
+      height: 0,
+    } as DOMRect);
+    Object.defineProperty(body0, "offsetHeight", {
+      configurable: true,
+      value: 275,
+    });
+    act(() => {
+      observer.trigger([{ target: body0, isIntersecting: false }]);
+    });
+    expect(screen.getAllByTestId("multi-diff-placeholder")[0]).toHaveStyle({
+      height: "275px",
+    });
+
+    // 若实测高度为 0（getBoundingClientRect 与 offsetHeight 均为 0），保留回退高度而不写 0px
+    vi.spyOn(body1, "getBoundingClientRect").mockReturnValue({
+      height: 0,
+    } as DOMRect);
+    Object.defineProperty(body1, "offsetHeight", {
+      configurable: true,
+      value: 0,
+    });
+    act(() => {
+      observer.trigger([
+        { target: body1, isIntersecting: true },
+        { target: body1, isIntersecting: false },
+      ]);
+    });
+    expect(screen.getAllByTestId("multi-diff-placeholder")[1]).toHaveStyle({
+      height: "200px",
+    });
+  });
+
+  it("uses 200px fallback placeholder for offscreen summary panels and observes newly expanded panels", async () => {
+    const user = userEvent.setup();
+    const observer = installMockIntersectionObserver();
+    const files = makeTextFiles(16);
+
+    const { rerender } = render(
+      <I18nProvider initialLocale="en">
+        <MultiDiffViewer
+          state={{ commitHash: "sum-io", mode: "summary", files }}
+        />
+      </I18nProvider>,
+    );
+
+    expect(screen.getAllByTestId("multi-diff-placeholder")[0]).toHaveStyle({
+      height: "200px",
+    });
+
+    // 切到 details 大提交，先点击折叠再点击展开，覆盖 active observer 下的 unobserve 与 observe
+    rerender(
+      <I18nProvider initialLocale="en">
+        <MultiDiffViewer
+          state={{ commitHash: "details-io", mode: "details", files }}
+        />
+      </I18nProvider>,
+    );
+
+    await user.click(
+      screen.getByRole("button", { name: "Collapse file-0.ts" }),
+    );
+    expect(
+      document.querySelector('[data-diff-panel-path="src/file-0.ts"]'),
+    ).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "Expand file-5.ts" }));
+    const body5 = document.querySelector(
+      '[data-diff-panel-path="src/file-5.ts"]',
+    ) as HTMLElement;
+    expect(observer.observedElements.has(body5)).toBe(true);
+
+    act(() => {
+      observer.trigger([{ target: body5, isIntersecting: true }]);
+    });
+    expect(screen.getByTestId("mock-diff-editor-orig-5")).toBeInTheDocument();
+  });
+
+  it("renders all expanded panels directly when IntersectionObserver is undefined", () => {
+    vi.stubGlobal("IntersectionObserver", undefined);
+    const files = makeTextFiles(2);
+    render(
+      <I18nProvider initialLocale="en">
+        <MultiDiffViewer
+          state={{ commitHash: "no-io", mode: "details", files }}
+        />
+      </I18nProvider>,
+    );
+
+    expect(screen.queryByTestId("multi-diff-placeholder")).toBeNull();
+    expect(screen.getAllByTestId(/^mock-diff-editor-orig-/)).toHaveLength(2);
   });
 });

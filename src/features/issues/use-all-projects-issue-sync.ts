@@ -6,6 +6,7 @@ import {
 } from "../../shared/commands/project-management-commands";
 import { subscribeTauriEvent } from "../../shared/tauri-event/use-tauri-event";
 import { useWindowFocus } from "../../shared/window/use-window-focus";
+import { mapPool } from "../../shared/workspace/map-pool";
 import {
   getIssueSyncStatus,
   ISSUE_SYNC_CHANGED_EVENT,
@@ -21,6 +22,13 @@ import {
 } from "./use-issue-auto-sync";
 
 const ALL_PROJECTS_AUTO_SYNC_INTERVAL_SECONDS = 60;
+const ALL_PROJECTS_SYNC_CONCURRENCY = 4;
+
+type ProjectSyncOutcome =
+  | "synced"
+  | "skipped"
+  | "credential_expired"
+  | "cache_failed";
 
 export type AllProjectsIssueProvider = "github" | "gitlab";
 
@@ -87,10 +95,14 @@ function aggregateIssueSyncStatus(
   fallbackError: string | null,
 ): IssueSyncStatus | null {
   let firstSyncError: string | null = null;
+  let hasCredentialExpired = fallbackError === "credential_expired";
   let latestSyncedAt: number | null = null;
   for (const item of statuses) {
     if (!item) {
       continue;
+    }
+    if (item.syncError === "credential_expired") {
+      hasCredentialExpired = true;
     }
     if (firstSyncError === null && item.syncError) {
       firstSyncError = item.syncError;
@@ -102,7 +114,9 @@ function aggregateIssueSyncStatus(
       latestSyncedAt = item.lastSyncedAt;
     }
   }
-  const syncError = firstSyncError ?? fallbackError;
+  const syncError = hasCredentialExpired
+    ? "credential_expired"
+    : (firstSyncError ?? fallbackError);
   if (latestSyncedAt === null && syncError === null) {
     return null;
   }
@@ -110,6 +124,21 @@ function aggregateIssueSyncStatus(
     lastSyncedAt: latestSyncedAt,
     syncError,
   };
+}
+
+function classifyProjectSyncOutcome(
+  result: { outcome?: string | null } | null | undefined,
+): ProjectSyncOutcome {
+  if (
+    result?.outcome === "credential_expired" ||
+    result?.outcome === "cache_failed"
+  ) {
+    return result.outcome;
+  }
+  if (result?.outcome === "synced") {
+    return "synced";
+  }
+  return result?.outcome == null ? "cache_failed" : "skipped";
 }
 
 /** `All` 视图 Issues Tab 跨项目远端同步 hook：仅同步可见的 `remote` / `mixed` 项目。 */
@@ -187,8 +216,18 @@ export function useAllProjectsIssueSync({
       epoch: number,
     ): Promise<void> => {
       const statusSeq = ++statusSeqRef.current;
-      const statuses = await Promise.all(
-        targetIds.map((id) => getIssueSyncStatus(id).catch(() => null)),
+      const statuses: Array<IssueSyncStatus | null> = new Array(
+        targetIds.length,
+      ).fill(null);
+      await mapPool(
+        targetIds,
+        ALL_PROJECTS_SYNC_CONCURRENCY,
+        async (id, index) => {
+          if (epoch !== scopeEpochRef.current) {
+            return;
+          }
+          statuses[index] = await getIssueSyncStatus(id).catch(() => null);
+        },
       );
       if (
         epoch !== scopeEpochRef.current ||
@@ -211,10 +250,19 @@ export function useAllProjectsIssueSync({
       epoch: number,
     ): Promise<void> => {
       const metadataSeq = ++metadataSeqRef.current;
-      const settingsResults = await Promise.all(
-        targetProjectIds.map((id) =>
-          loadSettingsRef.current(id).catch(() => null),
-        ),
+      const settingsResults: Array<AllProjectsIssueSourceSettings | null> =
+        new Array(targetProjectIds.length).fill(null);
+      await mapPool(
+        targetProjectIds,
+        ALL_PROJECTS_SYNC_CONCURRENCY,
+        async (id, index) => {
+          if (epoch !== scopeEpochRef.current) {
+            return;
+          }
+          settingsResults[index] = await loadSettingsRef
+            .current(id)
+            .catch(() => null);
+        },
       );
       if (
         epoch !== scopeEpochRef.current ||
@@ -282,34 +330,37 @@ export function useAllProjectsIssueSync({
       setSyncingScopeKey(scopeKey);
 
       try {
-        let firstError: string | null = null;
-        let hasSynced = false;
+        const outcomesByIndex: Array<ProjectSyncOutcome | null> = new Array(
+          targetIds.length,
+        ).fill(null);
 
-        for (const id of targetIds) {
-          try {
-            const result = options
-              ? await syncProjectIssues(id, options)
-              : await syncProjectIssues(id);
+        await mapPool(
+          targetIds,
+          ALL_PROJECTS_SYNC_CONCURRENCY,
+          async (id, index) => {
             if (epoch !== scopeEpochRef.current) {
-              return "skipped";
+              return;
             }
-            if (
-              result?.outcome === "credential_expired" ||
-              result?.outcome === "cache_failed"
-            ) {
-              firstError ??= result.outcome;
-            } else if (result?.outcome === "synced") {
-              hasSynced = true;
-            } else if (result?.outcome == null) {
-              firstError ??= "cache_failed";
+            try {
+              const result = options
+                ? await syncProjectIssues(id, options)
+                : await syncProjectIssues(id);
+              outcomesByIndex[index] = classifyProjectSyncOutcome(result);
+            } catch {
+              outcomesByIndex[index] = "cache_failed";
             }
-          } catch {
-            if (epoch !== scopeEpochRef.current) {
-              return "skipped";
-            }
-            firstError ??= "cache_failed";
-          }
+          },
+        );
+        if (epoch !== scopeEpochRef.current) {
+          return "skipped";
         }
+
+        // 并发乱序完成时按确定性优先级聚合：credential_expired 优先于 cache_failed。
+        const firstError =
+          outcomesByIndex.find((outcome) => outcome === "credential_expired") ??
+          outcomesByIndex.find((outcome) => outcome === "cache_failed") ??
+          null;
+        const hasSynced = outcomesByIndex.includes("synced");
 
         await fetchAndStoreStatuses(
           scopeKey,

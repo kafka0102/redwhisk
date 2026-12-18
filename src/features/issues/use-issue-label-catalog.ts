@@ -11,6 +11,7 @@ export function useIssueLabelCatalog(
   projectId: number,
   activeProjectIdRef: RefObject<number>,
   t: TFunction,
+  enabled = true,
 ): {
   availableLabels: ProjectLabelRecord[];
   labelsErrorMessage: string | null;
@@ -28,6 +29,9 @@ export function useIssueLabelCatalog(
   );
 
   useEffect(() => {
+    if (!enabled) {
+      return undefined;
+    }
     let isMounted = true;
 
     void listProjectLabels()
@@ -58,13 +62,14 @@ export function useIssueLabelCatalog(
     return () => {
       isMounted = false;
     };
-  }, [activeProjectIdRef, projectId, t]);
+  }, [activeProjectIdRef, enabled, projectId, t]);
 
+  const hasCurrentScopeData = enabled && labelsProjectId === projectId;
   return {
-    availableLabels: labelsProjectId === projectId ? availableLabels : [],
-    labelsErrorMessage:
-      labelsProjectId === projectId ? labelsErrorMessage : null,
+    availableLabels: hasCurrentScopeData ? availableLabels : [],
+    labelsErrorMessage: hasCurrentScopeData ? labelsErrorMessage : null,
     isLoadingLabels:
-      labelsProjectId !== projectId || labelsLoadState === "loading",
+      enabled &&
+      (labelsProjectId !== projectId || labelsLoadState === "loading"),
   };
 }

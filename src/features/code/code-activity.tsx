@@ -12,7 +12,6 @@ import { useAlertDialog } from "../../components/ui/use-alert-dialog";
 import { useConfirmDialog } from "../../components/ui/use-confirm-dialog";
 import { getCommandErrorMessage } from "../../shared/commands/command-error";
 import {
-  readProjectWorktreeFile,
   writeProjectWorktreeFile,
   type CodeWorkspaceRoot,
 } from "../../shared/workspace/workspace-commands";
@@ -33,10 +32,12 @@ import { isContentSearchShortcut } from "./is-content-search-shortcut";
 import { isFileSaveShortcut } from "./is-file-save-shortcut";
 import {
   type CodeFileTab,
+  acquireActiveCodeWorkspaceScope,
   clearCodeMarkdownPreviewState,
   clearCodeEditorReadingPositions,
   codeEditorReadingPositionKey,
   codeWorkspaceCache,
+  writeCodeWorkspaceState,
 } from "./code-workspace-cache";
 import {
   canEditCodeFileTab,
@@ -57,6 +58,7 @@ import { useCodeLanguageIntelligence } from "./use-code-language-intelligence";
 import { useCodeFileTreePathActions } from "./use-code-file-tree-path-actions";
 import { useCodeWorkspaceFileTree } from "./use-code-workspace-file-tree";
 import { useCodeReadingPositionCleanup } from "./use-code-reading-position-cleanup";
+import { useCodeTabRevalidation } from "./use-code-tab-revalidation";
 import {
   useConsumeSourceFileOpenRequest,
   type SourceFileOpenRequest,
@@ -139,6 +141,7 @@ export function CodeActivity({
   const clearCodeState = useCallback(() => {
     openFilePathsRef.current.clear();
     activePathRef.current = null;
+    tabsRef.current = [];
     setTabs([]);
     setActivePath(null);
     setOpenFolders({});
@@ -157,12 +160,17 @@ export function CodeActivity({
   });
   const { selectedRoot, selectedRootWorkspacePath, selectRoot } = shell;
 
+  useEffect(
+    () => acquireActiveCodeWorkspaceScope(projectId, selectedRootWorkspacePath),
+    [projectId, selectedRootWorkspacePath],
+  );
+
   useEffect(() => {
     tabsRef.current = tabs;
   }, [tabs]);
 
   useEffect(() => {
-    codeWorkspaceCache.set(projectId, {
+    writeCodeWorkspaceState(projectId, {
       activePath,
       contentSearch,
       openFolders,
@@ -192,7 +200,12 @@ export function CodeActivity({
     directoryKinds,
     loadDirectory,
     refreshDirectory,
-  } = useCodeWorkspaceFileTree(projectId, selectedRootWorkspacePath, true);
+  } = useCodeWorkspaceFileTree(
+    projectId,
+    selectedRootWorkspacePath,
+    true,
+    openFolders,
+  );
 
   const { unavailableReason } = useCodeLanguageIntelligence({
     activeTab,
@@ -224,68 +237,16 @@ export function CodeActivity({
     tabsRef,
   });
 
-  useEffect(() => {
-    if (!selectedRoot || tabs.length === 0) return;
-
-    let isCurrent = true;
-    const tabsToValidate = tabs;
-    const workspacePath = selectedRoot.path;
-
-    void Promise.all(
-      tabsToValidate.map(async (tab) => {
-        try {
-          const content = await readProjectWorktreeFile({
-            projectId,
-            workspacePath,
-            filePath: tab.filePath,
-          });
-          return {
-            content,
-            errorMessage: null as string | null,
-            filePath: tab.filePath,
-          };
-        } catch (error) {
-          return {
-            content: null,
-            errorMessage: resolveFileLoadErrorMessage(
-              error,
-              fileNotFoundMessage,
-              t,
-            ),
-            filePath: tab.filePath,
-          };
-        }
-      }),
-    ).then((results) => {
-      if (!isCurrent) return;
-      const resultByPath = new Map(
-        results.map((result) => [result.filePath, result]),
-      );
-      setTabs((currentTabs) =>
-        currentTabs.map((tab) => {
-          const result = resultByPath.get(tab.filePath);
-          if (!result) return tab;
-          if (tab.isDirty) {
-            return { ...tab, isLoading: false };
-          }
-          return {
-            ...tab,
-            content: result.content,
-            errorMessage: result.errorMessage,
-            isDirty: false,
-            isLoading: false,
-            savedContent: result.content?.content ?? null,
-          };
-        }),
-      );
-    });
-
-    return () => {
-      isCurrent = false;
-    };
-    // 仅在挂载 / 切换 root 时复检，避免打开新文件时重复请求。
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional mount/root revalidation
-  }, [fileNotFoundMessage, projectId, selectedRoot?.path, t]);
+  const { revalidateOnActivate } = useCodeTabRevalidation({
+    activePathRef,
+    fileNotFoundMessage,
+    projectId,
+    setTabs,
+    t,
+    tabs,
+    tabsRef,
+    workspacePath: selectedRootWorkspacePath,
+  });
 
   const activateFilePath = useCallback(
     (filePath: string | null, forceSourceMode = false) => {
@@ -308,6 +269,7 @@ export function CodeActivity({
             setMarkdownViewMode("source");
           }
         }
+        revalidateOnActivate(filePath);
       }
       activePathRef.current = filePath;
       setActivePath(filePath);
@@ -315,7 +277,7 @@ export function CodeActivity({
       // Activity 重建不会走这里，因此重建后仍恢复原阅读模式。
       setSvgViewMode("image");
     },
-    [projectId, setMarkdownViewMode],
+    [projectId, revalidateOnActivate, setMarkdownViewMode],
   );
 
   const saveTabByPath = useCallback(
@@ -596,6 +558,7 @@ export function CodeActivity({
         selectedRoot={selectedRoot}
         onSelectRoot={handleSelectRoot}
         sidebarWidth={shell.sidebarWidth}
+        containerRef={shell.containerRef}
         onBeginResize={shell.beginResize}
         branchPrefix={branchPrefix}
         branchPrefixDotColor={branchPrefixDotColor}

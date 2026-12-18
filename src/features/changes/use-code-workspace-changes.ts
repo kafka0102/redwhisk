@@ -19,6 +19,8 @@ import {
 } from "../../shared/workspace/workspace-commands";
 import {
   getCachedWorkspaceChanges,
+  getChangesWorkspaceGeneration,
+  isChangesWorkspaceGenerationCurrent,
   setCachedWorkspaceChanges,
 } from "./changes-workspace-cache";
 import {
@@ -126,6 +128,10 @@ export function useCodeWorkspaceChanges(
       );
       // 同一资源已在途：跳过本次（不作废在途请求），由在途请求的结算收口加载态。
       if (!inFlightRequests.tryBegin(requestKey)) return;
+      const startCacheGeneration = getChangesWorkspaceGeneration(
+        projectId,
+        workspacePath,
+      );
       const requestSequence = (changesRequestSequenceRef.current += 1);
 
       void Promise.resolve()
@@ -152,7 +158,12 @@ export function useCodeWorkspaceChanges(
         .then((response) => {
           if (
             !response ||
-            changesRequestSequenceRef.current !== requestSequence
+            changesRequestSequenceRef.current !== requestSequence ||
+            !isChangesWorkspaceGenerationCurrent(
+              projectId,
+              workspacePath,
+              startCacheGeneration,
+            )
           ) {
             return;
           }
@@ -186,7 +197,16 @@ export function useCodeWorkspaceChanges(
           setIsChangesUnavailable(false);
         })
         .catch((error) => {
-          if (changesRequestSequenceRef.current !== requestSequence) return;
+          if (
+            changesRequestSequenceRef.current !== requestSequence ||
+            !isChangesWorkspaceGenerationCurrent(
+              projectId,
+              workspacePath,
+              startCacheGeneration,
+            )
+          ) {
+            return;
+          }
           const commandError = toCommandError(error);
           const unavailable = isWorkspaceRootInaccessibleError(commandError);
           isChangesUnavailableRef.current = unavailable;

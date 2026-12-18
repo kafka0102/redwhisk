@@ -1,8 +1,9 @@
-import type {
-  ComponentProps,
-  Dispatch,
-  ReactNode,
-  SetStateAction,
+import {
+  useMemo,
+  type ComponentProps,
+  type Dispatch,
+  type ReactNode,
+  type SetStateAction,
 } from "react";
 
 import { getDisplayModeDefaults } from "../../../shared/agents/agent-display-mode";
@@ -12,9 +13,10 @@ import type { AgentSessionListItem } from "../agent-session-commands";
 import type { AgentsSessionPane } from "../session-pane/agents-session-pane";
 import type { useSessionSubagentsState } from "../session-pane/use-session-subagents-state";
 import type { SessionWorkspaceMemberTab } from "../session-workspace/session-workspace-tabs";
-import type {
-  SessionSidePanelTab,
-  SessionWorkspaceTabKind,
+import {
+  parseMemberTabSessionId,
+  type SessionSidePanelTab,
+  type SessionWorkspaceTabKind,
 } from "../session-workspace/session-workspace-types";
 import type { useSessionWorkspaceCache } from "../session-workspace/use-session-workspace-cache";
 import type { useSessionLifecycleActions } from "../use-session-lifecycle-actions";
@@ -153,8 +155,53 @@ function buildTeamCollabWorkspaceActions(input: {
   };
 }
 
-function resolveMemberTabsForPane(input: {
-  selectedSessionId: number;
+type OpenFilePathForSessionFn = (
+  targetSessionId: number,
+  filePath: string,
+  readSessionId?: number | null,
+) => void;
+
+interface CachedResolvedMemberTab {
+  isActive: boolean;
+  onOpenFilePath: MemberTabRenderContext["onOpenFilePath"];
+  renderMemberTabContent: (
+    memberSessionId: number,
+    context: MemberTabRenderContext,
+  ) => ReactNode;
+  resolvedTab: SessionWorkspaceMemberTab;
+}
+
+const resolvedMemberTabCache = new WeakMap<
+  SessionWorkspaceMemberTab,
+  CachedResolvedMemberTab
+>();
+
+const openFilePathCallbackCache = new WeakMap<
+  OpenFilePathForSessionFn,
+  Map<number, MemberTabRenderContext["onOpenFilePath"]>
+>();
+
+function getStableMemberOpenFilePath(
+  openFilePathForSession: OpenFilePathForSessionFn,
+  selectedSessionId: number,
+): MemberTabRenderContext["onOpenFilePath"] {
+  let bySessionId = openFilePathCallbackCache.get(openFilePathForSession);
+  if (!bySessionId) {
+    bySessionId = new Map();
+    openFilePathCallbackCache.set(openFilePathForSession, bySessionId);
+  }
+  let callback = bySessionId.get(selectedSessionId);
+  if (!callback) {
+    callback = (memberSessionId: number, filePath: string) => {
+      openFilePathForSession(selectedSessionId, filePath, memberSessionId);
+    };
+    bySessionId.set(selectedSessionId, callback);
+  }
+  return callback;
+}
+
+export function resolveMemberTabsForPane(input: {
+  selectedSessionId: number | null;
   memberTabs: SessionWorkspaceMemberTab[] | undefined;
   activeMemberSessionId: number | null;
   isActivityVisible: boolean;
@@ -162,32 +209,127 @@ function resolveMemberTabsForPane(input: {
     memberSessionId: number,
     context: MemberTabRenderContext,
   ) => ReactNode;
-  openFilePathForSession: (
-    targetSessionId: number,
-    filePath: string,
-    readSessionId?: number | null,
-  ) => void;
+  openFilePathForSession: OpenFilePathForSessionFn;
 }): SessionWorkspaceMemberTab[] | undefined {
-  const { memberTabs, renderMemberTabContent } = input;
-  if (!memberTabs || !renderMemberTabContent) {
+  const { memberTabs, renderMemberTabContent, selectedSessionId } = input;
+  if (selectedSessionId === null || !memberTabs || !renderMemberTabContent) {
     return memberTabs;
   }
-  const onOpenFilePath = (memberSessionId: number, filePath: string) => {
-    input.openFilePathForSession(
-      input.selectedSessionId,
-      filePath,
-      memberSessionId,
-    );
-  };
-  return memberTabs.map((tab) => ({
-    ...tab,
-    content: renderMemberTabContent(tab.sessionId, {
-      isActive:
-        input.isActivityVisible &&
-        input.activeMemberSessionId === tab.sessionId,
+  const onOpenFilePath = getStableMemberOpenFilePath(
+    input.openFilePathForSession,
+    selectedSessionId,
+  );
+  return memberTabs.map((tab) => {
+    const isActive =
+      input.isActivityVisible && input.activeMemberSessionId === tab.sessionId;
+    const cached = resolvedMemberTabCache.get(tab);
+    if (
+      cached &&
+      cached.isActive === isActive &&
+      cached.onOpenFilePath === onOpenFilePath &&
+      cached.renderMemberTabContent === renderMemberTabContent
+    ) {
+      return cached.resolvedTab;
+    }
+    const resolvedTab: SessionWorkspaceMemberTab = {
+      ...tab,
+      content: renderMemberTabContent(tab.sessionId, {
+        isActive,
+        onOpenFilePath,
+      }),
+    };
+    resolvedMemberTabCache.set(tab, {
+      isActive,
       onOpenFilePath,
-    }),
-  }));
+      renderMemberTabContent,
+      resolvedTab,
+    });
+    return resolvedTab;
+  });
+}
+
+function useResolvedMemberTabs(input: {
+  selectedSessionId: number | null;
+  memberTabsBySessionId?: Readonly<Record<number, SessionWorkspaceMemberTab[]>>;
+  activeMemberSessionId: number | null;
+  isActivityVisible: boolean;
+  renderMemberTabContent?: (
+    memberSessionId: number,
+    context: MemberTabRenderContext,
+  ) => ReactNode;
+  openFilePathForSession: OpenFilePathForSessionFn;
+}): SessionWorkspaceMemberTab[] | undefined {
+  const {
+    selectedSessionId,
+    memberTabsBySessionId,
+    activeMemberSessionId,
+    isActivityVisible,
+    renderMemberTabContent,
+    openFilePathForSession,
+  } = input;
+  const rawMemberTabs =
+    selectedSessionId !== null
+      ? memberTabsBySessionId?.[selectedSessionId]
+      : undefined;
+
+  return useMemo(
+    () =>
+      resolveMemberTabsForPane({
+        selectedSessionId,
+        memberTabs: rawMemberTabs,
+        activeMemberSessionId,
+        isActivityVisible,
+        renderMemberTabContent,
+        openFilePathForSession,
+      }),
+    [
+      activeMemberSessionId,
+      isActivityVisible,
+      openFilePathForSession,
+      rawMemberTabs,
+      renderMemberTabContent,
+      selectedSessionId,
+    ],
+  );
+}
+
+export function useSingleWindowMemberTabState(input: {
+  selectedSessionId: number | null;
+  activeWorkspaceTab: SessionWorkspaceTabKind;
+  isActivityVisible: boolean;
+  explicitSwitchLabel: string | null | undefined;
+  memberTabsBySessionId?: Readonly<Record<number, SessionWorkspaceMemberTab[]>>;
+  renderMemberTabContent?: (
+    memberSessionId: number,
+    context: MemberTabRenderContext,
+  ) => ReactNode;
+  openFilePathForSession: OpenFilePathForSessionFn;
+  sessionsById: ReadonlyMap<number, AgentSessionListItem>;
+  t: Translate;
+}) {
+  const activeMemberSessionId = parseMemberTabSessionId(
+    input.activeWorkspaceTab,
+  );
+  const memberTabs = useResolvedMemberTabs({
+    selectedSessionId: input.selectedSessionId,
+    memberTabsBySessionId: input.memberTabsBySessionId,
+    activeMemberSessionId,
+    isActivityVisible: input.isActivityVisible,
+    renderMemberTabContent: input.renderMemberTabContent,
+    openFilePathForSession: input.openFilePathForSession,
+  });
+  const memberSwitchMeta = resolveMemberTabSwitchMeta({
+    activeMemberSessionId,
+    explicitLabel: input.explicitSwitchLabel,
+    memberTabs,
+    sessionsById: input.sessionsById,
+    t: input.t,
+  });
+  return {
+    activeMemberSessionId,
+    memberTabs,
+    memberSwitchMeta,
+  };
 }
 
 interface BuildPanePropsInput {

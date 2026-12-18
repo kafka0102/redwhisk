@@ -321,4 +321,69 @@ describe("computeDiffHunks", () => {
       text: `new${count}`,
     });
   });
+
+  it("preserves exact middle anchor alignment at MAX_HUNK_EDIT_DISTANCE boundary without Map trace", () => {
+    // 两侧各 500 行删除 + 500 行新增共 2000 次编辑（=== MAX_HUNK_EDIT_DISTANCE），应命中公共锚点而非回退
+    const sideCount = 500;
+    const original = [
+      ...lineList(sideCount, "old-a"),
+      "SHARED-ANCHOR",
+      ...lineList(sideCount, "old-b"),
+    ].join("\n");
+    const modified = [
+      ...lineList(sideCount, "new-a"),
+      "SHARED-ANCHOR",
+      ...lineList(sideCount, "new-b"),
+    ].join("\n");
+
+    const hunks = computeDiffHunks(original, modified);
+    expect(hunks).toHaveLength(1);
+    const anchorLine = hunks[0].lines.find(
+      (line) => line.text === "SHARED-ANCHOR",
+    );
+    expect(anchorLine).toEqual({
+      kind: "context",
+      oldLineNumber: sideCount + 1,
+      newLineNumber: sideCount + 1,
+      text: "SHARED-ANCHOR",
+    });
+  });
+
+  it("falls back cleanly when middle edit distance exceeds MAX_HUNK_EDIT_DISTANCE despite a late shared line", () => {
+    // 两侧各 501 行删除 + 501 行新增共 2004 次编辑（> MAX_HUNK_EDIT_DISTANCE），触发回退
+    const sideCount = 501;
+    const original = [
+      ...lineList(sideCount, "old-a"),
+      "SHARED-ANCHOR",
+      ...lineList(sideCount, "old-b"),
+    ].join("\n");
+    const modified = [
+      ...lineList(sideCount, "new-a"),
+      "SHARED-ANCHOR",
+      ...lineList(sideCount, "new-b"),
+    ].join("\n");
+
+    const hunks = computeDiffHunks(original, modified);
+    expect(hunks).toHaveLength(1);
+    expect(hunks[0].lines.every((line) => line.kind !== "context")).toBe(true);
+    expect(hunks[0].lines).toHaveLength((sideCount * 2 + 1) * 2);
+  });
+
+  it("matches symmetric and interleaved blocks accurately under flat Int32Array Myers", () => {
+    const originalLines = lineList(60);
+    const modifiedLines = [...originalLines];
+    // 交错替换与插入、删除，验证奇偶对角线与多轮回溯索引无偏移错位
+    modifiedLines.splice(5, 2, "ins-1", "ins-2", "ins-3");
+    modifiedLines.splice(28, 3, "rep-28");
+    modifiedLines.splice(47, 1, "rep-47", "ins-48");
+
+    const hunks = computeDiffHunks(
+      originalLines.join("\n"),
+      modifiedLines.join("\n"),
+    );
+    expect(hunks).toHaveLength(3);
+    expect(hunks[0].lines.some((l) => l.text === "ins-3")).toBe(true);
+    expect(hunks[1].lines.some((l) => l.text === "rep-28")).toBe(true);
+    expect(hunks[2].lines.some((l) => l.text === "ins-48")).toBe(true);
+  });
 });

@@ -16,6 +16,12 @@ import {
 import { getCommandErrorMessage } from "../../shared/commands/command-error";
 import { useI18n } from "../../shared/i18n/i18n";
 import { formatHomePathForDisplay } from "../../shared/paths/home-path";
+import { useWindowFocus } from "../../shared/window/use-window-focus";
+import {
+  createInFlightRequests,
+  workspaceRequestKey,
+} from "../../shared/workspace/in-flight-requests";
+import { useConditionalPolling } from "../../shared/workspace/use-conditional-polling";
 import {
   deleteProjectTerminalShortcutCommand,
   listProjectTerminalShortcutCommands,
@@ -68,9 +74,39 @@ export function ProjectTerminalStatusBar({
   const [manageDialogOpen, setManageDialogOpen] = useState(false);
   const [currentCwd, setCurrentCwd] = useState<string | null>(null);
   const [commandError, setCommandError] = useState<string | null>(null);
+  const [inFlightRequests] = useState(createInFlightRequests);
+  const [isVisible, setIsVisible] = useState(
+    () => document.visibilityState === "visible",
+  );
+  const isWindowFocused = useWindowFocus();
   const isMountedRef = useRef(true);
+  const activeScopeRef = useRef({ projectId, sessionId });
   // 选择常用命令后，菜单关闭时把焦点还给终端，而不是默认回到触发按钮。
   const shouldFocusTerminalOnCloseRef = useRef(false);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    activeScopeRef.current = { projectId, sessionId };
+  }, [projectId, sessionId]);
+
+  useEffect(() => {
+    void Promise.resolve().then(() => {
+      setIsVisible(document.visibilityState === "visible");
+    });
+    const handleVisibilityChange = () => {
+      setIsVisible(document.visibilityState === "visible");
+    };
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    return () => {
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+    };
+  }, []);
 
   const refreshCommands = useCallback(async () => {
     setCommandError(null);
@@ -104,49 +140,51 @@ export function ProjectTerminalStatusBar({
 
   // 初次加载常用命令列表。
   useEffect(() => {
-    isMountedRef.current = true;
     const timeoutId = window.setTimeout(() => {
       void refreshCommands();
     }, 0);
     return () => {
-      isMountedRef.current = false;
       window.clearTimeout(timeoutId);
     };
   }, [refreshCommands]);
 
-  // 轮询当前终端工作目录。
-  useEffect(() => {
-    // 非当前 pane 的终端只是被 hidden 挂载，仍会跑 effect；不轮询以免多终端叠加。
-    if (!isActive) {
+  const pollCwd = useCallback(() => {
+    const key = workspaceRequestKey(
+      "terminal-cwd",
+      projectId,
+      String(sessionId),
+    );
+    if (!inFlightRequests.tryBegin(key)) {
       return;
     }
 
-    isMountedRef.current = true;
-    let cancelled = false;
-
-    async function pollCwd() {
-      try {
-        const result = await readProjectTerminalCwd({ projectId, sessionId });
-        if (cancelled) {
+    void readProjectTerminalCwd({ projectId, sessionId })
+      .then((result) => {
+        if (
+          activeScopeRef.current.projectId !== projectId ||
+          activeScopeRef.current.sessionId !== sessionId
+        ) {
           return;
         }
-        setCurrentCwd(result.cwd);
-      } catch {
+        setCurrentCwd((prev) => (prev === result.cwd ? prev : result.cwd));
+      })
+      .catch(() => {
         // cwd 查询失败时保持上次显示，避免底部路径闪烁。
-      }
-    }
+      })
+      .finally(() => {
+        inFlightRequests.settle(key);
+      });
+  }, [inFlightRequests, projectId, sessionId]);
 
-    void pollCwd();
-    const timer = window.setInterval(() => {
-      void pollCwd();
-    }, TERMINAL_CWD_POLL_MS);
+  const isCwdPollingActive = isActive && isVisible && isWindowFocused;
 
-    return () => {
-      cancelled = true;
-      isMountedRef.current = false;
-      window.clearInterval(timer);
-    };
-  }, [isActive, projectId, sessionId]);
+  // 非当前 pane / 隐藏 / 失焦窗口不轮询，避免后台终端持续触发 cwd 查询。
+  useConditionalPolling({
+    refresh: pollCwd,
+    intervalMs: TERMINAL_CWD_POLL_MS,
+    isActive: isCwdPollingActive,
+    refreshOnActivate: true,
+  });
 
   async function handleRunCommand(command: string) {
     try {

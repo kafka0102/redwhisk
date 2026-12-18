@@ -41,13 +41,6 @@ export function formatStatusTabCount(count: number): string {
   return String(Math.floor(count));
 }
 
-export function clampSingleWindowSidebarWidth(width: number): number {
-  return Math.min(
-    SINGLE_WINDOW_SIDEBAR_MAX_WIDTH,
-    Math.max(SINGLE_WINDOW_SIDEBAR_MIN_WIDTH, width),
-  );
-}
-
 export function toSingleWindowProjectSummary(
   project: ProjectRecord | ProjectListItem,
 ): ProjectSummary {

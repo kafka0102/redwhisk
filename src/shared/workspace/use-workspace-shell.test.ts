@@ -1,14 +1,26 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import type { MouseEvent as ReactMouseEvent } from "react";
-import { renderHook, act } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  createElement,
+  Profiler,
+  useEffect,
+  type MouseEvent as ReactMouseEvent,
+} from "react";
+import {
+  act,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+} from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   DEFAULT_SIDEBAR_WIDTH,
   selectInitialRoot,
   useWorkspaceShell,
 } from "./use-workspace-shell";
+import { WorkspaceShell } from "./workspace-shell";
 
 vi.mock("./workspace-commands", () => ({
   CODE_WORKSPACE_ROOTS_UPDATED_EVENT: "code-workspace-roots-updated",
@@ -43,6 +55,14 @@ describe("useWorkspaceShell", () => {
   beforeEach(() => {
     listRootsMock.mockReset();
     listRootsMock.mockResolvedValue({ roots: [projectRoot] });
+    window.document.body.style.cursor = "";
+    window.document.body.style.userSelect = "";
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    window.document.body.style.cursor = "";
+    window.document.body.style.userSelect = "";
   });
 
   it("exposes DEFAULT_SIDEBAR_WIDTH equal to 320", () => {
@@ -135,6 +155,23 @@ describe("useWorkspaceShell", () => {
   });
 
   it("clamps sidebarWidth within [230, 640] during beginResize", () => {
+    let nextId = 1;
+    const rafQueue = new Map<number, FrameRequestCallback>();
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => {
+      const id = nextId++;
+      rafQueue.set(id, cb);
+      return id;
+    });
+    vi.spyOn(window, "cancelAnimationFrame").mockImplementation((id) => {
+      rafQueue.delete(id);
+    });
+    const flushRaf = () => {
+      for (const [id, cb] of [...rafQueue.entries()]) {
+        rafQueue.delete(id);
+        cb(performance.now());
+      }
+    };
+
     const { result } = renderHook(() =>
       useWorkspaceShell({
         projectId: 1,
@@ -143,8 +180,24 @@ describe("useWorkspaceShell", () => {
         initialSidebarWidth: DEFAULT_SIDEBAR_WIDTH,
       }),
     );
+    const container = document.createElement("section");
+    result.current.containerRef.current = container;
+
+    const nonPrimaryEvent = {
+      button: 2,
+      clientX: 300,
+      preventDefault: vi.fn(),
+    } as unknown as ReactMouseEvent<HTMLDivElement>;
+    act(() => {
+      result.current.beginResize(nonPrimaryEvent);
+      window.dispatchEvent(new MouseEvent("mousemove", { clientX: 500 }));
+      flushRaf();
+    });
+    expect(nonPrimaryEvent.preventDefault).not.toHaveBeenCalled();
+    expect(container.style.getPropertyValue("--code-sidebar-width")).toBe("");
 
     const mouseEvent = {
+      button: 0,
       clientX: 300,
       preventDefault: vi.fn(),
     } as unknown as ReactMouseEvent<HTMLDivElement>;
@@ -152,24 +205,159 @@ describe("useWorkspaceShell", () => {
     act(() => {
       result.current.beginResize(mouseEvent);
     });
+    expect(mouseEvent.preventDefault).toHaveBeenCalledTimes(1);
+    expect(window.document.body.style.cursor).toBe("col-resize");
 
     act(() => {
       window.dispatchEvent(new MouseEvent("mousemove", { clientX: 100 }));
+      flushRaf();
     });
-    expect(result.current.sidebarWidth).toBe(230);
+    expect(container.style.getPropertyValue("--code-sidebar-width")).toBe(
+      "230px",
+    );
+    expect(result.current.sidebarWidth).toBe(DEFAULT_SIDEBAR_WIDTH);
 
     act(() => {
       window.dispatchEvent(new MouseEvent("mousemove", { clientX: 1200 }));
+      flushRaf();
     });
-    expect(result.current.sidebarWidth).toBe(640);
+    expect(container.style.getPropertyValue("--code-sidebar-width")).toBe(
+      "640px",
+    );
+    expect(result.current.sidebarWidth).toBe(DEFAULT_SIDEBAR_WIDTH);
 
     act(() => {
       window.dispatchEvent(new MouseEvent("mousemove", { clientX: 400 }));
+      flushRaf();
     });
-    expect(result.current.sidebarWidth).toBe(420);
+    expect(container.style.getPropertyValue("--code-sidebar-width")).toBe(
+      "420px",
+    );
+    expect(result.current.sidebarWidth).toBe(DEFAULT_SIDEBAR_WIDTH);
 
     act(() => {
       window.dispatchEvent(new MouseEvent("mouseup"));
     });
+    expect(window.document.body.style.cursor).toBe("");
+    expect(result.current.sidebarWidth).toBe(420);
+  });
+
+  it("supports optional containerRef on WorkspaceShell and commits cache once after drag without high-frequency re-renders", () => {
+    let nextId = 1;
+    const rafQueue = new Map<number, FrameRequestCallback>();
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => {
+      const id = nextId++;
+      rafQueue.set(id, cb);
+      return id;
+    });
+    vi.spyOn(window, "cancelAnimationFrame").mockImplementation((id) => {
+      rafQueue.delete(id);
+    });
+    const flushRaf = () => {
+      for (const [id, cb] of [...rafQueue.entries()]) {
+        rafQueue.delete(id);
+        cb(performance.now());
+      }
+    };
+
+    const standalone = render(
+      createElement(WorkspaceShell, {
+        ariaLabel: "Standalone",
+        loadingBranchText: "Loading",
+        roots: [projectRoot],
+        selectedRoot: projectRoot,
+        onSelectRoot: () => {},
+        sidebarWidth: 320,
+        onBeginResize: () => {},
+        sidebar: createElement("div", null, "side"),
+        main: createElement("div", null, "main"),
+      }),
+    );
+    const standaloneSection = standalone.container.querySelector(
+      "section.code-workspace",
+    ) as HTMLElement;
+    expect(
+      standaloneSection.style.getPropertyValue("--code-sidebar-width"),
+    ).toBe("320px");
+    standalone.unmount();
+
+    const cacheWriteSpy = vi.fn();
+    const renderProfilerSpy = vi.fn();
+
+    function ShellHost() {
+      const shell = useWorkspaceShell({
+        projectId: 1,
+        initialRoots: [projectRoot],
+        initialSelectedRootPath: projectRoot.path,
+        initialSidebarWidth: DEFAULT_SIDEBAR_WIDTH,
+      });
+
+      useEffect(() => {
+        cacheWriteSpy(shell.sidebarWidth);
+      }, [shell.sidebarWidth]);
+
+      return createElement(WorkspaceShell, {
+        ariaLabel: "Code",
+        loadingBranchText: "Loading",
+        roots: shell.roots,
+        selectedRoot: shell.selectedRoot,
+        onSelectRoot: shell.selectRoot,
+        sidebarWidth: shell.sidebarWidth,
+        containerRef: shell.containerRef,
+        onBeginResize: shell.beginResize,
+        sidebar: createElement("div", null, "side"),
+        main: createElement("div", null, "main"),
+      });
+    }
+
+    const { container } = render(
+      createElement(
+        Profiler,
+        { id: "workspace-shell-host", onRender: renderProfilerSpy },
+        createElement(ShellHost),
+      ),
+    );
+
+    const workspaceEl = container.querySelector(
+      "section.code-workspace",
+    ) as HTMLElement;
+    const splitter = screen.getByRole("separator");
+
+    expect(cacheWriteSpy).toHaveBeenCalledTimes(1);
+    expect(cacheWriteSpy).toHaveBeenLastCalledWith(320);
+    const initialRenders = renderProfilerSpy.mock.calls.length;
+
+    fireEvent.mouseDown(splitter, { button: 0, clientX: 320 });
+    fireEvent.mouseMove(window, { clientX: 380 });
+    act(() => {
+      flushRaf();
+    });
+    fireEvent.mouseMove(window, { clientX: 430 });
+    act(() => {
+      flushRaf();
+    });
+
+    expect(workspaceEl.style.getPropertyValue("--code-sidebar-width")).toBe(
+      "430px",
+    );
+    expect(splitter).toHaveAttribute("aria-valuenow", "320");
+    expect(renderProfilerSpy.mock.calls.length).toBe(initialRenders);
+    expect(cacheWriteSpy).toHaveBeenCalledTimes(1);
+
+    fireEvent.mouseUp(window);
+    expect(splitter).toHaveAttribute("aria-valuenow", "430");
+    expect(cacheWriteSpy).toHaveBeenCalledTimes(2);
+    expect(cacheWriteSpy).toHaveBeenLastCalledWith(430);
+    expect(renderProfilerSpy.mock.calls.length).toBe(initialRenders + 1);
+
+    fireEvent.mouseDown(splitter, { button: 0, clientX: 430 });
+    fireEvent.mouseMove(window, { clientX: 470 });
+    fireEvent(window, new Event("blur"));
+    expect(splitter).toHaveAttribute("aria-valuenow", "470");
+    expect(workspaceEl.style.getPropertyValue("--code-sidebar-width")).toBe(
+      "470px",
+    );
+    expect(cacheWriteSpy).toHaveBeenCalledTimes(3);
+    expect(cacheWriteSpy).toHaveBeenLastCalledWith(470);
   });
 });

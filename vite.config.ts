@@ -16,7 +16,7 @@ const VENDOR_CHUNK_RULES: ReadonlyArray<
   ["vendor-monaco", /\/node_modules\/(?:@monaco-editor|monaco-editor)\//],
   ["vendor-quill", /\/node_modules\/(?:quill|parchment|quill-delta)\//],
   ["vendor-arborist", /\/node_modules\/react-arborist\//],
-  ["vendor-mermaid", /\/node_modules\/mermaid\//],
+  ["vendor-mermaid", /\/node_modules\/(?:mermaid|@mermaid-js)\//],
   [
     "vendor-markdown",
     /\/node_modules\/(?:react-markdown|remark-|rehype-|unified|mdast-|hast-|micromark|unist-|vfile|highlight\.js)/,

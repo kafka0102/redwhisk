@@ -11,6 +11,7 @@ import {
   clearTerminalViewState,
 } from "../../shared/terminal/terminal-view-state";
 import { toast } from "../../shared/toast";
+import { invalidateWorktreeWorkspaceCaches } from "../../shared/workspace/workspace-cache-invalidation";
 import {
   deleteAgentSession,
   type AgentSessionListItem,
@@ -85,6 +86,12 @@ export function useStandaloneSessionDelete({
         clearToolTabsForSession(deletedSessionId);
         clearSubagentsForSession(deletedSessionId);
         clearSessionWorkspaceCache(deletedSessionId);
+        if (deleteWorktree && targetSession.workspacePath) {
+          invalidateWorktreeWorkspaceCaches(
+            deletedProjectId,
+            targetSession.workspacePath,
+          );
+        }
         clearMessageStreamReturnState(deletedSessionId);
         clearArchiveReviewScrollState(deletedSessionId);
         clearTerminalViewState(

@@ -678,6 +678,7 @@ export function IssuesActivity({
       {dialogMode && !isEditablePageOpen ? (
         <IssuesActivityReadonlySlot
           key={`${selectedIssue?.projectId ?? projectId}:${selectedIssue?.id ?? selectedIssueId}`}
+          availableLabels={currentAvailableLabels}
           form={form}
           selectedIssue={selectedIssue}
           stageSettings={stageSettings}

@@ -1,6 +1,13 @@
+import { Profiler } from "react";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import {
+  resetMockWindowFocus,
+  setMockWindowFocused,
+  useMockWindowFocus,
+} from "../../test/window-focus-mock";
 
 import "../../shared/styles/terminals.css";
 import { ProjectTerminalStatusBar } from "./project-terminal-status-bar";
@@ -12,6 +19,10 @@ import {
   writeProjectTerminal,
 } from "./project-terminal-commands";
 import { clearProjectTerminalShortcutCommandCacheForTests } from "./project-terminal-shortcut-command-cache";
+
+vi.mock("../../shared/window/use-window-focus", () => ({
+  useWindowFocus: useMockWindowFocus,
+}));
 
 vi.mock("./project-terminal-commands", () => ({
   deleteProjectTerminalShortcutCommand: vi.fn(),
@@ -74,14 +85,37 @@ const writeProjectTerminalMock = vi.mocked(writeProjectTerminal);
 const saveCommandMock = vi.mocked(saveProjectTerminalShortcutCommand);
 const deleteCommandMock = vi.mocked(deleteProjectTerminalShortcutCommand);
 
+function setVisibility(visible: boolean) {
+  Object.defineProperty(document, "visibilityState", {
+    configurable: true,
+    get: () => (visible ? "visible" : "hidden"),
+  });
+  document.dispatchEvent(new Event("visibilitychange"));
+}
+
+async function flushMicrotasks() {
+  await act(async () => {
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+}
+
 describe("ProjectTerminalStatusBar", () => {
   beforeEach(() => {
     clearProjectTerminalShortcutCommandCacheForTests();
+    resetMockWindowFocus(true);
+    setVisibility(true);
     listCommandsMock.mockReset();
     readCwdMock.mockReset();
     writeProjectTerminalMock.mockReset();
     saveCommandMock.mockReset();
     deleteCommandMock.mockReset();
+  });
+
+  afterEach(() => {
+    resetMockWindowFocus(true);
+    setVisibility(true);
   });
 
   it("loads shortcut commands and current cwd on mount", async () => {
@@ -575,5 +609,325 @@ describe("ProjectTerminalStatusBar", () => {
       screen.queryByRole("menuitem", { name: "git status" }),
     ).not.toBeInTheDocument();
     expect(listCommandsMock).toHaveBeenCalledTimes(callsAfterEdit);
+  });
+
+  it("surfaces refreshCommands error when isActive toggles false while pending and returns to true", async () => {
+    let rejectCommands!: (error: Error) => void;
+    listCommandsMock.mockImplementationOnce(
+      () =>
+        new Promise((_, reject) => {
+          rejectCommands = reject;
+        }),
+    );
+    readCwdMock.mockResolvedValue({ sessionId: 10, cwd: null });
+
+    const { rerender } = render(
+      <ProjectTerminalStatusBar projectId={1} sessionId={10} isActive={true} />,
+    );
+
+    await waitFor(() => {
+      expect(listCommandsMock).toHaveBeenCalledTimes(1);
+    });
+
+    rerender(
+      <ProjectTerminalStatusBar
+        projectId={1}
+        sessionId={10}
+        isActive={false}
+      />,
+    );
+
+    await act(async () => {
+      rejectCommands(new Error("Refresh commands failed"));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    rerender(
+      <ProjectTerminalStatusBar projectId={1} sessionId={10} isActive={true} />,
+    );
+
+    expect(
+      await screen.findByText("Refresh commands failed"),
+    ).toBeInTheDocument();
+  });
+
+  describe("cwd polling focus, visibility, and in-flight gating", () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+      listCommandsMock.mockResolvedValue({ commands: [] });
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("pauses 2s cwd polling when the window loses focus and resumes immediately on focus", async () => {
+      readCwdMock.mockResolvedValue({
+        sessionId: 10,
+        cwd: "/Users/test/project",
+      });
+
+      render(
+        <ProjectTerminalStatusBar
+          projectId={1}
+          sessionId={10}
+          isActive={true}
+        />,
+      );
+      await flushMicrotasks();
+      expect(readCwdMock).toHaveBeenCalledTimes(1);
+
+      readCwdMock.mockClear();
+      act(() => {
+        setMockWindowFocused(false);
+      });
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(6_000);
+      });
+      await flushMicrotasks();
+      expect(readCwdMock).not.toHaveBeenCalled();
+
+      act(() => {
+        setMockWindowFocused(true);
+      });
+      await flushMicrotasks();
+      expect(readCwdMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("pauses 2s cwd polling when document visibility is hidden and resumes immediately on visible", async () => {
+      readCwdMock.mockResolvedValue({
+        sessionId: 10,
+        cwd: "/Users/test/project",
+      });
+
+      render(
+        <ProjectTerminalStatusBar
+          projectId={1}
+          sessionId={10}
+          isActive={true}
+        />,
+      );
+      await flushMicrotasks();
+      expect(readCwdMock).toHaveBeenCalledTimes(1);
+
+      readCwdMock.mockClear();
+      act(() => {
+        setVisibility(false);
+      });
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(6_000);
+      });
+      await flushMicrotasks();
+      expect(readCwdMock).not.toHaveBeenCalled();
+
+      act(() => {
+        setVisibility(true);
+      });
+      await flushMicrotasks();
+      expect(readCwdMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("skips overlapping 2s cwd polling ticks while a request is still in flight", async () => {
+      let resolvePending:
+        | ((value: { sessionId: number; cwd: string | null }) => void)
+        | undefined;
+      readCwdMock.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolvePending = resolve;
+          }),
+      );
+
+      render(
+        <ProjectTerminalStatusBar
+          projectId={1}
+          sessionId={10}
+          isActive={true}
+        />,
+      );
+      await flushMicrotasks();
+      expect(readCwdMock).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(6_000);
+      });
+      await flushMicrotasks();
+      expect(readCwdMock).toHaveBeenCalledTimes(1);
+
+      readCwdMock.mockResolvedValue({
+        sessionId: 10,
+        cwd: "/Users/test/next",
+      });
+      await act(async () => {
+        resolvePending?.({ sessionId: 10, cwd: "/Users/test/initial" });
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(screen.getByText("~/initial")).toBeInTheDocument();
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2_000);
+      });
+      await flushMicrotasks();
+      expect(readCwdMock).toHaveBeenCalledTimes(2);
+      expect(screen.getByText("~/next")).toBeInTheDocument();
+    });
+
+    it("pauses 2s cwd polling when isActive is false and refreshes immediately when returning active", async () => {
+      readCwdMock.mockResolvedValue({
+        sessionId: 10,
+        cwd: "/Users/test/project",
+      });
+
+      const { rerender } = render(
+        <ProjectTerminalStatusBar
+          projectId={1}
+          sessionId={10}
+          isActive={true}
+        />,
+      );
+      await flushMicrotasks();
+      expect(readCwdMock).toHaveBeenCalledTimes(1);
+
+      readCwdMock.mockClear();
+      rerender(
+        <ProjectTerminalStatusBar
+          projectId={1}
+          sessionId={10}
+          isActive={false}
+        />,
+      );
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(6_000);
+      });
+      await flushMicrotasks();
+      expect(readCwdMock).not.toHaveBeenCalled();
+
+      rerender(
+        <ProjectTerminalStatusBar
+          projectId={1}
+          sessionId={10}
+          isActive={true}
+        />,
+      );
+      await flushMicrotasks();
+      expect(readCwdMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("skips extra re-render when polled cwd stays identical and keeps previous cwd on read error", async () => {
+      readCwdMock.mockResolvedValue({
+        sessionId: 10,
+        cwd: "/Users/test/same",
+      });
+      const onRender = vi.fn();
+
+      render(
+        <Profiler id="status-bar" onRender={onRender}>
+          <ProjectTerminalStatusBar projectId={1} sessionId={10} />
+        </Profiler>,
+      );
+      // 先推进 2s 让初次 setTimeout(refreshCommands, 0) 与首轮 pollCwd 均已收敛。
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2_000);
+      });
+      await flushMicrotasks();
+      expect(screen.getByText("~/same")).toBeInTheDocument();
+      const rendersAfterStable = onRender.mock.calls.length;
+      const callsBeforeSameCwdPoll = readCwdMock.mock.calls.length;
+
+      // 下一 2s 轮询返回相同 cwd，不应触发额外的组件重渲染。
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2_000);
+      });
+      await flushMicrotasks();
+      expect(readCwdMock).toHaveBeenCalledTimes(callsBeforeSameCwdPoll + 1);
+      expect(onRender).toHaveBeenCalledTimes(rendersAfterStable);
+
+      // 查询失败保持上次路径不闪烁清空。
+      readCwdMock.mockRejectedValueOnce(new Error("pty closed"));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2_000);
+      });
+      await flushMicrotasks();
+      expect(screen.getByText("~/same")).toBeInTheDocument();
+    });
+
+    it("discards stale cwd responses after switching projectId or sessionId and handles unmount", async () => {
+      let resolveFirst:
+        | ((value: { sessionId: number; cwd: string | null }) => void)
+        | undefined;
+      let resolveSecond:
+        | ((value: { sessionId: number; cwd: string | null }) => void)
+        | undefined;
+      readCwdMock
+        .mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              resolveFirst = resolve;
+            }),
+        )
+        .mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              resolveSecond = resolve;
+            }),
+        );
+
+      const { rerender, unmount } = render(
+        <ProjectTerminalStatusBar projectId={1} sessionId={10} />,
+      );
+      await flushMicrotasks();
+
+      // 切换 projectId 后，旧项目的迟到响应不得覆盖新项目路径。
+      rerender(<ProjectTerminalStatusBar projectId={2} sessionId={10} />);
+      await flushMicrotasks();
+
+      await act(async () => {
+        resolveFirst?.({ sessionId: 10, cwd: "/Users/test/project-1" });
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(screen.queryByText("~/project-1")).not.toBeInTheDocument();
+
+      // 切换 sessionId 后，旧 session 的迟到响应不得覆盖新 session 路径。
+      readCwdMock.mockResolvedValueOnce({
+        sessionId: 11,
+        cwd: "/Users/test/session-11",
+      });
+      rerender(<ProjectTerminalStatusBar projectId={2} sessionId={11} />);
+      await flushMicrotasks();
+      expect(screen.getByText("~/session-11")).toBeInTheDocument();
+
+      await act(async () => {
+        resolveSecond?.({ sessionId: 10, cwd: "/Users/test/project-2-old" });
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(screen.getByText("~/session-11")).toBeInTheDocument();
+      expect(screen.queryByText("~/project-2-old")).not.toBeInTheDocument();
+
+      // 卸载期间有请求在途时结算不报错。
+      let resolveOnUnmount:
+        | ((value: { sessionId: number; cwd: string | null }) => void)
+        | undefined;
+      readCwdMock.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveOnUnmount = resolve;
+          }),
+      );
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2_000);
+      });
+      unmount();
+      await act(async () => {
+        resolveOnUnmount?.({ sessionId: 11, cwd: "/Users/test/after-unmount" });
+        await Promise.resolve();
+      });
+    });
   });
 });

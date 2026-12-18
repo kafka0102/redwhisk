@@ -1,14 +1,18 @@
 import { renderHook, act } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { FileTreeOpenState } from "../../shared/workspace/file-tree-panel";
 import type {
   WorkspaceChangedFile,
   WorkspaceFileTreeNode,
 } from "../../shared/workspace/workspace-commands";
 import {
+  buildCodeFileTreeCacheKey,
+  codeFileTreeCache,
+  collectReachableExpandedDirectories,
   resetCodeWorkspaceFileTreeCacheForTests,
-  useCodeWorkspaceFileTree,
-} from "./use-code-workspace-file-tree";
+} from "./code-file-tree-cache";
+import { useCodeWorkspaceFileTree } from "./use-code-workspace-file-tree";
 
 function makeChangedFile(
   filePath: string,
@@ -155,12 +159,24 @@ describe("useCodeWorkspaceFileTree", () => {
     const { result } = renderHook(() =>
       useCodeWorkspaceFileTree(1, null, true),
     );
+    expect(result.current.isTreeLoading).toBe(false);
+    act(() => {
+      result.current.loadDirectory("src");
+    });
     await vi.advanceTimersByTimeAsync(10_000);
     expect(treeMock).not.toHaveBeenCalled();
     expect(changesMock).not.toHaveBeenCalled();
     expect(result.current.tree).toEqual([]);
     expect(result.current.changedFileKinds.size).toBe(0);
     expect(result.current.directoryKinds.size).toBe(0);
+  });
+
+  it("does not touch codeFileTreeCache when workspacePath is null even with non-empty openFolders", () => {
+    const { result } = renderHook(() =>
+      useCodeWorkspaceFileTree(1, null, true, { src: true }),
+    );
+    expect(result.current.isTreeLoading).toBe(false);
+    expect(codeFileTreeCache.size).toBe(0);
   });
 
   it("polls directory listing and change badges on separate intervals", async () => {
@@ -679,5 +695,244 @@ describe("useCodeWorkspaceFileTree", () => {
       await Promise.resolve();
     });
     expect(result.current.tree[0]?.children).toEqual(srcChildrenNodes);
+  });
+
+  it("collectReachableExpandedDirectories validates ancestor chain from root and skips root key", () => {
+    expect(
+      collectReachableExpandedDirectories({
+        "": true,
+        src: true,
+        "src/features": true,
+        "src/features/code": true,
+        docs: false,
+        "docs/nested": true,
+        "missing/child": true,
+      }),
+    ).toEqual(["src", "src/features", "src/features/code"]);
+  });
+
+  it("retains SWR cache for collapsed folders while skipping them on 10s poll and refocus, and refreshes on reopen", async () => {
+    const nestedNodes: WorkspaceFileTreeNode[] = [
+      {
+        id: "src/features",
+        name: "features",
+        path: "src/features",
+        kind: "directory",
+        isIgnored: false,
+      },
+    ];
+    const nestedChildren: WorkspaceFileTreeNode[] = [
+      {
+        id: "src/features/app.ts",
+        name: "app.ts",
+        path: "src/features/app.ts",
+        kind: "file",
+        isIgnored: false,
+      },
+    ];
+    const updatedSrcNodes: WorkspaceFileTreeNode[] = [
+      ...nestedNodes,
+      {
+        id: "src/added.ts",
+        name: "added.ts",
+        path: "src/added.ts",
+        kind: "file",
+        isIgnored: false,
+      },
+    ];
+
+    treeMock.mockImplementation(async (input) => {
+      if (input.directoryPath === "src") {
+        return { nodes: nestedNodes, signature: "src1" };
+      }
+      if (input.directoryPath === "src/features") {
+        return { nodes: nestedChildren, signature: "feat1" };
+      }
+      return { nodes: srcDirectoryNodes, signature: "root1" };
+    });
+    changesMock.mockResolvedValue({ files: [], signature: "c1" });
+
+    const { result, rerender } = renderHook(
+      ({ openFolders }: { openFolders?: FileTreeOpenState }) =>
+        useCodeWorkspaceFileTree(1, "/tmp/redwhisk", true, openFolders),
+      {
+        initialProps: {
+          openFolders: { src: true, "src/features": true } as
+            | FileTreeOpenState
+            | undefined,
+        },
+      },
+    );
+    await settle();
+
+    act(() => {
+      result.current.loadDirectory("src");
+    });
+    await settle();
+    act(() => {
+      result.current.loadDirectory("src/features");
+    });
+    await settle();
+    expect(result.current.tree[0]?.children?.[0]?.children).toEqual(
+      nestedChildren,
+    );
+
+    // 折叠子目录 src/features，保留缓存但不再随 10s 定时或重聚焦重扫。
+    treeMock.mockClear();
+    changesMock.mockClear();
+    rerender({ openFolders: { src: true, "src/features": false } });
+    await settle();
+    // 切换 openFolders 不触发全量重扫或 git changes；根目录也不得被记入折叠队列而触发 loadDirectory("") 重拉。
+    act(() => {
+      result.current.loadDirectory("");
+    });
+    await settle();
+    expect(treeMock).not.toHaveBeenCalled();
+    expect(changesMock).not.toHaveBeenCalled();
+    // SWR 缓存与 tree 节点保留零闪烁。
+    const cacheEntry = codeFileTreeCache.get(
+      buildCodeFileTreeCacheKey(1, "/tmp/redwhisk"),
+    );
+    expect(cacheEntry?.listings["src/features"]?.nodes).toEqual(nestedChildren);
+    expect(result.current.tree[0]?.children?.[0]?.children).toEqual(
+      nestedChildren,
+    );
+
+    await vi.advanceTimersByTimeAsync(10_000);
+    await settle();
+    const polledDirs = treeMock.mock.calls.map(
+      ([input]) => input.directoryPath ?? "",
+    );
+    expect(polledDirs).toEqual(["", "src"]);
+
+    // 折叠父目录 src 时，即便子目录 src/features 仍标为 true，也一并停止重扫。
+    treeMock.mockClear();
+    rerender({ openFolders: { src: false, "src/features": true } });
+    await settle();
+
+    act(() => {
+      windowMocks.focusListener?.({ payload: false });
+    });
+    await settle();
+    act(() => {
+      windowMocks.focusListener?.({ payload: true });
+    });
+    await settle();
+
+    expect(
+      treeMock.mock.calls.map(([input]) => input.directoryPath ?? ""),
+    ).toEqual([""]);
+
+    // 重新展开曾经折叠过的目录 src：触发一次静默 force 刷新，拉取最新内容而不显示 loading。
+    treeMock.mockClear();
+    treeMock.mockImplementation(async (input) => {
+      if (input.directoryPath === "src") {
+        return { nodes: updatedSrcNodes, signature: "src2" };
+      }
+      return { nodes: srcDirectoryNodes, signature: "root1" };
+    });
+    act(() => {
+      result.current.loadDirectory("src");
+    });
+    rerender({ openFolders: { src: true, "src/features": true } });
+    await settle();
+    expect(result.current.isTreeLoading).toBe(false);
+    expect(treeMock).toHaveBeenCalledTimes(1);
+    expect(treeMock).toHaveBeenCalledWith({
+      projectId: 1,
+      workspacePath: "/tmp/redwhisk",
+      directoryPath: "src",
+    });
+    expect(result.current.tree[0]?.children?.map((node) => node.path)).toEqual([
+      "src/features",
+      "src/added.ts",
+    ]);
+    expect(result.current.tree[0]?.children?.[0]?.children).toEqual(
+      nestedChildren,
+    );
+
+    // 已经展开刷新过的目录再次调用 loadDirectory 不重复请求。
+    treeMock.mockClear();
+    act(() => {
+      result.current.loadDirectory("src");
+    });
+    await settle();
+    expect(treeMock).not.toHaveBeenCalled();
+
+    // 未传 openFolders 时保持向后兼容，重扫全部已加载目录（含刚折叠后未传 openFolders）。
+    rerender({ openFolders: undefined });
+    await settle();
+    treeMock.mockClear();
+    await vi.advanceTimersByTimeAsync(10_000);
+    await settle();
+    expect(
+      treeMock.mock.calls.map(([input]) => input.directoryPath ?? ""),
+    ).toEqual(["", "src", "src/features"]);
+  });
+
+  it("skips overlapping 15s loadChanges ticks while a changes request is still in flight", async () => {
+    treeMock.mockResolvedValue({ nodes: treeNodes, signature: "t1" });
+    let resolveChanges!: (value: {
+      files: WorkspaceChangedFile[];
+      signature: string;
+    }) => void;
+    changesMock.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveChanges = resolve;
+        }),
+    );
+
+    const { result, rerender } = renderHook(
+      ({ path }: { path: string }) => useCodeWorkspaceFileTree(1, path, true),
+      { initialProps: { path: "/tmp/redwhisk" } },
+    );
+    await settle();
+    expect(changesMock).toHaveBeenCalledTimes(1);
+
+    // 在途未结算时，15s tick 与手动 refreshDirectory 均不叠发第 2 个 getProjectWorktreeChanges。
+    await vi.advanceTimersByTimeAsync(30_000);
+    await settle();
+    act(() => {
+      result.current.refreshDirectory("");
+    });
+    await settle();
+    expect(changesMock).toHaveBeenCalledTimes(1);
+
+    // 切换到另一工作区根不被旧根的在途请求阻挡。
+    changesMock.mockResolvedValueOnce({
+      files: [makeChangedFile("b.ts", "added")],
+      signature: "cb",
+    });
+    rerender({ path: "/tmp/other-root" });
+    await settle();
+    expect(changesMock).toHaveBeenCalledTimes(2);
+    expect(result.current.changedFileKinds.get("b.ts")).toBe("added");
+
+    // 切回原根并结算原在途请求后，下一 15s tick 可恢复拉取。
+    changesMock.mockResolvedValue({
+      files: [makeChangedFile("a.ts", "modified")],
+      signature: "c2",
+    });
+    rerender({ path: "/tmp/redwhisk" });
+    await settle();
+    await act(async () => {
+      resolveChanges({
+        files: [makeChangedFile("a.ts", "added")],
+        signature: "c1",
+      });
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const countBeforeNextTick = changesMock.mock.calls.filter(
+      ([input]) => input.workspacePath === "/tmp/redwhisk",
+    ).length;
+    await vi.advanceTimersByTimeAsync(15_000);
+    await settle();
+    const countAfterNextTick = changesMock.mock.calls.filter(
+      ([input]) => input.workspacePath === "/tmp/redwhisk",
+    ).length;
+    expect(countAfterNextTick).toBe(countBeforeNextTick + 1);
   });
 });

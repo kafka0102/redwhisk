@@ -1,4 +1,4 @@
-import { act, renderHook } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { PROJECT_LIST_CHANGED_EVENT } from "../../shared/commands/project-management-commands";
@@ -83,6 +83,16 @@ async function flushMicrotasks(): Promise<void> {
     await Promise.resolve();
     await Promise.resolve();
   });
+}
+
+function createDeferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
 }
 
 describe("useAllProjectsIssueSync", () => {
@@ -790,5 +800,337 @@ describe("useAllProjectsIssueSync", () => {
     });
 
     expect(result.current.status).toEqual(latestStatus);
+  });
+
+  it("元数据、状态与同步均受有界并发上限 4 约束且并行启动多项目", async () => {
+    const projectIds = [1, 2, 3, 4, 5, 6];
+    const settingsDeferreds = new Map<
+      number,
+      ReturnType<typeof createDeferred<AllProjectsIssueSourceSettings>>
+    >();
+    const statusDeferreds = new Map<
+      number,
+      ReturnType<typeof createDeferred<IssueSyncStatus>>
+    >();
+    const syncDeferreds = new Map<
+      number,
+      ReturnType<typeof createDeferred<{ outcome: "synced" }>>
+    >();
+
+    let settingsInFlight = 0;
+    let settingsMaxInFlight = 0;
+    getSettingsMock.mockImplementation((id) => {
+      settingsInFlight += 1;
+      settingsMaxInFlight = Math.max(settingsMaxInFlight, settingsInFlight);
+      const deferred = createDeferred<AllProjectsIssueSourceSettings>();
+      settingsDeferreds.set(id, deferred);
+      return deferred.promise.finally(() => {
+        settingsInFlight -= 1;
+      });
+    });
+
+    let statusInFlight = 0;
+    let statusMaxInFlight = 0;
+    getStatusMock.mockImplementation((id) => {
+      statusInFlight += 1;
+      statusMaxInFlight = Math.max(statusMaxInFlight, statusInFlight);
+      const deferred = createDeferred<IssueSyncStatus>();
+      statusDeferreds.set(id, deferred);
+      return deferred.promise.finally(() => {
+        statusInFlight -= 1;
+      });
+    });
+
+    let syncInFlight = 0;
+    let syncMaxInFlight = 0;
+    syncMock.mockImplementation((id) => {
+      syncInFlight += 1;
+      syncMaxInFlight = Math.max(syncMaxInFlight, syncInFlight);
+      const deferred = createDeferred<{ outcome: "synced" }>();
+      syncDeferreds.set(id, deferred);
+      return deferred.promise.finally(() => {
+        syncInFlight -= 1;
+      });
+    });
+
+    const { result } = renderHook(() =>
+      useAllProjectsIssueSync({
+        enabled: true,
+        autoSyncEnabled: false,
+        projectIds,
+        loadProjectIssueSourceSettings: getSettingsMock,
+      }),
+    );
+
+    expect(getSettingsMock).toHaveBeenCalledTimes(4);
+    expect(settingsMaxInFlight).toBe(4);
+
+    await act(async () => {
+      settingsDeferreds
+        .get(1)
+        ?.resolve(makeSettings(1, { issueSourceMode: "remote" }));
+    });
+    await waitFor(() => {
+      expect(getSettingsMock).toHaveBeenCalledTimes(5);
+    });
+
+    await act(async () => {
+      settingsDeferreds
+        .get(2)
+        ?.resolve(makeSettings(2, { issueSourceMode: "remote" }));
+    });
+    await waitFor(() => {
+      expect(getSettingsMock).toHaveBeenCalledTimes(6);
+    });
+
+    await act(async () => {
+      for (const id of [3, 4, 5, 6]) {
+        settingsDeferreds
+          .get(id)
+          ?.resolve(makeSettings(id, { issueSourceMode: "remote" }));
+      }
+    });
+    await waitFor(() => {
+      expect(getStatusMock).toHaveBeenCalledTimes(4);
+    });
+    expect(settingsMaxInFlight).toBe(4);
+    expect(statusMaxInFlight).toBe(4);
+
+    await act(async () => {
+      statusDeferreds.get(1)?.resolve({ lastSyncedAt: 100, syncError: null });
+    });
+    await waitFor(() => {
+      expect(getStatusMock).toHaveBeenCalledTimes(5);
+    });
+
+    await act(async () => {
+      statusDeferreds.get(2)?.resolve({ lastSyncedAt: 200, syncError: null });
+    });
+    await waitFor(() => {
+      expect(getStatusMock).toHaveBeenCalledTimes(6);
+    });
+
+    await act(async () => {
+      for (const id of [3, 4, 5, 6]) {
+        statusDeferreds
+          .get(id)
+          ?.resolve({ lastSyncedAt: id * 100, syncError: null });
+      }
+    });
+    await waitFor(() => {
+      expect(result.current.status?.lastSyncedAt).toBe(600);
+    });
+    expect(statusMaxInFlight).toBe(4);
+
+    // runSync 同样受并发 4 约束
+    getStatusMock.mockReset().mockResolvedValue({
+      lastSyncedAt: 999,
+      syncError: null,
+    });
+    let syncPromise: Promise<AutoSyncResult> | undefined;
+    act(() => {
+      syncPromise = result.current.runSync();
+    });
+    expect(syncMock).toHaveBeenCalledTimes(4);
+    expect(syncMaxInFlight).toBe(4);
+
+    await act(async () => {
+      syncDeferreds.get(1)?.resolve({ outcome: "synced" });
+    });
+    await waitFor(() => {
+      expect(syncMock).toHaveBeenCalledTimes(5);
+    });
+
+    await act(async () => {
+      syncDeferreds.get(2)?.resolve({ outcome: "synced" });
+    });
+    await waitFor(() => {
+      expect(syncMock).toHaveBeenCalledTimes(6);
+    });
+
+    let outcome: AutoSyncResult | undefined;
+    await act(async () => {
+      for (const id of [3, 4, 5, 6]) {
+        syncDeferreds.get(id)?.resolve({ outcome: "synced" });
+      }
+      outcome = await syncPromise;
+    });
+    expect(syncMaxInFlight).toBe(4);
+    expect(outcome).toBe("synced");
+  });
+
+  it("scopeEpoch 变化后停止启动队列中剩余项目并丢弃在途结果", async () => {
+    const projectIds = [1, 2, 3, 4, 5, 6];
+    const settingsDeferreds = new Map<
+      number,
+      ReturnType<typeof createDeferred<AllProjectsIssueSourceSettings>>
+    >();
+    getSettingsMock.mockImplementation((id) => {
+      const deferred = createDeferred<AllProjectsIssueSourceSettings>();
+      settingsDeferreds.set(id, deferred);
+      return deferred.promise;
+    });
+
+    const { result, rerender } = renderHook(
+      ({ enabled }: { enabled: boolean }) =>
+        useAllProjectsIssueSync({
+          enabled,
+          autoSyncEnabled: false,
+          projectIds,
+          loadProjectIssueSourceSettings: getSettingsMock,
+        }),
+      { initialProps: { enabled: true } },
+    );
+
+    expect(getSettingsMock).toHaveBeenCalledTimes(4);
+    rerender({ enabled: false });
+
+    await act(async () => {
+      for (const id of [1, 2, 3, 4]) {
+        settingsDeferreds
+          .get(id)
+          ?.resolve(makeSettings(id, { issueSourceMode: "remote" }));
+      }
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(getSettingsMock).toHaveBeenCalledTimes(4);
+    expect(result.current.hasSyncableProjects).toBe(false);
+
+    // 再测 status 与 runSync 在 >4 项目中切离时不启动第 5、6 项
+    getSettingsMock.mockImplementation(async (id) =>
+      makeSettings(id, { issueSourceMode: "remote" }),
+    );
+    const statusDeferreds = new Map<
+      number,
+      ReturnType<typeof createDeferred<IssueSyncStatus>>
+    >();
+    getStatusMock.mockImplementation((id) => {
+      const deferred = createDeferred<IssueSyncStatus>();
+      statusDeferreds.set(id, deferred);
+      return deferred.promise;
+    });
+
+    rerender({ enabled: true });
+    await flushMicrotasks();
+    expect(getStatusMock).toHaveBeenCalledTimes(4);
+
+    rerender({ enabled: false });
+    await act(async () => {
+      for (const id of [1, 2, 3, 4]) {
+        statusDeferreds
+          .get(id)
+          ?.resolve({ lastSyncedAt: 100, syncError: null });
+      }
+      await Promise.resolve();
+    });
+    expect(getStatusMock).toHaveBeenCalledTimes(4);
+    expect(result.current.status).toBeNull();
+
+    getStatusMock.mockResolvedValue({ lastSyncedAt: 100, syncError: null });
+    const syncDeferreds = new Map<
+      number,
+      ReturnType<typeof createDeferred<{ outcome: "synced" }>>
+    >();
+    syncMock.mockImplementation((id) => {
+      const deferred = createDeferred<{ outcome: "synced" }>();
+      syncDeferreds.set(id, deferred);
+      return deferred.promise;
+    });
+
+    rerender({ enabled: true });
+    await flushMicrotasks();
+    getStatusMock.mockClear();
+
+    let syncPromise: Promise<AutoSyncResult> | undefined;
+    act(() => {
+      syncPromise = result.current.runSync();
+    });
+    expect(syncMock).toHaveBeenCalledTimes(4);
+
+    rerender({ enabled: false });
+    let outcome: AutoSyncResult | undefined;
+    await act(async () => {
+      for (const id of [1, 2, 3, 4]) {
+        syncDeferreds.get(id)?.resolve({ outcome: "synced" });
+      }
+      outcome = await syncPromise;
+    });
+    expect(syncMock).toHaveBeenCalledTimes(4);
+    expect(getStatusMock).not.toHaveBeenCalled();
+    expect(outcome).toBe("skipped");
+  });
+
+  it("高并发乱序完成时 credential_expired 优先于先返回的 cache_failed（含 status 聚合）", async () => {
+    getSettingsMock.mockImplementation(async (id) =>
+      makeSettings(id, { issueSourceMode: "remote" }),
+    );
+    const syncDeferreds = new Map<
+      number,
+      ReturnType<
+        typeof createDeferred<{
+          outcome: "synced" | "cache_failed" | "credential_expired";
+        }>
+      >
+    >();
+    syncMock.mockImplementation((id) => {
+      const deferred = createDeferred<{
+        outcome: "synced" | "cache_failed" | "credential_expired";
+      }>();
+      syncDeferreds.set(id, deferred);
+      return deferred.promise;
+    });
+    getStatusMock.mockImplementation(async (id) => {
+      if (id === 2) {
+        return { lastSyncedAt: 100, syncError: "cache_failed" };
+      }
+      return { lastSyncedAt: null, syncError: null };
+    });
+
+    const { result, rerender } = renderHook(
+      ({ projectIds }: { projectIds: number[] }) =>
+        useAllProjectsIssueSync({
+          enabled: true,
+          autoSyncEnabled: false,
+          projectIds,
+          loadProjectIssueSourceSettings: getSettingsMock,
+        }),
+      { initialProps: { projectIds: [1, 2, 3] } },
+    );
+
+    await flushMicrotasks();
+
+    let runPromise: Promise<AutoSyncResult> | undefined;
+    act(() => {
+      runPromise = result.current.runSync();
+    });
+
+    // index 1 (project 2) 先完成 cache_failed，index 2 (project 3) 后完成 credential_expired
+    await act(async () => {
+      syncDeferreds.get(2)?.resolve({ outcome: "cache_failed" });
+      await Promise.resolve();
+      syncDeferreds.get(3)?.resolve({ outcome: "credential_expired" });
+      await Promise.resolve();
+      syncDeferreds.get(1)?.resolve({ outcome: "synced" });
+    });
+
+    const outcome = await runPromise;
+    expect(outcome).toBe("failed");
+    expect(result.current.status?.syncError).toBe("credential_expired");
+
+    // 初始加载阶段（fallbackError 为 null）若较低索引 status 为 cache_failed、较高索引为 credential_expired，仍优先取 credential_expired
+    getStatusMock.mockImplementation(async (id) => {
+      if (id === 1) {
+        return { lastSyncedAt: 100, syncError: "cache_failed" };
+      }
+      return { lastSyncedAt: 200, syncError: "credential_expired" };
+    });
+    rerender({ projectIds: [1, 2] });
+    await flushMicrotasks();
+    expect(result.current.status).toEqual({
+      lastSyncedAt: 200,
+      syncError: "credential_expired",
+    });
   });
 });

@@ -67,11 +67,35 @@ export function useSingleWindowProjectSync({
     useState<CreateProjectDialogDraft | null>(null);
   const isMountedRef = useRef(true);
   const requestIdRef = useRef(0);
+  const projectsRef = useRef<ProjectSummary[]>([]);
+  const onProjectRemovedCleanupRef = useRef(onProjectRemovedCleanup);
 
-  const applyProjectList = useCallback((items: readonly ProjectListItem[]) => {
-    requestIdRef.current += 1;
-    setProjects(items.map(toSingleWindowProjectSummary));
-  }, []);
+  useEffect(() => {
+    onProjectRemovedCleanupRef.current = onProjectRemovedCleanup;
+  }, [onProjectRemovedCleanup]);
+
+  const applyReconciledProjects = useCallback(
+    (nextProjects: ProjectSummary[]) => {
+      const nextIds = new Set(nextProjects.map((project) => project.id));
+      const disappearedIds = projectsRef.current
+        .map((project) => project.id)
+        .filter((id) => !nextIds.has(id));
+      projectsRef.current = nextProjects;
+      setProjects(nextProjects);
+      for (const disappearedId of disappearedIds) {
+        onProjectRemovedCleanupRef.current(disappearedId);
+      }
+    },
+    [],
+  );
+
+  const applyProjectList = useCallback(
+    (items: readonly ProjectListItem[]) => {
+      requestIdRef.current += 1;
+      applyReconciledProjects(items.map(toSingleWindowProjectSummary));
+    },
+    [applyReconciledProjects],
+  );
 
   const refreshProjects = useCallback(async (): Promise<ProjectSummary[]> => {
     const requestId = requestIdRef.current + 1;
@@ -79,10 +103,10 @@ export function useSingleWindowProjectSync({
     const response = await listProjects();
     const mapped = response.projects.map(toSingleWindowProjectSummary);
     if (isMountedRef.current && requestId === requestIdRef.current) {
-      setProjects(mapped);
+      applyReconciledProjects(mapped);
     }
     return mapped;
-  }, []);
+  }, [applyReconciledProjects]);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -114,21 +138,25 @@ export function useSingleWindowProjectSync({
 
   const handleProjectUpdated = useCallback((project: ProjectSummary) => {
     requestIdRef.current += 1;
-    setProjects((current) => mergeSingleWindowProject(current, project));
+    const next = mergeSingleWindowProject(projectsRef.current, project);
+    projectsRef.current = next;
+    setProjects(next);
   }, []);
 
   const handleProjectRemoved = useCallback(
     (projectId: number) => {
       // 使在途的旧刷新请求失效，避免移除后被过期的 listProjects 响应写回。
       requestIdRef.current += 1;
-      setProjects((current) =>
-        current.filter((project) => project.id !== projectId),
+      const next = projectsRef.current.filter(
+        (project) => project.id !== projectId,
       );
+      projectsRef.current = next;
+      setProjects(next);
       setProjectScope((current) => (current === projectId ? "all" : current));
       setWorkspaceProjectId((current) =>
         current === projectId ? null : current,
       );
-      onProjectRemovedCleanup(projectId);
+      onProjectRemovedCleanupRef.current(projectId);
       setSelectedSessionId((currentSessionId) => {
         if (currentSessionId === null) {
           return null;
@@ -149,7 +177,6 @@ export function useSingleWindowProjectSync({
     },
     [
       allSessionsRef,
-      onProjectRemovedCleanup,
       refreshSessions,
       setDraftSession,
       setProjectScope,
@@ -209,7 +236,9 @@ export function useSingleWindowProjectSync({
       const created = await createProject(input);
       requestIdRef.current += 1;
       const summary = toSingleWindowProjectSummary(created);
-      setProjects((current) => mergeSingleWindowProject(current, summary));
+      const next = mergeSingleWindowProject(projectsRef.current, summary);
+      projectsRef.current = next;
+      setProjects(next);
       setWorkspaceProjectId((current) =>
         current === null ? summary.id : current,
       );

@@ -14,11 +14,13 @@ import type { ChangesConflictContext } from "./changes-conflict-resolution";
 import { CodeWorkspaceChangesView } from "./code-workspace-changes-view";
 import {
   EMPTY_EXPANDED_COMMITS,
+  acquireActiveChangesWorkspaceScope,
   changesWorkspaceCache,
   clearCachedWorkspaceExpandedCommits,
   getCachedWorkspaceExpandedCommits,
   setCachedWorkspaceExpandedCommits,
   workspaceDataKey,
+  writeChangesWorkspaceState,
 } from "./changes-workspace-cache";
 import { useChangesConflictResolution } from "./use-changes-conflict-resolution";
 import { useCodeWorkspaceDiff } from "./use-code-workspace-diff";
@@ -93,6 +95,11 @@ export function ChangesActivity({
   });
   const currentWorkspacePath = shell.selectedRootWorkspacePath;
   const diff = useCodeWorkspaceDiff(projectId, currentWorkspacePath);
+
+  useEffect(
+    () => acquireActiveChangesWorkspaceScope(projectId, currentWorkspacePath),
+    [currentWorkspacePath, projectId],
+  );
 
   const commitScopeKey = currentWorkspacePath
     ? workspaceDataKey(projectId, currentWorkspacePath)
@@ -173,7 +180,7 @@ export function ChangesActivity({
   );
 
   useEffect(() => {
-    changesWorkspaceCache.set(projectId, {
+    writeChangesWorkspaceState(projectId, {
       selectedRootPath: shell.selectedRootPath,
       sidebarWidth: shell.sidebarWidth,
       uncommittedChangesExpanded: uncommittedExpanded,
@@ -203,6 +210,7 @@ export function ChangesActivity({
         selectedRoot={shell.selectedRoot}
         onSelectRoot={shell.selectRoot}
         sidebarWidth={shell.sidebarWidth}
+        containerRef={shell.containerRef}
         onBeginResize={shell.beginResize}
         branchPrefix={branchPrefix}
         branchPrefixDotColor={branchPrefixDotColor}

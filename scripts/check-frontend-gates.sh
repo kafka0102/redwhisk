@@ -14,6 +14,7 @@
 #   4c5. node scripts/check-unused-exports.mjs（本次 diff 新增导出与移除生产引用产生的孤儿导出须在 src/ 中被引用）
 #   4c6. node scripts/check-diff-gate-checklist.mjs --scope frontend --fail-on-stacking（输出隔离测试清单并拦截同作用域叠层门控）
 #   4c7. node scripts/check-browser-test-contract.mjs（校验 *.browser.test.tsx 夹具与超时常量契约）
+#   4c8. node scripts/check-eslint-exemptions.mjs（清理已清零违规或已删除文件的 eslint.config.js 棘轮豁免）
 #   4d. 改动 Markdown 文档时运行 node scripts/check-doc-links.mjs
 #   5a. bash scripts/check-changed-branch-coverage.sh --allow-unmatched（改动前端生产文件时前置输出分支覆盖率汇总并拦截漏测；--static-only 时跳过）
 #   5. pnpm test（全量单测；--static-only 时跳过；--changed-tests-only 且符合纯测试改动或非单元测试指纹一致时只跑变更单元测试，否则自动回落全量；默认模式存在变更单元测试或改动生产文件时先分别前置快检变更测试与 vitest related 传递受影响测试，第 5a 项已覆盖的变更单测不再在前置快检重复执行）
@@ -89,6 +90,8 @@ usage() {
   - scripts/check-unused-i18n-keys.mjs
   - scripts/check-unused-exports.mjs
   - scripts/check-diff-gate-checklist.mjs     （输出可选默认值/复合门控清单并拦截同作用域叠层门控）
+  - scripts/check-browser-test-contract.mjs
+  - scripts/check-eslint-exemptions.mjs       （回收 eslint.config.js 中已清零违规的存量棘轮豁免）
   - scripts/check-doc-links.mjs                （改动 Markdown 文档或存在删除/重命名文件时触发）
   - scripts/check-changed-branch-coverage.sh
 
@@ -344,6 +347,13 @@ if [[ -n "${from_ref}" ]]; then
   node "${SCRIPT_DIR}/check-browser-test-contract.mjs" --from "${from_ref}"
 else
   node "${SCRIPT_DIR}/check-browser-test-contract.mjs"
+fi
+
+step "第 4c8 项：ESLint 棘轮豁免回收门禁"
+if [[ -n "${from_ref}" ]]; then
+  node "${SCRIPT_DIR}/check-eslint-exemptions.mjs" --from "${from_ref}"
+else
+  node "${SCRIPT_DIR}/check-eslint-exemptions.mjs"
 fi
 
 has_doc_changes=0

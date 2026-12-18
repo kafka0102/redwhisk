@@ -543,4 +543,85 @@ if grep -Fq 'early_exit_untouched.ts:3' <<<"${untouched_early_out}"; then
 fi
 git -C "${sample}" checkout -- src/demo/early_exit_untouched.ts
 
+echo "==> 14. 检出同 diff 新增可选 prop 的 JSX 调用点透传（optional-prop-wiring）并防误报"
+cat >"${sample}/src/demo/child-panel.tsx" <<'TSX'
+interface ChildPanelProps {
+  availableLabels?: string[];
+  className?: string;
+}
+export function ChildPanel({ availableLabels = [], showTip = false }: ChildPanelProps & { showTip?: boolean }) {
+  return <div data-count={availableLabels.length} data-tip={showTip} />;
+}
+TSX
+cat >"${sample}/src/demo/parent-panel.tsx" <<'TSX'
+import { ChildPanel } from "./child-panel";
+export function ParentPanel() {
+  const labels = ["perf"];
+  const legacyOnly = true;
+  return (
+    <div className="wrap">
+      <ChildPanel availableLabels={labels} showTip={true} className="x" legacyProp={legacyOnly} />
+    </div>
+  );
+}
+TSX
+wiring_out="$(run_check --scope frontend --fail-on-stacking)" ||
+  fail "optional-prop-wiring 为非阻断预警不应使 --fail-on-stacking 退出非 0：${wiring_out}"
+grep -Fq 'src/demo/parent-panel.tsx:7 -> [optional-prop-wiring] <ChildPanel availableLabels={...}>' <<<"${wiring_out}" ||
+  fail "缺少 availableLabels 的 optional-prop-wiring 检出：${wiring_out}"
+grep -Fq 'src/demo/parent-panel.tsx:7 -> [optional-prop-wiring] <ChildPanel showTip={...}>' <<<"${wiring_out}" ||
+  fail "缺少 showTip 的 optional-prop-wiring 检出：${wiring_out}"
+if grep -Fq 'className=' <<<"${wiring_out}" || grep -Fq 'legacyProp=' <<<"${wiring_out}"; then
+  fail "通用 DOM 属性与未声明新增可选 prop 不应误报为 optional-prop-wiring：${wiring_out}"
+fi
+rm -f "${sample}/src/demo/child-panel.tsx" "${sample}/src/demo/parent-panel.tsx"
+
+echo "==> 15. 检出 React 19 仅守卫 setState 的 !isMountedRef.current（untestable-unmount-setstate）并防误报"
+cat >"${sample}/src/demo/unmount_setstate.ts" <<'TS'
+export function pollEffect(
+  isMountedRef: { current: boolean },
+  isStale: boolean,
+  setCwd: (next: string) => void,
+  onDone: (next: string) => void,
+  lastRef: { current: string },
+) {
+  if (!isMountedRef.current || isStale) {
+    return;
+  }
+  setCwd("/tmp");
+}
+
+export function pollSafeCallback(
+  isMountedRef: { current: boolean },
+  setCwd: (next: string) => void,
+  onDone: (next: string) => void,
+) {
+  if (!isMountedRef.current) {
+    return;
+  }
+  setCwd("/tmp");
+  onDone("/tmp");
+}
+
+export function pollSafeRefWrite(
+  isMountedRef: { current: boolean },
+  setCwd: (next: string) => void,
+  lastRef: { current: string },
+) {
+  if (!isMountedRef.current) {
+    return;
+  }
+  lastRef.current = "/tmp";
+  setCwd("/tmp");
+}
+TS
+unmount_out="$(run_check --scope frontend --files src/demo/unmount_setstate.ts --fail-on-stacking)" ||
+  fail "untestable-unmount-setstate 为非阻断预警不应使 --fail-on-stacking 退出非 0：${unmount_out}"
+unmount_count="$(printf '%s\n' "${unmount_out}" | grep -c '\[untestable-unmount-setstate\]' || true)"
+[[ "${unmount_count}" == "1" ]] ||
+  fail "仅纯 setState 尾块应命中 1 次 untestable-unmount-setstate，实际 ${unmount_count}：${unmount_out}"
+grep -Fq 'src/demo/unmount_setstate.ts:8 -> [untestable-unmount-setstate]' <<<"${unmount_out}" ||
+  fail "缺少第 8 行 untestable-unmount-setstate 预警：${unmount_out}"
+rm -f "${sample}/src/demo/unmount_setstate.ts"
+
 echo "PASS: diff 静态核对清单脚本符合预期"

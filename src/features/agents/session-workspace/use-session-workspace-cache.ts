@@ -3,19 +3,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   getCommandErrorMessage,
   toCommandError,
-  type CommandError,
 } from "../../../shared/commands/command-error";
 import { useI18n } from "../../../shared/i18n/i18n";
+import { useWindowFocus } from "../../../shared/window/use-window-focus";
 import {
   appendUniqueCommitsByHash,
   commitHistoryRefreshLimit,
 } from "../../../shared/workspace/commit-history-pagination";
 import { buildFileTreeDecorations } from "../../../shared/workspace/file-tree-git-decorations";
-import {
-  createInFlightRequests,
-  type InFlightRequests,
-  workspaceRequestKey,
-} from "../../../shared/workspace/in-flight-requests";
 import {
   ROOT_FILE_TREE_DIRECTORY,
   assembleFileTree,
@@ -24,50 +19,69 @@ import {
   normalizeFileTreeDirectoryPath,
   upsertFileTreeListing,
 } from "../../../shared/workspace/file-tree-listings";
+import {
+  applyMultiDiffBatch,
+  createInitialMultiDiffFiles,
+  loadMultiDiffPatch,
+  runBatchedMultiDiffLoad,
+} from "../../../shared/workspace/multi-diff-batch-loader";
+import type { MultiDiffViewMode } from "../../../shared/workspace/multi-diff-types";
 import { useConditionalPolling } from "../../../shared/workspace/use-conditional-polling";
-import { useWindowFocus } from "../../../shared/window/use-window-focus";
-import { useSessionWorkspaceChangesInvalidation } from "./use-session-workspace-changes-invalidation";
+import {
+  bumpFileTreeListingSequence,
+  bumpMultiDiffGeneration,
+  clearSessionWorkspaceCache as clearSessionWorkspaceCacheInStore,
+  clearSessionWorkspaceCacheForTest as clearSessionWorkspaceCacheForTestInStore,
+  defaultWorkspaceCache,
+  getSessionGeneration,
+  getSessionWorkspaceCache,
+  inFlightRequestsForSession,
+  isCurrentFileTreeListingSequence,
+  isCurrentMultiDiffGeneration,
+  isSessionGenerationCurrent,
+  isWorkspaceRootInaccessibleError,
+  peekSessionWorkspaceCache,
+  reconcileResourceLoading,
+  sessionWorkspaceRequestKey,
+  writeSessionWorkspaceCache,
+} from "./session-workspace-cache-store";
+import type {
+  SessionCacheUpdater,
+  SessionWorkspaceCache,
+} from "./session-workspace-cache-types";
+import {
+  openWorkspaceChangePathTab,
+  useSessionActiveChangeRefresh,
+  type SessionChangePresence,
+} from "./session-workspace-change-tab";
 import {
   COMMIT_HISTORY_PAGE_SIZE,
   getProjectWorktreeChanges,
   getProjectWorktreeCommitHistory,
   getProjectWorktreeFileTree,
   readProjectWorktreeDiff,
+  type WorkspaceChangedFile,
   type WorkspaceCommitChangedFile,
   type WorkspaceCommitRecord,
-  type WorkspaceChangedFile,
   type WorkspaceFileTreeNode,
 } from "./session-workspace-commands";
-import type { SessionWorkspaceCache } from "./session-workspace-cache-types";
 import {
   openWorkspaceFileTab,
   useSessionActiveFileRefresh,
 } from "./session-workspace-file-tab";
 import {
-  createWorkspacePathOpeners,
-  resetSessionChangeRefreshStateForTests,
-  useSessionActiveChangeRefresh,
-  type SessionChangePresence,
-} from "./session-workspace-change-tab";
-import type {
-  SessionSidePanelTab,
-  SessionWorkspaceChangeTab,
-  SessionWorkspaceFileTab,
-  SessionWorkspaceTabKind,
-} from "./session-workspace-types";
-import {
   formatCommitChangeTabLabel,
   getSubagentIdFromWorkspaceTab,
   isSingleFileChangeTab,
   toSubagentWorkspaceTab,
+  type SessionSidePanelTab,
+  type SessionWorkspaceChangeTab,
+  type SessionWorkspaceFileTab,
+  type SessionWorkspaceMultiDiffChangeTab,
+  type SessionWorkspaceTabKind,
 } from "./session-workspace-types";
-import { mapPool } from "../../../shared/workspace/map-pool";
-import type {
-  MultiDiffFileState,
-  MultiDiffViewMode,
-} from "../../../shared/workspace/multi-diff-types";
-import { clearSessionFileReadingPositions } from "./session-file-reading-position";
 import { useSessionChangesRefreshPolicy } from "./use-session-changes-refresh-policy";
+import { useSessionWorkspaceChangesInvalidation } from "./use-session-workspace-changes-invalidation";
 
 const COMMIT_HISTORY_POLL_INTERVAL_MS = 5_000;
 const FILE_TREE_POLL_INTERVAL_MS = 5_000;
@@ -99,98 +113,6 @@ export interface SessionWorkspaceTabState {
   openSubagentIds: string[];
 }
 
-const sessionWorkspaceCacheBySessionId = new Map<
-  number,
-  SessionWorkspaceCache
->();
-const inFlightRequestsBySessionId = new Map<number, InFlightRequests>();
-const fileTreeListingSequenceByKey = new Map<string, number>();
-
-/**
- * 会话侧栏资源 key：资源名 + 项目 + 会话（会话即本 hook 的工作区标识）。
- */
-function sessionWorkspaceRequestKey(
-  resource: string,
-  projectId: number,
-  sessionId: number,
-): string {
-  return workspaceRequestKey(resource, projectId, `session:${sessionId}`);
-}
-
-/**
- * 会话侧栏的在途请求登记簿，与 module-level 会话缓存同寿命（删除会话 / 测试隔离时一并丢弃）。
- *
- * 同一会话同一资源（未提交变更 / 已提交历史）同一时刻至多一个在途请求：轮询 tick、
- * 重新展开 / 切回 Tab 的补拉、手动刷新都先尝试登记，登记失败即跳过本次而不作废在途请求。
- * 否则慢机器 / 大仓库下单次往返超过轮询间隔时，每个响应都会在落地前被下一个 tick 作废，
- * 面板永久停在加载态。登记簿跨 hook 实例存活：快速重挂载复用同一份在途状态，不并发发起。
- */
-function inFlightRequestsForSession(sessionId: number): InFlightRequests {
-  const existing = inFlightRequestsBySessionId.get(sessionId);
-  if (existing) {
-    return existing;
-  }
-  const next = createInFlightRequests();
-  inFlightRequestsBySessionId.set(sessionId, next);
-  return next;
-}
-
-/**
- * 会话侧栏加载标记在缓存里的字段：未提交变更 / 已提交历史各一个。
- */
-type ResourceLoadingField = "isChangesLoading" | "isCommitHistoryLoading";
-
-/**
- * 推导并收敛加载态：加载态 = 无展示数据 && 本资源有在途请求（与
- * `useWorkspaceResourceLoading` 同一语义）。
- *
- * 会话侧栏的数据与加载态同存于 module-level Map（跨 Activity 卸载复用，且按会话隔离），
- * 因此这里在缓存里直接推导，而不是用基于 React state 的 `useWorkspaceResourceLoading`：
- * 已有展示数据时后台刷新 / 补拉 / 手动刷新都不进加载态，任何一次结算（成功 / 失败 /
- * 过期 / 被跳过）都收口它自己那次加载态。返回同一引用表示无需更新缓存（不触发无谓重渲染）。
- */
-function reconcileResourceLoading(
-  cache: SessionWorkspaceCache,
-  loadingField: ResourceLoadingField,
-  hasDisplay: boolean,
-  inFlightRequests: InFlightRequests,
-  requestKey: string,
-): SessionWorkspaceCache {
-  const isLoading = !hasDisplay && inFlightRequests.isInFlight(requestKey);
-  return cache[loadingField] === isLoading
-    ? cache
-    : { ...cache, [loadingField]: isLoading };
-}
-
-function fileTreeListingSeqKey(
-  sessionId: number,
-  directoryPath: string,
-): string {
-  return `${sessionId}::${directoryPath}`;
-}
-
-function bumpFileTreeListingSequence(
-  sessionId: number,
-  directoryPath: string,
-): number {
-  const key = fileTreeListingSeqKey(sessionId, directoryPath);
-  const next = (fileTreeListingSequenceByKey.get(key) ?? 0) + 1;
-  fileTreeListingSequenceByKey.set(key, next);
-  return next;
-}
-
-function isCurrentFileTreeListingSequence(
-  sessionId: number,
-  directoryPath: string,
-  requestSequence: number,
-): boolean {
-  return (
-    fileTreeListingSequenceByKey.get(
-      fileTreeListingSeqKey(sessionId, directoryPath),
-    ) === requestSequence
-  );
-}
-
 /**
  * 清除指定 sessionId 的 workspace tab 缓存。
  *
@@ -198,62 +120,15 @@ function isCurrentFileTreeListingSequence(
  * 不清则旧 file / change tab 会串入复用该 id 的新 Session。
  */
 export function clearSessionWorkspaceCache(sessionId: number): void {
-  sessionWorkspaceCacheBySessionId.delete(sessionId);
-  // agent_sessions.id 可能被复用：连同该会话的在途登记一起丢弃，避免新会话首次取数被旧
-  // 会话的在途请求挡住。
-  inFlightRequestsBySessionId.delete(sessionId);
-  // agent_sessions.id 可能被复用：一并清掉该 session 的文件阅读位置，避免串味。
-  clearSessionFileReadingPositions(sessionId);
+  clearSessionWorkspaceCacheInStore(sessionId);
 }
 
 /**
  * 清空全部 session workspace cache。仅供测试隔离使用：module-level 单例会跨用例残留。
  */
 export function clearSessionWorkspaceCacheForTest(): void {
-  sessionWorkspaceCacheBySessionId.clear();
-  inFlightRequestsBySessionId.clear();
-  fileTreeListingSequenceByKey.clear();
-  resetSessionChangeRefreshStateForTests();
+  clearSessionWorkspaceCacheForTestInStore();
 }
-
-const defaultWorkspaceCache = (): SessionWorkspaceCache => ({
-  activeWorkspaceTab: "session",
-  changeTab: null,
-  changes: [],
-  changesErrorMessage: null,
-  changesRequestSequence: 0,
-  // Session 侧默认两个面板均展开（进程内默认值，不落盘，与 code-workspace 侧持久化于
-  // codeWorkspaceStateCache 的两个默认展开值观感一致）：进入「变更」Tab 即看到提交历史，
-  // 并触发已提交历史首次拉取与后续 5s 轮询（见 committed 轮询 effect）；收起面板 / 切走
-  // Tab / 关闭侧栏即停止轮询。
-  committedChangesExpanded: true,
-  uncommittedChangesExpanded: true,
-  expandedCommitHashes: new Set(),
-  fileTreeOpenFolders: {},
-  commitHistory: [],
-  isCommitFromWorktree: false,
-  baseBranch: null,
-  hasMoreCommitHistory: false,
-  isLoadingMoreCommitHistory: false,
-  loadMoreCommitHistoryErrorMessage: null,
-  commitHistoryErrorMessage: null,
-  commitHistoryRequestSequence: 0,
-  fileTab: null,
-  fileTree: [],
-  fileTreeListings: {},
-  fileTreeErrorMessage: null,
-  hasChangesDisplay: false,
-  hasCommitHistoryDisplay: false,
-  isChangesLoading: false,
-  isChangesUnavailable: false,
-  isCommitHistoryLoading: false,
-  isFileTreeLoading: false,
-  lastCommitHistorySignature: null,
-  lastChangesSignature: null,
-  lastFileTreeSignature: null,
-  openSubagentIds: [],
-  sidePanelTab: "changes",
-});
 
 export function useSessionWorkspaceCache({
   projectId,
@@ -263,45 +138,91 @@ export function useSessionWorkspaceCache({
   resolveProjectIdForSession,
 }: UseSessionWorkspaceCacheInput) {
   const { t } = useI18n();
-  const resolveProjectIdForSessionRef = useRef(resolveProjectIdForSession);
+  const scopeContextRef = useRef({
+    projectId,
+    sessionId,
+    resolveProjectIdForSession,
+  });
   useEffect(() => {
-    resolveProjectIdForSessionRef.current = resolveProjectIdForSession;
-  }, [resolveProjectIdForSession]);
+    scopeContextRef.current = {
+      projectId,
+      sessionId,
+      resolveProjectIdForSession,
+    };
+  }, [projectId, resolveProjectIdForSession, sessionId]);
+
   // 失焦窗口（多窗口后台窗口）不轮询侧栏数据：2s 变更 + 5s 文件树 / 提交历史会按
   // 窗口数线性叠加；重新聚焦由 useConditionalPolling 的 refreshOnActivate 补拉。
   const isWindowFocused = useWindowFocus();
-  // 跨 Activity 卸载复用同一份 module-level Map：切走 Issues/Code 再回来时
-  // 保留已打开的 file / change tab，而不是随着 hook 实例销毁丢失。
-  const cacheBySessionRef = useRef(sessionWorkspaceCacheBySessionId);
   const [cacheVersion, setCacheVersion] = useState(0);
 
+  const activeResolvedProjectId =
+    sessionId == null
+      ? null
+      : (resolveProjectIdForSession?.(sessionId) ?? projectId);
   const currentCache =
     sessionId == null
       ? defaultWorkspaceCache()
-      : getSessionCache(cacheBySessionRef.current, sessionId);
+      : getSessionWorkspaceCache(sessionId, activeResolvedProjectId, sessionId);
 
   // 按指定 sessionId 更新其 workspace cache。
   //
   // 与 `updateCurrentCache` 的区别：它不依赖当前 `sessionId` 闭包，可被实例池中
   // 非当前 session 的 `SessionWorkspacePane` 用来操作自己的 tab 状态（切换/关闭
-  // terminal、browser 等）。由于 sessionId 来自外部参数且通过 ref 写入 Map，
+  // terminal、browser 等）。由于 sessionId 来自外部参数且通过 ref 读取上下文，
   // 该回调身份稳定（空依赖），不会因 currentSessionId 切换而变化。
   const updateSessionCache = useCallback(
     (
       targetSessionId: number,
       updater: (cache: SessionWorkspaceCache) => SessionWorkspaceCache,
     ) => {
-      const cache = getSessionCache(cacheBySessionRef.current, targetSessionId);
-      const nextCache = updater(cache);
-      // 引用未变时跳过 setState，避免 agent 流式重渲染 / 轮询无变化时
-      // 把整棵 AgentsActivity 连带文件树一起刷掉（点击会感觉迟钝）。
-      if (nextCache === cache) {
+      const {
+        projectId: currentProjectId,
+        sessionId: currentSessionId,
+        resolveProjectIdForSession: resolveProjectId,
+      } = scopeContextRef.current;
+      const resolvedProjectId =
+        resolveProjectId?.(targetSessionId) ?? currentProjectId;
+      const existing = peekSessionWorkspaceCache(targetSessionId);
+      const baseCache = existing ?? defaultWorkspaceCache(resolvedProjectId);
+      const nextCache = updater(baseCache);
+      // 引用未变时跳过写入与 setState，避免流式重渲染 / 轮询无变化时刷掉侧栏，
+      // 也避免已删除或淘汰的 session 在空更新中被插回 Map。
+      if (nextCache === baseCache) {
         return;
       }
-      cacheBySessionRef.current.set(targetSessionId, nextCache);
+      writeSessionWorkspaceCache(
+        targetSessionId,
+        nextCache,
+        resolvedProjectId,
+        currentSessionId,
+      );
       setCacheVersion((currentVersion) => currentVersion + 1);
     },
     [],
+  );
+
+  const updateSessionCacheIfGeneration = useCallback(
+    (
+      targetSessionId: number,
+      expectedGeneration: number,
+      updater: (cache: SessionWorkspaceCache) => SessionWorkspaceCache,
+    ) => {
+      if (!isSessionGenerationCurrent(targetSessionId, expectedGeneration)) {
+        return;
+      }
+      updateSessionCache(targetSessionId, updater);
+    },
+    [updateSessionCache],
+  );
+
+  const createGuardedSessionUpdater = useCallback(
+    (targetSessionId: number): SessionCacheUpdater => {
+      const expectedGeneration = getSessionGeneration(targetSessionId);
+      return (sid, updater) =>
+        updateSessionCacheIfGeneration(sid, expectedGeneration, updater);
+    },
+    [updateSessionCacheIfGeneration],
   );
 
   const updateCurrentCache = useCallback(
@@ -315,14 +236,9 @@ export function useSessionWorkspaceCache({
   );
 
   // 读取任意 sessionId 的 workspace tab 状态（只读快照）。
-  //
-  // 供实例池中非当前 session 的 `SessionWorkspacePane` 读取自己冻结的 tab 状态
-  // （activeWorkspaceTab / fileTab / changeTab）。非当前 session 的 tab 状态在
-  // 切走后不再变化，仅在「切换 session」触发 `AgentsActivity` 重渲染时被重新读取，
-  // 因此无需额外的订阅机制即可拿到最新值。
   const getWorkspaceTabState = useCallback(
     (targetSessionId: number): SessionWorkspaceTabState => {
-      const cache = cacheBySessionRef.current.get(targetSessionId);
+      const cache = peekSessionWorkspaceCache(targetSessionId);
       if (!cache) {
         const fallback = defaultWorkspaceCache();
         return {
@@ -348,19 +264,19 @@ export function useSessionWorkspaceCache({
     }
 
     const requestSessionId = sessionId;
+    const guardedUpdate = createGuardedSessionUpdater(requestSessionId);
     const requestKey = sessionWorkspaceRequestKey(
       CHANGES_REQUEST_RESOURCE,
       projectId,
       requestSessionId,
     );
     const inFlightRequests = inFlightRequestsForSession(requestSessionId);
-    // 同一资源已在途：跳过本次（不作废在途请求），加载态由在途请求的结算收口。
     if (!inFlightRequests.tryBegin(requestKey)) {
       return;
     }
 
     let requestSequence = 0;
-    updateSessionCache(requestSessionId, (cache) =>
+    guardedUpdate(requestSessionId, (cache) =>
       reconcileResourceLoading(
         {
           ...cache,
@@ -381,7 +297,7 @@ export function useSessionWorkspaceCache({
         sessionId: requestSessionId,
       });
 
-      updateSessionCache(requestSessionId, (cache) =>
+      guardedUpdate(requestSessionId, (cache) =>
         cache.changesRequestSequence === requestSequence
           ? {
               ...cache,
@@ -400,7 +316,7 @@ export function useSessionWorkspaceCache({
     } catch (error) {
       const commandError = toCommandError(error);
       const isUnavailable = isWorkspaceRootInaccessibleError(commandError);
-      updateSessionCache(requestSessionId, (cache) =>
+      guardedUpdate(requestSessionId, (cache) =>
         cache.changesRequestSequence === requestSequence
           ? {
               ...cache,
@@ -411,9 +327,8 @@ export function useSessionWorkspaceCache({
           : cache,
       );
     } finally {
-      // 任何一次结算（成功 / 失败 / 过期）都收口它自己那次加载态。
       inFlightRequests.settle(requestKey);
-      updateSessionCache(requestSessionId, (cache) =>
+      guardedUpdate(requestSessionId, (cache) =>
         reconcileResourceLoading(
           cache,
           "isChangesLoading",
@@ -423,12 +338,12 @@ export function useSessionWorkspaceCache({
         ),
       );
     }
-  }, [projectId, sessionId, updateSessionCache, t]);
+  }, [createGuardedSessionUpdater, projectId, sessionId, t]);
 
   const fetchFileTreeDirectory = useCallback(
     async (targetSessionId: number, directoryPath: string, force: boolean) => {
       const pathKey = normalizeFileTreeDirectoryPath(directoryPath);
-      const cache = sessionWorkspaceCacheBySessionId.get(targetSessionId);
+      const cache = peekSessionWorkspaceCache(targetSessionId);
       if (
         !force &&
         cache != null &&
@@ -440,6 +355,7 @@ export function useSessionWorkspaceCache({
       ) {
         return;
       }
+      const guardedUpdate = createGuardedSessionUpdater(targetSessionId);
       const requestSequence = bumpFileTreeListingSequence(
         targetSessionId,
         pathKey,
@@ -460,7 +376,7 @@ export function useSessionWorkspaceCache({
         ) {
           return;
         }
-        updateSessionCache(targetSessionId, (current) => {
+        guardedUpdate(targetSessionId, (current) => {
           const listings = upsertFileTreeListing(
             current.fileTreeListings,
             pathKey,
@@ -499,14 +415,14 @@ export function useSessionWorkspaceCache({
         if (pathKey !== ROOT_FILE_TREE_DIRECTORY) {
           return;
         }
-        updateSessionCache(targetSessionId, (current) => ({
+        guardedUpdate(targetSessionId, (current) => ({
           ...current,
           isFileTreeLoading: false,
           fileTreeErrorMessage: getCommandErrorMessage(error, t),
         }));
       }
     },
-    [projectId, t, updateSessionCache],
+    [createGuardedSessionUpdater, projectId, t],
   );
 
   const loadDirectory = useCallback(
@@ -524,11 +440,10 @@ export function useSessionWorkspaceCache({
       return;
     }
 
-    const currentCache =
-      sessionWorkspaceCacheBySessionId.get(sessionId) ??
-      defaultWorkspaceCache();
+    const existingCache =
+      peekSessionWorkspaceCache(sessionId) ?? defaultWorkspaceCache();
     const directoryPaths = fileTreeDirectoryPathsToLoad(
-      currentCache.fileTreeListings,
+      existingCache.fileTreeListings,
     );
 
     // 仅在尚无树数据时进入 loading；后台轮询不写 cache，避免侧栏无意义重渲染。
@@ -556,21 +471,20 @@ export function useSessionWorkspaceCache({
     }
 
     const requestSessionId = sessionId;
+    const guardedUpdate = createGuardedSessionUpdater(requestSessionId);
     const requestKey = sessionWorkspaceRequestKey(
       COMMIT_HISTORY_REQUEST_RESOURCE,
       projectId,
       requestSessionId,
     );
     const inFlightRequests = inFlightRequestsForSession(requestSessionId);
-    // 同一资源已在途（后台刷新或 load-more）：跳过本次，加载态由在途请求的结算收口。
-    // 因此后台刷新不抢占在途的 load-more，也不会把「新请求作废旧请求」变成永久加载。
     if (!inFlightRequests.tryBegin(requestKey)) {
       return;
     }
 
     let requestSequence = 0;
     let loadedCount = 0;
-    updateSessionCache(requestSessionId, (cache) => {
+    guardedUpdate(requestSessionId, (cache) => {
       requestSequence = cache.commitHistoryRequestSequence + 1;
       loadedCount = cache.commitHistory.length;
       return reconcileResourceLoading(
@@ -594,7 +508,7 @@ export function useSessionWorkspaceCache({
         offset: 0,
       });
 
-      updateSessionCache(requestSessionId, (cache) =>
+      guardedUpdate(requestSessionId, (cache) =>
         cache.commitHistoryRequestSequence === requestSequence
           ? {
               ...cache,
@@ -611,15 +525,13 @@ export function useSessionWorkspaceCache({
               hasCommitHistoryDisplay: true,
               isCommitHistoryLoading: false,
               commitHistoryErrorMessage: null,
-              // 整窗刷新成功在语义上覆盖上一轮失败的 load-more：清掉它的错误提示，
-              // 否则该错误会永久挡住面板的自动连拉与后续重试。
               loadMoreCommitHistoryErrorMessage: null,
               lastCommitHistorySignature: response.signature,
             }
           : cache,
       );
     } catch (error) {
-      updateSessionCache(requestSessionId, (cache) =>
+      guardedUpdate(requestSessionId, (cache) =>
         cache.commitHistoryRequestSequence === requestSequence
           ? {
               ...cache,
@@ -629,9 +541,8 @@ export function useSessionWorkspaceCache({
           : cache,
       );
     } finally {
-      // 任何一次结算（成功 / 失败 / 过期）都收口它自己那次加载态。
       inFlightRequests.settle(requestKey);
-      updateSessionCache(requestSessionId, (cache) =>
+      guardedUpdate(requestSessionId, (cache) =>
         reconcileResourceLoading(
           cache,
           "isCommitHistoryLoading",
@@ -641,7 +552,7 @@ export function useSessionWorkspaceCache({
         ),
       );
     }
-  }, [projectId, sessionId, updateSessionCache, t]);
+  }, [createGuardedSessionUpdater, projectId, sessionId, t]);
 
   const loadMoreCommitHistory = useCallback(async () => {
     if (sessionId == null) {
@@ -649,14 +560,13 @@ export function useSessionWorkspaceCache({
     }
 
     const requestSessionId = sessionId;
+    const guardedUpdate = createGuardedSessionUpdater(requestSessionId);
     const requestKey = sessionWorkspaceRequestKey(
       COMMIT_HISTORY_REQUEST_RESOURCE,
       projectId,
       requestSessionId,
     );
     const inFlightRequests = inFlightRequestsForSession(requestSessionId);
-    // 与整窗刷新共用同一资源登记：后台刷新在途时 load-more 跳过（由在途请求的结算收口），
-    // 在途 load-more 也同样挡住后台刷新，二者不会互相作废。
     if (!inFlightRequests.tryBegin(requestKey)) {
       return;
     }
@@ -664,7 +574,7 @@ export function useSessionWorkspaceCache({
     let requestSequence = 0;
     let loadedCount = 0;
     let shouldRequest = false;
-    updateSessionCache(requestSessionId, (cache) => {
+    guardedUpdate(requestSessionId, (cache) => {
       if (!cache.hasMoreCommitHistory) {
         return cache;
       }
@@ -691,7 +601,7 @@ export function useSessionWorkspaceCache({
         offset: loadedCount,
       });
 
-      updateSessionCache(requestSessionId, (cache) =>
+      guardedUpdate(requestSessionId, (cache) =>
         cache.commitHistoryRequestSequence === requestSequence
           ? {
               ...cache,
@@ -702,7 +612,6 @@ export function useSessionWorkspaceCache({
               isCommitFromWorktree: response.isWorktree,
               baseBranch: response.baseBranch ?? null,
               hasMoreCommitHistory: response.hasMore,
-              // 分页 signature 仅代表一页，清空以便下次整窗刷新必应用。
               lastCommitHistorySignature: null,
               hasCommitHistoryDisplay: true,
               isLoadingMoreCommitHistory: false,
@@ -711,7 +620,7 @@ export function useSessionWorkspaceCache({
           : cache,
       );
     } catch (error) {
-      updateSessionCache(requestSessionId, (cache) =>
+      guardedUpdate(requestSessionId, (cache) =>
         cache.commitHistoryRequestSequence === requestSequence
           ? {
               ...cache,
@@ -726,7 +635,7 @@ export function useSessionWorkspaceCache({
     } finally {
       inFlightRequests.settle(requestKey);
     }
-  }, [projectId, sessionId, updateSessionCache, t]);
+  }, [createGuardedSessionUpdater, projectId, sessionId, t]);
 
   const setSidePanelTab = useCallback(
     (tab: SessionSidePanelTab) => {
@@ -745,9 +654,6 @@ export function useSessionWorkspaceCache({
     [updateSessionCache],
   );
 
-  // 切换任意 sessionId 的 activeWorkspaceTab。供实例池中非当前 session 的
-  // `SessionWorkspacePane` 操作自己 tab 选中态（虽然 hidden 时无法交互，但保持
-  // 回调身份稳定，避免触发 memo 化的 pane 不必要重渲染）。
   const selectWorkspaceTabForSession = useCallback(
     (targetSessionId: number, tab: SessionWorkspaceTabKind) => {
       updateSessionCache(targetSessionId, (cache) => ({
@@ -784,14 +690,14 @@ export function useSessionWorkspaceCache({
     [updateSessionCache],
   );
 
-  // 关闭任意 sessionId 的指定 workspace tab（file / changes / subagent）。terminal / browser
-  // tab 的关闭由 `AgentsActivity` 通过 `terminalPanelStateBySessionId` /
-  // `browserTabsBySessionId` 自行管理，不走此路径。
   const closeWorkspaceTabForSession = useCallback(
     (
       targetSessionId: number,
       tab: Exclude<SessionWorkspaceTabKind, "session">,
     ) => {
+      if (tab === "changes") {
+        bumpMultiDiffGeneration(targetSessionId);
+      }
       updateSessionCache(targetSessionId, (cache) => {
         const subagentId = getSubagentIdFromWorkspaceTab(tab);
         const nextCache = {
@@ -831,7 +737,10 @@ export function useSessionWorkspaceCache({
         return;
       }
 
-      updateCurrentCache((cache) => ({
+      const requestSessionId = sessionId;
+      const guardedUpdate = createGuardedSessionUpdater(requestSessionId);
+      bumpMultiDiffGeneration(requestSessionId);
+      guardedUpdate(requestSessionId, (cache) => ({
         ...cache,
         activeWorkspaceTab: "changes",
         changeTab: {
@@ -854,11 +763,11 @@ export function useSessionWorkspaceCache({
       try {
         const diff = await readProjectWorktreeDiff({
           projectId,
-          sessionId,
+          sessionId: requestSessionId,
           filePath: change.filePath,
         });
 
-        updateCurrentCache((cache) => ({
+        guardedUpdate(requestSessionId, (cache) => ({
           ...cache,
           changeTab:
             isSingleFileChangeTab(cache.changeTab) &&
@@ -873,7 +782,7 @@ export function useSessionWorkspaceCache({
               : cache.changeTab,
         }));
       } catch (error) {
-        updateCurrentCache((cache) => ({
+        guardedUpdate(requestSessionId, (cache) => ({
           ...cache,
           changeTab:
             isSingleFileChangeTab(cache.changeTab) &&
@@ -888,7 +797,7 @@ export function useSessionWorkspaceCache({
         }));
       }
     },
-    [projectId, sessionId, updateCurrentCache, t],
+    [createGuardedSessionUpdater, projectId, sessionId, t],
   );
 
   const openCommittedChange = useCallback(
@@ -897,7 +806,10 @@ export function useSessionWorkspaceCache({
         return;
       }
 
-      updateCurrentCache((cache) => ({
+      const requestSessionId = sessionId;
+      const guardedUpdate = createGuardedSessionUpdater(requestSessionId);
+      bumpMultiDiffGeneration(requestSessionId);
+      guardedUpdate(requestSessionId, (cache) => ({
         ...cache,
         activeWorkspaceTab: "changes",
         changeTab: {
@@ -920,12 +832,12 @@ export function useSessionWorkspaceCache({
       try {
         const diff = await readProjectWorktreeDiff({
           projectId,
-          sessionId,
+          sessionId: requestSessionId,
           filePath: change.filePath,
           commitHash,
         });
 
-        updateCurrentCache((cache) => ({
+        guardedUpdate(requestSessionId, (cache) => ({
           ...cache,
           changeTab:
             isSingleFileChangeTab(cache.changeTab) &&
@@ -940,7 +852,7 @@ export function useSessionWorkspaceCache({
               : cache.changeTab,
         }));
       } catch (error) {
-        updateCurrentCache((cache) => ({
+        guardedUpdate(requestSessionId, (cache) => ({
           ...cache,
           changeTab:
             isSingleFileChangeTab(cache.changeTab) &&
@@ -955,7 +867,7 @@ export function useSessionWorkspaceCache({
         }));
       }
     },
-    [projectId, sessionId, updateCurrentCache, t],
+    [createGuardedSessionUpdater, projectId, sessionId, t],
   );
 
   const openCommitChanges = useCallback(
@@ -965,15 +877,7 @@ export function useSessionWorkspaceCache({
       }
 
       const requestSessionId = sessionId;
-      const initialFiles: MultiDiffFileState[] = commit.files.map((file) => ({
-        fileName: file.fileName,
-        filePath: file.filePath,
-        status: file.status,
-        kind: file.kind,
-        diff: null,
-        isLoading: true,
-        errorMessage: null,
-      }));
+      const generation = bumpMultiDiffGeneration(requestSessionId);
 
       updateSessionCache(requestSessionId, (cache) => ({
         ...cache,
@@ -991,83 +895,50 @@ export function useSessionWorkspaceCache({
           multiDiff: {
             commitHash: commit.hash,
             mode,
-            files: initialFiles,
+            files: createInitialMultiDiffFiles(commit.files),
           },
         },
       }));
 
-      if (commit.files.length === 0) {
-        return;
-      }
+      // clearSessionWorkspaceCache 与 LRU 淘汰均会递增 multiDiffGeneration，
+      // 因此单一 generation 检查即可同时覆盖取消、切 Tab 与缓存清理/淘汰。
+      const isCancelled = (): boolean =>
+        !isCurrentMultiDiffGeneration(requestSessionId, generation);
 
-      void mapPool(
-        commit.files,
-        MULTI_DIFF_CONCURRENCY,
-        async (file: WorkspaceCommitChangedFile) => {
-          try {
-            const diff = await readProjectWorktreeDiff({
-              projectId,
-              sessionId: requestSessionId,
-              filePath: file.filePath,
-              commitHash: commit.hash,
-            });
-            updateSessionCache(requestSessionId, (cache) => {
-              if (
-                cache.changeTab?.mode !== "multi" ||
-                cache.changeTab.commitHash !== commit.hash
-              ) {
-                return cache;
-              }
-              return {
-                ...cache,
-                changeTab: {
-                  ...cache.changeTab,
-                  multiDiff: {
-                    ...cache.changeTab.multiDiff,
-                    files: cache.changeTab.multiDiff.files.map((entry) =>
-                      entry.filePath === file.filePath
-                        ? {
-                            ...entry,
-                            diff,
-                            errorMessage: null,
-                            isLoading: false,
-                          }
-                        : entry,
-                    ),
-                  },
+      void runBatchedMultiDiffLoad({
+        items: commit.files,
+        concurrency: MULTI_DIFF_CONCURRENCY,
+        isCancelled,
+        loadItem: (file) =>
+          loadMultiDiffPatch(
+            file.filePath,
+            () =>
+              readProjectWorktreeDiff({
+                projectId,
+                sessionId: requestSessionId,
+                filePath: file.filePath,
+                commitHash: commit.hash,
+              }),
+            (error) => getCommandErrorMessage(error, t),
+          ),
+        onFlush: (batch) => {
+          updateSessionCache(requestSessionId, (cache) => {
+            // 同一 multiDiffGeneration 下 changeTab 必为当前 commitHash 的 multi 态
+            const changeTab =
+              cache.changeTab as SessionWorkspaceMultiDiffChangeTab;
+            return {
+              ...cache,
+              changeTab: {
+                ...changeTab,
+                multiDiff: {
+                  ...changeTab.multiDiff,
+                  files: applyMultiDiffBatch(changeTab.multiDiff.files, batch),
                 },
-              };
-            });
-          } catch (error) {
-            updateSessionCache(requestSessionId, (cache) => {
-              if (
-                cache.changeTab?.mode !== "multi" ||
-                cache.changeTab.commitHash !== commit.hash
-              ) {
-                return cache;
-              }
-              return {
-                ...cache,
-                changeTab: {
-                  ...cache.changeTab,
-                  multiDiff: {
-                    ...cache.changeTab.multiDiff,
-                    files: cache.changeTab.multiDiff.files.map((entry) =>
-                      entry.filePath === file.filePath
-                        ? {
-                            ...entry,
-                            errorMessage: getCommandErrorMessage(error, t),
-                            isLoading: false,
-                          }
-                        : entry,
-                    ),
-                  },
-                },
-              };
-            });
-          }
+              },
+            };
+          });
         },
-      );
+      });
     },
     [projectId, sessionId, updateSessionCache, t],
   );
@@ -1089,26 +960,54 @@ export function useSessionWorkspaceCache({
         projectId,
         sessionId,
         filePath: file.path,
-        updateSessionCache,
+        updateSessionCache: createGuardedSessionUpdater(sessionId),
         translateError,
       });
     },
-    [projectId, sessionId, translateError, updateSessionCache],
+    [createGuardedSessionUpdater, projectId, sessionId, translateError],
   );
 
   const { openFilePathForSession, openChangePathForSession } = useMemo(
-    () =>
-      createWorkspacePathOpeners({
-        resolveProjectId: (sid) =>
-          resolveProjectIdForSessionRef.current?.(sid) ?? projectId,
-        updateSessionCache,
-        translateError,
-      }),
-    [projectId, translateError, updateSessionCache],
+    () => ({
+      openFilePathForSession: (
+        targetSessionId: number,
+        filePath: string,
+        readSessionId?: number | null,
+      ) => {
+        void openWorkspaceFileTab({
+          projectId:
+            scopeContextRef.current.resolveProjectIdForSession?.(
+              readSessionId ?? targetSessionId,
+            ) ?? projectId,
+          sessionId: targetSessionId,
+          readSessionId,
+          filePath,
+          updateSessionCache: createGuardedSessionUpdater(targetSessionId),
+          translateError,
+        });
+      },
+      openChangePathForSession: (
+        targetSessionId: number,
+        filePath: string,
+        readSessionId?: number | null,
+      ) => {
+        bumpMultiDiffGeneration(targetSessionId);
+        void openWorkspaceChangePathTab({
+          projectId:
+            scopeContextRef.current.resolveProjectIdForSession?.(
+              readSessionId ?? targetSessionId,
+            ) ?? projectId,
+          sessionId: targetSessionId,
+          readSessionId,
+          filePath,
+          updateSessionCache: createGuardedSessionUpdater(targetSessionId),
+          translateError,
+        });
+      },
+    }),
+    [createGuardedSessionUpdater, projectId, translateError],
   );
 
-  // 未提交变更 / 已提交历史 / 文件树的刷新策略由 useSessionChangesRefreshPolicy
-  // 统一收口为单门控真源（含右栏徽标 5s 兜底、面板交互 2s 轮询、文档可见与窗口聚焦门控）。
   const {
     changesRefreshSessionId,
     changesPollIntervalMs,
@@ -1142,9 +1041,6 @@ export function useSessionWorkspaceCache({
     isActive: isFileTreeRefreshActive,
   });
 
-  // 当前文件 Tab 的磁盘变化检测：与代码 Activity 共用同一套 3 秒可见刷新策略。
-  // 文件查看器位于主区 SessionWorkspaceTabs（不在右侧栏内），按工作区可见性与
-  // 当前是否停留在文件 Tab 门控，不依赖 isSidePanelOpen；窗口聚焦由共享 hook 门控。
   const activeFileTab =
     currentCache.activeWorkspaceTab === "file" ? currentCache.fileTab : null;
   useSessionActiveFileRefresh({
@@ -1188,9 +1084,6 @@ export function useSessionWorkspaceCache({
     resolveErrorMessage: translateError,
   });
 
-  // 失效信号：会话列表变更（回合开始 / 结束，Agent 可能在回合内真的 `git commit`）
-  // → 去抖后即时刷新未提交变更与已提交历史，让数量与列表立刻收敛，不再等 2s / 5s tick。
-  // 门控 fold 进 key：只在「用户正在看且在用」的面板上刷新，与同资源的轮询门控同源。
   useSessionWorkspaceChangesInvalidation({
     projectId,
     sessionId,
@@ -1312,27 +1205,4 @@ export function useSessionWorkspaceCache({
     toggleUncommittedChangesExpanded,
     uncommittedChangesExpanded: currentCache.uncommittedChangesExpanded,
   };
-}
-
-function getSessionCache(
-  cacheBySession: Map<number, SessionWorkspaceCache>,
-  sessionId: number,
-): SessionWorkspaceCache {
-  const existingCache = cacheBySession.get(sessionId);
-  if (existingCache) {
-    return existingCache;
-  }
-
-  const nextCache = defaultWorkspaceCache();
-  cacheBySession.set(sessionId, nextCache);
-  return nextCache;
-}
-
-// 仓库路径不可访问（worktree 目录被删除/移动等）时，后端返回带 WorkspaceRoot
-// detail 的 AGENT_SESSION_VALIDATION_FAILED 错误。此类错误无法通过轮询自愈，需停止
-// 自动刷新；其他可恢复错误（如临时 git 锁）仍允许继续轮询。
-function isWorkspaceRootInaccessibleError(error: CommandError): boolean {
-  return (error.details ?? []).some(
-    (detail) => detail["@type"] === "WorkspaceRoot",
-  );
 }

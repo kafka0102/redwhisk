@@ -7,6 +7,7 @@ import {
   statProjectWorktreeFile,
   type WorkspaceFileContent,
 } from "./workspace-commands";
+import { registerWorkspaceCacheCleaner } from "./workspace-cache-invalidation";
 
 /** 可见文件 Tab 的元数据检测间隔。 */
 export const ACTIVE_FILE_REFRESH_INTERVAL_MS = 3_000;
@@ -81,6 +82,51 @@ export function resetActiveFileRefreshStateForTests(): void {
   refreshStateByKey.clear();
   inFlightByKey.clear();
 }
+
+function matchesStateKey(
+  key: string,
+  projectId: number,
+  workspacePath?: string | null,
+): boolean {
+  const [entryProjectId, , entryWorkspacePath] = JSON.parse(key) as [
+    number,
+    number | null,
+    string | null,
+    string,
+  ];
+  if (entryProjectId !== projectId) {
+    return false;
+  }
+  return workspacePath == null || entryWorkspacePath === workspacePath;
+}
+
+/**
+ * 清理指定项目（或特定 worktree）的活动文件检测基线与在途登记。
+ *
+ * `workspacePath` 省略或为 `null` 时清理该项目下全部条目；传入具体路径时仅清理
+ * 匹配该 `(projectId, workspacePath)` 的条目。
+ */
+export function clearActiveFileRefreshState(
+  projectId: number,
+  workspacePath?: string | null,
+): void {
+  for (const key of [...refreshStateByKey.keys()]) {
+    if (matchesStateKey(key, projectId, workspacePath)) {
+      refreshStateByKey.delete(key);
+    }
+  }
+  for (const key of [...inFlightByKey.keys()]) {
+    if (matchesStateKey(key, projectId, workspacePath)) {
+      inFlightByKey.delete(key);
+    }
+  }
+}
+
+registerWorkspaceCacheCleaner({
+  clearProject: (projectId) => clearActiveFileRefreshState(projectId),
+  clearWorktree: (projectId, workspacePath) =>
+    clearActiveFileRefreshState(projectId, workspacePath),
+});
 
 function isDocumentVisible(): boolean {
   return (
@@ -219,6 +265,10 @@ export function useActiveFileRefresh({
               }
             : { projectId, sessionId, filePath };
         const stat = await statProjectWorktreeFile(fileInput);
+        // 清理期间（删除项目 / worktree）已移除当前状态引用时，丢弃旧响应不回写。
+        if (refreshStateByKey.get(stateKey) !== state) {
+          return;
+        }
         const signature = buildActiveFileSignature(
           stat.sizeBytes,
           stat.modifiedAt,
@@ -238,7 +288,7 @@ export function useActiveFileRefresh({
         // 隐藏 / 失焦 / 切 Tab 会先让当前 effect 失效。此时若先落地共享签名，
         // 正文又因调用方已卸载而丢弃，恢复后同签名会被永久跳过。因此只有仍
         // 有效的检测才提交新签名并交付正文。
-        if (isDisposed) {
+        if (isDisposed || refreshStateByKey.get(stateKey) !== state) {
           return;
         }
         state.signature = buildActiveFileSignature(
@@ -248,6 +298,9 @@ export function useActiveFileRefresh({
         state.lastCheckedAt = Date.now();
         callbacksRef.current.onContent(content);
       } catch (error) {
+        if (refreshStateByKey.get(stateKey) !== state) {
+          return;
+        }
         if (isTransientWorkspaceCapacityError(error)) {
           state.lastCheckedAt = Date.now();
           return;
@@ -282,7 +335,7 @@ export function useActiveFileRefresh({
         if (inFlightByKey.get(stateKey) === task) {
           inFlightByKey.delete(stateKey);
         }
-        if (!isDisposed) {
+        if (!isDisposed && refreshStateByKey.get(stateKey) === state) {
           scheduleNextCheck();
         }
       }

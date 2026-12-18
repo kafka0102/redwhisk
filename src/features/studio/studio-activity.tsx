@@ -1,6 +1,5 @@
 import {
   useCallback,
-  useEffect,
   useRef,
   useState,
   type CSSProperties,
@@ -12,6 +11,7 @@ import {
   DEFAULT_ACTIVITY_SIDEBAR_WIDTH,
   SIDEBAR_RESIZE_STEP,
 } from "../../shared/layout/sidebar-width";
+import { useCssVarSplitterDrag } from "../../shared/layout/use-css-var-splitter-drag";
 import { StudioAgentsPanel } from "./agents/studio-agents-panel";
 import { StudioSkillsPanel } from "./skills/studio-skills-panel";
 import { StudioTeamsPanel } from "./teams/studio-teams-panel";
@@ -45,10 +45,7 @@ export function StudioActivity({
   const [studioMenuWidth, setStudioMenuWidth] = useState(
     STUDIO_MENU_DEFAULT_WIDTH,
   );
-  const dragStateRef = useRef<{
-    startWidth: number;
-    startX: number;
-  } | null>(null);
+  const containerRef = useRef<HTMLElement | null>(null);
 
   const activeSection = onSectionChange
     ? requestedSection
@@ -111,43 +108,25 @@ export function StudioActivity({
     setPendingWorkflowTarget(null);
   }, []);
 
-  const clearDragState = useCallback(() => {
-    if (!dragStateRef.current) {
-      return;
-    }
-
-    dragStateRef.current = null;
-    window.document.body.style.cursor = "";
-    window.document.body.style.userSelect = "";
-  }, []);
-
-  useEffect(() => {
-    function handleMouseMove(event: MouseEvent) {
-      if (!dragStateRef.current) {
-        return;
-      }
-
-      const nextWidth =
-        dragStateRef.current.startWidth +
-        event.clientX -
-        dragStateRef.current.startX;
-      setStudioMenuWidth(clampStudioMenuWidth(nextWidth));
-    }
-
-    window.addEventListener("mousemove", handleMouseMove);
-    window.addEventListener("mouseup", clearDragState);
-    window.addEventListener("blur", clearDragState);
-
-    return () => {
-      window.removeEventListener("mousemove", handleMouseMove);
-      window.removeEventListener("mouseup", clearDragState);
-      window.removeEventListener("blur", clearDragState);
-      clearDragState();
-    };
-  }, [clearDragState]);
+  const {
+    handleMouseDown: handleSplitterMouseDown,
+    handleKeyDown: handleSplitterKeyDown,
+  } = useCssVarSplitterDrag({
+    containerRef,
+    cssVarName: "--studio-menu-width",
+    width: studioMenuWidth,
+    minWidth: STUDIO_MENU_MIN_WIDTH,
+    maxWidth: STUDIO_MENU_MAX_WIDTH,
+    step: SIDEBAR_RESIZE_STEP,
+    direction: "ltr",
+    homeWidth: STUDIO_MENU_MIN_WIDTH,
+    endWidth: STUDIO_MENU_MAX_WIDTH,
+    onCommitWidth: setStudioMenuWidth,
+  });
 
   return (
     <main
+      ref={containerRef}
       className="activity-surface activity-surface--studio"
       style={
         {
@@ -170,40 +149,8 @@ export function StudioActivity({
           className="studio-splitter"
           role="separator"
           tabIndex={0}
-          onMouseDown={(event) => {
-            if (event.button !== 0) {
-              return;
-            }
-            event.preventDefault();
-            dragStateRef.current = {
-              startWidth: studioMenuWidth,
-              startX: event.clientX,
-            };
-            window.document.body.style.cursor = "col-resize";
-            window.document.body.style.userSelect = "none";
-          }}
-          onKeyDown={(event) => {
-            if (event.key === "ArrowLeft") {
-              event.preventDefault();
-              setStudioMenuWidth((current) =>
-                clampStudioMenuWidth(current - SIDEBAR_RESIZE_STEP),
-              );
-            }
-            if (event.key === "ArrowRight") {
-              event.preventDefault();
-              setStudioMenuWidth((current) =>
-                clampStudioMenuWidth(current + SIDEBAR_RESIZE_STEP),
-              );
-            }
-            if (event.key === "Home") {
-              event.preventDefault();
-              setStudioMenuWidth(STUDIO_MENU_MIN_WIDTH);
-            }
-            if (event.key === "End") {
-              event.preventDefault();
-              setStudioMenuWidth(STUDIO_MENU_MAX_WIDTH);
-            }
-          }}
+          onMouseDown={handleSplitterMouseDown}
+          onKeyDown={handleSplitterKeyDown}
         />
 
         <div className="studio-content-pane">
@@ -231,12 +178,5 @@ export function StudioActivity({
         </div>
       </div>
     </main>
-  );
-}
-
-function clampStudioMenuWidth(width: number): number {
-  return Math.min(
-    STUDIO_MENU_MAX_WIDTH,
-    Math.max(STUDIO_MENU_MIN_WIDTH, width),
   );
 }

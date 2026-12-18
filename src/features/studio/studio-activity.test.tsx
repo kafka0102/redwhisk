@@ -1,3 +1,4 @@
+import { Profiler } from "react";
 import {
   act,
   fireEvent,
@@ -8,7 +9,7 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ProjectSummary } from "../../app/app";
 import type { SavedAgentSkillRecord } from "../../shared/agent-skills/managed-skill-commands";
@@ -277,6 +278,12 @@ describe("StudioActivity", () => {
     setupStudioInvokeMock(createDefaultState());
   });
 
+  afterEach(() => {
+    vi.restoreAllMocks();
+    window.document.body.style.cursor = "";
+    window.document.body.style.userSelect = "";
+  });
+
   it("默认选中智能体并可切换技能/小队/工作流占位与标签页，且支持键盘和拖拽调节分割线宽度", async () => {
     const user = userEvent.setup();
     renderStudio();
@@ -312,16 +319,40 @@ describe("StudioActivity", () => {
     fireEvent.keyDown(splitter, { key: "Tab" });
     expect(Number(splitter.getAttribute("aria-valuenow"))).toBe(180);
 
-    // 非左键忽略，左键拖拽更新宽度，mouseup/blur 清理
+    // 非左键忽略，左键拖拽仅通过 CSS 变量更新宽度，mouseup/blur 后提交 aria-valuenow 并清理
+    const rafCallbacks: FrameRequestCallback[] = [];
+    const requestRafSpy = vi
+      .spyOn(window, "requestAnimationFrame")
+      .mockImplementation((cb) => {
+        rafCallbacks.push(cb);
+        return rafCallbacks.length;
+      });
+    const studioMain = document.querySelector(
+      "main.activity-surface--studio",
+    ) as HTMLElement;
+
     fireEvent.mouseDown(splitter, { button: 2, clientX: 200 });
     fireEvent.mouseMove(window, { clientX: 280 });
     expect(Number(splitter.getAttribute("aria-valuenow"))).toBe(180);
+    expect(studioMain.style.getPropertyValue("--studio-menu-width")).toBe(
+      "180px",
+    );
 
     fireEvent.mouseDown(splitter, { button: 0, clientX: 200 });
     fireEvent.mouseMove(window, { clientX: 260 });
-    expect(Number(splitter.getAttribute("aria-valuenow"))).toBe(240);
+    act(() => {
+      for (const cb of rafCallbacks.splice(0)) {
+        cb(performance.now());
+      }
+    });
+    expect(studioMain.style.getPropertyValue("--studio-menu-width")).toBe(
+      "240px",
+    );
+    expect(Number(splitter.getAttribute("aria-valuenow"))).toBe(180);
     fireEvent.mouseUp(window);
+    expect(Number(splitter.getAttribute("aria-valuenow"))).toBe(240);
     fireEvent.blur(window);
+    requestRafSpy.mockRestore();
 
     await user.click(screen.getByRole("button", { name: "技能" }));
     expect(screen.getByRole("heading", { name: "技能" })).toBeInTheDocument();
@@ -768,5 +799,58 @@ describe("StudioActivity", () => {
       result.current.handleLabelDeleted(labelA.id);
     });
     expect(result.current.editingLabel).toBeNull();
+  });
+
+  it("拖拽 Studio 分割线期间零重渲染且通过 blur 提交一次宽度", () => {
+    const rafQueue: FrameRequestCallback[] = [];
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => {
+      rafQueue.push(cb);
+      return rafQueue.length;
+    });
+    vi.spyOn(window, "cancelAnimationFrame").mockImplementation(() => {});
+
+    const onRender = vi.fn();
+    const { container } = render(
+      <I18nProvider fixedLocale="zh">
+        <Profiler id="studio-activity" onRender={onRender}>
+          <StudioActivity activeProject={ALPHA_PROJECT} />
+        </Profiler>
+      </I18nProvider>,
+    );
+
+    const studioMain = container.querySelector(
+      "main.activity-surface--studio",
+    ) as HTMLElement;
+    const splitter = screen.getByRole("separator", {
+      name: "调整工作室导航宽度",
+    });
+    const renderCountBeforeDrag = onRender.mock.calls.length;
+
+    fireEvent.mouseDown(splitter, { button: 0, clientX: 230 });
+    fireEvent.mouseMove(window, { clientX: 290 });
+    act(() => {
+      for (const cb of rafQueue.splice(0)) {
+        cb(performance.now());
+      }
+    });
+    fireEvent.mouseMove(window, { clientX: 330 });
+    act(() => {
+      for (const cb of rafQueue.splice(0)) {
+        cb(performance.now());
+      }
+    });
+
+    expect(studioMain.style.getPropertyValue("--studio-menu-width")).toBe(
+      "330px",
+    );
+    expect(splitter).toHaveAttribute("aria-valuenow", "230");
+    expect(onRender.mock.calls.length).toBe(renderCountBeforeDrag);
+
+    fireEvent(window, new Event("blur"));
+    expect(splitter).toHaveAttribute("aria-valuenow", "330");
+    expect(studioMain.style.getPropertyValue("--studio-menu-width")).toBe(
+      "330px",
+    );
+    expect(onRender.mock.calls.length).toBe(renderCountBeforeDrag + 1);
   });
 });

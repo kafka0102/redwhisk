@@ -13,6 +13,8 @@ import type {
 
 /** 单个 session 的 workspace 缓存；module-level 单例，跨 hook 实例 / Activity 卸载复用。 */
 export interface SessionWorkspaceCache {
+  /** 所属项目 ID，供项目删除时按项目遍历清理。 */
+  projectId?: number | null;
   activeWorkspaceTab: SessionWorkspaceTabKind;
   changeTab: SessionWorkspaceChangeTab | null;
   changes: WorkspaceChangedFile[];

@@ -33,6 +33,7 @@ import {
 } from "../session-workspace/session-workspace-types";
 import { ExecutionRightDock } from "../session-side-panel/execution-right-dock";
 import type { TeamMemberCardItem } from "../session-side-panel/session-subagent-panel";
+import { useProtectedSessionWorkspaceIds } from "../session-workspace/session-workspace-cache-store";
 import { useSessionWorkspaceCache } from "../session-workspace/use-session-workspace-cache";
 import { useSessionLifecycleActions } from "../use-session-lifecycle-actions";
 import { useSessionToolTabs } from "../use-session-tool-tabs";
@@ -40,7 +41,7 @@ import { useSplitterDrag } from "../use-splitter-drag";
 import type { ExecutionDisplayMeta } from "./execution-card-model";
 import {
   buildAgentsSessionPaneProps,
-  resolveMemberTabSwitchMeta,
+  useSingleWindowMemberTabState,
   type MemberTabRenderContext,
   type SingleWindowCompletionPromptsRenderProps,
   type SingleWindowOpenIssueRequest,
@@ -144,7 +145,12 @@ export function SingleWindowSessionsPane(
   const closedSessionIdsRef = useRef<Set<number>>(new Set());
   const switchingMemberModeRef = useRef(false);
 
-  const splitter = useSplitterDrag();
+  const {
+    containerRef: splitterContainerRef,
+    sessionSidePanelWidth,
+    handleSidePanelSplitterMouseDown,
+    handleSidePanelSplitterKeyDown,
+  } = useSplitterDrag();
 
   const sessionsById = useMemo(() => {
     const map = new Map(allSessions.map((s) => [s.sessionId, s]));
@@ -253,6 +259,8 @@ export function SingleWindowSessionsPane(
     clearSubagentsForSession: subagents.clearSubagentsForSession,
   });
 
+  useProtectedSessionWorkspaceIds(currentSessionId, actions.cachedSessionIds);
+
   const lifecycle = useSessionLifecycleActions({
     projectId: activeProjectId,
     locale,
@@ -290,9 +298,18 @@ export function SingleWindowSessionsPane(
         ? messages.agentsFeature.completionMarkDone
         : null;
 
-  const activeMemberSessionId = parseMemberTabSessionId(
-    workspaceCache.activeWorkspaceTab,
-  );
+  const { activeMemberSessionId, memberTabs, memberSwitchMeta } =
+    useSingleWindowMemberTabState({
+      selectedSessionId: currentSessionId,
+      activeWorkspaceTab: workspaceCache.activeWorkspaceTab,
+      isActivityVisible,
+      explicitSwitchLabel: props.activeMemberTabSwitchLabel,
+      memberTabsBySessionId: props.memberTabsBySessionId,
+      renderMemberTabContent: props.renderMemberTabContent,
+      openFilePathForSession: workspaceCache.openFilePathForSession,
+      sessionsById,
+      t,
+    });
   const handleClosePaneWorkspaceTab = useCallback(
     (sessionId: number, tab: Exclude<SessionWorkspaceTabKind, "session">) => {
       toolTabs.handleCloseWorkspaceTab(sessionId, tab);
@@ -357,14 +374,6 @@ export function SingleWindowSessionsPane(
     );
   }
 
-  const memberSwitchMeta = resolveMemberTabSwitchMeta({
-    activeMemberSessionId,
-    explicitLabel: props.activeMemberTabSwitchLabel,
-    memberTabs: props.memberTabsBySessionId?.[selectedSession.sessionId],
-    sessionsById,
-    t,
-  });
-
   const paneProps = buildAgentsSessionPaneProps({
     selectedSession,
     executionMeta: selectedExecutionMeta,
@@ -377,9 +386,8 @@ export function SingleWindowSessionsPane(
     setIsTransitionMenuOpen,
     teamCollabContent: props.teamCollabContent,
     renderTeamCollabContent: props.renderTeamCollabContent,
-    memberTabs: props.memberTabsBySessionId?.[selectedSession.sessionId],
+    memberTabs,
     activeMemberSessionId,
-    renderMemberTabContent: props.renderMemberTabContent,
     activeMemberTabSwitchLabel: memberSwitchMeta.label,
     transitionButtonLabel: singleWindowTransitionButtonLabel,
     subagents,
@@ -402,13 +410,14 @@ export function SingleWindowSessionsPane(
 
   return (
     <section
+      ref={splitterContainerRef}
       className={`agents-workspace agents-workspace--with-right-rail${
         isSessionSidePanelOpen ? " agents-workspace--with-side-panel" : ""
       }`}
       aria-label={messages.agentsFeature.sessionWorkspace}
       style={
         {
-          "--session-side-panel-width": `${splitter.sessionSidePanelWidth}px`,
+          "--session-side-panel-width": `${sessionSidePanelWidth}px`,
         } as CSSProperties
       }
     >
@@ -437,7 +446,7 @@ export function SingleWindowSessionsPane(
         linkedIssue={linkedIssue}
         resizeAriaLabel={messages.agentsFeature.resizeSessionSidePanel}
         selectedSession={selectedSession}
-        sidePanelWidth={splitter.sessionSidePanelWidth}
+        sidePanelWidth={sessionSidePanelWidth}
         teamMembers={selectedTeamMembers}
         workspaceCache={workspaceCache}
         onClose={() => setIsSessionSidePanelOpen(false)}
@@ -457,8 +466,8 @@ export function SingleWindowSessionsPane(
           subagents.handleOpenSubagentTab(selectedSession.sessionId, subagentId)
         }
         onPromoteToWorkflow={paneProps.onPromoteToWorkflow}
-        onSplitterKeyDown={splitter.handleSidePanelSplitterKeyDown}
-        onSplitterMouseDown={splitter.handleSidePanelSplitterMouseDown}
+        onSplitterKeyDown={handleSidePanelSplitterKeyDown}
+        onSplitterMouseDown={handleSidePanelSplitterMouseDown}
       />
 
       <SessionActionDialogs

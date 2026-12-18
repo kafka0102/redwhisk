@@ -81,34 +81,38 @@ function diffTrimmedLines(a: string[], b: string[]): LineEdit[] | null {
   const n = a.length;
   const m = b.length;
   const max = n + m;
-  // v[k] = 当前 d 下对角线 k 上已到达的最远 x。
-  const v = new Map<number, number>();
-  const trace: Array<Map<number, number>> = [];
+  if (max === 0) {
+    return [];
+  }
+  const maxDistance = Math.min(max, MAX_HUNK_EDIT_DISTANCE);
+  // 预分配扁平对角线向量（下标 k + max），避免每轮创建 Map 与复制整张表。
+  const v = new Int32Array(2 * max + 1);
+  const trace: Int32Array[] = [];
 
-  for (let d = 0; d <= max; d += 1) {
-    if (d > MAX_HUNK_EDIT_DISTANCE) {
-      return null;
-    }
-    trace.push(new Map(v));
+  for (let d = 0; d <= maxDistance; d += 1) {
     for (let k = -d; k <= d; k += 2) {
-      const down = v.get(k + 1);
-      const right = v.get(k - 1);
       let x: number;
-      if (k === -d || (k !== d && (right ?? -Infinity) < (down ?? -Infinity))) {
-        x = down ?? 0;
+      if (k === -d || (k !== d && v[k - 1 + max] < v[k + 1 + max])) {
+        x = v[k + 1 + max];
       } else {
-        x = (right ?? 0) + 1;
+        x = v[k - 1 + max] + 1;
       }
       let y = x - k;
       while (x < n && y < m && a[x] === b[y]) {
         x += 1;
         y += 1;
       }
-      v.set(k, x);
+      v[k + max] = x;
       if (x >= n && y >= m) {
         return backtrackLineEdits(a, b, trace, d);
       }
     }
+    // 仅保存本轮有效的 k ∈ [-d, d]（步长 2，共 d + 1 项），回溯读 trace[d - 1]。
+    const snapshot = new Int32Array(d + 1);
+    for (let k = -d; k <= d; k += 2) {
+      snapshot[(k + d) >> 1] = v[k + max];
+    }
+    trace.push(snapshot);
   }
   return null;
 }
@@ -116,32 +120,27 @@ function diffTrimmedLines(a: string[], b: string[]): LineEdit[] | null {
 function backtrackLineEdits(
   a: string[],
   b: string[],
-  trace: Array<Map<number, number>>,
+  trace: ReadonlyArray<Int32Array>,
   foundDistance: number,
 ): LineEdit[] {
   const edits: LineEdit[] = [];
   let x = a.length;
   let y = b.length;
 
-  for (let d = foundDistance; d >= 0; d -= 1) {
-    const v = trace[d];
+  for (let d = foundDistance; d >= 1; d -= 1) {
+    const prev = trace[d - 1];
     const k = x - y;
-    const down = v.get(k + 1);
-    const right = v.get(k - 1);
     const previousK =
-      k === -d || (k !== d && (right ?? -Infinity) < (down ?? -Infinity))
+      k === -d || (k !== d && prev[(k + d - 2) >> 1] < prev[(k + d) >> 1])
         ? k + 1
         : k - 1;
-    const previousX = v.get(previousK) ?? 0;
+    const previousX = prev[(previousK + d - 1) >> 1];
     const previousY = previousX - previousK;
 
     while (x > previousX && y > previousY) {
       edits.push({ kind: "context", text: a[x - 1] });
       x -= 1;
       y -= 1;
-    }
-    if (d === 0) {
-      continue;
     }
     if (x === previousX) {
       edits.push({ kind: "added", text: b[y - 1] });
