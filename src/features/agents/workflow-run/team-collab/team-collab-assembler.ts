@@ -28,10 +28,21 @@ type AssembledMemberSlot = TeamCollabMemberSlotItem & {
   pendingSteers: TeamCollabPendingSteer[];
 };
 
-export {
-  mapTimelineEntriesToCollabSteps,
-  resolveTeamCollabComposerState,
-} from "./team-collab-steps-and-composer";
+export { resolveTeamCollabComposerState } from "./team-collab-steps-and-composer";
+
+function isJsonConversationSlot(
+  slot: TeamCollabMemberSlotItem | undefined,
+): boolean {
+  if (!slot) return false;
+  const isConversationNode =
+    slot.node.nodeType === "agent" || slot.node.nodeType === "interactive";
+  return (
+    isConversationNode &&
+    slot.displayMode !== "tui" &&
+    slot.sessionId != null &&
+    slot.sessionId > 0
+  );
+}
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return value != null && typeof value === "object" && !Array.isArray(value);
@@ -311,8 +322,10 @@ export function assembleTeamCollabFeed(
           "";
         const deliveryMode = readDeliveryMode(payload);
         const deliveredAt = readNumber(payload, "deliveredAt") ?? evt.createdAt;
-        if (node) {
-          const slot = ensureSlot(node, evt.attempt, evt.reworkCount, null);
+        const slot = node
+          ? ensureSlot(node, evt.attempt, evt.reworkCount, null)
+          : undefined;
+        if (slot) {
           slot.embeddedSteers.push({
             id: `steer-event-${evt.seq}`,
             message,
@@ -321,17 +334,19 @@ export function assembleTeamCollabFeed(
             targetMemberName,
           });
         }
-        feed.push({
-          kind: "user_steer",
-          id: `user-steer:${evt.seq}`,
-          nodeId: evt.nodeId,
-          attempt: evt.attempt,
-          message,
-          targetMemberName,
-          timestamp: deliveredAt,
-          receiptStatus: "delivered",
-          deliveryMode,
-        });
+        if (!isJsonConversationSlot(slot)) {
+          feed.push({
+            kind: "user_steer",
+            id: `user-steer:${evt.seq}`,
+            nodeId: evt.nodeId,
+            attempt: evt.attempt,
+            message,
+            targetMemberName,
+            timestamp: deliveredAt,
+            receiptStatus: "delivered",
+            deliveryMode,
+          });
+        }
         const dedupeKey = `${evt.nodeId}\0${evt.attempt}\0${message.trim()}`;
         persistedSteerCounts.set(
           dedupeKey,
@@ -385,18 +400,21 @@ export function assembleTeamCollabFeed(
     if (targetSlot) {
       targetSlot.pendingSteers.push(pending);
     }
-    feed.push({
-      kind: "user_steer",
-      id: `pending-steer:${pending.clientId}`,
-      nodeId: pending.nodeId,
-      attempt: pending.attempt,
-      message: pending.message.trim(),
-      targetMemberName: pending.targetMemberName,
-      timestamp: pending.createdAt,
-      receiptStatus: pending.status,
-      clientId: pending.clientId,
-      errorMessage: pending.errorMessage,
-    });
+    if (!isJsonConversationSlot(targetSlot)) {
+      feed.push({
+        kind: "user_steer",
+        id: `pending-steer:${pending.clientId}`,
+        nodeId: pending.nodeId,
+        attempt: pending.attempt,
+        message: pending.message.trim(),
+        targetMemberName: pending.targetMemberName,
+        timestamp: pending.createdAt,
+        receiptStatus: pending.status,
+        clientId: pending.clientId,
+        errorMessage: pending.errorMessage,
+        ...(pending.attachments ? { attachments: pending.attachments } : {}),
+      });
+    }
   }
 
   return feed;

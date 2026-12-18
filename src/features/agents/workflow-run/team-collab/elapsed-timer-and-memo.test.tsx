@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -24,7 +25,7 @@ import {
 import { createInitialState } from "../../message-stream/message-stream-reducer";
 import type { MessageStreamState } from "../../message-stream/message-stream-types";
 import { TeamCollabOverviewPanel } from "../team-collab-overview-panel";
-import { ElapsedTimer } from "./elapsed-timer";
+import { TeamCollabConversationList } from "./team-collab-conversation-list";
 import {
   TeamCollabFeedRow,
   type TeamCollabFeedRowProps,
@@ -34,37 +35,14 @@ import {
   TeamCollabMemberCard,
   type TeamCollabMemberCardProps,
 } from "./team-collab-member-card";
+import { resolveTeamCollabStickyTarget } from "./team-collab-steps-and-composer";
 import type {
+  TeamCollabConversationTurn,
   TeamCollabDirectiveItem,
   TeamCollabMemberSlotItem,
   TeamCollabPlanRevisionItem,
+  TeamCollabUserSteerItem,
 } from "./team-collab-types";
-
-const focusState = vi.hoisted(() => {
-  let focused = true;
-  const listeners = new Set<() => void>();
-  return {
-    get windowFocused() {
-      return focused;
-    },
-    set windowFocused(next: boolean) {
-      if (focused === next) return;
-      focused = next;
-      for (const listener of Array.from(listeners)) {
-        listener();
-      }
-    },
-    subscribe(listener: () => void) {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
-    getSnapshot() {
-      return focused;
-    },
-  };
-});
 
 const renderSpies = vi.hoisted(() => ({
   stepper: vi.fn(),
@@ -75,17 +53,18 @@ const renderSpies = vi.hoisted(() => ({
 
 const useAgentMessageStreamMock = vi.fn();
 
-vi.mock("../../../../shared/window/use-window-focus", () => ({
-  useWindowFocus: () =>
-    useSyncExternalStore(
-      focusState.subscribe,
-      focusState.getSnapshot,
-      focusState.getSnapshot,
-    ),
+vi.mock("@tauri-apps/api/core", () => ({
+  convertFileSrc: vi.fn((path: string) => `asset://${path}`),
 }));
 
 vi.mock("@tauri-apps/api/event", () => ({
   listen: vi.fn(() => Promise.resolve(() => {})),
+}));
+
+vi.mock("../../../../shared/commands/user-profile-commands", () => ({
+  USER_PROFILE_CHANGED_EVENT: "user-profile-changed",
+  getUserProfile: vi.fn().mockResolvedValue({ name: null, avatarPath: null }),
+  updateUserProfile: vi.fn(),
 }));
 
 vi.mock("../../../../shared/commands/workflow-run-commands", async (orig) => {
@@ -348,255 +327,8 @@ function makeOverviewDetail(
   } as unknown as WorkflowRunDetail;
 }
 
-describe("ElapsedTimer（A11 共享单定时器与门控隔离）", () => {
+describe("TeamCollab 组件无定时器、liveActivity 增量更新与 memo 渲染隔离", () => {
   beforeEach(() => {
-    focusState.windowFocused = true;
-  });
-
-  afterEach(() => {
-    vi.useRealTimers();
-    vi.restoreAllMocks();
-  });
-
-  it("省略可选默认 props（isActive=true、finishedAt=null、fallback='0s'、无 render）按默认走表并在卸载清理", () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(100_000);
-    const setSpy = vi.spyOn(window, "setInterval");
-    const clearSpy = vi.spyOn(window, "clearInterval");
-
-    const { container, unmount } = render(
-      <div data-testid="elapsed-host">
-        <ElapsedTimer startedAt={98_000} />
-      </div>,
-    );
-
-    expect(screen.getByTestId("elapsed-host")).toHaveTextContent("2s");
-    expect(container.querySelectorAll("span")).toHaveLength(0);
-    expect(setSpy).toHaveBeenCalledTimes(1);
-
-    act(() => {
-      vi.advanceTimersByTime(1_000);
-    });
-    expect(screen.getByTestId("elapsed-host")).toHaveTextContent("3s");
-
-    unmount();
-    expect(clearSpy).toHaveBeenCalledTimes(1);
-  });
-
-  it("省略 fallback 默认 '0s'、传自定义 fallback 与 render 模板均按预期输出", () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(100_000);
-
-    const { rerender } = render(
-      <div data-testid="fallback-host">
-        <ElapsedTimer startedAt={null} />
-      </div>,
-    );
-    expect(screen.getByTestId("fallback-host")).toHaveTextContent("0s");
-
-    rerender(
-      <div data-testid="fallback-host">
-        <ElapsedTimer fallback="—" startedAt={null} />
-      </div>,
-    );
-    expect(screen.getByTestId("fallback-host")).toHaveTextContent("—");
-
-    rerender(
-      <div data-testid="fallback-host">
-        <ElapsedTimer
-          render={(elapsed) => (
-            <span data-testid="rendered-pill">{`live · ${elapsed}`}</span>
-          )}
-          startedAt={95_000}
-        />
-      </div>,
-    );
-    expect(screen.getByTestId("rendered-pill")).toHaveTextContent("live · 5s");
-    act(() => {
-      vi.advanceTimersByTime(1_000);
-    });
-    expect(screen.getByTestId("rendered-pill")).toHaveTextContent("live · 6s");
-  });
-
-  it("多个并发 ElapsedTimer 严格共享 1 个 setInterval，仅在最后一个卸载时 clearInterval 归零", () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(100_000);
-    const setSpy = vi.spyOn(window, "setInterval");
-    const clearSpy = vi.spyOn(window, "clearInterval");
-
-    const first = render(
-      <div data-testid="t1">
-        <ElapsedTimer startedAt={98_000} />
-      </div>,
-    );
-    const second = render(
-      <div data-testid="t2">
-        <ElapsedTimer startedAt={95_000} />
-      </div>,
-    );
-    const third = render(
-      <div data-testid="t3">
-        <ElapsedTimer startedAt={90_000} />
-      </div>,
-    );
-
-    expect(setSpy).toHaveBeenCalledTimes(1);
-    expect(screen.getByTestId("t1")).toHaveTextContent("2s");
-    expect(screen.getByTestId("t2")).toHaveTextContent("5s");
-    expect(screen.getByTestId("t3")).toHaveTextContent("10s");
-
-    act(() => {
-      vi.advanceTimersByTime(1_000);
-    });
-    expect(screen.getByTestId("t1")).toHaveTextContent("3s");
-    expect(screen.getByTestId("t2")).toHaveTextContent("6s");
-    expect(screen.getByTestId("t3")).toHaveTextContent("11s");
-
-    first.unmount();
-    expect(clearSpy).not.toHaveBeenCalled();
-
-    second.unmount();
-    expect(clearSpy).not.toHaveBeenCalled();
-
-    act(() => {
-      vi.advanceTimersByTime(1_000);
-    });
-    expect(screen.getByTestId("t3")).toHaveTextContent("12s");
-
-    third.unmount();
-    expect(clearSpy).toHaveBeenCalledTimes(1);
-  });
-
-  it("单门控真源 6 条独立反例均不启动定时器；isActive / windowFocused 恢复时立即刷新", () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(100_000);
-    const setSpy = vi.spyOn(window, "setInterval");
-    const clearSpy = vi.spyOn(window, "clearInterval");
-
-    // 反例 1：isActive=false（其余全真）
-    const { rerender, unmount } = render(
-      <div data-testid="gate-host">
-        <ElapsedTimer isActive={false} startedAt={98_000} />
-      </div>,
-    );
-    expect(setSpy).not.toHaveBeenCalled();
-    expect(screen.getByTestId("gate-host")).toHaveTextContent("2s");
-    act(() => {
-      vi.advanceTimersByTime(4_000);
-    });
-    expect(screen.getByTestId("gate-host")).toHaveTextContent("2s");
-
-    // isActive 切回 true 立即刷新最新 Date.now()（6s）并开启单定时器
-    rerender(
-      <div data-testid="gate-host">
-        <ElapsedTimer isActive={true} startedAt={98_000} />
-      </div>,
-    );
-    expect(setSpy).toHaveBeenCalledTimes(1);
-    expect(screen.getByTestId("gate-host")).toHaveTextContent("6s");
-
-    // 反例 2：windowFocused=false（其余全真）停表且清理定时器
-    act(() => {
-      focusState.windowFocused = false;
-    });
-    expect(clearSpy).toHaveBeenCalledTimes(1);
-    act(() => {
-      vi.advanceTimersByTime(3_000);
-    });
-    expect(screen.getByTestId("gate-host")).toHaveTextContent("6s");
-
-    // windowFocused 恢复 true 立即刷新（9s）并重启定时器
-    act(() => {
-      focusState.windowFocused = true;
-    });
-    expect(setSpy).toHaveBeenCalledTimes(2);
-    expect(screen.getByTestId("gate-host")).toHaveTextContent("9s");
-    unmount();
-
-    // 其余 4 条独立反例（startedAt=null / undefined / Infinity / 0 / -1、finishedAt 非空）均不启动定时器
-    setSpy.mockClear();
-    const invalidCases: Array<{
-      label: string;
-      startedAt: number | null | undefined;
-      finishedAt?: number | null;
-      expected: string;
-    }> = [
-      { label: "null", startedAt: null, expected: "0s" },
-      { label: "undefined", startedAt: undefined, expected: "0s" },
-      {
-        label: "Infinity",
-        startedAt: Number.POSITIVE_INFINITY,
-        expected: "0s",
-      },
-      { label: "zero", startedAt: 0, expected: "0s" },
-      { label: "negative", startedAt: -500, expected: "0s" },
-      {
-        label: "finishedAt",
-        startedAt: 98_000,
-        finishedAt: 105_000,
-        expected: "7s",
-      },
-    ];
-
-    for (const c of invalidCases) {
-      const view = render(
-        <div data-testid={`case-${c.label}`}>
-          <ElapsedTimer finishedAt={c.finishedAt} startedAt={c.startedAt} />
-        </div>,
-      );
-      expect(screen.getByTestId(`case-${c.label}`)).toHaveTextContent(
-        c.expected,
-      );
-      expect(setSpy).not.toHaveBeenCalled();
-      view.unmount();
-    }
-
-    // 倒挂时间戳（时钟偏移 startedAt > nowMs）安全显示 fallback，不崩溃
-    const invertedView = render(
-      <div data-testid="case-inverted">
-        <ElapsedTimer startedAt={200_000} />
-      </div>,
-    );
-    expect(screen.getByTestId("case-inverted")).toHaveTextContent("0s");
-    invertedView.unmount();
-  });
-
-  it("并发活跃定时器推进期间，处于暂停态的独立实例保持冻结耗时不跳变", () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(100_000);
-
-    render(
-      <div data-testid="active-peer">
-        <ElapsedTimer isActive={true} startedAt={98_000} />
-      </div>,
-    );
-    const paused = render(
-      <div data-testid="paused-peer">
-        <ElapsedTimer isActive={false} startedAt={98_000} />
-      </div>,
-    );
-
-    expect(screen.getByTestId("active-peer")).toHaveTextContent("2s");
-    expect(screen.getByTestId("paused-peer")).toHaveTextContent("2s");
-
-    act(() => {
-      vi.advanceTimersByTime(3_000);
-    });
-    expect(screen.getByTestId("active-peer")).toHaveTextContent("5s");
-
-    // 父重渲染 paused 实例时，其仍保持冻结在挂载/暂停时的 2s，不漂移到全局时钟 5s
-    paused.rerender(
-      <div data-testid="paused-peer">
-        <ElapsedTimer isActive={false} startedAt={98_000} />
-      </div>,
-    );
-    expect(screen.getByTestId("paused-peer")).toHaveTextContent("2s");
-  });
-});
-
-describe("TeamCollab 组件 isActive 透传与 memo 渲染隔离（A11/A12）", () => {
-  beforeEach(() => {
-    focusState.windowFocused = true;
     renderSpies.stepper.mockReset();
     renderSpies.composer.mockReset();
     renderSpies.directiveCard.mockReset();
@@ -623,9 +355,7 @@ describe("TeamCollab 组件 isActive 透传与 memo 渲染隔离（A11/A12）", 
     vi.restoreAllMocks();
   });
 
-  it("TeamCollabMemberCard 与 TeamCollabLiveSlotBody 默认 isActive=true 走表且共享 1 个定时器，传 false 停表", () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(100_000);
+  it("TeamCollabMemberCard 与 TeamCollabLiveSlotBody 零定时器且 memo 隔离生效", () => {
     const setSpy = vi.spyOn(window, "setInterval");
     const slot = makeSlot({
       node: makeNode({ startedAt: 98_000 }),
@@ -637,24 +367,8 @@ describe("TeamCollab 组件 isActive 透传与 memo 渲染隔离（A11/A12）", 
         <TeamCollabMemberCard projectId={1} slot={slot} />
       </I18nProvider>,
     );
-    // 同卡内 .tf-live-pill 与 liveTraceHead 两个 ElapsedTimer 严格共享 1 个 setInterval
-    expect(setSpy).toHaveBeenCalledTimes(1);
-    expect(cardView.container.querySelector(".tf-live-pill")).toHaveTextContent(
-      "正在输出 · 2s",
-    );
-    expect(
-      cardView.container.querySelector(".tf-live-trace__head"),
-    ).toHaveTextContent("2s");
-
-    act(() => {
-      vi.advanceTimersByTime(1_000);
-    });
-    expect(cardView.container.querySelector(".tf-live-pill")).toHaveTextContent(
-      "正在输出 · 3s",
-    );
-    expect(
-      cardView.container.querySelector(".tf-live-trace__head"),
-    ).toHaveTextContent("3s");
+    expect(setSpy).not.toHaveBeenCalled();
+    expect(cardView.container.querySelector(".tf-live-pill")).toBeNull();
 
     // 传入相同引用 props 重渲染时，TeamCollabMemberCard 的 memo 阻止内部重复挂载调用
     useAgentMessageStreamMock.mockClear();
@@ -664,23 +378,9 @@ describe("TeamCollab 组件 isActive 透传与 memo 渲染隔离（A11/A12）", 
       </I18nProvider>,
     );
     expect(useAgentMessageStreamMock).not.toHaveBeenCalled();
-
-    // 切 isActive={false} 时停止计时
-    cardView.rerender(
-      <I18nProvider fixedLocale="zh">
-        <TeamCollabMemberCard isActive={false} projectId={1} slot={slot} />
-      </I18nProvider>,
-    );
-    act(() => {
-      vi.advanceTimersByTime(2_000);
-    });
-    expect(cardView.container.querySelector(".tf-live-pill")).toHaveTextContent(
-      "正在输出 · 3s",
-    );
     cardView.unmount();
 
-    // TeamCollabLiveSlotBody（script 形态）：省略 isActive 默认走表，isActive=false 停表
-    vi.setSystemTime(100_000);
+    // TeamCollabLiveSlotBody（script 形态）：无走表，直接渲染脚本执行中
     setSpy.mockClear();
     const scriptSlot = makeSlot({
       node: makeNode({
@@ -698,38 +398,14 @@ describe("TeamCollab 组件 isActive 透传与 memo 渲染隔离（A11/A12）", 
         <TeamCollabLiveSlotBody projectId={1} slot={scriptSlot} />
       </I18nProvider>,
     );
-    expect(setSpy).toHaveBeenCalledTimes(1);
+    expect(setSpy).not.toHaveBeenCalled();
     expect(
       bodyView.container.querySelector(".tf-live-trace__head"),
-    ).toHaveTextContent("脚本执行中 · 已耗时 2s");
-    act(() => {
-      vi.advanceTimersByTime(1_000);
-    });
-    expect(
-      bodyView.container.querySelector(".tf-live-trace__head"),
-    ).toHaveTextContent("脚本执行中 · 已耗时 3s");
-
-    bodyView.rerender(
-      <I18nProvider fixedLocale="zh">
-        <TeamCollabLiveSlotBody
-          isActive={false}
-          projectId={1}
-          slot={scriptSlot}
-        />
-      </I18nProvider>,
-    );
-    act(() => {
-      vi.advanceTimersByTime(2_000);
-    });
-    expect(
-      bodyView.container.querySelector(".tf-live-trace__head"),
-    ).toHaveTextContent("脚本执行中 · 已耗时 3s");
+    ).toHaveTextContent("脚本执行中");
     bodyView.unmount();
   });
 
-  it("TeamCollabFeedRow 覆盖 directiveFallbackNode / isActive 默认与 plan_revision 切片传递", () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(100_000);
+  it("TeamCollabFeedRow 覆盖 directiveFallbackNode、user_steer 回退用户卡与 plan_revision 切片传递", () => {
     const onOpenMemberTab = vi.fn();
     const fallbackNode = makeNode({ nodeId: "n0", nodeOrder: 0 });
     const directiveItem: TeamCollabDirectiveItem = {
@@ -764,11 +440,10 @@ describe("TeamCollab 组件 isActive 透传与 memo 渲染隔离（A11/A12）", 
       onApproveRevision: vi.fn(),
       onRejectRevision: vi.fn(),
       onRetryFoldTrace: vi.fn(),
-      onRunningTurnChange: vi.fn(),
+      onLiveActivityChange: vi.fn(),
       onToggleFold: vi.fn(),
     } satisfies Omit<TeamCollabFeedRowProps, "item">;
 
-    const setSpy = vi.spyOn(window, "setInterval");
     const { container, rerender, unmount } = render(
       <I18nProvider fixedLocale="zh">
         <TeamCollabFeedRow
@@ -814,42 +489,45 @@ describe("TeamCollab 组件 isActive 透传与 memo 渲染隔离（A11/A12）", 
       screen.queryByRole("button", { name: "在 Tab 打开会话" }),
     ).toBeNull();
 
-    // member_slot：省略 isActive 默认 true 走表；显式传 isActive=false 不启定时器
-    const runningSlot = makeSlot({
-      node: makeNode({ startedAt: 98_000 }),
-      startedAt: 98_000,
-    });
+    // user_steer 回退条目通过 TeamCollabUserCard 渲染（delivered 不显示已读取回执，delivering 显示发送中，timestamp=0 隐藏时间）
+    const steerDelivered: TeamCollabUserSteerItem = {
+      kind: "user_steer",
+      id: "steer-fallback-1",
+      nodeId: "n0",
+      attempt: 1,
+      message: "孤立回退消息",
+      targetMemberName: "开发者",
+      timestamp: 99_500,
+      receiptStatus: "delivered",
+    };
     rerender(
       <I18nProvider fixedLocale="zh">
-        <TeamCollabFeedRow {...baseRowProps} item={runningSlot} />
+        <TeamCollabFeedRow {...baseRowProps} item={steerDelivered} />
       </I18nProvider>,
     );
-    expect(setSpy).toHaveBeenCalledTimes(1);
-    expect(container.querySelector(".tf-live-pill")).toHaveTextContent(
-      "正在输出 · 2s",
+    expect(container.querySelector(".tf-row--user")).toHaveTextContent(
+      "孤立回退消息",
     );
-    act(() => {
-      vi.advanceTimersByTime(1_000);
-    });
-    expect(container.querySelector(".tf-live-pill")).toHaveTextContent(
-      "正在输出 · 3s",
-    );
+    expect(container.querySelector(".tf-receipt--delivered")).toBeNull();
+    expect(container.querySelector(".tf-steer-tag")).toBeNull();
+    expect(container.querySelector(".tf-time")).not.toBeNull();
 
     rerender(
       <I18nProvider fixedLocale="zh">
         <TeamCollabFeedRow
           {...baseRowProps}
-          isActive={false}
-          item={runningSlot}
+          item={{
+            ...steerDelivered,
+            timestamp: 0,
+            receiptStatus: "delivering",
+          }}
         />
       </I18nProvider>,
     );
-    act(() => {
-      vi.advanceTimersByTime(2_000);
-    });
-    expect(container.querySelector(".tf-live-pill")).toHaveTextContent(
-      "正在输出 · 3s",
-    );
+    expect(container.querySelector(".tf-time")).toBeNull();
+    expect(
+      container.querySelector(".tf-receipt--delivering"),
+    ).toHaveTextContent("正在发送…");
 
     // plan_revision 切片误差与提交态透传
     const revisionItem: TeamCollabPlanRevisionItem = {
@@ -886,11 +564,8 @@ describe("TeamCollab 组件 isActive 透传与 memo 渲染隔离（A11/A12）", 
     unmount();
   });
 
-  it("TeamCollabOverviewPanel 每秒计时推进零扩散重渲染，展开单行不重渲染兄弟行，节点完成后立即停表归零", async () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(100_000);
+  it("TeamCollabOverviewPanel 吸顶状态条更新零扩散重渲染，展开单行不重渲染兄弟行，切 Run 裁剪并按节点完成收起", async () => {
     const setSpy = vi.spyOn(window, "setInterval");
-    const clearSpy = vi.spyOn(window, "clearInterval");
 
     const doneNode = makeNode({
       id: 1,
@@ -951,7 +626,6 @@ describe("TeamCollab 组件 isActive 透传与 memo 渲染隔离（A11/A12）", 
       pendingPermissions: [],
     });
 
-    const detail = makeOverviewDetail([doneNode, runningNode], "running");
     const sessions = [
       makeAgentSession({
         sessionId: 501,
@@ -967,11 +641,37 @@ describe("TeamCollab 组件 isActive 透传与 memo 渲染隔离（A11/A12）", 
       }),
     ];
 
+    const settledDetail = makeOverviewDetail(
+      [doneNode, runningNode],
+      "running",
+    );
+    const liveListeners = new Set<() => void>();
+    let liveStreamState = makeStreamState();
+    const emitLiveStream = (next: MessageStreamState) => {
+      liveStreamState = next;
+      for (const listener of Array.from(liveListeners)) {
+        listener();
+      }
+    };
+    useAgentMessageStreamMock.mockImplementation(() => ({
+      state: useSyncExternalStore(
+        (listener) => {
+          liveListeners.add(listener);
+          return () => {
+            liveListeners.delete(listener);
+          };
+        },
+        () => liveStreamState,
+        () => liveStreamState,
+      ),
+      dispatch: vi.fn(),
+    }));
+
     const { container, rerender } = render(
       <I18nProvider fixedLocale="zh">
         <TeamCollabOverviewPanel
           activeMemberSessionId={null}
-          detail={detail}
+          detail={settledDetail}
           sessions={sessions}
         />
       </I18nProvider>,
@@ -985,52 +685,89 @@ describe("TeamCollab 组件 isActive 透传与 memo 渲染隔离（A11/A12）", 
     expect(screen.getByText("已完成架构方案。")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "arch.ts" })).toBeInTheDocument();
     expect(screen.getByText("请实现核心模块")).toBeInTheDocument();
-    expect(setSpy).toHaveBeenCalledTimes(1);
-    expect(container.querySelector(".tf-live-pill")).toHaveTextContent(
-      "正在输出 · 2s",
-    );
-    expect(container.querySelector(".tf-live-trace__head")).toHaveTextContent(
-      "2s",
+    expect(setSpy).not.toHaveBeenCalled();
+    expect(container.querySelector(".tf-live-pill")).toBeNull();
+    expect(container.querySelector(".tf-sticky-status")).toHaveTextContent(
+      "流式接收 JSON 事件中…",
     );
 
-    const stepperCountBeforeTicks = renderSpies.stepper.mock.calls.length;
-    const composerCountBeforeTicks = renderSpies.composer.mock.calls.length;
-    const directiveCountBeforeTicks =
-      renderSpies.directiveCard.mock.calls.length;
-    const doneMemberCallsBeforeTicks = renderSpies.memberCard.mock.calls.filter(
+    const stepperCountBefore = renderSpies.stepper.mock.calls.length;
+    const directiveCountBefore = renderSpies.directiveCard.mock.calls.length;
+    const doneMemberCallsBefore = renderSpies.memberCard.mock.calls.filter(
       ([nodeId]) => nodeId === "n-done",
     ).length;
-    const runMemberCallsBeforeTicks = renderSpies.memberCard.mock.calls.filter(
+    const runMemberCallsBefore = renderSpies.memberCard.mock.calls.filter(
       ([nodeId]) => nodeId === "n-run",
     ).length;
 
-    // 推进 1s × 3：仅运行中节点两处 ElapsedTimer 文本递增，面板/完成卡/Directive/Composer 零重渲染
-    for (const expected of ["3s", "4s", "5s"]) {
-      act(() => {
-        vi.advanceTimersByTime(1_000);
-      });
-      expect(container.querySelector(".tf-live-pill")).toHaveTextContent(
-        `正在输出 · ${expected}`,
-      );
-      expect(container.querySelector(".tf-live-trace__head")).toHaveTextContent(
-        expected,
-      );
-    }
-
-    expect(renderSpies.stepper).toHaveBeenCalledTimes(stepperCountBeforeTicks);
-    expect(renderSpies.composer).toHaveBeenCalledTimes(
-      composerCountBeforeTicks,
+    // 相同引用重渲染时 memo 全部命中
+    rerender(
+      <I18nProvider fixedLocale="zh">
+        <TeamCollabOverviewPanel
+          activeMemberSessionId={null}
+          detail={settledDetail}
+          sessions={sessions}
+        />
+      </I18nProvider>,
     );
-    expect(renderSpies.directiveCard).toHaveBeenCalledTimes(
-      directiveCountBeforeTicks,
+    expect(renderSpies.stepper).toHaveBeenCalledTimes(stepperCountBefore + 1);
+    expect(
+      renderSpies.memberCard.mock.calls.filter(([id]) => id === "n-done")
+        .length,
+    ).toBe(doneMemberCallsBefore);
+    expect(
+      renderSpies.memberCard.mock.calls.filter(([id]) => id === "n-run").length,
+    ).toBe(runMemberCallsBefore);
+
+    // 实时流推送新推理摘要 -> 仅吸顶条更新，n-done / n-run 槽位卡与 directive 保持零扩散重渲染
+    act(() => {
+      emitLiveStream(
+        makeStreamState({
+          turnStatus: "running",
+          entries: [
+            {
+              id: "r-live",
+              kind: "reasoning",
+              item: { type: "reasoning", text: "检查边界覆盖" },
+            },
+          ],
+        }),
+      );
+    });
+    expect(container.querySelector(".tf-sticky-status")).toHaveTextContent(
+      "检查边界覆盖",
     );
     expect(
       renderSpies.memberCard.mock.calls.filter(([id]) => id === "n-done")
         .length,
-    ).toBe(doneMemberCallsBeforeTicks);
+    ).toBe(doneMemberCallsBefore);
     expect(
       renderSpies.memberCard.mock.calls.filter(([id]) => id === "n-run").length,
-    ).toBe(runMemberCallsBeforeTicks);
+    ).toBe(runMemberCallsBefore);
+    expect(renderSpies.directiveCard).toHaveBeenCalledTimes(
+      directiveCountBefore,
+    );
+
+    // 推送相同 liveStatus 与 turnStatus 时，liveActivityReducer 幂等短路不触发面板/Composer 扩散重渲染
+    const composerCountBeforeSameActivity =
+      renderSpies.composer.mock.calls.length;
+    act(() => {
+      emitLiveStream(
+        makeStreamState({
+          turnStatus: "running",
+          entries: [
+            {
+              id: "r-live",
+              kind: "reasoning",
+              item: { type: "reasoning", text: "检查边界覆盖" },
+            },
+          ],
+        }),
+      );
+    });
+    expect(renderSpies.composer).toHaveBeenCalledTimes(
+      composerCountBeforeSameActivity,
+    );
 
     // 展开 n-done 折叠条时仅 n-done 重渲染，兄弟行 n-run 与 directive 零重渲染
     const foldBar = container.querySelector<HTMLButtonElement>(".tf-fold-bar");
@@ -1044,15 +781,41 @@ describe("TeamCollab 组件 isActive 透传与 memo 渲染隔离（A11/A12）", 
     expect(
       renderSpies.memberCard.mock.calls.filter(([id]) => id === "n-done")
         .length,
-    ).toBeGreaterThan(doneMemberCallsBeforeTicks);
+    ).toBeGreaterThan(doneMemberCallsBefore);
     expect(
       renderSpies.memberCard.mock.calls.filter(([id]) => id === "n-run").length,
-    ).toBe(runMemberCallsBeforeTicks);
+    ).toBe(runMemberCallsBefore);
     expect(renderSpies.directiveCard).toHaveBeenCalledTimes(
-      directiveCountBeforeTicks,
+      directiveCountBefore,
     );
 
-    // 节点变为 succeeded 且带 finishedAt 后立即停表并 clearInterval 归零
+    // 先回到 idle 再切换 Run，确保 unmount cleanup 命中 liveActivityReducer 幂等短路；
+    // 切换至新 Run (id=99) 裁剪旧 liveActivity 状态，再回到 completed 状态隐藏吸顶条并折叠节点
+    act(() => {
+      emitLiveStream(makeStreamState({ turnStatus: "idle", entries: [] }));
+    });
+    expect(container.querySelector(".tf-sticky-status")).toBeNull();
+    const otherRunDetail = {
+      ...makeOverviewDetail([runningNode], "running"),
+      run: {
+        ...makeOverviewDetail([runningNode], "running").run,
+        id: 99,
+      },
+    };
+    rerender(
+      <I18nProvider fixedLocale="zh">
+        <TeamCollabOverviewPanel
+          activeMemberSessionId={null}
+          detail={otherRunDetail}
+          sessions={sessions}
+        />
+      </I18nProvider>,
+    );
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
     const settledRunningNode = makeNode({
       ...runningNode,
       status: "succeeded",
@@ -1081,15 +844,9 @@ describe("TeamCollab 组件 isActive 透传与 memo 渲染隔离（A11/A12）", 
       await Promise.resolve();
     });
 
-    expect(clearSpy).toHaveBeenCalledTimes(1);
-    expect(container.querySelector(".tf-live-pill")).toBeNull();
+    expect(container.querySelector(".tf-sticky-status")).toBeNull();
     const settledBars = container.querySelectorAll(".tf-fold-bar");
-    expect(settledBars[1]).toHaveTextContent("已完成 · 已处理 10s");
-
-    act(() => {
-      vi.advanceTimersByTime(3_000);
-    });
-    expect(settledBars[1]).toHaveTextContent("已完成 · 已处理 10s");
+    expect(settledBars[1]).toHaveTextContent("已完成 · 查看对话");
   });
 
   it("TeamCollabOverviewPanel 隔离 activeMemberSessionId=null 与同 sessionId directive 行切片", async () => {
@@ -1397,5 +1154,310 @@ describe("TeamCollab 组件 isActive 透传与 memo 渲染隔离（A11/A12）", 
       renderSpies.memberCard.mock.calls.filter(([id]) => id === "n-done")
         .length,
     ).toBe(doneCallsBefore);
+  });
+
+  it("resolveTeamCollabStickyTarget 隔离 phase、nodeType、isTurnRunning 与 script 节点门控", () => {
+    const settledAgent = makeSlot({
+      node: makeNode({
+        nodeId: "n-settled",
+        nodeType: "agent",
+        status: "succeeded",
+      }),
+      phase: "settled",
+    });
+    const streamingScript = makeSlot({
+      node: makeNode({
+        nodeId: "n-scr",
+        nodeType: "script",
+        status: "running",
+      }),
+      phase: "streaming",
+    });
+    const runningInteractive = makeSlot({
+      node: makeNode({
+        nodeId: "n-int",
+        nodeType: "interactive",
+        status: "running",
+        sessionId: 601,
+      }),
+      phase: "streaming",
+      memberName: "产品",
+      sessionId: 601,
+    });
+
+    // settled 即使记录了 isTurnRunning: true 也不触发；script 槽位在 slots 循环中被跳过
+    expect(
+      resolveTeamCollabStickyTarget({
+        detail: makeOverviewDetail([settledAgent.node], "running"),
+        slots: [settledAgent, streamingScript],
+        liveActivityByNodeId: {
+          "12:n-settled": { isTurnRunning: true, summary: "stale" },
+          "12:n-scr": { isTurnRunning: true, summary: "script" },
+        },
+        liveStreamReceivingLabel: "接收中",
+        scriptRunningLabel: "脚本执行中",
+      }),
+    ).toBeNull();
+
+    // interactive streaming + isTurnRunning: true -> 命中并回退 liveStreamReceivingLabel
+    expect(
+      resolveTeamCollabStickyTarget({
+        detail: makeOverviewDetail([runningInteractive.node], "running"),
+        slots: [runningInteractive],
+        liveActivityByNodeId: {
+          "12:n-int": { isTurnRunning: true, summary: null },
+        },
+        liveStreamReceivingLabel: "接收中",
+        scriptRunningLabel: "脚本执行中",
+      }),
+    ).toMatchObject({
+      label: "产品",
+      summary: "接收中",
+      sessionId: 601,
+    });
+
+    // interactive streaming + isTurnRunning: false -> 返回 null
+    expect(
+      resolveTeamCollabStickyTarget({
+        detail: makeOverviewDetail([runningInteractive.node], "running"),
+        slots: [runningInteractive],
+        liveActivityByNodeId: {
+          "12:n-int": { isTurnRunning: false, summary: "done" },
+        },
+        liveStreamReceivingLabel: "接收中",
+        scriptRunningLabel: "脚本执行中",
+      }),
+    ).toBeNull();
+  });
+
+  it("TeamCollabConversationList 隔离省略可选默认 props、三级时间戳回退与有效 sessionId 门控", async () => {
+    const user = userEvent.setup();
+    const onOpenMemberTab = vi.fn();
+    const tsTurn = 1_700_000_010_000;
+    const tsFinished = 1_700_000_050_000;
+    const tsStarted = 1_700_000_090_000;
+
+    const turns: TeamCollabConversationTurn[] = [
+      {
+        role: "user",
+        id: "u1",
+        text: "请实现功能",
+        timestamp: null,
+        isInitialIssuePrompt: true,
+        isRework: false,
+        receiptStatus: "none",
+      },
+      {
+        role: "agent",
+        id: "a1",
+        text: "第一段输出",
+        timestamp: tsTurn,
+        isError: false,
+      },
+      {
+        role: "agent",
+        id: "a2",
+        text: "第二段输出",
+        timestamp: null,
+        isError: false,
+      },
+    ];
+
+    const slot = makeSlot({
+      node: makeNode({ name: "阶段名", sessionId: 502 }),
+      memberName: "阶段名",
+      phase: "settled",
+      sessionId: 502,
+      startedAt: tsStarted,
+      finishedAt: tsFinished,
+    });
+
+    const { container, rerender } = render(
+      <I18nProvider fixedLocale="zh">
+        <TeamCollabConversationList slot={slot} turns={turns} />
+      </I18nProvider>,
+    );
+
+    // 省略 onOpenMemberTab 点击不报错；a1 用 turn.timestamp，a2 回退 slot.finishedAt
+    const agentRows = container.querySelectorAll("article.tf-row--agent");
+    expect(agentRows).toHaveLength(2);
+    expect(agentRows[0].querySelector(".tf-time")?.textContent).not.toBe(
+      agentRows[1].querySelector(".tf-time")?.textContent,
+    );
+    await user.click(
+      agentRows[0].querySelector('button[aria-label="在 Tab 打开会话"]')!,
+    );
+
+    // slot.finishedAt=null 时回退到 slot.startedAt；sessionId=null / <=0 隐藏 Tab 按钮
+    rerender(
+      <I18nProvider fixedLocale="zh">
+        <TeamCollabConversationList
+          slot={{
+            ...slot,
+            finishedAt: null,
+            startedAt: tsStarted,
+            sessionId: null,
+          }}
+          turns={[turns[2]]}
+          onOpenMemberTab={onOpenMemberTab}
+        />
+      </I18nProvider>,
+    );
+    expect(container.querySelector(".tf-time")?.textContent).toBeTruthy();
+    expect(
+      container.querySelector('button[aria-label="在 Tab 打开会话"]'),
+    ).toBeNull();
+
+    rerender(
+      <I18nProvider fixedLocale="zh">
+        <TeamCollabConversationList
+          slot={{
+            ...slot,
+            finishedAt: null,
+            startedAt: null,
+            sessionId: -5,
+          }}
+          turns={[turns[2]]}
+          onOpenMemberTab={onOpenMemberTab}
+        />
+      </I18nProvider>,
+    );
+    expect(container.querySelector(".tf-time")).toBeNull();
+    expect(
+      container.querySelector('button[aria-label="在 Tab 打开会话"]'),
+    ).toBeNull();
+
+    rerender(
+      <I18nProvider fixedLocale="zh">
+        <TeamCollabConversationList
+          slot={slot}
+          turns={[turns[2]]}
+          onOpenMemberTab={onOpenMemberTab}
+        />
+      </I18nProvider>,
+    );
+    await user.click(
+      container.querySelector('button[aria-label="在 Tab 打开会话"]')!,
+    );
+    expect(onOpenMemberTab).toHaveBeenCalledWith(502, slot.node);
+  });
+
+  it("TeamCollabConversationList 共享灯箱支持用户图库预览与 Agent Markdown 单图预览及关闭", async () => {
+    const user = userEvent.setup();
+    const turns: TeamCollabConversationTurn[] = [
+      {
+        role: "user",
+        id: "u-img",
+        text: "https://example.com/user-pic.png",
+        timestamp: null,
+        isInitialIssuePrompt: false,
+        isRework: false,
+        receiptStatus: "none",
+      },
+      {
+        role: "agent",
+        id: "a-img",
+        text: "![架构图](https://example.com/arch-pic.png)",
+        timestamp: null,
+        isError: false,
+      },
+    ];
+
+    const slot = makeSlot({ phase: "gate" });
+    const { container } = render(
+      <I18nProvider fixedLocale="zh">
+        <TeamCollabConversationList slot={slot} turns={turns} />
+      </I18nProvider>,
+    );
+
+    expect(container.querySelector(".tf-avatar__dot--gate")).not.toBeNull();
+
+    // 用户图片缩略图触发画廊灯箱
+    const userThumb = container.querySelector(
+      ".agents-message__user-thumb-btn",
+    )!;
+    await user.click(userThumb);
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "关闭图片预览" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    // Agent Markdown 行内图片触发单图灯箱
+    const mdImgBtn = container.querySelector(
+      ".agents-message__inline-image-trigger",
+    )!;
+    expect(mdImgBtn).not.toBeNull();
+    await user.click(mdImgBtn);
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "关闭图片预览" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("TeamCollabConversationList 仅在 isTurnRunning && isLastTurn 为真时向尾条 AgentMarkdown 传递 streaming", () => {
+    const slot = makeSlot({ phase: "streaming" });
+    const turns: TeamCollabConversationTurn[] = [
+      {
+        role: "agent",
+        id: "a-first",
+        text: "前置回复",
+        timestamp: null,
+        isError: false,
+      },
+      {
+        role: "agent",
+        id: "a-last",
+        text: "尾条输出",
+        timestamp: null,
+        isError: false,
+      },
+    ];
+
+    const { container, rerender } = render(
+      <I18nProvider fixedLocale="zh">
+        <TeamCollabConversationList isTurnRunning slot={slot} turns={turns} />
+      </I18nProvider>,
+    );
+    expect(container.querySelectorAll("article.tf-row--agent")).toHaveLength(2);
+    expect(container.querySelector(".tf-avatar__dot--live")).not.toBeNull();
+
+    rerender(
+      <I18nProvider fixedLocale="zh">
+        <TeamCollabConversationList
+          isTurnRunning={false}
+          slot={slot}
+          turns={turns}
+        />
+      </I18nProvider>,
+    );
+    expect(container.querySelectorAll("article.tf-row--agent")).toHaveLength(2);
+  });
+
+  it("TeamCollabLiveSlotBody 省略可选回调 onLiveActivityChange / onOpenMemberTab / isActiveMember 不报错", async () => {
+    const user = userEvent.setup();
+    useAgentMessageStreamMock.mockReturnValue({
+      state: makeStreamState({ turnStatus: "running", entries: [] }),
+      dispatch: vi.fn(),
+    });
+    const slot = makeSlot({ phase: "streaming", sessionId: 501 });
+    const { container, rerender } = render(
+      <I18nProvider fixedLocale="zh">
+        <TeamCollabLiveSlotBody projectId={1} slot={slot} />
+      </I18nProvider>,
+    );
+
+    const section = container.querySelector("section.tf-live-slot");
+    expect(section).not.toBeNull();
+    expect(section).not.toHaveClass("tf-row--active-member");
+    await user.click(screen.getByRole("button", { name: "在 Tab 打开会话" }));
+
+    rerender(
+      <I18nProvider fixedLocale="zh">
+        <TeamCollabLiveSlotBody
+          isActiveMember
+          projectId={1}
+          slot={{ ...slot, displayMode: "tui" }}
+        />
+      </I18nProvider>,
+    );
+    await user.click(screen.getByRole("button", { name: "在 Tab 打开会话" }));
   });
 });

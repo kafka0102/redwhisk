@@ -1,6 +1,5 @@
 import type { AgentType } from "../../../../shared/agents/agent-type";
 import type { AgentMessageAttachment } from "../../../../shared/commands/standalone-agent-session-commands";
-import type { WorkflowNodeType } from "../../../../shared/commands/workflow-commands";
 import type {
   ChildIssueRecord,
   WorkflowPlanRevisionRecord,
@@ -12,7 +11,6 @@ import type {
   WorkflowSteerDeliveryMode,
 } from "../../../../shared/commands/workflow-run-commands";
 import type { AgentSessionListItem } from "../../agent-session-commands";
-import type { MessageStreamEntry } from "../../message-stream/message-stream-types";
 
 export type TeamCollabArtifactKind = "file" | "diff" | "pr";
 
@@ -35,15 +33,9 @@ export interface TeamCollabParsedGateResult {
   actionRequired: string | null;
 }
 
-export type TeamCollabStepKind = "thinking" | "tool" | "output" | "steer";
-
-export interface TeamCollabStepItem {
-  id: string;
-  kind: TeamCollabStepKind;
-  label: string;
-  detail?: string;
-  status?: string;
-  timestamp?: number | null;
+export interface TeamCollabLiveActivity {
+  isTurnRunning: boolean;
+  summary: string | null;
 }
 
 export interface TeamCollabEmbeddedSteer {
@@ -151,6 +143,7 @@ export interface TeamCollabUserSteerItem {
   deliveryMode?: WorkflowSteerDeliveryMode;
   clientId?: string;
   errorMessage?: string;
+  attachments?: AgentMessageAttachment[];
 }
 
 export type TeamCollabDirectiveOrigin = "engine" | "leader" | "member";
@@ -219,18 +212,6 @@ export interface AssembleTeamCollabFeedInput {
   pendingSteers?: readonly TeamCollabPendingSteer[];
   planRevisions?: readonly WorkflowPlanRevisionRecord[];
   childIssues?: readonly ChildIssueRecord[];
-}
-
-export interface MapTimelineEntriesToCollabStepsInput {
-  entries: readonly MessageStreamEntry[];
-  nodeType: WorkflowNodeType;
-  embeddedSteers?: readonly TeamCollabEmbeddedSteer[];
-}
-
-export interface MapTimelineEntriesToCollabStepsResult {
-  steps: TeamCollabStepItem[];
-  liveStatus: string | null;
-  streamDraft: string | null;
 }
 
 export type TeamCollabComposerMode =

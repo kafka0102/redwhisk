@@ -24,6 +24,10 @@ import {
 const listeners = new Map<string, (event: { payload: unknown }) => void>();
 const useAgentMessageStreamMock = vi.fn();
 
+vi.mock("@tauri-apps/api/core", () => ({
+  convertFileSrc: vi.fn((path: string) => `asset://${path}`),
+}));
+
 vi.mock("@tauri-apps/api/event", () => ({
   listen: vi.fn((name: string, cb: (event: { payload: unknown }) => void) => {
     listeners.set(name, cb);
@@ -31,6 +35,12 @@ vi.mock("@tauri-apps/api/event", () => ({
       if (listeners.get(name) === cb) listeners.delete(name);
     });
   }),
+}));
+
+vi.mock("../../../shared/commands/user-profile-commands", () => ({
+  USER_PROFILE_CHANGED_EVENT: "user-profile-changed",
+  getUserProfile: vi.fn().mockResolvedValue({ name: null, avatarPath: null }),
+  updateUserProfile: vi.fn(),
 }));
 
 vi.mock("../../../shared/commands/workflow-run-commands", async (orig) => {
@@ -270,7 +280,7 @@ describe("TeamCollabOverviewPanel", () => {
       ),
     );
     const activeSlot = container.querySelector<HTMLElement>(
-      'article.tf-row[data-node-id="n-agent"]',
+      '.team-feed [data-node-id="n-agent"]',
     );
     expect(activeSlot).toHaveClass("tf-row--active-member");
     expect(activeSlot).toHaveClass("tf-row--streaming");
@@ -279,7 +289,7 @@ describe("TeamCollabOverviewPanel", () => {
     );
     expect(otherSlot).not.toHaveClass("tf-row--active-member");
 
-    // 增量广播 user_steer 事件立即落流
+    // 增量广播 user_steer 事件直接落入对应 JSON 对话槽位用户卡，无 .tf-receipt--delivered 与 .tf-steer-tag
     act(() => {
       const evt: WorkflowProgressEvent = {
         seq: 3,
@@ -302,10 +312,12 @@ describe("TeamCollabOverviewPanel", () => {
     });
 
     await waitFor(() =>
-      expect(
-        container.querySelector(".tf-receipt--delivered"),
-      ).toHaveTextContent("✓ 架构师 已读取"),
+      expect(activeSlot?.querySelector(".tf-row--user")).toHaveTextContent(
+        "请优先补全边界检查",
+      ),
     );
+    expect(container.querySelector(".tf-receipt--delivered")).toBeNull();
+    expect(container.querySelector(".tf-steer-tag")).toBeNull();
   });
 
   it("支持完成交互阶段、对称门禁动作、产物/变更抽屉回调、pendingNodeId 禁用与英文 locale", async () => {
@@ -435,7 +447,7 @@ describe("TeamCollabOverviewPanel", () => {
     }
   });
 
-  it("节点离开 streaming 自动折叠并闪动、按需回读步骤，且展示空态与事件加载失败提示", async () => {
+  it("节点离开 streaming 自动折叠并闪动、按需回读对话问答（不含工具调用），且展示空态与事件加载失败提示", async () => {
     const user = userEvent.setup();
     readAgentTimelineMock.mockResolvedValue({
       items: [
@@ -448,6 +460,13 @@ describe("TeamCollabOverviewPanel", () => {
             detail: { type: "read", path: "README.md" },
           },
           logOffset: 0,
+        },
+        {
+          item: {
+            type: "assistant_message",
+            text: "已核对 README.md 并完成说明。",
+          },
+          logOffset: 1,
         },
       ],
       effort: null,
@@ -475,7 +494,7 @@ describe("TeamCollabOverviewPanel", () => {
     });
 
     expect(
-      container.querySelector('article.tf-row[data-node-id="n1"]'),
+      container.querySelector('.team-feed [data-node-id="n1"]'),
     ).toHaveClass("tf-row--streaming");
 
     // 节点变为 succeeded -> 自动收起并触发 just-settled
@@ -506,8 +525,9 @@ describe("TeamCollabOverviewPanel", () => {
       }),
     );
     await waitFor(() =>
-      expect(settledCard).toHaveTextContent("read_file: README.md"),
+      expect(settledCard).toHaveTextContent("已核对 README.md 并完成说明。"),
     );
+    expect(settledCard).not.toHaveTextContent("read_file: README.md");
 
     // 新建空运行 & 加载错误提示
     listWorkflowRunEventsMock.mockRejectedValueOnce(new Error("events db err"));
@@ -524,12 +544,11 @@ describe("TeamCollabOverviewPanel", () => {
     );
   });
 
-  it("仅在 streaming 且有 startedAt 时注册 1s 定时器；支持运行中插话回执闭环与取消失败通知", async () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(1_700_000_010_000);
+  it("吸顶 .tf-sticky-status 仅在 Turn 或 script 运行中展示（零定时器），并支持运行中插话与取消失败通知", async () => {
+    const user = userEvent.setup();
     const setSpy = vi.spyOn(window, "setInterval");
-    const clearSpy = vi.spyOn(window, "clearInterval");
     const onNoticeError = vi.fn();
+    const onOpenMemberTab = vi.fn();
 
     const runningDetail = mkRun([
       n("r0", 0, "编码", "agent", "running", {
@@ -548,7 +567,7 @@ describe("TeamCollabOverviewPanel", () => {
       }),
     ];
 
-    useAgentMessageStreamMock.mockReturnValueOnce({
+    useAgentMessageStreamMock.mockReturnValue({
       state: {
         ...createInitialState(),
         turnStatus: "idle",
@@ -556,41 +575,102 @@ describe("TeamCollabOverviewPanel", () => {
       },
       dispatch: vi.fn(),
     });
-    const { container, unmount } = renderOv({
+    const { container, rerender, unmount } = renderOv({
       detail: runningDetail,
       sessions,
       onNoticeError,
+      onOpenMemberTab,
     });
 
-    expect(setSpy).toHaveBeenCalledTimes(1);
-    expect(container.querySelector(".tf-live-pill")).toHaveTextContent("2s");
-    act(() => vi.advanceTimersByTime(1_000));
-    expect(container.querySelector(".tf-live-pill")).toHaveTextContent("3s");
-    unmount();
-    expect(clearSpy).toHaveBeenCalledTimes(1);
-
-    // 对照：无 startedAt 的 running 节点、以及有 startedAt 的非 streaming 节点均不注册定时器
-    setSpy.mockClear();
-    const { unmount: unmountNoStart } = renderOv({
-      detail: mkRun([
-        n("r1", 0, "无时间戳", "agent", "running", {
-          attempt: 0,
-          startedAt: null,
-          sessionId: 501,
-          agentTypeSnapshot: "codex",
-        }),
-        n("r2", 1, "已结束节点", "agent", "succeeded", {
-          startedAt: 1_700_000_005_000,
-          finishedAt: 1_700_000_009_000,
-        }),
-      ]),
-      sessions,
-    });
     expect(setSpy).not.toHaveBeenCalled();
-    unmountNoStart();
-    vi.useRealTimers();
+    expect(container.querySelector(".tf-live-pill")).toBeNull();
+    expect(container.querySelector(".tf-sticky-status")).toBeNull();
 
-    // 运行中插话回执闭环与取消失败通知
+    // Turn 运行中显示吸顶处理条并支持点击右侧会话按钮
+    useAgentMessageStreamMock.mockReturnValue({
+      state: {
+        ...createInitialState(),
+        turnStatus: "running",
+        entries: [
+          {
+            id: "t-run",
+            kind: "tool_call",
+            item: {
+              type: "tool_call",
+              callId: "c1",
+              name: "read_file",
+              status: "running",
+              detail: { type: "read", path: "src/lib.ts" },
+            },
+          },
+        ],
+        isInitialized: true,
+      },
+      dispatch: vi.fn(),
+    });
+    rerender(
+      ov({
+        detail: { ...runningDetail },
+        sessions,
+        onNoticeError,
+        onOpenMemberTab,
+      }),
+    );
+
+    const stickyBar =
+      container.querySelector<HTMLElement>(".tf-sticky-status")!;
+    expect(stickyBar).not.toBeNull();
+    expect(stickyBar).toHaveTextContent("正在处理");
+    expect(stickyBar).toHaveTextContent("架构师");
+    expect(stickyBar).toHaveTextContent("read_file: src/lib.ts");
+    await user.click(
+      within(stickyBar).getByRole("button", { name: "在 Tab 打开会话" }),
+    );
+    expect(onOpenMemberTab).toHaveBeenCalledWith(501, runningDetail.nodes[0]);
+
+    // script 节点运行中显示脚本状态且无会话按钮（覆盖 memberNameSnapshot 有值与 null）
+    rerender(
+      ov({
+        detail: mkRun([
+          n("n-scr", 0, "构建校验", "script", "running", {
+            memberNameSnapshot: null,
+          }),
+        ]),
+        sessions: [],
+      }),
+    );
+    const scriptSticky =
+      container.querySelector<HTMLElement>(".tf-sticky-status")!;
+    expect(scriptSticky).toHaveTextContent("构建校验");
+    expect(scriptSticky).toHaveTextContent("脚本执行中");
+    expect(
+      within(scriptSticky).queryByRole("button", { name: "在 Tab 打开会话" }),
+    ).toBeNull();
+
+    rerender(
+      ov({
+        detail: mkRun([
+          n("n-scr", 0, "构建校验", "script", "running", {
+            memberNameSnapshot: "CI Runner",
+          }),
+        ]),
+        sessions: [],
+      }),
+    );
+    expect(container.querySelector(".tf-sticky-status")).toHaveTextContent(
+      "CI Runner",
+    );
+    unmount();
+
+    // 运行中插话闭环（直接落槽位用户卡，无 .tf-receipt--delivered）与取消失败通知
+    useAgentMessageStreamMock.mockReturnValue({
+      state: {
+        ...createInitialState(),
+        turnStatus: "running",
+        isInitialized: true,
+      },
+      dispatch: vi.fn(),
+    });
     steerWorkflowRunNodeMock.mockResolvedValue({
       event: {
         seq: 11,
@@ -613,7 +693,6 @@ describe("TeamCollabOverviewPanel", () => {
     });
     cancelAgentTurnMock.mockRejectedValueOnce(new Error("cancel failed"));
 
-    const user = userEvent.setup();
     const { container: steerContainer } = renderOv({
       detail: runningDetail,
       sessions,
@@ -627,9 +706,13 @@ describe("TeamCollabOverviewPanel", () => {
 
     await waitFor(() =>
       expect(
-        steerContainer.querySelector(".tf-receipt--delivered"),
-      ).toHaveTextContent("✓ 架构师 已读取"),
+        steerContainer.querySelector(
+          '[data-slot-id="slot:r0:attempt:1"] .tf-row--user',
+        ),
+      ).toHaveTextContent("补充单测"),
     );
+    expect(steerContainer.querySelector(".tf-receipt--delivered")).toBeNull();
+    expect(steerContainer.querySelector(".tf-steer-tag")).toBeNull();
 
     await user.click(screen.getByRole("button", { name: "终止当前任务" }));
     await waitFor(() =>
@@ -706,14 +789,10 @@ describe("TeamCollabOverviewPanel", () => {
 
     await waitFor(() => {
       expect(
-        container.querySelector(
-          'article.tf-row[data-slot-id="slot:n1:attempt:1"]',
-        ),
+        container.querySelector('[data-slot-id="slot:n1:attempt:1"]'),
       ).toHaveAttribute("data-slot-phase", "settled");
       expect(
-        container.querySelector(
-          'article.tf-row[data-slot-id="slot:n1:attempt:2"]',
-        ),
+        container.querySelector('[data-slot-id="slot:n1:attempt:2"]'),
       ).toHaveAttribute("data-slot-phase", "streaming");
     });
 
@@ -726,7 +805,7 @@ describe("TeamCollabOverviewPanel", () => {
     await waitFor(() =>
       expect(
         container.querySelector(".tf-receipt--delivering"),
-      ).toHaveTextContent("正在送达 架构师…"),
+      ).toHaveTextContent("正在发送…"),
     );
 
     act(() => {
@@ -751,11 +830,14 @@ describe("TeamCollabOverviewPanel", () => {
     });
 
     await waitFor(() =>
-      expect(
-        container.querySelector(".tf-receipt--delivered"),
-      ).toHaveTextContent("✓ 架构师 已读取"),
+      expect(container.querySelector(".tf-receipt--delivering")).toBeNull(),
     );
-    expect(container.querySelector(".tf-receipt--delivering")).toBeNull();
+    expect(
+      container.querySelector(
+        '[data-slot-id="slot:n1:attempt:2"] .tf-row--user',
+      ),
+    ).toHaveTextContent("补查边界");
+    expect(container.querySelector(".tf-receipt--delivered")).toBeNull();
   });
 
   it("存在多个 streaming 槽位且非目标节点排在前面时，提交插话仍按 targetNodeId 匹配目标 attempt", async () => {
@@ -829,9 +911,7 @@ describe("TeamCollabOverviewPanel", () => {
     const { container } = renderOv({ detail, sessions });
 
     await waitFor(() => {
-      const slotRows = Array.from(
-        container.querySelectorAll("article.tf-row[data-slot-id]"),
-      );
+      const slotRows = Array.from(container.querySelectorAll("[data-slot-id]"));
       expect(slotRows.map((el) => el.getAttribute("data-slot-id"))).toEqual([
         "slot:n0:attempt:2",
         "slot:n1:attempt:1",
@@ -849,7 +929,7 @@ describe("TeamCollabOverviewPanel", () => {
     await waitFor(() =>
       expect(
         container.querySelector(".tf-receipt--delivering"),
-      ).toHaveTextContent("正在送达 架构师…"),
+      ).toHaveTextContent("正在发送…"),
     );
     expect(steerWorkflowRunNodeMock).toHaveBeenCalledWith({
       runId: 12,
@@ -879,11 +959,14 @@ describe("TeamCollabOverviewPanel", () => {
     });
 
     await waitFor(() =>
-      expect(
-        container.querySelector(".tf-receipt--delivered"),
-      ).toHaveTextContent("✓ 架构师 已读取"),
+      expect(container.querySelector(".tf-receipt--delivering")).toBeNull(),
     );
-    expect(container.querySelector(".tf-receipt--delivering")).toBeNull();
+    expect(
+      container.querySelector(
+        '[data-slot-id="slot:n1:attempt:1"] .tf-row--user',
+      ),
+    ).toHaveTextContent("核对目标槽位");
+    expect(container.querySelector(".tf-receipt--delivered")).toBeNull();
   });
 
   it("切换 detail.run.id（Run 10 -> Run 20 -> Run 10）会卸载重建 Composer 并清空草稿与错误", async () => {
@@ -989,7 +1072,7 @@ describe("TeamCollabOverviewPanel", () => {
     });
     rerenderIdle(ov({ detail: { ...idleDetail }, sessions }));
     expect(
-      screen.getByPlaceholderText("向 架构师 插话纠偏（下一步立即读取）…"),
+      screen.getByPlaceholderText("向 架构师 发送消息…"),
     ).toBeInTheDocument();
     unmountIdle();
   });

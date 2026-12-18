@@ -1,145 +1,87 @@
 import { canSteerRunningTurnForAgent } from "../../composer/steer-running-turn";
-import type { WorkflowRunDetail } from "../../../../shared/commands/workflow-run-commands";
 import type {
-  MapTimelineEntriesToCollabStepsInput,
-  MapTimelineEntriesToCollabStepsResult,
+  WorkflowRunDetail,
+  WorkflowRunNodeRecord,
+} from "../../../../shared/commands/workflow-run-commands";
+import type {
   ResolveTeamCollabComposerStateInput,
   TeamCollabComposerState,
   TeamCollabDirectiveMember,
+  TeamCollabLiveActivity,
   TeamCollabMemberSlotItem,
-  TeamCollabStepItem,
+  TeamCollabSlotPhase,
 } from "./team-collab-types";
 
-function formatToolLabel(
-  item: Extract<
-    MapTimelineEntriesToCollabStepsInput["entries"][number]["item"],
-    { type: "tool_call" }
-  >,
-): string {
-  switch (item.detail.type) {
-    case "shell":
-      return `${item.name}: ${item.detail.command}`;
-    case "read":
-    case "edit":
-    case "write":
-      return `${item.name}: ${item.detail.path}`;
-    case "search":
-      return `${item.name}: ${item.detail.query}`;
-    case "plan":
-      return `${item.name}: ${item.detail.text}`;
-    case "sub_agent":
-    case "collab_agent":
-    case "unknown":
-      return item.name;
-  }
+export interface TeamCollabStickyTarget {
+  label: string;
+  summary: string;
+  node: WorkflowRunNodeRecord;
+  sessionId: number | null;
 }
 
-/**
- * 将单个成员会话的 MessageStreamEntry 映射为小队协作流步骤，
- * 跳过 agent 节点的首条引擎提示词并去重合并嵌入式插话。
- */
-export function mapTimelineEntriesToCollabSteps(
-  input: MapTimelineEntriesToCollabStepsInput,
-): MapTimelineEntriesToCollabStepsResult {
-  const { entries, nodeType, embeddedSteers = [] } = input;
-  const steps: TeamCollabStepItem[] = [];
-  const matchedSteerIds = new Set<string>();
-  let skippedInitialPrompt = false;
-  let liveStatus: string | null = null;
-  let streamDraft: string | null = null;
-
-  for (const entry of entries) {
-    const { item } = entry;
-    switch (item.type) {
-      case "user_message": {
-        if (nodeType === "agent" && !skippedInitialPrompt) {
-          skippedInitialPrompt = true;
-          continue;
-        }
-        const trimmed = item.text.trim();
-        const matchedSteer = embeddedSteers.find(
-          (steer) =>
-            !matchedSteerIds.has(steer.id) && steer.message.trim() === trimmed,
-        );
-        if (matchedSteer) {
-          matchedSteerIds.add(matchedSteer.id);
-        }
-        steps.push({
-          id: entry.id,
-          kind: "steer",
-          label: trimmed,
-          status: matchedSteer?.deliveryMode,
-          timestamp: matchedSteer?.deliveredAt ?? null,
-        });
-        break;
+/** 解析顶部吸顶「正在处理」条的展示目标；无运行中 Turn 或 script 时返回 null。 */
+export function resolveTeamCollabStickyTarget(input: {
+  detail: WorkflowRunDetail;
+  slots: readonly TeamCollabMemberSlotItem[];
+  liveActivityByNodeId: Readonly<Record<string, TeamCollabLiveActivity>>;
+  liveStreamReceivingLabel: string;
+  scriptRunningLabel: string;
+}): TeamCollabStickyTarget | null {
+  const {
+    detail,
+    slots,
+    liveActivityByNodeId,
+    liveStreamReceivingLabel,
+    scriptRunningLabel,
+  } = input;
+  for (const slot of slots) {
+    if (
+      slot.phase === "streaming" &&
+      (slot.node.nodeType === "agent" || slot.node.nodeType === "interactive")
+    ) {
+      const activity = liveActivityByNodeId[`${detail.run.id}:${slot.nodeId}`];
+      if (activity?.isTurnRunning) {
+        return {
+          label: slot.memberName,
+          summary: activity.summary ?? liveStreamReceivingLabel,
+          node: slot.node,
+          sessionId: slot.sessionId,
+        };
       }
-      case "reasoning": {
-        const text = item.text.trim();
-        if (text.length > 0) {
-          liveStatus = text;
-        }
-        steps.push({
-          id: entry.id,
-          kind: "thinking",
-          label: text || "Thinking",
-          detail: item.durationMs != null ? `${item.durationMs}ms` : undefined,
-        });
-        break;
-      }
-      case "tool_call": {
-        const label = formatToolLabel(item);
-        if (item.status === "running") {
-          liveStatus = label;
-        }
-        steps.push({
-          id: entry.id,
-          kind: "tool",
-          label,
-          detail: item.error,
-          status: item.status,
-        });
-        break;
-      }
-      case "assistant_message": {
-        const text = item.text.trim();
-        if (text.length > 0) {
-          streamDraft = item.text;
-          steps.push({
-            id: entry.id,
-            kind: "output",
-            label: text,
-          });
-        }
-        break;
-      }
-      case "error": {
-        steps.push({
-          id: entry.id,
-          kind: "output",
-          label: item.message,
-          status: "failed",
-        });
-        break;
-      }
-      case "todo":
-      case "compaction":
-      case "subagent_roster":
-        break;
     }
   }
-
-  for (const steer of embeddedSteers) {
-    if (matchedSteerIds.has(steer.id)) continue;
-    steps.push({
-      id: steer.id,
-      kind: "steer",
-      label: steer.message.trim(),
-      status: steer.deliveryMode,
-      timestamp: steer.deliveredAt,
-    });
+  const runningScript = detail.nodes.find(
+    (n) => n.status === "running" && n.nodeType === "script",
+  );
+  if (runningScript) {
+    return {
+      label: runningScript.memberNameSnapshot ?? runningScript.name,
+      summary: scriptRunningLabel,
+      node: runningScript,
+      sessionId: null,
+    };
   }
+  return null;
+}
 
-  return { steps, liveStatus, streamDraft };
+export const SLOT_DOT_CLASS_BY_PHASE: Record<TeamCollabSlotPhase, string> = {
+  streaming: "tf-avatar__dot--live",
+  gate: "tf-avatar__dot--gate",
+  settled: "tf-avatar__dot--done",
+};
+
+/** 格式化协作流卡片的时间戳，无有效正数时间戳时返回空串。 */
+export function formatCollabTime(
+  timeMs: number | null | undefined,
+  locale: string,
+): string {
+  if (timeMs == null || !Number.isFinite(timeMs) || timeMs <= 0) {
+    return "";
+  }
+  return new Date(timeMs).toLocaleTimeString(
+    locale === "zh" ? "zh-CN" : "en-US",
+    { hour12: false },
+  );
 }
 
 function resolveDirectiveAccess(detail: WorkflowRunDetail | null): {

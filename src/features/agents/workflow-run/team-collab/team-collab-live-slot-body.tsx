@@ -4,39 +4,50 @@ import { useEffect, useMemo, type ReactElement } from "react";
 import { Button } from "@/components/ui/button";
 import type { WorkflowRunNodeRecord } from "../../../../shared/commands/workflow-run-commands";
 import { useI18n } from "../../../../shared/i18n/i18n";
-import { AgentMarkdown } from "../../message-stream/agent-markdown";
 import type { SessionFileLinks } from "../../message-stream/session-file-links";
 import { useAgentMessageStream } from "../../message-stream/use-agent-message-stream";
-import { ElapsedTimer } from "./elapsed-timer";
-import { TeamCollabStepsList } from "./team-collab-steps-list";
-import { mapTimelineEntriesToCollabSteps } from "./team-collab-steps-and-composer";
-import type { TeamCollabMemberSlotItem } from "./team-collab-types";
+import { buildTeamCollabConversationTurns } from "./team-collab-conversation";
+import { TeamCollabConversationList } from "./team-collab-conversation-list";
+import { TeamCollabAgentCardShell } from "./team-collab-header";
+import { formatCollabTime } from "./team-collab-steps-and-composer";
+import type {
+  TeamCollabLiveActivity,
+  TeamCollabMemberSlotItem,
+} from "./team-collab-types";
 
 export interface TeamCollabLiveSlotBodyProps {
   projectId: number;
   slot: TeamCollabMemberSlotItem;
-  isActive?: boolean;
+  isActiveMember?: boolean;
   sessionFileLinks?: SessionFileLinks;
   onOpenMemberTab?: (sessionId: number, node: WorkflowRunNodeRecord) => void;
-  onRunningTurnChange?: (nodeId: string, isRunning: boolean) => void;
+  onLiveActivityChange?: (
+    nodeId: string,
+    activity: TeamCollabLiveActivity,
+  ) => void;
 }
 
 interface LiveJsonStreamSlotProps {
   projectId: number;
   sessionId: number;
   slot: TeamCollabMemberSlotItem;
-  isActive: boolean;
+  isActiveMember: boolean;
   sessionFileLinks?: SessionFileLinks;
-  onRunningTurnChange?: (nodeId: string, isRunning: boolean) => void;
+  onOpenMemberTab?: (sessionId: number, node: WorkflowRunNodeRecord) => void;
+  onLiveActivityChange?: (
+    nodeId: string,
+    activity: TeamCollabLiveActivity,
+  ) => void;
 }
 
 function LiveJsonStreamSlot({
   projectId,
   sessionId,
   slot,
-  isActive,
+  isActiveMember,
   sessionFileLinks,
-  onRunningTurnChange,
+  onOpenMemberTab,
+  onLiveActivityChange,
 }: LiveJsonStreamSlotProps): ReactElement {
   const { locale, t } = useI18n();
   const { state } = useAgentMessageStream({
@@ -45,69 +56,86 @@ function LiveJsonStreamSlot({
     readOnly: false,
   });
 
-  const isTurnRunning = state.turnStatus === "running";
-  useEffect(() => {
-    onRunningTurnChange?.(slot.nodeId, isTurnRunning);
-    return () => {
-      onRunningTurnChange?.(slot.nodeId, false);
-    };
-  }, [isTurnRunning, onRunningTurnChange, slot.nodeId]);
-
-  const { steps, liveStatus, streamDraft } = useMemo(
+  const { turns, liveStatus } = useMemo(
     () =>
-      mapTimelineEntriesToCollabSteps({
+      buildTeamCollabConversationTurns({
         entries: state.entries,
+        isFirstConversationSlot: slot.isFirstConversationSlot ?? false,
         nodeType: slot.node.nodeType,
         embeddedSteers: slot.embeddedSteers,
+        pendingSteers: slot.pendingSteers,
       }),
-    [slot.embeddedSteers, slot.node.nodeType, state.entries],
+    [
+      slot.embeddedSteers,
+      slot.isFirstConversationSlot,
+      slot.node.nodeType,
+      slot.pendingSteers,
+      state.entries,
+    ],
   );
 
+  const isTurnRunning = state.turnStatus === "running";
+  useEffect(() => {
+    onLiveActivityChange?.(slot.nodeId, {
+      isTurnRunning,
+      summary: liveStatus,
+    });
+  }, [isTurnRunning, liveStatus, onLiveActivityChange, slot.nodeId]);
+
+  useEffect(() => {
+    return () => {
+      onLiveActivityChange?.(slot.nodeId, {
+        isTurnRunning: false,
+        summary: null,
+      });
+    };
+  }, [onLiveActivityChange, slot.nodeId]);
+
+  const slotCls = isActiveMember
+    ? "tf-live-slot tf-row--streaming tf-row--active-member"
+    : "tf-live-slot tf-row--streaming";
+  const timeText = formatCollabTime(slot.startedAt, locale);
+
   return (
-    <div className="tf-live-trace">
-      <div className="tf-live-trace__head">
-        <span>
-          <Terminal aria-hidden="true" size={12} strokeWidth={2} />
-          <ElapsedTimer
-            finishedAt={slot.finishedAt}
-            isActive={isActive}
-            render={(elapsed) =>
-              t("agentsFeature.workflowRun.liveTraceHead", { elapsed })
-            }
-            startedAt={slot.startedAt}
-          />
-        </span>
-        <span className="subtle truncate">
-          {liveStatus ?? t("agentsFeature.workflowRun.liveStreamReceiving")}
-        </span>
-      </div>
-      <div className="tf-fold-line" />
-      <TeamCollabStepsList locale={locale} steps={steps} />
-      {streamDraft ? (
-        <div className="tf-stream-draft">
-          <AgentMarkdown
-            isStreaming={isTurnRunning}
-            sessionFileLinks={sessionFileLinks}
-          >
-            {streamDraft}
-          </AgentMarkdown>
-          <span aria-hidden="true" className="tf-cursor" />
-        </div>
-      ) : null}
-    </div>
+    <section
+      className={slotCls}
+      data-node-id={slot.nodeId}
+      data-slot-id={slot.id}
+      data-slot-phase={slot.phase}
+    >
+      {turns.length > 0 ? (
+        <TeamCollabConversationList
+          isTurnRunning={isTurnRunning}
+          sessionFileLinks={sessionFileLinks}
+          slot={slot}
+          turns={turns}
+          onOpenMemberTab={onOpenMemberTab}
+        />
+      ) : (
+        <TeamCollabAgentCardShell
+          slot={slot}
+          timeText={timeText}
+          onOpenMemberTab={onOpenMemberTab}
+        >
+          <p className="tf-feed-notice">
+            {liveStatus ?? t("agentsFeature.workflowRun.liveStreamReceiving")}
+          </p>
+        </TeamCollabAgentCardShell>
+      )}
+    </section>
   );
 }
 
 /**
- * 运行中节点槽位主体：脚本提示、TUI/缺失会话降级，或单路 JSON 实时流式步骤与草稿。
+ * 运行中节点槽位主体：脚本提示、TUI/缺失会话降级，或单路 JSON 顺序对话流。
  */
 export function TeamCollabLiveSlotBody({
   projectId,
   slot,
-  isActive = true,
+  isActiveMember = false,
   sessionFileLinks,
   onOpenMemberTab,
-  onRunningTurnChange,
+  onLiveActivityChange,
 }: TeamCollabLiveSlotBodyProps): ReactElement {
   const { t } = useI18n();
 
@@ -117,14 +145,7 @@ export function TeamCollabLiveSlotBody({
         <div className="tf-live-trace__head">
           <span>
             <Terminal aria-hidden="true" size={12} strokeWidth={2} />
-            <ElapsedTimer
-              finishedAt={slot.finishedAt}
-              isActive={isActive}
-              render={(elapsed) =>
-                t("agentsFeature.workflowRun.scriptRunningStatus", { elapsed })
-              }
-              startedAt={slot.startedAt}
-            />
+            <span>{t("agentsFeature.workflowRun.scriptRunningStatus")}</span>
           </span>
         </div>
       </div>
@@ -164,12 +185,13 @@ export function TeamCollabLiveSlotBody({
 
   return (
     <LiveJsonStreamSlot
-      isActive={isActive}
+      isActiveMember={isActiveMember}
       projectId={projectId}
       sessionFileLinks={sessionFileLinks}
       sessionId={slot.sessionId}
       slot={slot}
-      onRunningTurnChange={onRunningTurnChange}
+      onLiveActivityChange={onLiveActivityChange}
+      onOpenMemberTab={onOpenMemberTab}
     />
   );
 }

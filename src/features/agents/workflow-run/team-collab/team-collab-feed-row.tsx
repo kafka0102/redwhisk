@@ -8,17 +8,19 @@ import { TeamCollabDirectiveCard } from "./team-collab-directive-card";
 import { TeamCollabEngineRow } from "./team-collab-engine-row";
 import { TeamCollabMemberCard } from "./team-collab-member-card";
 import { TeamCollabPlanRevisionCard } from "./team-collab-plan-revision-card";
-import { TeamCollabSteerRow } from "./team-collab-steer-row";
 import type {
+  TeamCollabConversationUserTurn,
   TeamCollabFeedItem,
+  TeamCollabLiveActivity,
   TeamCollabMemberSlotItem,
+  TeamCollabUserSteerItem,
 } from "./team-collab-types";
+import { TeamCollabUserCard } from "./team-collab-user-card";
 import type { SlotTimelineTraceState } from "./use-team-collab-fold-trace";
 
 export interface TeamCollabFeedRowProps {
   item: TeamCollabFeedItem;
   projectId: number;
-  isActive?: boolean;
   isActiveMember: boolean;
   pendingNodeId: string | null;
   isExpanded: boolean;
@@ -31,7 +33,6 @@ export interface TeamCollabFeedRowProps {
   revisionNodes?: readonly WorkflowRunNodeRecord[];
   revisionMembers?: readonly WorkflowSnapshotMember[];
   onOpenMemberTab?: (sessionId: number, node: WorkflowRunNodeRecord) => void;
-  onCompleteInteractiveNode?: (node: WorkflowRunNodeRecord) => void;
   onApproveGate?: (node: WorkflowRunNodeRecord) => void;
   onRerunNode?: (node: WorkflowRunNodeRecord) => void;
   onRejectToUpstream?: (node: WorkflowRunNodeRecord) => void;
@@ -43,17 +44,36 @@ export interface TeamCollabFeedRowProps {
   onApproveRevision: (revisionId: number) => void;
   onRejectRevision: (revisionId: number) => void;
   onRetryFoldTrace: (slot: TeamCollabMemberSlotItem) => void;
-  onRunningTurnChange: (nodeId: string, isRunning: boolean) => void;
+  onLiveActivityChange: (
+    nodeId: string,
+    activity: TeamCollabLiveActivity,
+  ) => void;
   onToggleFold: (slot: TeamCollabMemberSlotItem) => void;
 }
 
+function userSteerToConversationTurn(
+  item: TeamCollabUserSteerItem,
+): TeamCollabConversationUserTurn {
+  return {
+    role: "user",
+    id: item.id,
+    text: item.message,
+    timestamp: item.timestamp > 0 ? item.timestamp : null,
+    isInitialIssuePrompt: false,
+    isRework: false,
+    receiptStatus:
+      item.receiptStatus === "delivered" ? "none" : item.receiptStatus,
+    errorMessage: item.errorMessage,
+    attachments: item.attachments,
+  };
+}
+
 /**
- * 渲染单条小队协作时间线条目（成员节点、引擎交接、用户插话、Directive、计划修订或子屏障）。
+ * 渲染单条小队协作时间线条目（成员节点、引擎交接、用户插话回退、Directive、计划修订或子屏障）。
  */
 export const TeamCollabFeedRow = memo(function TeamCollabFeedRow({
   item,
   projectId,
-  isActive = true,
   isActiveMember,
   pendingNodeId,
   isExpanded,
@@ -66,7 +86,6 @@ export const TeamCollabFeedRow = memo(function TeamCollabFeedRow({
   revisionNodes,
   revisionMembers,
   onOpenMemberTab,
-  onCompleteInteractiveNode,
   onApproveGate,
   onRerunNode,
   onRejectToUpstream,
@@ -78,7 +97,7 @@ export const TeamCollabFeedRow = memo(function TeamCollabFeedRow({
   onApproveRevision,
   onRejectRevision,
   onRetryFoldTrace,
-  onRunningTurnChange,
+  onLiveActivityChange,
   onToggleFold,
 }: TeamCollabFeedRowProps): ReactElement {
   const handleOpenDirectiveSessionTab = useMemo(
@@ -93,7 +112,12 @@ export const TeamCollabFeedRow = memo(function TeamCollabFeedRow({
     return <TeamCollabEngineRow item={item} />;
   }
   if (item.kind === "user_steer") {
-    return <TeamCollabSteerRow item={item} />;
+    return (
+      <TeamCollabUserCard
+        sessionFileLinks={sessionFileLinks}
+        turn={userSteerToConversationTurn(item)}
+      />
+    );
   }
   if (item.kind === "directive") {
     return (
@@ -128,7 +152,6 @@ export const TeamCollabFeedRow = memo(function TeamCollabFeedRow({
 
   return (
     <TeamCollabMemberCard
-      isActive={isActive}
       isActiveMember={isActiveMember}
       isExpanded={isExpanded}
       isJustSettled={isJustSettled}
@@ -138,7 +161,7 @@ export const TeamCollabFeedRow = memo(function TeamCollabFeedRow({
       slot={item}
       traceState={traceState}
       onApproveGate={onApproveGate}
-      onCompleteInteractiveNode={onCompleteInteractiveNode}
+      onLiveActivityChange={onLiveActivityChange}
       onOpenChangesDrawer={onOpenChangesDrawer}
       onOpenDiffPath={onOpenDiffPath}
       onOpenFilePath={onOpenFilePath}
@@ -146,7 +169,6 @@ export const TeamCollabFeedRow = memo(function TeamCollabFeedRow({
       onRejectToUpstream={onRejectToUpstream}
       onRerunNode={onRerunNode}
       onRetryFoldTrace={onRetryFoldTrace}
-      onRunningTurnChange={onRunningTurnChange}
       onToggleFold={onToggleFold}
     />
   );

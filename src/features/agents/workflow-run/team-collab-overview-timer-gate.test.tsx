@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { act, render, renderHook, screen } from "@testing-library/react";
+import { act, render, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type {
@@ -42,6 +42,16 @@ const focusState = vi.hoisted(() => {
     },
   };
 });
+
+vi.mock("@tauri-apps/api/core", () => ({
+  convertFileSrc: vi.fn((path: string) => `asset://${path}`),
+}));
+
+vi.mock("../../../shared/commands/user-profile-commands", () => ({
+  USER_PROFILE_CHANGED_EVENT: "user-profile-changed",
+  getUserProfile: vi.fn().mockResolvedValue({ name: null, avatarPath: null }),
+  updateUserProfile: vi.fn(),
+}));
 
 vi.mock("../../../shared/window/use-window-focus", () => ({
   useWindowFocus: () =>
@@ -157,22 +167,28 @@ describe("TeamCollabOverviewPanel timer gate & isActive forwarding", () => {
     vi.useRealTimers();
   });
 
-  it("省略 isActive 默认推进；isActive=false 与 windowFocused=false 停止，恢复 true 时立即刷新 Date.now()", () => {
+  it("TeamCollabOverviewPanel 移除 ElapsedTimer 后不再注册任何 1s 定时器，isActive 变化亦不输出计时文案", () => {
     vi.useFakeTimers();
     vi.setSystemTime(100_000);
+    const setSpy = vi.spyOn(window, "setInterval");
     const detail = makeRunningDetail(100_000);
 
-    const { rerender } = render(
+    const { container, rerender } = render(
       <I18nProvider fixedLocale="zh">
         <TeamCollabOverviewPanel detail={detail} />
       </I18nProvider>,
     );
-    expect(screen.getAllByText("正在输出 · <1s").length).toBeGreaterThan(0);
+    expect(setSpy).not.toHaveBeenCalled();
+    expect(container.querySelector(".tf-live-pill")).toBeNull();
+    expect(container.querySelector(".tf-sticky-status")).toHaveTextContent(
+      "正在处理",
+    );
 
     act(() => {
       vi.advanceTimersByTime(2_000);
     });
-    expect(screen.getAllByText("正在输出 · 2s").length).toBeGreaterThan(0);
+    expect(setSpy).not.toHaveBeenCalled();
+    expect(container.textContent).not.toContain("正在输出");
 
     rerender(
       <I18nProvider fixedLocale="zh">
@@ -182,37 +198,17 @@ describe("TeamCollabOverviewPanel timer gate & isActive forwarding", () => {
     act(() => {
       vi.advanceTimersByTime(5_000);
     });
-    expect(screen.getAllByText("正在输出 · 2s").length).toBeGreaterThan(0);
+    expect(setSpy).not.toHaveBeenCalled();
+    expect(container.querySelector(".tf-sticky-status")).toHaveTextContent(
+      "正在处理",
+    );
 
     rerender(
       <I18nProvider fixedLocale="zh">
         <TeamCollabOverviewPanel detail={detail} isActive={true} />
       </I18nProvider>,
     );
-    expect(screen.getAllByText("正在输出 · 7s").length).toBeGreaterThan(0);
-
-    act(() => {
-      focusState.windowFocused = false;
-    });
-    rerender(
-      <I18nProvider fixedLocale="zh">
-        <TeamCollabOverviewPanel detail={detail} isActive={true} />
-      </I18nProvider>,
-    );
-    act(() => {
-      vi.advanceTimersByTime(3_000);
-    });
-    expect(screen.getAllByText("正在输出 · 7s").length).toBeGreaterThan(0);
-
-    act(() => {
-      focusState.windowFocused = true;
-    });
-    rerender(
-      <I18nProvider fixedLocale="zh">
-        <TeamCollabOverviewPanel detail={detail} isActive={true} />
-      </I18nProvider>,
-    );
-    expect(screen.getAllByText("正在输出 · 10s").length).toBeGreaterThan(0);
+    expect(setSpy).not.toHaveBeenCalled();
   });
 
   it("buildAgentsSessionPaneProps 按 isActivityVisible && activeWorkspaceTab === 'session' 透传 isActive", () => {
@@ -303,9 +299,10 @@ describe("TeamCollabOverviewPanel timer gate & isActive forwarding", () => {
     expect(captured).toEqual([true, true, false, false, false]);
   });
 
-  it("useWorkflowBridgeActions 将 actions.isActive 透传给 TeamCollabOverviewPanel（并验证定时器受控）", async () => {
+  it("useWorkflowBridgeActions 将 actions.isActive 透传给 TeamCollabOverviewPanel 且面板不启走表定时器", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(100_000);
+    const setSpy = vi.spyOn(window, "setInterval");
     const detail = makeRunningDetail(100_000);
     const wrapper = ({ children }: { children: React.ReactNode }) => (
       <I18nProvider fixedLocale="zh">{children}</I18nProvider>
@@ -339,7 +336,7 @@ describe("TeamCollabOverviewPanel timer gate & isActive forwarding", () => {
     const nodeInactive = result.current.renderTeamCollabContent?.(
       makeActions(false),
     );
-    const { rerender } = render(
+    const { container, rerender } = render(
       <I18nProvider fixedLocale="zh">{nodeInactive}</I18nProvider>,
     );
     await act(async () => {
@@ -347,17 +344,19 @@ describe("TeamCollabOverviewPanel timer gate & isActive forwarding", () => {
       await Promise.resolve();
       await Promise.resolve();
     });
-    expect(screen.getAllByText("正在输出 · <1s").length).toBeGreaterThan(0);
-
-    act(() => {
-      vi.advanceTimersByTime(4_000);
-    });
-    expect(screen.getAllByText("正在输出 · <1s").length).toBeGreaterThan(0);
+    expect(container.querySelector(".tf-sticky-status")).toHaveTextContent(
+      "正在处理",
+    );
+    expect(container.querySelector(".tf-live-pill")).toBeNull();
+    expect(setSpy).not.toHaveBeenCalled();
 
     const nodeActive = result.current.renderTeamCollabContent?.(
       makeActions(true),
     );
     rerender(<I18nProvider fixedLocale="zh">{nodeActive}</I18nProvider>);
-    expect(screen.getAllByText("正在输出 · 4s").length).toBeGreaterThan(0);
+    expect(container.querySelector(".tf-sticky-status")).toHaveTextContent(
+      "正在处理",
+    );
+    expect(setSpy).not.toHaveBeenCalled();
   });
 });
