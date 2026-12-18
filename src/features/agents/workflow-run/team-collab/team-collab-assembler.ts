@@ -19,13 +19,30 @@ import type {
   AssembleTeamCollabFeedInput,
   TeamCollabFeedItem,
   TeamCollabMemberSlotItem,
+  TeamCollabPendingSteer,
   TeamCollabSlotPhase,
 } from "./team-collab-types";
 
-export {
-  mapTimelineEntriesToCollabSteps,
-  resolveTeamCollabComposerState,
-} from "./team-collab-steps-and-composer";
+type AssembledMemberSlot = TeamCollabMemberSlotItem & {
+  isFirstConversationSlot: boolean;
+  pendingSteers: TeamCollabPendingSteer[];
+};
+
+export { resolveTeamCollabComposerState } from "./team-collab-steps-and-composer";
+
+function isJsonConversationSlot(
+  slot: TeamCollabMemberSlotItem | undefined,
+): boolean {
+  if (!slot) return false;
+  const isConversationNode =
+    slot.node.nodeType === "agent" || slot.node.nodeType === "interactive";
+  return (
+    isConversationNode &&
+    slot.displayMode !== "tui" &&
+    slot.sessionId != null &&
+    slot.sessionId > 0
+  );
+}
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return value != null && typeof value === "object" && !Array.isArray(value);
@@ -108,7 +125,7 @@ function buildMemberSlot(
   memberMap: ReadonlyMap<number, WorkflowSnapshotMember>,
   sessionByRunNodeId: ReadonlyMap<string, AgentSessionListItem>,
   sessionById: ReadonlyMap<number, AgentSessionListItem>,
-): TeamCollabMemberSlotItem {
+): AssembledMemberSlot {
   const isLatest = attempt === node.attempt;
   const meta = resolveMemberMeta(node, memberMap);
   const runNodeKey = `run:${detail.run.id}:node:${node.nodeId}:attempt:${attempt}`;
@@ -127,6 +144,7 @@ function buildMemberSlot(
     attempt,
     reworkCount,
     isLatestAttempt: isLatest,
+    isFirstConversationSlot: false,
     node,
     phase: resolveSlotPhase(node, isLatest),
     sessionId,
@@ -142,6 +160,7 @@ function buildMemberSlot(
     waitingReason: isLatest ? node.waitingReason : null,
     gateReason: isLatest ? node.gateReason : null,
     embeddedSteers: [],
+    pendingSteers: [],
   };
 }
 
@@ -173,7 +192,7 @@ export function assembleTeamCollabFeed(
   }
 
   const feed: TeamCollabFeedItem[] = [];
-  const slotByKey = new Map<string, TeamCollabMemberSlotItem>();
+  const slotByKey = new Map<string, AssembledMemberSlot>();
   const persistedSteerCounts = new Map<string, number>();
   const extCtx: DirectiveAssemblyContext = {
     detail,
@@ -191,7 +210,7 @@ export function assembleTeamCollabFeed(
     attempt: number,
     reworkCount: number,
     startedAtFallback: number | null,
-  ): TeamCollabMemberSlotItem => {
+  ): AssembledMemberSlot => {
     const key = `${node.nodeId}:${attempt}`;
     const existing = slotByKey.get(key);
     if (existing) {
@@ -303,8 +322,10 @@ export function assembleTeamCollabFeed(
           "";
         const deliveryMode = readDeliveryMode(payload);
         const deliveredAt = readNumber(payload, "deliveredAt") ?? evt.createdAt;
-        if (node) {
-          const slot = ensureSlot(node, evt.attempt, evt.reworkCount, null);
+        const slot = node
+          ? ensureSlot(node, evt.attempt, evt.reworkCount, null)
+          : undefined;
+        if (slot) {
           slot.embeddedSteers.push({
             id: `steer-event-${evt.seq}`,
             message,
@@ -313,17 +334,19 @@ export function assembleTeamCollabFeed(
             targetMemberName,
           });
         }
-        feed.push({
-          kind: "user_steer",
-          id: `user-steer:${evt.seq}`,
-          nodeId: evt.nodeId,
-          attempt: evt.attempt,
-          message,
-          targetMemberName,
-          timestamp: deliveredAt,
-          receiptStatus: "delivered",
-          deliveryMode,
-        });
+        if (!isJsonConversationSlot(slot)) {
+          feed.push({
+            kind: "user_steer",
+            id: `user-steer:${evt.seq}`,
+            nodeId: evt.nodeId,
+            attempt: evt.attempt,
+            message,
+            targetMemberName,
+            timestamp: deliveredAt,
+            receiptStatus: "delivered",
+            deliveryMode,
+          });
+        }
         const dedupeKey = `${evt.nodeId}\0${evt.attempt}\0${message.trim()}`;
         persistedSteerCounts.set(
           dedupeKey,
@@ -353,6 +376,17 @@ export function assembleTeamCollabFeed(
 
   finalizeExtendedCollabFeed(extCtx);
 
+  let assignedFirstConversationSlot = false;
+  for (const item of feed) {
+    if (item.kind !== "member_slot") continue;
+    const isConversationNode =
+      item.node.nodeType === "agent" || item.node.nodeType === "interactive";
+    if (isConversationNode && !assignedFirstConversationSlot) {
+      item.isFirstConversationSlot = true;
+      assignedFirstConversationSlot = true;
+    }
+  }
+
   for (const pending of pendingSteers) {
     const dedupeKey = `${pending.nodeId}\0${pending.attempt}\0${pending.message.trim()}`;
     if (pending.status === "delivering") {
@@ -362,18 +396,25 @@ export function assembleTeamCollabFeed(
         continue;
       }
     }
-    feed.push({
-      kind: "user_steer",
-      id: `pending-steer:${pending.clientId}`,
-      nodeId: pending.nodeId,
-      attempt: pending.attempt,
-      message: pending.message.trim(),
-      targetMemberName: pending.targetMemberName,
-      timestamp: pending.createdAt,
-      receiptStatus: pending.status,
-      clientId: pending.clientId,
-      errorMessage: pending.errorMessage,
-    });
+    const targetSlot = slotByKey.get(`${pending.nodeId}:${pending.attempt}`);
+    if (targetSlot) {
+      targetSlot.pendingSteers.push(pending);
+    }
+    if (!isJsonConversationSlot(targetSlot)) {
+      feed.push({
+        kind: "user_steer",
+        id: `pending-steer:${pending.clientId}`,
+        nodeId: pending.nodeId,
+        attempt: pending.attempt,
+        message: pending.message.trim(),
+        targetMemberName: pending.targetMemberName,
+        timestamp: pending.createdAt,
+        receiptStatus: pending.status,
+        clientId: pending.clientId,
+        errorMessage: pending.errorMessage,
+        ...(pending.attachments ? { attachments: pending.attachments } : {}),
+      });
+    }
   }
 
   return feed;

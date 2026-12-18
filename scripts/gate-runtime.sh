@@ -559,6 +559,112 @@ run_with_cargo_gate_priority() {
   fi
 }
 
+gate_resolve_vitest_max_workers() {
+  local repo_root="${1:-$(pwd)}"
+  if [[ -n "${VITEST_MAX_WORKERS:-}" || -n "${REDWHISK_VITEST_MAX_WORKERS:-}" ]]; then
+    return 0
+  fi
+  if [[ "${GITHUB_ACTIONS:-}" == "true" ]]; then
+    return 0
+  fi
+  if ! command -v python3 >/dev/null 2>&1; then
+    return 0
+  fi
+
+  local ncpu max_slots single_lock="" fe_lock="" rust_lock=""
+  ncpu="$(gate_resolve_cpu_count)"
+  max_slots="$(gate_resolve_max_concurrency)"
+  if [[ -n "${REDWHISK_GATE_LOCK_FILE:-}" || "${REDWHISK_GATE_LOCK_SCOPE:-}" == "shared" ]]; then
+    single_lock="$(gate_resolve_lock_file "${repo_root}")"
+  else
+    fe_lock="$(gate_resolve_lock_file "${repo_root}" "frontend")"
+    rust_lock="$(gate_resolve_lock_file "${repo_root}" "rust")"
+  fi
+
+  GATE_VITEST_NCPU="${ncpu}" \
+    GATE_VITEST_MAX_SLOTS="${max_slots}" \
+    GATE_VITEST_SINGLE_LOCK="${single_lock}" \
+    GATE_VITEST_FE_LOCK="${fe_lock}" \
+    GATE_VITEST_RUST_LOCK="${rust_lock}" \
+    python3 - <<'PY'
+import errno
+import fcntl
+import os
+
+ncpu = int(os.environ.get("GATE_VITEST_NCPU", "4"))
+max_slots = int(os.environ.get("GATE_VITEST_MAX_SLOTS", "2"))
+
+raw_load = os.environ.get("REDWHISK_GATE_LOAD_1M", "").strip()
+if raw_load:
+    try:
+        load_1m = float(raw_load)
+    except ValueError:
+        load_1m = 0.0
+else:
+    try:
+        load_1m = os.getloadavg()[0]
+    except OSError:
+        load_1m = 0.0
+
+raw_slots = os.environ.get("REDWHISK_GATE_ACTIVE_SLOTS", "").strip()
+if raw_slots:
+    try:
+        active_slots = int(raw_slots)
+    except ValueError:
+        active_slots = 0
+else:
+    bases = [
+        p
+        for p in (
+            os.environ.get("GATE_VITEST_SINGLE_LOCK", ""),
+            os.environ.get("GATE_VITEST_FE_LOCK", ""),
+            os.environ.get("GATE_VITEST_RUST_LOCK", ""),
+        )
+        if p
+    ]
+    active_slots = 0
+    for base in bases:
+        for idx in range(1, max_slots + 1):
+            path = base if idx <= 1 else f"{base}.slot-{idx}"
+            if not os.path.exists(path):
+                continue
+            try:
+                fd = os.open(path, os.O_RDONLY)
+            except OSError:
+                continue
+            try:
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except OSError as exc:
+                    if exc.errno in (errno.EACCES, errno.EAGAIN):
+                        active_slots += 1
+                    continue
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_UN)
+                except OSError:
+                    pass
+            finally:
+                os.close(fd)
+
+if load_1m >= ncpu * 2:
+    print("1")
+elif load_1m >= ncpu or active_slots >= 2:
+    print("1" if ncpu <= 4 else "2")
+PY
+}
+
+run_with_vitest_gate_priority() {
+  local repo_root="$1"
+  shift
+  local workers
+  workers="$(gate_resolve_vitest_max_workers "${repo_root}")"
+  if [[ -n "${workers}" ]]; then
+    run_with_gate_priority env "VITEST_MAX_WORKERS=${workers}" "$@"
+  else
+    run_with_gate_priority "$@"
+  fi
+}
+
 gate_runtime_usage() {
   cat <<'USAGE'
 用法:

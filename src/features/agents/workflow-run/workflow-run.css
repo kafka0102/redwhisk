@@ -172,6 +172,14 @@
   min-width: 0;
 }
 
+.wf-overview__title-group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
 .wf-overview__title {
   margin: 0;
   color: var(--color-text);

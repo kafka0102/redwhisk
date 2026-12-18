@@ -14,7 +14,7 @@
 - **仅当门禁证据缺失或 tree state（`HEAD` / `git status --short`）发生变化时**，才按项目门禁补跑对应检查：对 diff 里的前端文件跑 `pnpm lint`，对 diff 里的 Rust 文件跑 `bash scripts/check-rustfmt.sh --files <那些文件>`（同 `pre-commit` 的 `bash scripts/check-rustfmt.sh --cached`）。CI 用 `bash scripts/check-rust-gates.sh --from <base>` 跑完整 Rust 门禁（含 `check-rustfmt.sh --from`）。`scripts/check-rust-file-size.sh` 只在临时副本上跑 rustfmt 来数行，不能代替格式检查。格式化 `mod.rs` 时带上 `skip_children=true`。任一失败，Standards 不通过。
 - 需要查询门禁选项时运行 `--help`，只在修改门禁脚本本身时读取其源码。
 
-若审查运行在只读或离线沙盒（`node_modules/`、`src-tauri/target/` 不可写锁且无外网/`gh` 凭据）中，若编排者已附同树态（`HEAD` + `git status --short`）门禁实测证据则直接复用，不再判缺漏；显式跳过会触碰 `src-tauri/target/` 写锁的 `run-cargo-filter.sh` 与 `cargo` 测试，以及需写 `TMPDIR`/`mktemp` 的 `scripts/tests/*.test.sh`；缺失静态证据时仅运行 `bash scripts/check-frontend-gates.sh --static-only`、`bash scripts/check-rust-gates.sh --static-only`、`bash scripts/check-shell-scripts.sh` 与 `node scripts/check-doc-links.mjs`，不直接运行 `vitest`、`cargo` 编译测试、`scripts/tests/*.test.sh` 或 `gh`；核对 `scripts/*.sh` 接口兼容性优先用 `/bin/bash -n` 与 `rg` 检索调用方，不逐文件通读未改动脚本测试；远端状态依据编排者提交的校验事实核对。
+若审查运行在只读或离线沙盒（`node_modules/`、`src-tauri/target/` 不可写锁且无外网/`gh` 凭据）中，若编排者已附同树态（`HEAD` + `git status --short`）门禁实测证据则直接复用，并可运行纯只读 `bash scripts/check-frontend-gates.sh --print-stamp` 核验当前树态的覆盖率/单测/浏览器通过凭证（自动兼容 linked worktree，无需手拼 `.git` 子路径）；显式跳过会触碰写锁或 `node_modules/.vite-temp` 的 `bash scripts/check-changed-branch-coverage.sh`、`scripts/run-cargo-filter.sh`、`cargo` 测试、`git write-tree` 与 `scripts/tests/*.test.sh`；缺失静态证据时仅运行 `bash scripts/check-frontend-gates.sh --static-only`、`bash scripts/check-rust-gates.sh --static-only`、`bash scripts/check-shell-scripts.sh` 与 `node scripts/check-doc-links.mjs`，不直接运行 `vitest`、`cargo` 编译测试、`scripts/tests/*.test.sh` 或 `gh`；核对 `scripts/*.sh` 接口兼容性优先用 `/bin/bash -n` 与 `rg` 检索调用方，不逐文件通读未改动脚本测试；远端状态依据编排者提交的校验事实核对。
 
 行数看 `scripts/check-rust-file-size.sh` 的结果。它数的是 `rustfmt --edition 2021` 之后的行。
 
@@ -37,6 +37,7 @@ diff 里每个改动文件都要能对上本票验收。对不上的，Standards
 - **删掉即红隔离清单**：新增可选 prop 的默认值、每个独立 `&&` / `||` 布尔门控（固定一边为真、翻转另一边为假）、TS 多级 `??` 回退链（`>= 3` 操作数，须用互异值碰撞验证）及 Rust `.unwrap_or*` / `.or_else` 回退链，按 [测试策略](../testing/strategy.md#验收重点) 与 `scripts/check-diff-gate-checklist.mjs`（审查未提交工作区直接运行 `node scripts/check-diff-gate-checklist.mjs --fail-on-stacking` 而不传 `--base HEAD`；仅复查已提交 `<ref>..HEAD` 时才传 `--from <ref>`，勿与 `export-review-diff.sh --base HEAD` 混淆）输出清单核验；每项均须具备单独的「删掉即红」省略、碰撞或反例隔离测试，缺失时 Spec 不通过。
 - **单门控真源与不可达分支**：同一布尔门控只在唯一真源处拦截（同作用域叠层已由 `check-diff-gate-checklist.mjs --fail-on-stacking` 拦截）。`check-changed-branch-coverage.sh` 0 未覆盖分支不证明副作用门控（如 `setInterval` 未启动、`invalidate_*`、结构体布尔开关）有删掉即红断言；多入口写入同一共享/失效状态时须逐入口锁定隔离测试。V8 分支覆盖不会强迫 `false || rhs` 左支为真，交审前须清理不可达防御子条件；外层调用与内层实现复用布尔门控时逐层核对取反语义一致。
 - **前置守卫遮蔽与状态语义**：测试后置早退守卫（如 `Path::is_dir()`）时，核实前置守卫入参已置为通过态而非掩蔽目标路径；异步/受控浮层关闭测试须先断言打开态，且触发动作不得顺带触发外部 `mousedown`/`blur`；多分支 `IssueStatus` 投影优先使用 `Record<IssueStageKey, ...>` 或带 `assertNever`（`src/shared/issues/issue-stages.ts`）的穷举 `switch`（孤立 `completed` 比较由 `local/no-raw-terminal-issue-status` 拦截）。
+- **过滤非空落地与布局实测**：断言去重或跳过输入前，须先 `waitFor` 确认同作用域相邻可观察实体已渲染且流订阅已挂接，防止未水合空态与过滤态同形造成假阳性；「同行」几何断言须校验两元素垂直区间重叠（`a.bottom > b.top && a.top < b.bottom`）与相对左右次序；交替列表须锁定子元素顺序数组，不用独立选择器计数替代。
 
 ## 首轮通扫与二轮增量复审边界
 

@@ -6,12 +6,11 @@ import type {
   WorkflowRunNodeRecord,
 } from "../../../../shared/commands/workflow-run-commands";
 import { makeAgentSession } from "../../../../test/agent-session-fixture";
-import type { MessageStreamEntry } from "../../message-stream/message-stream-types";
 import {
   assembleTeamCollabFeed,
-  mapTimelineEntriesToCollabSteps,
   resolveTeamCollabComposerState,
 } from "./team-collab-assembler";
+import { formatCollabTime } from "./team-collab-steps-and-composer";
 import type { TeamCollabPendingSteer } from "./team-collab-types";
 
 function makeNode(
@@ -365,107 +364,120 @@ describe("assembleTeamCollabFeed", () => {
       sessions: [],
       pendingSteers,
     });
-    const steerRows = feed.filter((item) => item.kind === "user_steer");
-    expect(steerRows).toHaveLength(3);
-    expect(steerRows[0]).toMatchObject({
-      receiptStatus: "delivered",
-      message: "先跑单测",
-    });
-    expect(steerRows[1]).toMatchObject({
-      clientId: "c2",
-      receiptStatus: "delivering",
-    });
-    expect(steerRows[2]).toMatchObject({
-      clientId: "c3",
-      receiptStatus: "failed",
-      errorMessage: "network error",
-    });
-  });
-});
+    // JSON 对话槽位直接内嵌 embeddedSteers / pendingSteers，不再往顶层 feed 堆砌重复 user_steer
+    expect(feed.filter((item) => item.kind === "user_steer")).toHaveLength(0);
+    const slot = feed.find((item) => item.kind === "member_slot");
+    expect(slot?.kind).toBe("member_slot");
+    if (slot?.kind === "member_slot") {
+      expect(slot.embeddedSteers).toMatchObject([{ message: "先跑单测" }]);
+      expect(slot.pendingSteers).toHaveLength(2);
+      expect(slot.pendingSteers?.[0]).toMatchObject({
+        clientId: "c2",
+        status: "delivering",
+      });
+      expect(slot.pendingSteers?.[1]).toMatchObject({
+        clientId: "c3",
+        status: "failed",
+        errorMessage: "network error",
+      });
+    }
 
-describe("mapTimelineEntriesToCollabSteps", () => {
-  it("agent 节点跳过首条 user_message，保留后续 steer 并去重合并 embeddedSteers，产出 liveStatus 与 streamDraft", () => {
-    const entries: MessageStreamEntry[] = [
-      {
-        id: "u0",
-        kind: "user_message",
-        item: { type: "user_message", text: "引擎下发初始提示词" },
-      },
-      {
-        id: "r1",
-        kind: "reasoning",
-        item: { type: "reasoning", text: "正在检查路由", durationMs: 320 },
-      },
-      {
-        id: "t1",
-        kind: "tool_call",
-        item: {
-          type: "tool_call",
-          callId: "t1",
-          name: "read",
-          detail: { type: "read", path: "src/app.ts" },
-          status: "completed",
-        },
-      },
-      {
-        id: "u1",
-        kind: "user_message",
-        item: { type: "user_message", text: "请补全测试" },
-      },
-      {
-        id: "a1",
-        kind: "assistant_message",
-        item: { type: "assistant_message", text: "已完成路由检查。" },
-      },
-    ];
-
-    const result = mapTimelineEntriesToCollabSteps({
-      entries,
-      nodeType: "agent",
-      embeddedSteers: [
+    // 非 JSON 对话槽位（null sessionId / <= 0 sessionId / tui 模式 / 非对话节点）保留顶层 user_steer 回退并同样保持 FIFO 去重
+    const nonJsonDetail = makeDetail([
+      makeNode({ nodeId: "n-null-sid", sessionId: null, nodeOrder: 0 }),
+      makeNode({ nodeId: "n-neg-sid", sessionId: -3, nodeOrder: 1 }),
+      makeNode({
+        nodeId: "n-script-sid",
+        nodeType: "script",
+        sessionId: 501,
+        nodeOrder: 2,
+      }),
+      makeNode({
+        nodeId: "n-tui",
+        nodeType: "interactive",
+        sessionId: 700,
+        nodeOrder: 3,
+      }),
+    ]);
+    const nonJsonFeed = assembleTeamCollabFeed({
+      detail: nonJsonDetail,
+      events: [
+        makeEvent({
+          seq: 1,
+          nodeId: "n-null-sid",
+          eventType: "user_steer",
+          payload: { message: "先跑单测" },
+        }),
+        makeEvent({
+          seq: 2,
+          nodeId: "n-neg-sid",
+          eventType: "user_steer",
+          payload: { message: "负会话" },
+        }),
+        makeEvent({
+          seq: 3,
+          nodeId: "n-script-sid",
+          eventType: "user_steer",
+          payload: { message: "脚本事件" },
+        }),
+        makeEvent({
+          seq: 4,
+          nodeId: "n-tui",
+          eventType: "user_steer",
+          payload: { message: "TUI事件" },
+        }),
+      ],
+      sessions: [
+        makeAgentSession({
+          sessionId: 700,
+          agentType: "codex",
+          displayMode: "tui",
+          workflowRunNodeId: "run:10:node:n-tui:attempt:1",
+        }),
+      ],
+      pendingSteers: [
         {
-          id: "s1",
-          message: "请补全测试",
-          deliveredAt: 2000,
-          deliveryMode: "steered",
+          clientId: "p-dup",
+          runId: 10,
+          nodeId: "n-null-sid",
+          attempt: 1,
+          message: "先跑单测",
+          targetMemberName: "Coder",
+          createdAt: 1400,
+          status: "delivering",
         },
         {
-          id: "s2",
-          message: "尚未回显的插话",
-          deliveredAt: 3000,
-          deliveryMode: "steered",
+          clientId: "p-second",
+          runId: 10,
+          nodeId: "n-null-sid",
+          attempt: 1,
+          message: "先跑单测",
+          targetMemberName: "Coder",
+          createdAt: 1600,
+          status: "delivering",
         },
       ],
     });
-
-    expect(result.steps.map((s) => [s.kind, s.label])).toEqual([
-      ["thinking", "正在检查路由"],
-      ["tool", "read: src/app.ts"],
-      ["steer", "请补全测试"],
-      ["output", "已完成路由检查。"],
-      ["steer", "尚未回显的插话"],
+    const fallbackSteers = nonJsonFeed.filter((i) => i.kind === "user_steer");
+    expect(fallbackSteers.map((s) => s.message)).toEqual([
+      "先跑单测",
+      "负会话",
+      "脚本事件",
+      "TUI事件",
+      "先跑单测",
     ]);
-    expect(result.streamDraft).toBe("已完成路由检查。");
-    expect(result.liveStatus).toBe("正在检查路由");
   });
+});
 
-  it("interactive 节点保留首条 user_message", () => {
-    const entries: MessageStreamEntry[] = [
-      {
-        id: "u0",
-        kind: "user_message",
-        item: { type: "user_message", text: "用户首条输入" },
-      },
-    ];
-    const result = mapTimelineEntriesToCollabSteps({
-      entries,
-      nodeType: "interactive",
-    });
-    expect(result.steps).toHaveLength(1);
-    expect(result.steps[0]).toMatchObject({
-      kind: "steer",
-      label: "用户首条输入",
-    });
+describe("formatCollabTime", () => {
+  it("空值、非正数与非有限数值返回空串，正数按 locale 格式化", () => {
+    expect(formatCollabTime(null, "zh")).toBe("");
+    expect(formatCollabTime(undefined, "zh")).toBe("");
+    expect(formatCollabTime(0, "zh")).toBe("");
+    expect(formatCollabTime(-100, "en")).toBe("");
+    expect(formatCollabTime(Number.POSITIVE_INFINITY, "zh")).toBe("");
+    expect(formatCollabTime(1_700_000_000_000, "zh")).not.toBe("");
+    expect(formatCollabTime(1_700_000_000_000, "en")).not.toBe("");
   });
 });
 
@@ -802,154 +814,6 @@ describe("resolveTeamCollabComposerState", () => {
     });
   });
 
-  it("覆盖 mapTimelineEntriesToCollabSteps 全量工具详情、空推理、错误与控制条目分支", () => {
-    const entries: MessageStreamEntry[] = [
-      {
-        id: "r-empty",
-        kind: "reasoning",
-        item: { type: "reasoning", text: "   " },
-      },
-      {
-        id: "t-shell",
-        kind: "tool_call",
-        item: {
-          type: "tool_call",
-          callId: "1",
-          name: "bash",
-          detail: { type: "shell", command: "pnpm test" },
-          status: "running",
-        },
-      },
-      {
-        id: "t-edit",
-        kind: "tool_call",
-        item: {
-          type: "tool_call",
-          callId: "2",
-          name: "edit",
-          detail: { type: "edit", path: "a.ts" },
-          status: "completed",
-        },
-      },
-      {
-        id: "t-write",
-        kind: "tool_call",
-        item: {
-          type: "tool_call",
-          callId: "3",
-          name: "write",
-          detail: { type: "write", path: "b.ts" },
-          status: "completed",
-        },
-      },
-      {
-        id: "t-search",
-        kind: "tool_call",
-        item: {
-          type: "tool_call",
-          callId: "4",
-          name: "grep",
-          detail: {
-            type: "search",
-            query: "foo",
-            mode: "content",
-            matches: [],
-          },
-          status: "completed",
-        },
-      },
-      {
-        id: "t-plan",
-        kind: "tool_call",
-        item: {
-          type: "tool_call",
-          callId: "5",
-          name: "plan",
-          detail: { type: "plan", text: "step 1" },
-          status: "completed",
-        },
-      },
-      {
-        id: "t-sub",
-        kind: "tool_call",
-        item: {
-          type: "tool_call",
-          callId: "6",
-          name: "subagent",
-          detail: { type: "sub_agent" },
-          status: "completed",
-        },
-      },
-      {
-        id: "t-collab",
-        kind: "tool_call",
-        item: {
-          type: "tool_call",
-          callId: "7",
-          name: "collab",
-          detail: { type: "collab_agent", receiverThreadIds: [] },
-          status: "completed",
-        },
-      },
-      {
-        id: "t-unk",
-        kind: "tool_call",
-        item: {
-          type: "tool_call",
-          callId: "8",
-          name: "mcp",
-          detail: { type: "unknown" },
-          status: "failed",
-          error: "timeout",
-        },
-      },
-      {
-        id: "a-empty",
-        kind: "assistant_message",
-        item: { type: "assistant_message", text: "   " },
-      },
-      {
-        id: "err-1",
-        kind: "error",
-        item: { type: "error", message: "流中断" },
-      },
-      {
-        id: "todo-1",
-        kind: "todo",
-        item: { type: "todo", items: [] },
-      },
-      {
-        id: "cmp-1",
-        kind: "compaction",
-        item: { type: "compaction", status: "completed" },
-      },
-      {
-        id: "ros-1",
-        kind: "subagent_roster",
-        item: { type: "subagent_roster", subagentId: "s1", status: "ended" },
-      },
-    ];
-
-    const res = mapTimelineEntriesToCollabSteps({
-      entries,
-      nodeType: "interactive",
-    });
-    expect(res.liveStatus).toBe("bash: pnpm test");
-    expect(res.streamDraft).toBeNull();
-    expect(res.steps.map((s) => s.label)).toEqual([
-      "Thinking",
-      "bash: pnpm test",
-      "edit: a.ts",
-      "write: b.ts",
-      "grep: foo",
-      "plan: step 1",
-      "subagent",
-      "collab",
-      "mcp",
-      "流中断",
-    ]);
-  });
-
   it("覆盖 resolveTeamCollabComposerState 所有禁用与回落边界", () => {
     const completedDetail = makeDetail([makeNode({ status: "succeeded" })], {
       status: "completed",
@@ -1091,7 +955,11 @@ describe("resolveTeamCollabComposerState", () => {
         },
       ],
     });
-    expect(pendingOnlyFeed).toHaveLength(2);
+    expect(pendingOnlyFeed).toHaveLength(1);
+    expect(pendingOnlyFeed[0]).toMatchObject({
+      kind: "member_slot",
+      pendingSteers: [expect.objectContaining({ clientId: "only-pending" })],
+    });
 
     const feedWithFallbackAndLatestSteer = assembleTeamCollabFeed({
       detail: makeDetail([
@@ -1128,5 +996,343 @@ describe("resolveTeamCollabComposerState", () => {
       (i) => i.kind === "engine_handoff",
     );
     expect(nullSkip).toMatchObject({ reason: null });
+  });
+
+  it("marks isFirstConversationSlot only on the first conversation slot and attaches matching pendingSteers to slot", () => {
+    const scriptNode = makeNode({
+      id: 1,
+      nodeId: "n-script",
+      nodeOrder: 0,
+      name: "运行检查",
+      nodeType: "script",
+      status: "succeeded",
+      attempt: 1,
+      sessionId: null,
+      teamMemberId: null,
+      memberNameSnapshot: null,
+      agentTypeSnapshot: null,
+    });
+    const interactiveNode = makeNode({
+      id: 2,
+      nodeId: "n-int",
+      nodeOrder: 1,
+      name: "方案对齐",
+      nodeType: "interactive",
+      status: "succeeded",
+      attempt: 1,
+      sessionId: 601,
+    });
+    const agentNode = makeNode({
+      id: 3,
+      nodeId: "n-dev",
+      nodeOrder: 2,
+      name: "编码实现",
+      nodeType: "agent",
+      status: "running",
+      attempt: 2,
+      reworkCount: 1,
+      sessionId: 602,
+    });
+    const gateNode = makeNode({
+      id: 4,
+      nodeId: "n-gate",
+      nodeOrder: 3,
+      name: "人工审批",
+      nodeType: "approval",
+      status: "waiting_approval",
+      attempt: 1,
+      sessionId: null,
+      teamMemberId: null,
+      memberNameSnapshot: null,
+      agentTypeSnapshot: null,
+    });
+
+    const attachment = {
+      path: "/data/app/agent-attachments/1/spec.png",
+      displayName: "spec.png",
+      kind: "image" as const,
+    };
+    const deliveringPending: TeamCollabPendingSteer = {
+      clientId: "c-live",
+      runId: 10,
+      nodeId: "n-dev",
+      attempt: 2,
+      message: "补个单测",
+      targetMemberName: "Coder",
+      createdAt: 9000,
+      status: "delivering",
+      attachments: [attachment],
+    };
+    const persistedDeliveringPending: TeamCollabPendingSteer = {
+      clientId: "c-dup",
+      runId: 10,
+      nodeId: "n-dev",
+      attempt: 2,
+      message: "已落盘插话",
+      targetMemberName: "Coder",
+      createdAt: 8500,
+      status: "delivering",
+    };
+    const failedPending: TeamCollabPendingSteer = {
+      clientId: "c-err",
+      runId: 10,
+      nodeId: "n-dev",
+      attempt: 2,
+      message: "失败追问",
+      targetMemberName: "Coder",
+      createdAt: 9100,
+      status: "failed",
+      errorMessage: "发送超时",
+    };
+    const orphanPending: TeamCollabPendingSteer = {
+      clientId: "c-orphan",
+      runId: 10,
+      nodeId: "n-missing",
+      attempt: 9,
+      message: "不存在槽位",
+      targetMemberName: "Coder",
+      createdAt: 9200,
+      status: "failed",
+      errorMessage: "无槽位",
+      attachments: [attachment],
+    };
+
+    const feed = assembleTeamCollabFeed({
+      detail: makeDetail([scriptNode, interactiveNode, agentNode, gateNode]),
+      events: [
+        makeEvent({
+          seq: 1,
+          nodeId: "n-script",
+          eventType: "node_started",
+          attempt: 1,
+        }),
+        makeEvent({
+          seq: 2,
+          nodeId: "n-int",
+          eventType: "node_started",
+          attempt: 1,
+        }),
+        makeEvent({
+          seq: 3,
+          nodeId: "n-dev",
+          eventType: "node_started",
+          attempt: 1,
+        }),
+        makeEvent({
+          seq: 4,
+          nodeId: "n-dev",
+          eventType: "rework",
+          attempt: 1,
+          payload: { targetNodeId: "n-dev", reason: "重试" },
+        }),
+        makeEvent({
+          seq: 5,
+          nodeId: "n-dev",
+          eventType: "node_started",
+          attempt: 2,
+          reworkCount: 1,
+        }),
+        makeEvent({
+          seq: 6,
+          nodeId: "n-dev",
+          eventType: "user_steer",
+          attempt: 2,
+          reworkCount: 1,
+          payload: { message: "已落盘插话" },
+        }),
+      ],
+      sessions: [],
+      pendingSteers: [
+        deliveringPending,
+        persistedDeliveringPending,
+        failedPending,
+        orphanPending,
+      ],
+    });
+
+    const slots = feed.filter((item) => item.kind === "member_slot");
+    expect(
+      slots.map((s) => ({
+        id: s.id,
+        isFirst: s.isFirstConversationSlot,
+      })),
+    ).toEqual([
+      { id: "slot:n-script:attempt:1", isFirst: false },
+      { id: "slot:n-int:attempt:1", isFirst: true },
+      { id: "slot:n-dev:attempt:1", isFirst: false },
+      { id: "slot:n-dev:attempt:2", isFirst: false },
+      { id: "slot:n-gate:attempt:1", isFirst: false },
+    ]);
+
+    const devAttempt2 = slots.find((s) => s.id === "slot:n-dev:attempt:2");
+    expect(devAttempt2?.pendingSteers).toEqual([
+      deliveringPending,
+      failedPending,
+    ]);
+    const devAttempt1 = slots.find((s) => s.id === "slot:n-dev:attempt:1");
+    expect(devAttempt1?.pendingSteers).toEqual([]);
+
+    // 仅孤立无对应 JSON 槽位的插话回退至顶层 feed（保留附件）
+    const topSteers = feed.filter((item) => item.kind === "user_steer");
+    expect(topSteers).toHaveLength(1);
+    expect(topSteers[0]).toMatchObject({
+      clientId: "c-orphan",
+      attachments: [attachment],
+    });
+  });
+
+  it("marks first agent node as isFirstConversationSlot and keeps rework attempt false", () => {
+    const firstAgent = makeNode({
+      nodeId: "n-agent-first",
+      nodeType: "agent",
+      status: "running",
+      attempt: 2,
+      reworkCount: 1,
+    });
+    const feed = assembleTeamCollabFeed({
+      detail: makeDetail([firstAgent]),
+      events: [
+        makeEvent({
+          seq: 1,
+          nodeId: "n-agent-first",
+          eventType: "node_started",
+          attempt: 1,
+        }),
+        makeEvent({
+          seq: 2,
+          nodeId: "n-agent-first",
+          eventType: "node_started",
+          attempt: 2,
+          reworkCount: 1,
+        }),
+      ],
+      sessions: [],
+    });
+
+    const slots = feed.filter((item) => item.kind === "member_slot");
+    expect(
+      slots.map((s) => ({
+        id: s.id,
+        isFirst: s.isFirstConversationSlot,
+      })),
+    ).toEqual([
+      { id: "slot:n-agent-first:attempt:1", isFirst: true },
+      { id: "slot:n-agent-first:attempt:2", isFirst: false },
+    ]);
+  });
+
+  it("interactive 节点在 json 模式且 sessionId > 0 时将 user_steer 与 pendingSteers 仅收入槽位，不生成顶层 user_steer", () => {
+    const jsonInteractive = makeNode({
+      id: 1,
+      nodeId: "n-int-json",
+      nodeOrder: 0,
+      name: "需求澄清",
+      nodeType: "interactive",
+      status: "running",
+      attempt: 1,
+      sessionId: 601,
+      memberNameSnapshot: "产品经理",
+    });
+    const tuiInteractive = makeNode({
+      id: 2,
+      nodeId: "n-int-tui",
+      nodeOrder: 1,
+      name: "终端排查",
+      nodeType: "interactive",
+      status: "running",
+      attempt: 1,
+      sessionId: 602,
+      memberNameSnapshot: "运维",
+    });
+
+    const pendingJson: TeamCollabPendingSteer = {
+      clientId: "c-int-json",
+      runId: 10,
+      nodeId: "n-int-json",
+      attempt: 1,
+      message: "交互阶段排队追问",
+      targetMemberName: "产品经理",
+      createdAt: 3100,
+      status: "delivering",
+    };
+    const pendingTui: TeamCollabPendingSteer = {
+      clientId: "c-int-tui",
+      runId: 10,
+      nodeId: "n-int-tui",
+      attempt: 1,
+      message: "TUI 排队追问",
+      targetMemberName: "运维",
+      createdAt: 3200,
+      status: "delivering",
+    };
+
+    const feed = assembleTeamCollabFeed({
+      detail: makeDetail([jsonInteractive, tuiInteractive]),
+      events: [
+        makeEvent({
+          seq: 1,
+          nodeId: "n-int-json",
+          eventType: "node_started",
+          attempt: 1,
+          createdAt: 1000,
+        }),
+        makeEvent({
+          seq: 2,
+          nodeId: "n-int-json",
+          eventType: "user_steer",
+          attempt: 1,
+          payload: { message: "交互阶段已落盘追问" },
+          createdAt: 2000,
+        }),
+        makeEvent({
+          seq: 3,
+          nodeId: "n-int-tui",
+          eventType: "node_started",
+          attempt: 1,
+          createdAt: 2500,
+        }),
+        makeEvent({
+          seq: 4,
+          nodeId: "n-int-tui",
+          eventType: "user_steer",
+          attempt: 1,
+          payload: { message: "TUI 已落盘追问" },
+          createdAt: 2600,
+        }),
+      ],
+      sessions: [
+        makeAgentSession({
+          sessionId: 601,
+          agentType: "codex",
+          displayMode: "json",
+        }),
+        makeAgentSession({
+          sessionId: 602,
+          agentType: "claude",
+          displayMode: "tui",
+        }),
+      ],
+      pendingSteers: [pendingJson, pendingTui],
+    });
+
+    const jsonSlot = feed.find(
+      (item) =>
+        item.kind === "member_slot" && item.id === "slot:n-int-json:attempt:1",
+    );
+    expect(jsonSlot).toMatchObject({
+      kind: "member_slot",
+      displayMode: "json",
+      embeddedSteers: [
+        expect.objectContaining({ message: "交互阶段已落盘追问" }),
+      ],
+      pendingSteers: [pendingJson],
+    });
+
+    const topSteers = feed.filter((item) => item.kind === "user_steer");
+    expect(topSteers).toHaveLength(2);
+    expect(topSteers.map((item) => item.message)).toEqual([
+      "TUI 已落盘追问",
+      "TUI 排队追问",
+    ]);
   });
 });

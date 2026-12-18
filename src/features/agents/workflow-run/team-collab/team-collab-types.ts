@@ -1,5 +1,5 @@
 import type { AgentType } from "../../../../shared/agents/agent-type";
-import type { WorkflowNodeType } from "../../../../shared/commands/workflow-commands";
+import type { AgentMessageAttachment } from "../../../../shared/commands/standalone-agent-session-commands";
 import type {
   ChildIssueRecord,
   WorkflowPlanRevisionRecord,
@@ -11,7 +11,6 @@ import type {
   WorkflowSteerDeliveryMode,
 } from "../../../../shared/commands/workflow-run-commands";
 import type { AgentSessionListItem } from "../../agent-session-commands";
-import type { MessageStreamEntry } from "../../message-stream/message-stream-types";
 
 export type TeamCollabArtifactKind = "file" | "diff" | "pr";
 
@@ -34,15 +33,9 @@ export interface TeamCollabParsedGateResult {
   actionRequired: string | null;
 }
 
-export type TeamCollabStepKind = "thinking" | "tool" | "output" | "steer";
-
-export interface TeamCollabStepItem {
-  id: string;
-  kind: TeamCollabStepKind;
-  label: string;
-  detail?: string;
-  status?: string;
-  timestamp?: number | null;
+export interface TeamCollabLiveActivity {
+  isTurnRunning: boolean;
+  summary: string | null;
 }
 
 export interface TeamCollabEmbeddedSteer {
@@ -63,7 +56,37 @@ export interface TeamCollabPendingSteer {
   createdAt: number;
   status: "delivering" | "failed";
   errorMessage?: string;
+  attachments?: AgentMessageAttachment[];
 }
+
+export type TeamCollabConversationReceiptStatus =
+  | "none"
+  | "delivering"
+  | "failed";
+
+export interface TeamCollabConversationUserTurn {
+  role: "user";
+  id: string;
+  text: string;
+  timestamp: number | null;
+  isInitialIssuePrompt: boolean;
+  isRework: boolean;
+  receiptStatus: TeamCollabConversationReceiptStatus;
+  errorMessage?: string;
+  attachments?: AgentMessageAttachment[];
+}
+
+export interface TeamCollabConversationAgentTurn {
+  role: "agent";
+  id: string;
+  text: string;
+  timestamp: number | null;
+  isError: boolean;
+}
+
+export type TeamCollabConversationTurn =
+  | TeamCollabConversationUserTurn
+  | TeamCollabConversationAgentTurn;
 
 export type TeamCollabSlotPhase = "streaming" | "gate" | "settled";
 
@@ -74,6 +97,7 @@ export interface TeamCollabMemberSlotItem {
   attempt: number;
   reworkCount: number;
   isLatestAttempt: boolean;
+  isFirstConversationSlot?: boolean;
   node: WorkflowRunNodeRecord;
   phase: TeamCollabSlotPhase;
   sessionId: number | null;
@@ -89,6 +113,7 @@ export interface TeamCollabMemberSlotItem {
   waitingReason: string | null;
   gateReason: string | null;
   embeddedSteers: TeamCollabEmbeddedSteer[];
+  pendingSteers?: TeamCollabPendingSteer[];
 }
 
 export interface TeamCollabEngineHandoffItem {
@@ -118,6 +143,7 @@ export interface TeamCollabUserSteerItem {
   deliveryMode?: WorkflowSteerDeliveryMode;
   clientId?: string;
   errorMessage?: string;
+  attachments?: AgentMessageAttachment[];
 }
 
 export type TeamCollabDirectiveOrigin = "engine" | "leader" | "member";
@@ -186,18 +212,6 @@ export interface AssembleTeamCollabFeedInput {
   pendingSteers?: readonly TeamCollabPendingSteer[];
   planRevisions?: readonly WorkflowPlanRevisionRecord[];
   childIssues?: readonly ChildIssueRecord[];
-}
-
-export interface MapTimelineEntriesToCollabStepsInput {
-  entries: readonly MessageStreamEntry[];
-  nodeType: WorkflowNodeType;
-  embeddedSteers?: readonly TeamCollabEmbeddedSteer[];
-}
-
-export interface MapTimelineEntriesToCollabStepsResult {
-  steps: TeamCollabStepItem[];
-  liveStatus: string | null;
-  streamDraft: string | null;
 }
 
 export type TeamCollabComposerMode =

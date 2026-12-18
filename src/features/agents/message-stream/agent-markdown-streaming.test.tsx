@@ -623,7 +623,7 @@ describe("A6: AgentMarkdown 流式分块增量解析与调用方透传", () => {
     expect(userMessageBubbleRenderSpy).toHaveBeenCalledTimes(1);
   });
 
-  it("TeamCollabLiveSlotBody 依据 isTurnRunning 向流式草稿 AgentMarkdown 传入 isStreaming", () => {
+  it("TeamCollabLiveSlotBody 依据 isTurnRunning 向流式 Agent 卡片内的 AgentMarkdown 传入 isStreaming", () => {
     vi.useFakeTimers();
     const highlightSpy = vi.spyOn(hljsCore, "highlight");
     const slot = makeSlot();

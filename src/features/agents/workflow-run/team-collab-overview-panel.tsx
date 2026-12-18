@@ -7,8 +7,6 @@ import {
   type ReactElement,
 } from "react";
 
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import type { DispatchWorkflowDirectiveResponse } from "../../../shared/commands/workflow-directive-commands";
 import type {
   WorkflowRunDetail,
@@ -21,9 +19,19 @@ import { RetroReportDialog } from "./retro-report-dialog";
 import { assembleTeamCollabFeed } from "./team-collab/team-collab-assembler";
 import { TeamCollabComposer } from "./team-collab/team-collab-composer";
 import { TeamCollabFeedRow } from "./team-collab/team-collab-feed-row";
+import {
+  TeamCollabHeader,
+  TeamCollabStickyStatus,
+} from "./team-collab/team-collab-header";
 import { TeamCollabRunEvalCard } from "./team-collab/team-collab-run-eval-card";
-import { resolveTeamCollabComposerState } from "./team-collab/team-collab-steps-and-composer";
-import type { TeamCollabMemberSlotItem } from "./team-collab/team-collab-types";
+import {
+  resolveTeamCollabComposerState,
+  resolveTeamCollabStickyTarget,
+} from "./team-collab/team-collab-steps-and-composer";
+import type {
+  TeamCollabLiveActivity,
+  TeamCollabMemberSlotItem,
+} from "./team-collab/team-collab-types";
 import { useTeamCollabDirectives } from "./team-collab/use-team-collab-directives";
 import { useTeamCollabEvents } from "./team-collab/use-team-collab-events";
 import { useTeamCollabFoldTrace } from "./team-collab/use-team-collab-fold-trace";
@@ -31,10 +39,6 @@ import {
   isTerminalWorkflowRunStatus,
   useWorkflowRunEval,
 } from "./team-collab/use-workflow-run-eval";
-import {
-  WORKFLOW_RUN_STATUS_I18N_KEY,
-  getWorkflowStatusBadgeVariant,
-} from "./workflow-run-node-labels";
 import { WorkflowRunStepper } from "./workflow-run-stepper";
 import "./workflow-run.css";
 
@@ -61,17 +65,22 @@ export interface TeamCollabOverviewPanelProps {
 
 const EMPTY_SESSIONS: readonly AgentSessionListItem[] = [];
 
-type RunningTurnAction =
+type LiveActivityAction =
   | { type: "prune"; runId: number }
-  | { type: "set"; runId: number; nodeId: string; isRunning: boolean };
+  | {
+      type: "set";
+      runId: number;
+      nodeId: string;
+      activity: TeamCollabLiveActivity;
+    };
 
-function runningTurnReducer(
-  prev: Record<string, boolean>,
-  action: RunningTurnAction,
-): Record<string, boolean> {
+function liveActivityReducer(
+  prev: Record<string, TeamCollabLiveActivity>,
+  action: LiveActivityAction,
+): Record<string, TeamCollabLiveActivity> {
   if (action.type === "prune") {
     const prefix = `${action.runId}:`;
-    const next: Record<string, boolean> = {};
+    const next: Record<string, TeamCollabLiveActivity> = {};
     let changed = false;
     for (const [key, val] of Object.entries(prev)) {
       if (key.startsWith(prefix)) {
@@ -83,13 +92,19 @@ function runningTurnReducer(
     return changed ? next : prev;
   }
   const key = `${action.runId}:${action.nodeId}`;
-  return prev[key] === action.isRunning
-    ? prev
-    : { ...prev, [key]: action.isRunning };
+  const existing = prev[key];
+  if (
+    existing &&
+    existing.isTurnRunning === action.activity.isTurnRunning &&
+    existing.summary === action.activity.summary
+  ) {
+    return prev;
+  }
+  return { ...prev, [key]: action.activity };
 }
 
 /**
- * 「小队协作」默认主 Tab：顶部步骤条 + 多 Agent 评论式统一协作流 + 底部统一 Composer。
+ * 「小队协作」默认主 Tab：顶部步骤条、顶栏、吸顶实时状态条、顺序对话流与底部统一 Composer。
  */
 export function TeamCollabOverviewPanel(
   props: TeamCollabOverviewPanelProps,
@@ -99,7 +114,6 @@ export function TeamCollabOverviewPanel(
     sessions = EMPTY_SESSIONS,
     activeMemberSessionId = null,
     pendingNodeId = null,
-    isActive = true,
     onOpenMemberTab,
     onCompleteInteractiveNode,
     onApproveGate,
@@ -116,13 +130,13 @@ export function TeamCollabOverviewPanel(
   } = props;
   const { t } = useI18n();
   const [retroOpen, setRetroOpen] = useState(false);
-  const [runningTurnByNodeId, dispatchRunningTurn] = useReducer(
-    runningTurnReducer,
+  const [liveActivityByNodeId, dispatchLiveActivity] = useReducer(
+    liveActivityReducer,
     {},
   );
 
   useEffect(() => {
-    dispatchRunningTurn({ type: "prune", runId: detail.run.id });
+    dispatchLiveActivity({ type: "prune", runId: detail.run.id });
   }, [detail.run.id]);
 
   const {
@@ -186,13 +200,13 @@ export function TeamCollabOverviewPanel(
     slots,
   });
 
-  const handleRunningTurnChange = useCallback(
-    (nodeId: string, isRunning: boolean) => {
-      dispatchRunningTurn({
+  const handleLiveActivityChange = useCallback(
+    (nodeId: string, activity: TeamCollabLiveActivity) => {
+      dispatchLiveActivity({
         type: "set",
         runId: detail.run.id,
         nodeId,
-        isRunning,
+        activity,
       });
     },
     [detail.run.id],
@@ -203,8 +217,8 @@ export function TeamCollabOverviewPanel(
     ? `${detail.run.id}:${runningNode.nodeId}`
     : null;
   const activeTurnBusy =
-    runningKey !== null && runningTurnByNodeId[runningKey] !== undefined
-      ? runningTurnByNodeId[runningKey]
+    runningKey !== null && liveActivityByNodeId[runningKey] !== undefined
+      ? liveActivityByNodeId[runningKey].isTurnRunning
       : undefined;
 
   const composerState = useMemo(
@@ -225,6 +239,28 @@ export function TeamCollabOverviewPanel(
     );
     return matched ? matched.attempt : 1;
   }, [composerState.targetNodeId, slots]);
+
+  const liveStreamReceivingLabel = t(
+    "agentsFeature.workflowRun.liveStreamReceiving",
+  );
+  const scriptRunningLabel = t("agentsFeature.workflowRun.scriptRunningStatus");
+  const stickyTarget = useMemo(
+    () =>
+      resolveTeamCollabStickyTarget({
+        detail,
+        slots,
+        liveActivityByNodeId,
+        liveStreamReceivingLabel,
+        scriptRunningLabel,
+      }),
+    [
+      detail,
+      liveActivityByNodeId,
+      liveStreamReceivingLabel,
+      scriptRunningLabel,
+      slots,
+    ],
+  );
 
   const fileLinksBySessionId = useMemo(() => {
     const map = new Map<number, SessionFileLinks>();
@@ -295,36 +331,18 @@ export function TeamCollabOverviewPanel(
         nodes={orderedNodes}
         onOpenMemberTab={onOpenMemberTab}
       />
-      <div className="wf-overview__header wf-overview__header--bar">
-        <div className="wf-overview__identity">
-          <h2 className="wf-overview__title">
-            {detail.run.workflowNameSnapshot}
-          </h2>
-          <span className="wf-overview__team">
-            {detail.run.teamNameSnapshot}
-          </span>
-        </div>
-        <div className="flex items-center gap-1.5">
-          <Button
-            type="button"
-            variant="outline"
-            size="xs"
-            onClick={handleOpenRetro}
-          >
-            {t("agentsFeature.workflowRun.retroOpenButton")}
-          </Button>
-          {detail.run.revision > 1 && (
-            <Badge variant="outline">
-              {t("agentsFeature.workflowRun.revisionBadge", {
-                revision: detail.run.revision,
-              })}
-            </Badge>
-          )}
-          <Badge variant={getWorkflowStatusBadgeVariant(detail.run.status)}>
-            {t(WORKFLOW_RUN_STATUS_I18N_KEY[detail.run.status])}
-          </Badge>
-        </div>
-      </div>
+      <TeamCollabHeader
+        detail={detail}
+        pendingNodeId={pendingNodeId}
+        onCompleteInteractiveNode={onCompleteInteractiveNode}
+        onOpenRetro={handleOpenRetro}
+      />
+      {stickyTarget ? (
+        <TeamCollabStickyStatus
+          target={stickyTarget}
+          onOpenMemberTab={onOpenMemberTab}
+        />
+      ) : null}
 
       <div className="room-layout">
         <div className="room-stream team-feed">
@@ -349,7 +367,6 @@ export function TeamCollabOverviewPanel(
                   directiveFallbackNode={
                     item.kind === "directive" ? detail.nodes[0] : undefined
                   }
-                  isActive={isActive}
                   isActiveMember={
                     isSlot &&
                     activeMemberSessionId != null &&
@@ -386,7 +403,7 @@ export function TeamCollabOverviewPanel(
                   traceState={traceBySlotId[item.id]}
                   onApproveGate={onApproveGate}
                   onApproveRevision={handleApproveRevision}
-                  onCompleteInteractiveNode={onCompleteInteractiveNode}
+                  onLiveActivityChange={handleLiveActivityChange}
                   onOpenChangesDrawer={onOpenChangesDrawer}
                   onOpenChildIssue={onOpenChildIssue}
                   onOpenChildRun={onOpenChildRun}
@@ -397,7 +414,6 @@ export function TeamCollabOverviewPanel(
                   onRejectToUpstream={onRejectToUpstream}
                   onRerunNode={onRerunNode}
                   onRetryFoldTrace={retrySlot}
-                  onRunningTurnChange={handleRunningTurnChange}
                   onToggleFold={toggleSlot}
                 />
               );

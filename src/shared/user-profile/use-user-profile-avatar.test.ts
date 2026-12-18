@@ -28,8 +28,10 @@ vi.mock("../commands/user-profile-commands", () => ({
 
 import { USER_PROFILE_CHANGED_EVENT } from "../commands/user-profile-commands";
 import {
+  publishUserProfile,
   publishUserProfileAvatar,
   resetUserProfileAvatarStoreForTests,
+  useUserProfile,
   useUserProfileAvatar,
 } from "./use-user-profile-avatar";
 
@@ -422,5 +424,250 @@ describe("useUserProfileAvatar", () => {
 
     reconnectedFirst.unmount();
     reconnectedSecond.unmount();
+  });
+});
+
+describe("useUserProfile", () => {
+  beforeEach(() => {
+    resetUserProfileAvatarStoreForTests();
+    mockState.listeners.clear();
+    mockState.unlistenSpy.mockReset();
+    mockState.listenMock.mockReset();
+    mockState.getUserProfileMock.mockReset();
+    mockState.listenMock.mockImplementation(
+      (
+        eventName: string,
+        handler: (event: { payload: UserProfileChangedEvent }) => void,
+      ) => {
+        const set =
+          mockState.listeners.get(eventName) ??
+          new Set<(event: { payload: UserProfileChangedEvent }) => void>();
+        set.add(handler);
+        mockState.listeners.set(eventName, set);
+        return Promise.resolve(() => {
+          mockState.unlistenSpy(eventName);
+          set.delete(handler);
+        });
+      },
+    );
+  });
+
+  afterEach(() => {
+    resetUserProfileAvatarStoreForTests();
+  });
+
+  it("returns stable snapshot reference and normalizes name and avatarPath", async () => {
+    mockState.getUserProfileMock.mockResolvedValueOnce({
+      id: 1,
+      name: "  Alice  ",
+      avatarPath: "   ",
+    });
+
+    const { result, rerender } = renderHook(() => useUserProfile());
+    await flushMicrotasks();
+
+    const firstSnap = result.current;
+    expect(firstSnap).toEqual({ name: "Alice", avatarPath: null });
+
+    rerender();
+    expect(Object.is(result.current, firstSnap)).toBe(true);
+
+    // 重复同值广播不替换快照引用
+    act(() => {
+      emitUserProfileChanged({
+        profileId: 1,
+        name: "Alice",
+        avatarPath: "",
+      });
+    });
+    expect(Object.is(result.current, firstSnap)).toBe(true);
+
+    // 空白名称归一为 null
+    act(() => {
+      publishUserProfile({ name: "   ", avatarPath: "  /Users/alice/a.png  " });
+    });
+    expect(result.current).toEqual({
+      name: null,
+      avatarPath: "/Users/alice/a.png",
+    });
+  });
+
+  it("preserves omitted field on partial publishUserProfile and publishUserProfileAvatar updates", async () => {
+    mockState.getUserProfileMock.mockResolvedValueOnce({
+      id: 1,
+      name: "Alice",
+      avatarPath: "/Users/alice/a.png",
+    });
+
+    const { result } = renderHook(() => useUserProfile());
+    await flushMicrotasks();
+    expect(result.current).toEqual({
+      name: "Alice",
+      avatarPath: "/Users/alice/a.png",
+    });
+
+    // 仅传 name（省略 avatarPath）不得清空已有 avatarPath
+    act(() => {
+      publishUserProfile({ name: "  Bob  " });
+    });
+    expect(result.current).toEqual({
+      name: "Bob",
+      avatarPath: "/Users/alice/a.png",
+    });
+
+    // 仅传 avatarPath（省略 name）不得清空已有 name
+    act(() => {
+      publishUserProfile({ avatarPath: "  /Users/bob/b.png  " });
+    });
+    expect(result.current).toEqual({
+      name: "Bob",
+      avatarPath: "/Users/bob/b.png",
+    });
+
+    // publishUserProfileAvatar 同样保留已有 name
+    act(() => {
+      publishUserProfileAvatar("/Users/bob/c.png");
+    });
+    expect(result.current).toEqual({
+      name: "Bob",
+      avatarPath: "/Users/bob/c.png",
+    });
+
+    // 显式传 null 仅清空对应字段
+    act(() => {
+      publishUserProfile({ name: null });
+    });
+    expect(result.current).toEqual({
+      name: null,
+      avatarPath: "/Users/bob/c.png",
+    });
+
+    act(() => {
+      publishUserProfile({ name: "Carol" });
+    });
+    act(() => {
+      publishUserProfile({ avatarPath: null });
+    });
+    expect(result.current).toEqual({
+      name: "Carol",
+      avatarPath: null,
+    });
+  });
+
+  it("updates from user-profile-changed events and blocks stale getUserProfile writeback", async () => {
+    const deferred = createDeferred<UserProfileRecord>();
+    mockState.getUserProfileMock.mockReturnValueOnce(deferred.promise);
+
+    const profileHook = renderHook(() => useUserProfile());
+    const avatarHook = renderHook(() => useUserProfileAvatar());
+    await flushMicrotasks();
+
+    expect(mockState.getUserProfileMock).toHaveBeenCalledTimes(1);
+    expect(mockState.listenMock).toHaveBeenCalledTimes(1);
+
+    // 先由 publishUserProfile 写入新名称
+    act(() => {
+      publishUserProfile({ name: "InstantBob" });
+    });
+    expect(profileHook.result.current).toEqual({
+      name: "InstantBob",
+      avatarPath: null,
+    });
+
+    // 慢 getUserProfile 返回旧档案不得覆盖最新快照
+    await act(async () => {
+      deferred.resolve({
+        id: 1,
+        name: "StaleAlice",
+        avatarPath: "/Users/alice/stale.png",
+      });
+      await Promise.resolve();
+    });
+    expect(profileHook.result.current).toEqual({
+      name: "InstantBob",
+      avatarPath: null,
+    });
+    expect(avatarHook.result.current).toBeNull();
+
+    // 事件推送同步更新双字段
+    act(() => {
+      emitUserProfileChanged({
+        profileId: 1,
+        name: "  Eve  ",
+        avatarPath: "  /Users/eve/e.png  ",
+      });
+    });
+    expect(profileHook.result.current).toEqual({
+      name: "Eve",
+      avatarPath: "/Users/eve/e.png",
+    });
+    expect(avatarHook.result.current).toBe("/Users/eve/e.png");
+
+    profileHook.unmount();
+    avatarHook.unmount();
+    expect(mockState.unlistenSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("reloads after full unmount and ignores stale pre-disconnect request", async () => {
+    const staleDeferred = createDeferred<UserProfileRecord>();
+    const freshDeferred = createDeferred<UserProfileRecord>();
+    mockState.getUserProfileMock
+      .mockReturnValueOnce(staleDeferred.promise)
+      .mockReturnValueOnce(freshDeferred.promise);
+
+    const first = renderHook(() => useUserProfile());
+    await flushMicrotasks();
+    first.unmount();
+
+    const second = renderHook(() => useUserProfile());
+    await flushMicrotasks();
+    expect(mockState.getUserProfileMock).toHaveBeenCalledTimes(2);
+
+    await act(async () => {
+      staleDeferred.resolve({
+        id: 1,
+        name: "StaleName",
+        avatarPath: "/Users/stale.png",
+      });
+      await Promise.resolve();
+    });
+    expect(second.result.current).toEqual({ name: null, avatarPath: null });
+
+    await act(async () => {
+      freshDeferred.resolve({
+        id: 1,
+        name: "FreshName",
+        avatarPath: "/Users/fresh.png",
+      });
+      await Promise.resolve();
+    });
+    expect(second.result.current).toEqual({
+      name: "FreshName",
+      avatarPath: "/Users/fresh.png",
+    });
+
+    second.unmount();
+  });
+
+  it("degrades safely when getUserProfile resolves nullish payload or rejects", async () => {
+    mockState.getUserProfileMock.mockResolvedValueOnce(
+      null as unknown as UserProfileRecord,
+    );
+    const nullishHook = renderHook(() => useUserProfile());
+    await flushMicrotasks();
+    expect(nullishHook.result.current).toEqual({
+      name: null,
+      avatarPath: null,
+    });
+    nullishHook.unmount();
+
+    mockState.getUserProfileMock.mockRejectedValueOnce(new Error("db error"));
+    const rejectedHook = renderHook(() => useUserProfile());
+    await flushMicrotasks();
+    expect(rejectedHook.result.current).toEqual({
+      name: null,
+      avatarPath: null,
+    });
+    rejectedHook.unmount();
   });
 });

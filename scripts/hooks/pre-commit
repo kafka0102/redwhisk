@@ -26,6 +26,7 @@ bash scripts/check-frontend-file-size.sh
 node scripts/check-test-case-deletions.mjs --cached
 node scripts/check-css-reduced-motion.mjs --cached
 node scripts/check-css-tokens.mjs --cached
+node scripts/check-css-shrink-chain.mjs --cached
 node scripts/check-frontend-suppressions.mjs --cached
 node scripts/check-unused-i18n-keys.mjs --cached
 node scripts/check-unused-exports.mjs --cached

@@ -16,18 +16,27 @@ import {
   TeamCollabMemberCard,
   type TeamCollabMemberCardProps,
 } from "./team-collab-member-card";
-import {
-  TeamCollabSteerRow,
-  type TeamCollabSteerRowProps,
-} from "./team-collab-steer-row";
 import type {
   TeamCollabEngineHandoffItem,
   TeamCollabMemberSlotItem,
-  TeamCollabUserSteerItem,
 } from "./team-collab-types";
 
 const useAgentMessageStreamMock = vi.fn();
 const openUrlMock = vi.fn();
+
+vi.mock("@tauri-apps/api/core", () => ({
+  convertFileSrc: vi.fn((path: string) => `asset://${path}`),
+}));
+
+vi.mock("@tauri-apps/api/event", () => ({
+  listen: vi.fn(() => Promise.resolve(vi.fn())),
+}));
+
+vi.mock("../../../../shared/commands/user-profile-commands", () => ({
+  USER_PROFILE_CHANGED_EVENT: "user-profile-changed",
+  getUserProfile: vi.fn().mockResolvedValue({ name: null, avatarPath: null }),
+  updateUserProfile: vi.fn(),
+}));
 
 vi.mock("../../message-stream/use-agent-message-stream", () => ({
   useAgentMessageStream: (...args: unknown[]) =>
@@ -150,14 +159,6 @@ function renderEngineRow(
   );
 }
 
-function renderSteerRow(props: TeamCollabSteerRowProps, locale: Locale = "zh") {
-  return render(
-    <I18nProvider fixedLocale={locale}>
-      <TeamCollabSteerRow {...props} />
-    </I18nProvider>,
-  );
-}
-
 beforeEach(() => {
   useAgentMessageStreamMock.mockReset();
   openUrlMock.mockReset();
@@ -169,10 +170,9 @@ beforeEach(() => {
 });
 
 describe("TeamCollabMemberCard", () => {
-  it("streaming JSON 节点单路挂载 readOnly: false 流、渲染步骤与草稿、同步 turnStatus 并在 interactive 时提供完成阶段按钮", async () => {
+  it("streaming JSON 节点单路挂载 readOnly: false 流、顺序平铺 User↔Agent 卡片、不渲染思考/工具/计时/完成阶段按钮并上报 liveActivity", async () => {
     const user = userEvent.setup();
-    const onRunningTurnChange = vi.fn();
-    const onCompleteInteractiveNode = vi.fn();
+    const onLiveActivityChange = vi.fn();
     const onOpenMemberTab = vi.fn();
 
     useAgentMessageStreamMock.mockReturnValue({
@@ -182,7 +182,10 @@ describe("TeamCollabMemberCard", () => {
           {
             id: "u1",
             kind: "user_message",
-            item: { type: "user_message", text: "补充单元测试" },
+            item: {
+              type: "user_message",
+              text: "Issue #580: 重构协作流\n\nDescription:\n改为顺序对话卡片\n\nWorkflow step instruction:\n内部指令",
+            },
           },
           {
             id: "r1",
@@ -212,6 +215,14 @@ describe("TeamCollabMemberCard", () => {
               text: "正在分析 `src/app.ts` 中的边界条件。",
             },
           },
+          {
+            id: "e1",
+            kind: "error",
+            item: {
+              type: "error",
+              message: "工具调用告警",
+            },
+          },
         ],
       }),
       dispatch: vi.fn(),
@@ -227,107 +238,136 @@ describe("TeamCollabMemberCard", () => {
     const slot = makeSlot({
       node,
       phase: "streaming",
+      isFirstConversationSlot: true,
       memberName: "架构师",
       abbr: "AR",
       avatarColor: "#0f766e",
       displayMode: "json",
     });
 
-    const dateNowSpy = vi.spyOn(Date, "now").mockReturnValue(1_700_000_012_000);
-    try {
-      const { container, rerender } = renderCard({
-        slot,
-        onRunningTurnChange,
-        onCompleteInteractiveNode,
-        onOpenMemberTab,
-      });
+    const { container, rerender } = renderCard({
+      slot,
+      onLiveActivityChange,
+      onOpenMemberTab,
+    });
 
-      expect(useAgentMessageStreamMock).toHaveBeenCalledWith({
-        projectId: 1,
-        sessionId: 501,
-        readOnly: false,
-      });
-      const row = container.querySelector("article.tf-row");
-      expect(row).not.toHaveClass("tf-row--active-member");
-      expect(row).not.toHaveClass("tf-row--just-settled");
-      expect(onRunningTurnChange).toHaveBeenCalledWith("n-inter", true);
-      expect(container.querySelector(".tf-avatar__dot--live")).not.toBeNull();
-      expect(container.querySelector(".tf-live-pill")).toHaveTextContent(
-        "正在输出 · 12s",
-      );
-      expect(screen.getByText("架构师")).toBeInTheDocument();
-      expect(screen.getByText("方案澄清")).toBeInTheDocument();
-      expect(container.querySelector(".tf-live-trace")).not.toBeNull();
-      expect(container.querySelector(".tf-step--steer")).toHaveTextContent(
-        "补充单元测试",
-      );
-      expect(container.querySelector(".tf-step--thinking")).toHaveTextContent(
-        "检查边界条件",
-      );
-      expect(container.querySelector(".tf-step--tool")).toHaveTextContent(
-        "read_file: src/app.ts",
-      );
-      expect(container.querySelector(".tf-stream-draft")).toHaveTextContent(
-        "正在分析 src/app.ts 中的边界条件。",
-      );
-      expect(container.querySelector(".tf-cursor")).not.toBeNull();
+    expect(useAgentMessageStreamMock).toHaveBeenCalledWith({
+      projectId: 1,
+      sessionId: 501,
+      readOnly: false,
+    });
+    const slotSection = container.querySelector("section.tf-live-slot");
+    expect(slotSection).not.toBeNull();
+    expect(slotSection).not.toHaveClass("tf-row--active-member");
+    expect(slotSection).toHaveClass("tf-row--streaming");
+    expect(onLiveActivityChange).toHaveBeenCalledWith("n-inter", {
+      isTurnRunning: true,
+      summary: "read_file: src/app.ts",
+    });
 
-      await user.click(screen.getByRole("button", { name: "完成本阶段" }));
-      expect(onCompleteInteractiveNode).toHaveBeenCalledWith(node);
+    // 首张卡为用户卡且剥离 Workflow step instruction，不平铺思考/工具行与虚线草稿框
+    const rows = container.querySelectorAll("article.tf-row");
+    expect(rows[0]).toHaveClass("tf-row--user");
+    expect(rows[0]).toHaveTextContent("Issue #580: 重构协作流");
+    expect(rows[0]).not.toHaveTextContent("内部指令");
+    expect(rows[1]).toHaveClass("tf-row--agent");
+    expect(rows[1]).toHaveTextContent("正在分析 src/app.ts 中的边界条件。");
+    expect(rows[2]).toHaveClass("tf-row--agent");
+    expect(within(rows[2] as HTMLElement).getByRole("alert")).toHaveTextContent(
+      "工具调用告警",
+    );
+    expect(container.querySelector(".tf-live-pill")).toBeNull();
+    expect(container.querySelector(".tf-stream-draft")).toBeNull();
+    expect(container.querySelector(".tf-steps")).toBeNull();
+    expect(screen.queryByText("检查边界条件")).toBeNull();
+    expect(screen.queryByText("read_file: src/app.ts")).toBeNull();
+    expect(screen.queryByRole("button", { name: "完成本阶段" })).toBeNull();
+    expect(screen.getAllByText("架构师").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("方案澄清").length).toBeGreaterThan(0);
 
-      await user.click(screen.getByRole("button", { name: "在 Tab 打开会话" }));
-      expect(onOpenMemberTab).toHaveBeenCalledWith(501, node);
+    const tabBtns = screen.getAllByRole("button", { name: "在 Tab 打开会话" });
+    await user.click(tabBtns[0]);
+    expect(onOpenMemberTab).toHaveBeenCalledWith(501, node);
 
-      // 切换为 idle turnStatus 同步通知 false，且 memberName === node.name 时不重复显示阶段徽章
-      useAgentMessageStreamMock.mockReturnValue({
-        state: makeStreamState({ turnStatus: "idle" }),
-        dispatch: vi.fn(),
-      });
-      const sameNameNode = makeNode({
-        nodeId: "n-agent",
-        name: "开发者",
-        nodeType: "agent",
-        status: "running",
-        memberNameSnapshot: "开发者",
-        sessionId: 501,
-        startedAt: null,
-      });
-      rerender(
-        <I18nProvider fixedLocale="zh">
-          <TeamCollabMemberCard
-            isActiveMember
-            projectId={1}
-            slot={makeSlot({
-              node: sameNameNode,
-              memberName: "开发者",
-              phase: "streaming",
-            })}
-            onRunningTurnChange={onRunningTurnChange}
-          />
-        </I18nProvider>,
-      );
-      expect(container.querySelector("article.tf-row")).toHaveClass(
-        "tf-row--active-member",
-      );
-      expect(container.querySelector("article.tf-row")).not.toHaveClass(
-        "tf-row--just-settled",
-      );
-      expect(container.querySelector(".tf-live-pill")).toHaveTextContent(
-        "正在输出 · 0s",
-      );
-      expect(onRunningTurnChange).toHaveBeenCalledWith("n-agent", false);
-      expect(screen.queryByRole("button", { name: "完成本阶段" })).toBeNull();
-      expect(screen.getAllByText("开发者")).toHaveLength(1);
-    } finally {
-      dateNowSpy.mockRestore();
-    }
+    // 切换为 idle + 空 entries：展示接收占位，不重复显示同名的阶段徽章，isActiveMember 高亮生效
+    useAgentMessageStreamMock.mockReturnValue({
+      state: makeStreamState({ turnStatus: "idle", entries: [] }),
+      dispatch: vi.fn(),
+    });
+    const sameNameNode = makeNode({
+      nodeId: "n-agent",
+      name: "开发者",
+      nodeType: "agent",
+      status: "running",
+      memberNameSnapshot: "开发者",
+      sessionId: 501,
+      startedAt: null,
+    });
+    rerender(
+      <I18nProvider fixedLocale="zh">
+        <TeamCollabMemberCard
+          isActiveMember
+          projectId={1}
+          slot={makeSlot({
+            node: sameNameNode,
+            memberName: "开发者",
+            phase: "streaming",
+            startedAt: null,
+          })}
+          onLiveActivityChange={onLiveActivityChange}
+          onOpenMemberTab={onOpenMemberTab}
+        />
+      </I18nProvider>,
+    );
+    expect(container.querySelector("section.tf-live-slot")).toHaveClass(
+      "tf-row--active-member",
+    );
+    expect(onLiveActivityChange).toHaveBeenCalledWith("n-agent", {
+      isTurnRunning: false,
+      summary: null,
+    });
+    expect(screen.getByText("流式接收 JSON 事件中…")).toBeInTheDocument();
+    expect(screen.getAllByText("开发者")).toHaveLength(1);
+    await user.click(screen.getByRole("button", { name: "在 Tab 打开会话" }));
+    expect(onOpenMemberTab).toHaveBeenCalledWith(501, sameNameNode);
+
+    // 空 turns 但存在 liveStatus 时，占位行显示 liveStatus
+    useAgentMessageStreamMock.mockReturnValue({
+      state: makeStreamState({
+        turnStatus: "running",
+        entries: [
+          {
+            id: "r-only",
+            kind: "reasoning",
+            item: { type: "reasoning", text: "分析仓库结构" },
+          },
+        ],
+      }),
+      dispatch: vi.fn(),
+    });
+    rerender(
+      <I18nProvider fixedLocale="zh">
+        <TeamCollabMemberCard
+          projectId={1}
+          slot={makeSlot({
+            node: sameNameNode,
+            memberName: "开发者",
+            phase: "streaming",
+            startedAt: 1_700_000_000_000,
+          })}
+          onLiveActivityChange={onLiveActivityChange}
+        />
+      </I18nProvider>,
+    );
+    expect(screen.getByText("分析仓库结构")).toBeInTheDocument();
+    expect(container.querySelector(".tf-time")).not.toBeNull();
   });
 
   it("streaming 降级分支：script、tui、null sessionId 与负合成 sessionId 均不挂载 JSON 流且按条件展示 Tab 按钮", async () => {
     const user = userEvent.setup();
     const onOpenMemberTab = vi.fn();
 
-    // 1. script 节点
+    // 1. script 节点（无计时器数字）
     const scriptNode = makeNode({
       nodeId: "n-script",
       name: "脚本检查",
@@ -345,7 +385,7 @@ describe("TeamCollabMemberCard", () => {
       onOpenMemberTab,
     });
     expect(useAgentMessageStreamMock).not.toHaveBeenCalled();
-    expect(screen.getByText(/脚本执行中 · 已耗时 0s/)).toBeInTheDocument();
+    expect(screen.getByText("脚本执行中")).toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "在 Tab 打开会话" }),
     ).toBeNull();
@@ -515,7 +555,7 @@ describe("TeamCollabMemberCard", () => {
     const foldBar = container.querySelector<HTMLButtonElement>(".tf-fold-bar");
     expect(foldBar).not.toBeNull();
     expect(foldBar).toHaveAttribute("aria-expanded", "false");
-    expect(foldBar).toHaveTextContent("已完成 · 已处理 45s · 1 步");
+    expect(foldBar).toHaveTextContent("已完成 · 查看对话");
 
     await user.click(foldBar!);
     expect(onToggleFold).toHaveBeenCalledWith(slot);
@@ -584,7 +624,7 @@ describe("TeamCollabMemberCard", () => {
     await user.click(screen.getByRole("button", { name: "重试" }));
     expect(onRetryFoldTrace).toHaveBeenCalledWith(slot);
 
-    // 展开状态 4：已加载且有步骤（独立挂载英文 locale 以验证时间格式化）
+    // 展开状态 4：已加载且有对话（独立挂载英文 locale，不平铺 tool_call）
     const { container: enStepContainer, unmount: unmountEnStep } = renderCard(
       {
         slot,
@@ -602,23 +642,35 @@ describe("TeamCollabMemberCard", () => {
                 detail: { type: "edit", path: "src/main.ts" },
               },
             },
+            {
+              id: "a-done",
+              kind: "assistant_message",
+              item: {
+                type: "assistant_message",
+                text: "Updated main entry.",
+              },
+            },
           ],
           isLoading: false,
           errorMessage: null,
           loaded: true,
         },
+        onOpenMemberTab: vi.fn(),
       },
       "en",
     );
-    expect(enStepContainer.querySelector(".tf-step--steer")).toHaveTextContent(
-      "注意空指针",
-    );
-    expect(enStepContainer.querySelector(".tf-step--tool")).toHaveTextContent(
-      "edit_file: src/main.ts",
-    );
+    expect(
+      enStepContainer.querySelector(".tf-folded-body .tf-row--user"),
+    ).toHaveTextContent("注意空指针");
+    expect(
+      enStepContainer.querySelector(".tf-folded-body .tf-row--agent"),
+    ).toHaveTextContent("Updated main entry.");
+    expect(
+      enStepContainer.querySelector(".tf-folded-body"),
+    ).not.toHaveTextContent("edit_file: src/main.ts");
     unmountEnStep();
 
-    // interactive 但 !isLatestAttempt 隐藏「完成本阶段」；interactive + settled + sessionId>0 显示「查看工作区变更」；approval + settled + sessionId>0 与 timeMs=0 均正确隔离
+    // settled 卡片不渲染「完成本阶段」，interactive + settled + sessionId>0 显示「查看工作区变更」；approval + settled + sessionId>0 与 timeMs=0 均正确隔离
     const { container: settledInterC, unmount: unmountInter } = renderCard({
       slot: makeSlot({
         node: makeNode({
@@ -654,7 +706,7 @@ describe("TeamCollabMemberCard", () => {
     });
     expect(doneInterC.querySelector(".tf-time")).toBeNull();
     expect(doneInterC.querySelector(".tf-fold-bar")).toHaveTextContent(
-      "已完成 · 已处理 —",
+      "已完成 · 查看对话",
     );
     expect(
       within(doneInterC).getByRole("button", { name: "查看工作区变更" }),
@@ -716,8 +768,11 @@ describe("TeamCollabMemberCard", () => {
       </I18nProvider>,
     );
     expect(container.querySelector(".tf-folded-body")).toHaveTextContent(
-      "无详细步骤记录",
+      "暂无对话记录",
     );
+    expect(
+      screen.getByRole("button", { name: /out\.log/ }),
+    ).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "查看工作区变更" })).toBeNull();
   });
 
@@ -839,7 +894,7 @@ describe("TeamCollabMemberCard", () => {
   });
 });
 
-describe("TeamCollabEngineRow & TeamCollabSteerRow", () => {
+describe("TeamCollabEngineRow", () => {
   it("渲染 1 行引擎交接分隔条（node_skipped / rework / gate_decided）", () => {
     const items: TeamCollabEngineHandoffItem[] = [
       {
@@ -945,81 +1000,5 @@ describe("TeamCollabEngineRow & TeamCollabSteerRow", () => {
       expect(hContainer.querySelector(".tf-engine-row")).not.toBeNull();
       unmountH();
     }
-  });
-
-  it("渲染用户插话行与 delivering / delivered / failed 三态回执", () => {
-    const base: TeamCollabUserSteerItem = {
-      kind: "user_steer",
-      id: "s1",
-      nodeId: "n1",
-      attempt: 1,
-      message: "请优先补齐边界单测",
-      targetMemberName: "开发者",
-      timestamp: 1_700_000_000_000,
-      receiptStatus: "delivering",
-    };
-    const { container, rerender } = renderSteerRow({ item: base });
-    const row = container.querySelector("article.tf-row--user") as HTMLElement;
-    expect(within(row).getByText("请优先补齐边界单测")).toBeInTheDocument();
-    expect(row).toHaveTextContent("插话给 开发者");
-    expect(
-      container.querySelector(".tf-receipt--delivering"),
-    ).toHaveTextContent("正在送达 开发者…");
-
-    rerender(
-      <I18nProvider fixedLocale="zh">
-        <TeamCollabSteerRow
-          item={{
-            ...base,
-            receiptStatus: "delivered",
-            deliveryMode: "steered",
-          }}
-        />
-      </I18nProvider>,
-    );
-    expect(container.querySelector(".tf-receipt--delivered")).toHaveTextContent(
-      "✓ 开发者 已读取",
-    );
-
-    rerender(
-      <I18nProvider fixedLocale="zh">
-        <TeamCollabSteerRow
-          item={{
-            ...base,
-            receiptStatus: "failed",
-            errorMessage: "turn is no longer steerable",
-          }}
-        />
-      </I18nProvider>,
-    );
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      "turn is no longer steerable",
-    );
-
-    const { container: enContainer, unmount: unmountEn } = renderSteerRow(
-      {
-        item: {
-          ...base,
-          timestamp: 0,
-          targetMemberName: "",
-          receiptStatus: "failed",
-          errorMessage: "",
-        },
-      },
-      "en",
-    );
-    expect(enContainer.querySelector(".tf-steer-tag")).toBeNull();
-    expect(enContainer.querySelector(".tf-time")).toHaveTextContent("Just now");
-    expect(within(enContainer).getByRole("alert")).toHaveTextContent(
-      "Failed to send steer",
-    );
-    unmountEn();
-
-    const { container: enTimeContainer, unmount: unmountEnTime } =
-      renderSteerRow({ item: base }, "en");
-    expect(enTimeContainer.querySelector(".tf-time")).not.toHaveTextContent(
-      "Just now",
-    );
-    unmountEnTime();
   });
 });

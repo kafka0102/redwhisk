@@ -152,7 +152,96 @@ function readTargetSource(mode, relPath) {
   return fs.existsSync(fullPath) ? fs.readFileSync(fullPath, "utf8") : "";
 }
 
-function checkBrowserTestSource(relPath, source) {
+function parseAddedLineNumbers(diffOut) {
+  const added = new Set();
+  let curLine = 0;
+  for (const raw of diffOut.split(/\r?\n/)) {
+    if (raw.startsWith("@@")) {
+      const m = raw.match(/\+(\d+)/);
+      curLine = m ? Number(m[1]) : 0;
+    } else if (raw.startsWith("+") && !raw.startsWith("+++")) {
+      added.add(curLine);
+      curLine += 1;
+    } else if (!raw.startsWith("-")) {
+      curLine += 1;
+    }
+  }
+  return added;
+}
+
+function collectAddedLines(mode, fromRef, relPath, lines) {
+  if (mode === "all") {
+    return new Set();
+  }
+  if (mode === "cached") {
+    return parseAddedLineNumbers(
+      runGit(["diff", "--cached", "-U0", "--", relPath], {
+        allowFailure: true,
+      }),
+    );
+  }
+  if (mode === "from") {
+    return parseAddedLineNumbers(
+      runGit(["diff", "-U0", `${fromRef}..HEAD`, "--", relPath], {
+        allowFailure: true,
+      }),
+    );
+  }
+  const isTracked =
+    runGit(["ls-files", "--error-unmatch", "--", relPath], {
+      allowFailure: true,
+    }).trim().length > 0;
+  if (!isTracked) {
+    return new Set(lines.map((_, idx) => idx + 1));
+  }
+  return parseAddedLineNumbers(
+    runGit(["diff", "-U0", "HEAD", "--", relPath], { allowFailure: true }),
+  );
+}
+
+function collectWaitForHelperLines(lines) {
+  const exempt = new Set();
+  let inHelper = false;
+  let sawOpenBrace = false;
+  let depth = 0;
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i];
+    if (!inHelper) {
+      if (
+        /\b(?:async\s+)?function\s+waitFor\b/.test(line) ||
+        /\b(?:const|let)\s+waitFor\s*=/.test(line)
+      ) {
+        inHelper = true;
+        sawOpenBrace = false;
+        depth = 0;
+      } else {
+        continue;
+      }
+    }
+
+    exempt.add(i + 1);
+    const cleaned = line
+      .replace(/\/\/.*$/, "")
+      .replace(/'(?:\\.|[^'])*'|"(?:\\.|[^"])*"|`(?:\\.|[^`])*`/g, "");
+    for (const ch of cleaned) {
+      if (ch === "{") {
+        depth += 1;
+        sawOpenBrace = true;
+      } else if (ch === "}") {
+        depth -= 1;
+      }
+    }
+    if (sawOpenBrace && depth <= 0) {
+      inHelper = false;
+      sawOpenBrace = false;
+      depth = 0;
+    }
+  }
+  return exempt;
+}
+
+function checkBrowserTestSource(relPath, source, addedLines) {
   const issues = [];
   if (!/\brunChrome(?:React)?Measurement\b/.test(source)) {
     issues.push("缺少 runChromeMeasurement 或 runChromeReactMeasurement 调用");
@@ -175,6 +264,27 @@ function checkBrowserTestSource(relPath, source) {
       "禁止自定义 function chromeBinary，请复用 src/test/chrome-measurement.ts",
     );
   }
+
+  if (addedLines.size > 0) {
+    const lines = source.split(/\r?\n/);
+    const waitForLines = collectWaitForHelperLines(lines);
+    for (const lineNo of addedLines) {
+      if (lineNo < 1 || lineNo > lines.length) continue;
+      if (waitForLines.has(lineNo)) continue;
+      const line = lines[lineNo - 1];
+      if (/^\s*(?:\/\/|\*|$)/.test(line)) continue;
+      if (/\/\/\s*allow-browser-sleep:/.test(line)) continue;
+      if (
+        /\bawait\s+sleep\s*\(/.test(line) ||
+        /\bawait\s+new\s+Promise\b[^\n]*\bsetTimeout\b/.test(line)
+      ) {
+        issues.push(
+          `第 ${lineNo} 行禁止新增固定等待，请改用 waitFor(...) 轮询真实 DOM/状态终态（确需帧等待可加 // allow-browser-sleep: <原因>）`,
+        );
+      }
+    }
+  }
+
   return issues.map((msg) => `${relPath}: ${msg}`);
 }
 
@@ -189,7 +299,13 @@ function main() {
   for (const relPath of targets) {
     const source = readTargetSource(opts.mode, relPath);
     if (!source) continue;
-    errors.push(...checkBrowserTestSource(relPath, source));
+    const addedLines = collectAddedLines(
+      opts.mode,
+      opts.fromRef,
+      relPath,
+      source.split(/\r?\n/),
+    );
+    errors.push(...checkBrowserTestSource(relPath, source, addedLines));
   }
 
   if (errors.length > 0) {

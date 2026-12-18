@@ -20,6 +20,7 @@ import {
 } from "../../shared/commands/user-profile-commands";
 import {
   resetUserProfileAvatarStoreForTests,
+  useUserProfile,
   useUserProfileAvatar,
 } from "../../shared/user-profile/use-user-profile-avatar";
 import { UserProfilePanel } from "./user-profile-panel";
@@ -97,6 +98,15 @@ function emitUserProfileChanged(payload: unknown): void {
 function SharedAvatarProbe() {
   const avatarPath = useUserProfileAvatar();
   return <span data-testid="shared-avatar-probe">{avatarPath ?? "none"}</span>;
+}
+
+function SharedProfileProbe() {
+  const profile = useUserProfile();
+  return (
+    <span data-testid="shared-profile-probe">
+      {`${profile.name ?? "none"}|${profile.avatarPath ?? "none"}`}
+    </span>
+  );
 }
 
 function renderPanelWithSharedProbe() {
@@ -915,6 +925,185 @@ describe("UserProfilePanel", () => {
     expect(avatarImg).toHaveAttribute(
       "src",
       "asset:///Users/alice/avatars/profile-1.png",
+    );
+  });
+
+  it("publishes saved name via useUserProfile without clobbering newer avatar or pending name edits", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    getUserProfileMock.mockResolvedValue({
+      id: 1,
+      name: "Init",
+      avatarPath: "/Users/alice/init.png",
+    });
+
+    const slowNameSave = createDeferred<UserProfileRecord>();
+    const avatarDeferred = createDeferred<UserProfileRecord>();
+    updateUserProfileMock
+      .mockResolvedValueOnce({
+        id: 1,
+        name: "SavedOne",
+        avatarPath: "/Users/alice/init.png",
+      })
+      .mockReturnValueOnce(slowNameSave.promise)
+      .mockReturnValueOnce(avatarDeferred.promise);
+    openDialogMock.mockResolvedValueOnce("/tmp/avatar-next.png");
+
+    render(
+      <I18nProvider fixedLocale="zh">
+        <UserProfilePanel />
+        <SharedProfileProbe />
+      </I18nProvider>,
+    );
+
+    const input = screen.getByRole("textbox", { name: "用户名" });
+    await waitFor(() => {
+      expect(input).toHaveValue("Init");
+      expect(screen.getByTestId("shared-profile-probe")).toHaveTextContent(
+        "Init|/Users/alice/init.png",
+      );
+    });
+
+    // 1. 常规名称保存：立即同步 name 与 avatarPath 至 useUserProfile
+    await user.clear(input);
+    await user.type(input, "SavedOne");
+    await vi.advanceTimersByTimeAsync(300);
+    await waitFor(() => {
+      expect(screen.getByTestId("shared-profile-probe")).toHaveTextContent(
+        "SavedOne|/Users/alice/init.png",
+      );
+    });
+
+    // 2. 名称保存期间外部事件更新头像：仅发布 name，不回退新头像
+    await user.clear(input);
+    await user.type(input, "SavedTwo");
+    await vi.advanceTimersByTimeAsync(300);
+    act(() => {
+      emitUserProfileChanged({
+        profileId: 1,
+        name: "SavedOne",
+        avatarPath: "/Users/alice/newer-avatar.png",
+      });
+    });
+    expect(screen.getByTestId("shared-profile-probe")).toHaveTextContent(
+      "SavedOne|/Users/alice/newer-avatar.png",
+    );
+
+    await act(async () => {
+      slowNameSave.resolve({
+        id: 1,
+        name: "SavedTwo",
+        avatarPath: "/Users/alice/init.png",
+      });
+      await Promise.resolve();
+    });
+    expect(screen.getByTestId("shared-profile-probe")).toHaveTextContent(
+      "SavedTwo|/Users/alice/newer-avatar.png",
+    );
+
+    // 3. 防抖改名期间上传头像：仅发布 avatarPath，不覆盖在编名称与当前 Store 名称
+    await user.clear(input);
+    await user.type(input, "DraftThree");
+    await user.click(screen.getByRole("button", { name: "选择头像" }));
+    await act(async () => {
+      avatarDeferred.resolve({
+        id: 1,
+        name: "SavedOne",
+        avatarPath: "/Users/alice/uploaded.png",
+      });
+      await Promise.resolve();
+    });
+    expect(input).toHaveValue("DraftThree");
+    expect(screen.getByTestId("shared-profile-probe")).toHaveTextContent(
+      "SavedTwo|/Users/alice/uploaded.png",
+    );
+  });
+
+  it("syncs or preserves store name on handleAvatarSelect according to canApplyName", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    getUserProfileMock.mockResolvedValue({
+      id: 1,
+      name: "Alice",
+      avatarPath: "/Users/alice/init.png",
+    });
+
+    const slowAvatarDeferred = createDeferred<UserProfileRecord>();
+    const nameSaveDeferred = createDeferred<UserProfileRecord>();
+    updateUserProfileMock
+      .mockResolvedValueOnce({
+        id: 1,
+        name: "ServerRenamed",
+        avatarPath: "/Users/alice/server-renamed.png",
+      })
+      .mockReturnValueOnce(slowAvatarDeferred.promise)
+      .mockReturnValueOnce(nameSaveDeferred.promise);
+    openDialogMock
+      .mockResolvedValueOnce("/tmp/avatar-1.png")
+      .mockResolvedValueOnce("/tmp/avatar-2.png");
+
+    render(
+      <I18nProvider fixedLocale="zh">
+        <UserProfilePanel />
+        <SharedProfileProbe />
+      </I18nProvider>,
+    );
+
+    const input = screen.getByRole("textbox", { name: "用户名" });
+    await waitFor(() => {
+      expect(input).toHaveValue("Alice");
+      expect(screen.getByTestId("shared-profile-probe")).toHaveTextContent(
+        "Alice|/Users/alice/init.png",
+      );
+    });
+
+    // 正例（canApplyName === true）：无待保存编辑且无改名竞态时，上传头像同步后端返回的新 name 与新 avatarPath
+    await user.click(screen.getByRole("button", { name: "选择头像" }));
+    expect(updateUserProfileMock).toHaveBeenNthCalledWith(1, {
+      avatarSourcePath: "/tmp/avatar-1.png",
+    });
+    await waitFor(() => {
+      expect(input).toHaveValue("ServerRenamed");
+      expect(screen.getByTestId("shared-profile-probe")).toHaveTextContent(
+        "ServerRenamed|/Users/alice/server-renamed.png",
+      );
+    });
+
+    // 反例（!canApplyName：上传期间并发改名先完成导致 nameRevision 变化）：仅更新 avatarPath，不回退 Store 名称
+    await user.click(screen.getByRole("button", { name: "选择头像" }));
+    expect(updateUserProfileMock).toHaveBeenNthCalledWith(2, {
+      avatarSourcePath: "/tmp/avatar-2.png",
+    });
+
+    await user.clear(input);
+    await user.type(input, "LocalRenamed");
+    await vi.advanceTimersByTimeAsync(300);
+    expect(updateUserProfileMock).toHaveBeenNthCalledWith(3, {
+      name: "LocalRenamed",
+    });
+    await act(async () => {
+      nameSaveDeferred.resolve({
+        id: 1,
+        name: "LocalRenamed",
+        avatarPath: "/Users/alice/init.png",
+      });
+      await Promise.resolve();
+    });
+    expect(screen.getByTestId("shared-profile-probe")).toHaveTextContent(
+      "LocalRenamed|/Users/alice/server-renamed.png",
+    );
+
+    await act(async () => {
+      slowAvatarDeferred.resolve({
+        id: 1,
+        name: "ServerRenamed",
+        avatarPath: "/Users/alice/final-avatar.png",
+      });
+      await Promise.resolve();
+    });
+    expect(input).toHaveValue("LocalRenamed");
+    expect(screen.getByTestId("shared-profile-probe")).toHaveTextContent(
+      "LocalRenamed|/Users/alice/final-avatar.png",
     );
   });
 });
