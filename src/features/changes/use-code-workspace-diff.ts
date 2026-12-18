@@ -7,7 +7,12 @@ import {
 } from "../../shared/commands/command-error";
 import { useI18n } from "../../shared/i18n/i18n";
 import type { WorkspaceDiffTab } from "../../shared/workspace/diff-viewer";
-import { mapPool } from "../../shared/workspace/map-pool";
+import {
+  applyMultiDiffBatch,
+  createInitialMultiDiffFiles,
+  loadMultiDiffPatch,
+  runBatchedMultiDiffLoad,
+} from "../../shared/workspace/multi-diff-batch-loader";
 import type {
   MultiDiffFileState,
   MultiDiffViewMode,
@@ -127,40 +132,43 @@ function fetchMultiDiffFiles(
   filesToFetch: ReadonlyArray<{ filePath: string }>,
   generation: number,
 ): void {
-  if (filesToFetch.length === 0) return;
-
-  const patchEntry = (filePath: string, patch: Partial<MultiDiffFileState>) => {
-    commitSnapshotIfGeneration(ctx, generation, (current) => {
-      if (current.multiDiff?.commitHash !== commitHash) {
-        return null;
-      }
-      return {
-        ...current,
-        multiDiff: {
-          ...current.multiDiff,
-          files: current.multiDiff.files.map((entry) =>
-            entry.filePath === filePath ? { ...entry, ...patch } : entry,
-          ),
-        },
-      };
-    });
+  const isCancelled = (): boolean => {
+    const snapshot = getCachedWorkspaceDiffSnapshot(
+      ctx.projectId,
+      ctx.workspacePath,
+    );
+    return !snapshot || snapshot.generation !== generation;
   };
 
-  void mapPool(filesToFetch, MULTI_DIFF_CONCURRENCY, async (file) => {
-    try {
-      const diff = await readProjectWorktreeDiff({
-        commitHash,
-        filePath: file.filePath,
-        projectId: ctx.projectId,
-        workspacePath: ctx.workspacePath,
+  void runBatchedMultiDiffLoad({
+    items: filesToFetch,
+    concurrency: MULTI_DIFF_CONCURRENCY,
+    isCancelled,
+    loadItem: (file) =>
+      loadMultiDiffPatch(
+        file.filePath,
+        () =>
+          readProjectWorktreeDiff({
+            commitHash,
+            filePath: file.filePath,
+            projectId: ctx.projectId,
+            workspacePath: ctx.workspacePath,
+          }),
+        (error) => getCommandErrorMessage(error, ctx.translateRef.current),
+      ),
+    onFlush: (batch) => {
+      commitSnapshotIfGeneration(ctx, generation, (current) => {
+        // 同一 generation 必处于当前 commitHash 的 multiDiff 态
+        const multiDiff = current.multiDiff as MultiDiffViewState;
+        return {
+          ...current,
+          multiDiff: {
+            ...multiDiff,
+            files: applyMultiDiffBatch(multiDiff.files, batch),
+          },
+        };
       });
-      patchEntry(file.filePath, { diff, errorMessage: null, isLoading: false });
-    } catch (error: unknown) {
-      patchEntry(file.filePath, {
-        errorMessage: getCommandErrorMessage(error, ctx.translateRef.current),
-        isLoading: false,
-      });
-    }
+    },
   });
 }
 
@@ -276,6 +284,14 @@ export function useCodeWorkspaceDiff(
     translateRef.current = t;
   }, [t]);
 
+  const isMountedRef = useRef(true);
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
   const scopeKey = workspacePath
     ? workspaceDataKey(projectId, workspacePath)
     : null;
@@ -294,6 +310,9 @@ export function useCodeWorkspaceDiff(
 
   const syncStateToScope = useCallback(
     (targetScopeKey: string, snapshot: CachedWorkspaceDiffSnapshot) => {
+      if (!isMountedRef.current) {
+        return;
+      }
       setState((current) =>
         current.scopeKey === targetScopeKey
           ? {
@@ -307,15 +326,20 @@ export function useCodeWorkspaceDiff(
     [],
   );
 
-  useEffect(() => {
-    if (!workspacePath) return;
-    const ctx: DiffFetchContext = {
+  const createCtx = useCallback(
+    (path: string): DiffFetchContext => ({
       projectId,
-      workspacePath,
-      scopeKey: workspaceDataKey(projectId, workspacePath),
+      workspacePath: path,
+      scopeKey: workspaceDataKey(projectId, path),
       translateRef,
       syncStateToScope,
-    };
+    }),
+    [projectId, syncStateToScope],
+  );
+
+  useEffect(() => {
+    if (!workspacePath) return;
+    const ctx = createCtx(workspacePath);
     const snapshot = getCachedWorkspaceDiffSnapshot(projectId, workspacePath);
     if (!snapshot) return;
 
@@ -377,7 +401,7 @@ export function useCodeWorkspaceDiff(
         generation,
       );
     }
-  }, [projectId, syncStateToScope, workspacePath]);
+  }, [createCtx, projectId, syncStateToScope, workspacePath]);
 
   const openSingleChange = useCallback(
     (
@@ -385,13 +409,7 @@ export function useCodeWorkspaceDiff(
       commitHash: string | null,
     ) => {
       if (!workspacePath) return;
-      const ctx: DiffFetchContext = {
-        projectId,
-        workspacePath,
-        scopeKey: workspaceDataKey(projectId, workspacePath),
-        translateRef,
-        syncStateToScope,
-      };
+      const ctx = createCtx(workspacePath);
       const currentTab = getCachedWorkspaceDiffSnapshot(
         projectId,
         workspacePath,
@@ -426,7 +444,7 @@ export function useCodeWorkspaceDiff(
         false,
       );
     },
-    [projectId, syncStateToScope, workspacePath],
+    [createCtx, projectId, workspacePath],
   );
 
   const openChange = useCallback(
@@ -443,25 +461,11 @@ export function useCodeWorkspaceDiff(
   const openCommitChanges = useCallback(
     (commit: WorkspaceCommitRecord, mode: MultiDiffViewMode) => {
       if (!workspacePath) return;
-      const ctx: DiffFetchContext = {
-        projectId,
-        workspacePath,
-        scopeKey: workspaceDataKey(projectId, workspacePath),
-        translateRef,
-        syncStateToScope,
-      };
+      const ctx = createCtx(workspacePath);
       const nextMultiDiff: MultiDiffViewState = {
         commitHash: commit.hash,
         mode,
-        files: commit.files.map((file) => ({
-          fileName: file.fileName,
-          filePath: file.filePath,
-          status: file.status,
-          kind: file.kind,
-          diff: null,
-          isLoading: true,
-          errorMessage: null,
-        })),
+        files: createInitialMultiDiffFiles(commit.files),
       };
       const snapshot = beginCachedWorkspaceDiffOperation(
         projectId,
@@ -475,7 +479,7 @@ export function useCodeWorkspaceDiff(
       });
       fetchMultiDiffFiles(ctx, commit.hash, commit.files, snapshot.generation);
     },
-    [projectId, syncStateToScope, workspacePath],
+    [createCtx, projectId, workspacePath],
   );
 
   const clear = useCallback(() => {

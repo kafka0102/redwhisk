@@ -1,6 +1,6 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { I18nProvider } from "../../shared/i18n/i18n";
 import {
@@ -85,6 +85,10 @@ describe("useCodeWorkspaceDiff", () => {
   beforeEach(() => {
     resetChangesWorkspaceCacheForTests();
     readDiffMock.mockReset();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   it("fetches an uncommitted diff without commitHash and loads the diff", async () => {
@@ -849,5 +853,196 @@ describe("useCodeWorkspaceDiff", () => {
     hook.rerender({ path: "/tmp/repo-a", pid: 1 });
     expect(hook.result.current.diffTab?.filePath).toBe("src/a.ts");
     expect(hook.result.current.diffTab?.diff).toEqual(diffContent);
+  });
+
+  it("batches multi-diff responses in 50ms windows and flushes the trailing batch immediately on completion", async () => {
+    vi.useFakeTimers();
+    const d1 = createDeferred<WorkspaceDiffContent>();
+    const d2 = createDeferred<WorkspaceDiffContent>();
+    const d3 = createDeferred<WorkspaceDiffContent>();
+    const deferredByPath = new Map([
+      ["src/f1.ts", d1],
+      ["src/f2.ts", d2],
+      ["src/f3.ts", d3],
+    ]);
+    readDiffMock.mockImplementation(
+      ({ filePath }) => deferredByPath.get(filePath)!.promise,
+    );
+
+    const files: WorkspaceCommitChangedFile[] = ["f1.ts", "f2.ts", "f3.ts"].map(
+      (name) => ({
+        filePath: `src/${name}`,
+        oldPath: null,
+        fileName: name,
+        kind: "modified",
+        status: "M",
+      }),
+    );
+    const commit: WorkspaceCommitRecord = {
+      hash: "batch-commit",
+      shortHash: "batchc",
+      message: "batch",
+      authorName: "dev",
+      committedAt: 1,
+      files,
+      isPushed: false,
+      isCreatedInWorktree: false,
+    };
+
+    const { result } = renderDiffHook();
+    act(() => {
+      result.current.openCommitChanges(commit, "details");
+    });
+
+    await act(async () => {
+      d1.resolve({ ...diffContent, filePath: "src/f1.ts" });
+      d2.resolve({ ...diffContent, filePath: "src/f2.ts" });
+      await Promise.resolve();
+    });
+
+    // 未满 50ms 窗口前不刷新 state
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(49);
+    });
+    expect(result.current.multiDiff?.files.every((f) => f.isLoading)).toBe(
+      true,
+    );
+
+    // 到达 50ms 窗口后，前两个文件合批写入
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    expect(result.current.multiDiff?.files[0].isLoading).toBe(false);
+    expect(result.current.multiDiff?.files[1].isLoading).toBe(false);
+    expect(result.current.multiDiff?.files[2].isLoading).toBe(true);
+
+    // 第 3 个文件完成时立即同步 flush 尾批，无需再等 50ms
+    await act(async () => {
+      d3.resolve({ ...diffContent, filePath: "src/f3.ts" });
+      await Promise.resolve();
+    });
+    expect(result.current.multiDiff?.files[2].isLoading).toBe(false);
+    expect(result.current.multiDiff?.files[2].diff?.filePath).toBe("src/f3.ts");
+  });
+
+  it("cancels queued multi-diff workers and drops pending buffer when generation changes or cache resets", async () => {
+    vi.useFakeTimers();
+    const deferreds = Array.from({ length: 6 }, () =>
+      createDeferred<WorkspaceDiffContent>(),
+    );
+    const files: WorkspaceCommitChangedFile[] = deferreds.map((_, index) => ({
+      filePath: `src/f${index}.ts`,
+      oldPath: null,
+      fileName: `f${index}.ts`,
+      kind: "modified",
+      status: "M",
+    }));
+    const indexByPath = new Map(files.map((f, i) => [f.filePath, i]));
+    readDiffMock.mockImplementation(
+      ({ filePath }) => deferreds[indexByPath.get(filePath)!].promise,
+    );
+
+    const commitA: WorkspaceCommitRecord = {
+      hash: "commit-a",
+      shortHash: "ca",
+      message: "a",
+      authorName: "dev",
+      committedAt: 1,
+      files,
+      isPushed: false,
+      isCreatedInWorktree: false,
+    };
+    const commitB: WorkspaceCommitRecord = {
+      ...commitA,
+      hash: "commit-b",
+      shortHash: "cb",
+      files: [committedFile],
+    };
+
+    const { result } = renderDiffHook();
+    act(() => {
+      result.current.openCommitChanges(commitA, "details");
+    });
+
+    // 并发上限 5：第 6 个文件尚未发出 IPC
+    expect(readDiffMock).toHaveBeenCalledTimes(5);
+
+    // 在第 6 个文件仍在排队时切换到 commitB（递增 generation），再结算旧请求
+    const commitBDeferred = createDeferred<WorkspaceDiffContent>();
+    readDiffMock.mockImplementation(({ commitHash }) =>
+      commitHash === "commit-b"
+        ? commitBDeferred.promise
+        : createDeferred<WorkspaceDiffContent>().promise,
+    );
+    act(() => {
+      result.current.openCommitChanges(commitB, "details");
+    });
+    expect(readDiffMock).toHaveBeenCalledTimes(6);
+
+    await act(async () => {
+      deferreds
+        .slice(0, 5)
+        .forEach((d, idx) =>
+          d.resolve({ ...diffContent, filePath: `src/f${idx}.ts` }),
+        );
+      await vi.advanceTimersByTimeAsync(100);
+    });
+
+    // commitA 的第 6 个文件（src/f5.ts）未发 IPC，且当前仍为 commitB
+    expect(readDiffMock).toHaveBeenCalledTimes(6);
+    expect(readDiffMock).not.toHaveBeenCalledWith(
+      expect.objectContaining({
+        commitHash: "commit-a",
+        filePath: "src/f5.ts",
+      }),
+    );
+    expect(result.current.multiDiff?.commitHash).toBe("commit-b");
+
+    // 即使缓存被重置（!snapshot）也停止在途写入且不崩溃
+    act(() => {
+      resetChangesWorkspaceCacheForTests();
+    });
+    await act(async () => {
+      commitBDeferred.resolve(diffContent);
+      await vi.advanceTimersByTimeAsync(100);
+    });
+    expect(result.current.multiDiff?.files[0].isLoading).toBe(true);
+  });
+
+  it("writes multi-diff batch responses to cache after unmount while skipping setState", async () => {
+    vi.useFakeTimers();
+    const d1 = createDeferred<WorkspaceDiffContent>();
+    readDiffMock.mockReturnValueOnce(d1.promise);
+
+    const commit: WorkspaceCommitRecord = {
+      hash: "unmount-multi",
+      shortHash: "um",
+      message: "unmount",
+      authorName: "dev",
+      committedAt: 1,
+      files: [committedFile],
+      isPushed: false,
+      isCreatedInWorktree: false,
+    };
+
+    const first = renderDiffHook("/tmp/repo-unmount-multi");
+    act(() => {
+      first.result.current.openCommitChanges(commit, "details");
+    });
+    const snapshotWhileMounted = first.result.current.multiDiff;
+    first.unmount();
+
+    await act(async () => {
+      d1.resolve(diffContent);
+      await Promise.resolve();
+    });
+
+    // 卸载前挂载实例看到的引用不变（未在卸载后调 setState），但重挂载可从缓存直接读取已完成结果
+    expect(first.result.current.multiDiff).toBe(snapshotWhileMounted);
+    readDiffMock.mockClear();
+    const second = renderDiffHook("/tmp/repo-unmount-multi");
+    expect(second.result.current.multiDiff?.files[0].isLoading).toBe(false);
+    expect(second.result.current.multiDiff?.files[0].diff).toEqual(diffContent);
+    expect(readDiffMock).not.toHaveBeenCalled();
   });
 });

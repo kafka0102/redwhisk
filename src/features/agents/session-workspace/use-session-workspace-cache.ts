@@ -53,6 +53,7 @@ import type {
   SessionSidePanelTab,
   SessionWorkspaceChangeTab,
   SessionWorkspaceFileTab,
+  SessionWorkspaceMultiDiffChangeTab,
   SessionWorkspaceTabKind,
 } from "./session-workspace-types";
 import {
@@ -61,11 +62,13 @@ import {
   isSingleFileChangeTab,
   toSubagentWorkspaceTab,
 } from "./session-workspace-types";
-import { mapPool } from "../../../shared/workspace/map-pool";
-import type {
-  MultiDiffFileState,
-  MultiDiffViewMode,
-} from "../../../shared/workspace/multi-diff-types";
+import {
+  applyMultiDiffBatch,
+  createInitialMultiDiffFiles,
+  loadMultiDiffPatch,
+  runBatchedMultiDiffLoad,
+} from "../../../shared/workspace/multi-diff-batch-loader";
+import type { MultiDiffViewMode } from "../../../shared/workspace/multi-diff-types";
 import { clearSessionFileReadingPositions } from "./session-file-reading-position";
 import { useSessionChangesRefreshPolicy } from "./use-session-changes-refresh-policy";
 
@@ -105,6 +108,13 @@ const sessionWorkspaceCacheBySessionId = new Map<
 >();
 const inFlightRequestsBySessionId = new Map<number, InFlightRequests>();
 const fileTreeListingSequenceByKey = new Map<string, number>();
+const multiDiffGenerationBySessionId = new Map<number, number>();
+
+function bumpMultiDiffGeneration(sessionId: number): number {
+  const next = (multiDiffGenerationBySessionId.get(sessionId) ?? 0) + 1;
+  multiDiffGenerationBySessionId.set(sessionId, next);
+  return next;
+}
 
 /**
  * 会话侧栏资源 key：资源名 + 项目 + 会话（会话即本 hook 的工作区标识）。
@@ -204,6 +214,7 @@ export function clearSessionWorkspaceCache(sessionId: number): void {
   inFlightRequestsBySessionId.delete(sessionId);
   // agent_sessions.id 可能被复用：一并清掉该 session 的文件阅读位置，避免串味。
   clearSessionFileReadingPositions(sessionId);
+  bumpMultiDiffGeneration(sessionId);
 }
 
 /**
@@ -213,6 +224,7 @@ export function clearSessionWorkspaceCacheForTest(): void {
   sessionWorkspaceCacheBySessionId.clear();
   inFlightRequestsBySessionId.clear();
   fileTreeListingSequenceByKey.clear();
+  multiDiffGenerationBySessionId.clear();
   resetSessionChangeRefreshStateForTests();
 }
 
@@ -792,6 +804,9 @@ export function useSessionWorkspaceCache({
       targetSessionId: number,
       tab: Exclude<SessionWorkspaceTabKind, "session">,
     ) => {
+      if (tab === "changes") {
+        bumpMultiDiffGeneration(targetSessionId);
+      }
       updateSessionCache(targetSessionId, (cache) => {
         const subagentId = getSubagentIdFromWorkspaceTab(tab);
         const nextCache = {
@@ -831,6 +846,7 @@ export function useSessionWorkspaceCache({
         return;
       }
 
+      bumpMultiDiffGeneration(sessionId);
       updateCurrentCache((cache) => ({
         ...cache,
         activeWorkspaceTab: "changes",
@@ -897,6 +913,7 @@ export function useSessionWorkspaceCache({
         return;
       }
 
+      bumpMultiDiffGeneration(sessionId);
       updateCurrentCache((cache) => ({
         ...cache,
         activeWorkspaceTab: "changes",
@@ -965,15 +982,7 @@ export function useSessionWorkspaceCache({
       }
 
       const requestSessionId = sessionId;
-      const initialFiles: MultiDiffFileState[] = commit.files.map((file) => ({
-        fileName: file.fileName,
-        filePath: file.filePath,
-        status: file.status,
-        kind: file.kind,
-        diff: null,
-        isLoading: true,
-        errorMessage: null,
-      }));
+      const generation = bumpMultiDiffGeneration(requestSessionId);
 
       updateSessionCache(requestSessionId, (cache) => ({
         ...cache,
@@ -991,83 +1000,48 @@ export function useSessionWorkspaceCache({
           multiDiff: {
             commitHash: commit.hash,
             mode,
-            files: initialFiles,
+            files: createInitialMultiDiffFiles(commit.files),
           },
         },
       }));
 
-      if (commit.files.length === 0) {
-        return;
-      }
+      const isCancelled = (): boolean =>
+        multiDiffGenerationBySessionId.get(requestSessionId) !== generation;
 
-      void mapPool(
-        commit.files,
-        MULTI_DIFF_CONCURRENCY,
-        async (file: WorkspaceCommitChangedFile) => {
-          try {
-            const diff = await readProjectWorktreeDiff({
-              projectId,
-              sessionId: requestSessionId,
-              filePath: file.filePath,
-              commitHash: commit.hash,
-            });
-            updateSessionCache(requestSessionId, (cache) => {
-              if (
-                cache.changeTab?.mode !== "multi" ||
-                cache.changeTab.commitHash !== commit.hash
-              ) {
-                return cache;
-              }
-              return {
-                ...cache,
-                changeTab: {
-                  ...cache.changeTab,
-                  multiDiff: {
-                    ...cache.changeTab.multiDiff,
-                    files: cache.changeTab.multiDiff.files.map((entry) =>
-                      entry.filePath === file.filePath
-                        ? {
-                            ...entry,
-                            diff,
-                            errorMessage: null,
-                            isLoading: false,
-                          }
-                        : entry,
-                    ),
-                  },
+      void runBatchedMultiDiffLoad({
+        items: commit.files,
+        concurrency: MULTI_DIFF_CONCURRENCY,
+        isCancelled,
+        loadItem: (file) =>
+          loadMultiDiffPatch(
+            file.filePath,
+            () =>
+              readProjectWorktreeDiff({
+                projectId,
+                sessionId: requestSessionId,
+                filePath: file.filePath,
+                commitHash: commit.hash,
+              }),
+            (error) => getCommandErrorMessage(error, t),
+          ),
+        onFlush: (batch) => {
+          updateSessionCache(requestSessionId, (cache) => {
+            // 同一 multiDiffGeneration 下 changeTab 必为当前 commitHash 的 multi 态
+            const changeTab =
+              cache.changeTab as SessionWorkspaceMultiDiffChangeTab;
+            return {
+              ...cache,
+              changeTab: {
+                ...changeTab,
+                multiDiff: {
+                  ...changeTab.multiDiff,
+                  files: applyMultiDiffBatch(changeTab.multiDiff.files, batch),
                 },
-              };
-            });
-          } catch (error) {
-            updateSessionCache(requestSessionId, (cache) => {
-              if (
-                cache.changeTab?.mode !== "multi" ||
-                cache.changeTab.commitHash !== commit.hash
-              ) {
-                return cache;
-              }
-              return {
-                ...cache,
-                changeTab: {
-                  ...cache.changeTab,
-                  multiDiff: {
-                    ...cache.changeTab.multiDiff,
-                    files: cache.changeTab.multiDiff.files.map((entry) =>
-                      entry.filePath === file.filePath
-                        ? {
-                            ...entry,
-                            errorMessage: getCommandErrorMessage(error, t),
-                            isLoading: false,
-                          }
-                        : entry,
-                    ),
-                  },
-                },
-              };
-            });
-          }
+              },
+            };
+          });
         },
-      );
+      });
     },
     [projectId, sessionId, updateSessionCache, t],
   );
@@ -1096,7 +1070,10 @@ export function useSessionWorkspaceCache({
     [projectId, sessionId, translateError, updateSessionCache],
   );
 
-  const { openFilePathForSession, openChangePathForSession } = useMemo(
+  const {
+    openFilePathForSession,
+    openChangePathForSession: openRawChangePathForSession,
+  } = useMemo(
     () =>
       createWorkspacePathOpeners({
         resolveProjectId: (sid) =>
@@ -1105,6 +1082,17 @@ export function useSessionWorkspaceCache({
         translateError,
       }),
     [projectId, translateError, updateSessionCache],
+  );
+  const openChangePathForSession = useCallback(
+    (
+      targetSessionId: number,
+      filePath: string,
+      readSessionId?: number | null,
+    ) => {
+      bumpMultiDiffGeneration(targetSessionId);
+      openRawChangePathForSession(targetSessionId, filePath, readSessionId);
+    },
+    [openRawChangePathForSession],
   );
 
   // 未提交变更 / 已提交历史 / 文件树的刷新策略由 useSessionChangesRefreshPolicy
