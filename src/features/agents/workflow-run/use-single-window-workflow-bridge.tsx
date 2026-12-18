@@ -20,6 +20,7 @@ export interface UseSingleWindowWorkflowBridgeOptions {
   projectScope: SingleWindowProjectScope;
   unreadAttentionSessionIds: ReadonlySet<number>;
   attentionBadgeCount: number;
+  pendingPermissionSessionIds?: ReadonlySet<number>;
   externalExecutionMetaBySessionId?: Readonly<
     Record<number, ExecutionDisplayMeta>
   >;
@@ -46,6 +47,7 @@ export function useSingleWindowWorkflowBridge({
   projectScope,
   unreadAttentionSessionIds,
   attentionBadgeCount,
+  pendingPermissionSessionIds,
   externalExecutionMetaBySessionId,
   setSelectedSessionId,
   onSelectRealSession,
@@ -88,10 +90,12 @@ export function useSingleWindowWorkflowBridge({
     sessions: allSessions,
     selectedSessionId: effectiveSelectedSessionId,
     onSelectSessionId: handleSelectSessionId,
+    pendingPermissionSessionIds,
   });
 
   const {
     externalWaitingConfirmSessionIds,
+    hiddenSessionIds,
     projectedSessions,
     runsByDisplaySessionId,
     openMemberSessionIdsByRunId,
@@ -138,21 +142,24 @@ export function useSingleWindowWorkflowBridge({
     }
   }
 
-  const unreadSyntheticSessions = useMemo(
+  const waitingSyntheticSessions = useMemo(
     () =>
       projectedSessions.filter(
         (s) =>
           isSyntheticWorkflowSessionId(s.sessionId) &&
-          externalWaitingConfirmSessionIds.has(s.sessionId) &&
+          externalWaitingConfirmSessionIds.has(s.sessionId),
+      ),
+    [externalWaitingConfirmSessionIds, projectedSessions],
+  );
+
+  const unreadSyntheticSessions = useMemo(
+    () =>
+      waitingSyntheticSessions.filter(
+        (s) =>
           !readSyntheticIds.has(s.sessionId) &&
           s.sessionId !== focusedSyntheticId,
       ),
-    [
-      externalWaitingConfirmSessionIds,
-      focusedSyntheticId,
-      projectedSessions,
-      readSyntheticIds,
-    ],
+    [focusedSyntheticId, readSyntheticIds, waitingSyntheticSessions],
   );
 
   const mergedUnreadAttentionSessionIds = useMemo(() => {
@@ -166,7 +173,7 @@ export function useSingleWindowWorkflowBridge({
   const mergedAttentionBadgeCount = useMemo(
     () =>
       attentionBadgeCount +
-      unreadSyntheticSessions.filter(
+      waitingSyntheticSessions.filter(
         (s) =>
           isSessionInProjectScope(s, projectScope) &&
           !(projectScope === "all" && hiddenProjectIds.has(s.projectId)),
@@ -175,7 +182,7 @@ export function useSingleWindowWorkflowBridge({
       attentionBadgeCount,
       hiddenProjectIds,
       projectScope,
-      unreadSyntheticSessions,
+      waitingSyntheticSessions,
     ],
   );
 
@@ -305,6 +312,7 @@ export function useSingleWindowWorkflowBridge({
 
   return {
     projectedSessions,
+    hiddenSessionIds,
     executionMetaBySessionId,
     externalWaitingConfirmSessionIds,
     unreadAttentionSessionIds: mergedUnreadAttentionSessionIds,

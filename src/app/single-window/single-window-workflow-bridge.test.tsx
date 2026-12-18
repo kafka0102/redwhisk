@@ -223,6 +223,7 @@ describe("SingleWindowWorkbenchApp 工作流总接线", () => {
       expect(el).not.toBeNull();
       return el as HTMLElement;
     });
+    expect(card.querySelector(".exec-dot--confirm")).not.toBeNull();
     await user.click(card);
     await waitFor(
       () =>
@@ -231,6 +232,9 @@ describe("SingleWindowWorkbenchApp 工作流总接线", () => {
         ),
       { timeout: 5000 },
     );
+    expect(card).not.toHaveClass("exec-item--attention");
+    expect(card.querySelector(".exec-dot--confirm")).not.toBeNull();
+    expect(execNav).toHaveTextContent("1");
     guardedIpcs.forEach((fn) => expect(fn).not.toHaveBeenCalled());
 
     await user.click(btn("打开状态选项"));
@@ -250,8 +254,9 @@ describe("SingleWindowWorkbenchApp 工作流总接线", () => {
     });
     await user.click(screen.getAllByRole("button", { name: "批准继续" })[0]);
     await waitFor(() =>
-      expect(container.querySelector(".exec-item--attention")).toBeNull(),
+      expect(container.querySelector(".exec-dot--confirm")).toBeNull(),
     );
+    expect(container.querySelector(".exec-item--attention")).toBeNull();
     expect(decideGateMock).toHaveBeenCalledWith({
       runId: 30,
       nodeId: "n0",

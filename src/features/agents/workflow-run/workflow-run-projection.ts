@@ -28,6 +28,7 @@ export interface ProjectWorkflowRunsInput {
 
 export interface WorkflowRunsProjectionResult {
   projectedSessions: AgentSessionListItem[];
+  hiddenSessionIds: ReadonlySet<number>;
   executionMetaBySessionId: Record<number, ExecutionDisplayMeta>;
   teamMembersBySessionId: Record<number, TeamMemberCardItem[]>;
   externalWaitingConfirmSessionIds: Set<number>;
@@ -287,6 +288,7 @@ export function projectWorkflowRuns({
       ...synthetics,
       ...sessions.filter((s) => !hiddenIds.has(s.sessionId)),
     ],
+    hiddenSessionIds: hiddenIds,
     executionMetaBySessionId,
     teamMembersBySessionId,
     externalWaitingConfirmSessionIds,

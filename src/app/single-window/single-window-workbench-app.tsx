@@ -73,8 +73,12 @@ export function SingleWindowWorkbenchApp({
   const [externalWaitingIds, setExternalWaitingIds] = useState<
     ReadonlySet<number>
   >(() => new Set());
+  const [hiddenWorkflowSessionIds, setHiddenWorkflowSessionIds] = useState<
+    ReadonlySet<number>
+  >(() => new Set());
   const workbench = useSingleWindowWorkbench({
     externalWaitingConfirmSessionIds: externalWaitingIds,
+    hiddenSessionIds: hiddenWorkflowSessionIds,
   });
   useAgentSessionNotifications({
     projects: workbench.projects,
@@ -118,6 +122,8 @@ export function SingleWindowWorkbenchApp({
     projectScope: workbench.projectScope,
     unreadAttentionSessionIds: workbench.unreadAttentionSessionIds,
     attentionBadgeCount: workbench.attentionBadgeCount,
+    pendingPermissionSessionIds:
+      workbench.attentionContext.pendingPermissionSessionIds,
     externalExecutionMetaBySessionId: executionMetaBySessionId,
     setSelectedSessionId: workbench.setSelectedSessionId,
     onSelectRealSession: workbench.handleSelectSession,
@@ -136,6 +142,11 @@ export function SingleWindowWorkbenchApp({
     )
   ) {
     setExternalWaitingIds(workflowBridge.externalWaitingConfirmSessionIds);
+  }
+  if (
+    !areIdSetsEqual(hiddenWorkflowSessionIds, workflowBridge.hiddenSessionIds)
+  ) {
+    setHiddenWorkflowSessionIds(workflowBridge.hiddenSessionIds);
   }
 
   const handleToggleQuickJump = useCallback(() => {

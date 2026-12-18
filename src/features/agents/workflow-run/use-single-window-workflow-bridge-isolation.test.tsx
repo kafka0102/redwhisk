@@ -270,8 +270,152 @@ describe("useSingleWindowWorkflowBridge 隔离门控", () => {
     rerender(makeOptions({ activeView: "sessions", isDraftActive: true }));
     expect(result.current.attentionBadgeCount).toBe(1);
 
-    // 退出草稿态且位于 sessions：聚焦到 -30 后角标自动清零
+    // 退出草稿态且位于 sessions：聚焦到 -30 后仅停扫光，硬阻塞期间角标仍保持 1
     rerender(makeOptions({ activeView: "sessions", isDraftActive: false }));
+    expect(result.current.unreadAttentionSessionIds.has(-30)).toBe(false);
+    expect(result.current.externalWaitingConfirmSessionIds.has(-30)).toBe(true);
+    expect(result.current.attentionBadgeCount).toBe(1);
+
+    // Run 退出 waiting_approval 后角标归零
+    listRunsMock.mockResolvedValue({ runs: [runningRun] });
+    act(() => {
+      for (const l of listeners) {
+        if (l.eventName === WORKFLOW_RUN_UPDATED_EVENT) {
+          l.cb({ payload: { projectId: 1, issueId: 40, runId: 30 } });
+        }
+      }
+    });
+    await waitFor(() => expect(result.current.attentionBadgeCount).toBe(0));
+    expect(result.current.externalWaitingConfirmSessionIds.has(-30)).toBe(
+      false,
+    );
+  });
+
+  it("透传 pendingPermissionSessionIds 使隐藏成员权限待处理点亮主卡与合成卡，并暴露 hiddenSessionIds", async () => {
+    const anchor = makeAgentSession({
+      sessionId: 501,
+      projectId: 1,
+      issueId: 40,
+      status: "running",
+      workflowRunNodeId: "run:50:node:n0:attempt:1",
+    });
+    const child = makeAgentSession({
+      sessionId: 502,
+      projectId: 1,
+      issueId: 40,
+      status: "running",
+      workflowRunNodeId: "run:50:node:n1:attempt:1",
+    });
+    const synChild = makeAgentSession({
+      sessionId: 512,
+      projectId: 1,
+      issueId: 41,
+      status: "running",
+      workflowRunNodeId: "run:51:node:n1:attempt:1",
+    });
+    listRunsMock.mockResolvedValue({
+      runs: [
+        mkRun(50, { anchorSessionId: 501, status: "running" }, [
+          mkNode("n0", "succeeded", 501),
+          mkNode("n1", "running", 502),
+        ]),
+        mkRun(51, { issueId: 41, anchorSessionId: null, status: "running" }, [
+          mkNode("n0", "running", null),
+          mkNode("n1", "running", 512),
+        ]),
+      ],
+    });
+
+    const baseOpts = { allSessions: [anchor, child, synChild] };
+    const { result, rerender } = renderHook(
+      (props: UseSingleWindowWorkflowBridgeOptions) =>
+        useSingleWindowWorkflowBridge(props),
+      { initialProps: makeOptions(baseOpts), wrapper },
+    );
+
+    await waitFor(() =>
+      expect(result.current.projectedSessions.map((s) => s.sessionId)).toEqual([
+        -51, 501,
+      ]),
+    );
+    expect([...result.current.hiddenSessionIds].sort((a, b) => a - b)).toEqual([
+      502, 512,
+    ]);
+    expect(result.current.externalWaitingConfirmSessionIds.has(501)).toBe(
+      false,
+    );
+    expect(result.current.externalWaitingConfirmSessionIds.has(-51)).toBe(
+      false,
+    );
     expect(result.current.attentionBadgeCount).toBe(0);
+
+    rerender(
+      makeOptions({
+        ...baseOpts,
+        pendingPermissionSessionIds: new Set([502, 512]),
+      }),
+    );
+    expect(result.current.externalWaitingConfirmSessionIds.has(501)).toBe(true);
+    expect(result.current.externalWaitingConfirmSessionIds.has(-51)).toBe(true);
+    expect(result.current.unreadAttentionSessionIds.has(-51)).toBe(true);
+    expect(result.current.attentionBadgeCount).toBe(1);
+
+    rerender(
+      makeOptions({
+        ...baseOpts,
+        pendingPermissionSessionIds: new Set(),
+      }),
+    );
+    expect(result.current.externalWaitingConfirmSessionIds.has(501)).toBe(
+      false,
+    );
+    expect(result.current.externalWaitingConfirmSessionIds.has(-51)).toBe(
+      false,
+    );
+    expect(result.current.attentionBadgeCount).toBe(0);
+  });
+
+  it("合成卡 -30 点击后仅停扫光但保留等待态角标 1，退出 waiting_approval 后归零", async () => {
+    const waitingRun = mkRun(30, { status: "waiting_approval" }, [
+      mkNode("n0", "waiting_approval"),
+    ]);
+    const completedRun = mkRun(30, { status: "completed" }, [
+      mkNode("n0", "succeeded"),
+    ]);
+    listRunsMock.mockResolvedValue({ runs: [waitingRun] });
+
+    const { result } = renderHook(
+      (props: UseSingleWindowWorkflowBridgeOptions) =>
+        useSingleWindowWorkflowBridge(props),
+      { initialProps: makeOptions(), wrapper },
+    );
+
+    await waitFor(() =>
+      expect(result.current.projectedSessions).toHaveLength(1),
+    );
+    expect(result.current.unreadAttentionSessionIds.has(-30)).toBe(true);
+    expect(result.current.externalWaitingConfirmSessionIds.has(-30)).toBe(true);
+    expect(result.current.attentionBadgeCount).toBe(1);
+
+    act(() => {
+      result.current.handleSelectSession(result.current.projectedSessions[0]);
+    });
+    expect(result.current.unreadAttentionSessionIds.has(-30)).toBe(false);
+    expect(result.current.externalWaitingConfirmSessionIds.has(-30)).toBe(true);
+    expect(result.current.attentionBadgeCount).toBe(1);
+
+    listRunsMock.mockResolvedValue({ runs: [completedRun] });
+    act(() => {
+      for (const l of listeners) {
+        if (l.eventName === WORKFLOW_RUN_UPDATED_EVENT) {
+          l.cb({ payload: { projectId: 1, issueId: 40, runId: 30 } });
+        }
+      }
+    });
+    await waitFor(() => expect(result.current.attentionBadgeCount).toBe(0));
+    expect(result.current.externalWaitingConfirmSessionIds.has(-30)).toBe(
+      false,
+    );
+    expect(result.current.unreadAttentionSessionIds.has(-30)).toBe(false);
   });
 });

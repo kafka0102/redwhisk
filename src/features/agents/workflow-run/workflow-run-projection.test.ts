@@ -359,4 +359,52 @@ describe("workflow-run-projection", () => {
     );
     check(6, "cancelled", "stale", null, null, [], false, "stale");
   });
+
+  it("hiddenSessionIds 仅包含非 anchor 从属成员与非主 Run 会话，不含可见 anchor、合成卡与独立会话", () => {
+    const res = projectWorkflowRuns({
+      sessions: [
+        wf(101, 42, "run:7:node:design:attempt:1"),
+        wf(102, 42, "run:7:node:impl:attempt:1"),
+        wf(100, 42, "run:7:node:design:attempt:0"),
+        wf(103, 42, "run:6:node:old:attempt:1"),
+        wf(104, 42, "run:6:node:old2:attempt:1"),
+        wf(105, 42, "run:6:node:old:attempt:0"),
+        wf(106, 88, "run:8:node:step:attempt:1"),
+        s({ sessionId: 201, issueId: null, sessionKind: "standalone" }),
+        wf(202, 99, "run:999:node:other:attempt:1"),
+      ],
+      runs: [
+        mkRun({ id: 7, issueId: 42, status: "running", anchorSessionId: 101 }, [
+          mkNode("design", 0, "设计", { sessionId: 101, status: "succeeded" }),
+          mkNode("impl", 1, "实现", { sessionId: 102, status: "running" }),
+        ]),
+        mkRun(
+          {
+            id: 6,
+            issueId: 42,
+            status: "cancelled",
+            anchorSessionId: 103,
+            updatedAt: 100,
+          },
+          [
+            mkNode("old", 0, "旧设计", { sessionId: 103, status: "skipped" }),
+            mkNode("old2", 1, "旧实现", { sessionId: 104, status: "skipped" }),
+          ],
+        ),
+        mkRun(
+          { id: 8, issueId: 88, status: "running", anchorSessionId: null },
+          [mkNode("step", 0, "步骤", { sessionId: 106, status: "running" })],
+        ),
+      ],
+    });
+
+    expect(res.hiddenSessionIds).toBeInstanceOf(Set);
+    expect([...res.hiddenSessionIds].sort((a, b) => a - b)).toEqual([
+      100, 102, 103, 104, 105, 106,
+    ]);
+    expect(res.hiddenSessionIds.has(101)).toBe(false);
+    expect(res.hiddenSessionIds.has(-8)).toBe(false);
+    expect(res.hiddenSessionIds.has(201)).toBe(false);
+    expect(res.hiddenSessionIds.has(202)).toBe(false);
+  });
 });
