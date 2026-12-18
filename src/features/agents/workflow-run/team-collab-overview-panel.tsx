@@ -9,13 +9,12 @@ import {
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import type { DispatchWorkflowDirectiveResponse } from "../../../shared/commands/workflow-directive-commands";
 import type {
   WorkflowRunDetail,
   WorkflowRunNodeRecord,
 } from "../../../shared/commands/workflow-run-commands";
 import { useI18n } from "../../../shared/i18n/i18n";
-import { useWindowFocus } from "../../../shared/window/use-window-focus";
-import { useConditionalPolling } from "../../../shared/workspace/use-conditional-polling";
 import type { AgentSessionListItem } from "../agent-session-commands";
 import type { SessionFileLinks } from "../message-stream/session-file-links";
 import { RetroReportDialog } from "./retro-report-dialog";
@@ -117,7 +116,6 @@ export function TeamCollabOverviewPanel(
   } = props;
   const { t } = useI18n();
   const [retroOpen, setRetroOpen] = useState(false);
-  const [nowMs, setNowMs] = useState(() => Date.now());
   const [runningTurnByNodeId, dispatchRunningTurn] = useReducer(
     runningTurnReducer,
     {},
@@ -188,19 +186,6 @@ export function TeamCollabOverviewPanel(
     slots,
   });
 
-  const isWindowFocused = useWindowFocus();
-  const hasStreaming = slots.some(
-    (s) => s.phase === "streaming" && s.startedAt != null,
-  );
-  const refreshNow = useCallback(() => {
-    setNowMs(Date.now());
-  }, []);
-  useConditionalPolling({
-    refresh: refreshNow,
-    intervalMs: 1_000,
-    isActive: hasStreaming && isActive && isWindowFocused,
-  });
-
   const handleRunningTurnChange = useCallback(
     (nodeId: string, isRunning: boolean) => {
       dispatchRunningTurn({
@@ -269,6 +254,40 @@ export function TeamCollabOverviewPanel(
     status: detail.run.status,
   });
 
+  const handleOpenRetro = useCallback(() => {
+    setRetroOpen(true);
+  }, []);
+
+  const handleApproveRevision = useCallback(
+    (revId: number) => {
+      void approvePlanRevision(revId);
+    },
+    [approvePlanRevision],
+  );
+
+  const handleRejectRevision = useCallback(
+    (revId: number) => {
+      void rejectPlanRevision(revId);
+    },
+    [rejectPlanRevision],
+  );
+
+  const { applyRecommendation: applyEvalRecommendation } = runEval;
+  const handleApplyRecommendation = useCallback(
+    (id: string) => {
+      void applyEvalRecommendation(id);
+    },
+    [applyEvalRecommendation],
+  );
+
+  const handleDirectiveDispatched = useCallback(
+    (res: DispatchWorkflowDirectiveResponse) => {
+      mergeConfirmedEvent(res.event);
+      onRefreshRun?.();
+    },
+    [mergeConfirmedEvent, onRefreshRun],
+  );
+
   return (
     <div className="wf-overview">
       <WorkflowRunStepper
@@ -290,7 +309,7 @@ export function TeamCollabOverviewPanel(
             type="button"
             variant="outline"
             size="xs"
-            onClick={() => setRetroOpen(true)}
+            onClick={handleOpenRetro}
           >
             {t("agentsFeature.workflowRun.retroOpenButton")}
           </Button>
@@ -321,37 +340,68 @@ export function TeamCollabOverviewPanel(
               {t("agentsFeature.workflowRun.feedEmpty")}
             </p>
           ) : (
-            feed.map((item) => (
-              <TeamCollabFeedRow
-                key={item.id}
-                activeMemberSessionId={activeMemberSessionId}
-                detail={detail}
-                expandedSlotIds={expandedSlotIds}
-                fileLinksBySessionId={fileLinksBySessionId}
-                item={item}
-                justSettledSlotId={justSettledSlotId}
-                nowMs={nowMs}
-                pendingNodeId={pendingNodeId}
-                revisionErrorById={revisionErrorById}
-                submittingRevisionId={submittingRevisionId}
-                traceBySlotId={traceBySlotId}
-                onApproveGate={onApproveGate}
-                onApproveRevision={(revId) => void approvePlanRevision(revId)}
-                onCompleteInteractiveNode={onCompleteInteractiveNode}
-                onOpenChangesDrawer={onOpenChangesDrawer}
-                onOpenChildIssue={onOpenChildIssue}
-                onOpenChildRun={onOpenChildRun}
-                onOpenDiffPath={onOpenDiffPath}
-                onOpenFilePath={onOpenFilePath}
-                onOpenMemberTab={onOpenMemberTab}
-                onRejectRevision={(revId) => void rejectPlanRevision(revId)}
-                onRejectToUpstream={onRejectToUpstream}
-                onRerunNode={onRerunNode}
-                onRetryFoldTrace={retrySlot}
-                onRunningTurnChange={handleRunningTurnChange}
-                onToggleFold={toggleSlot}
-              />
-            ))
+            feed.map((item) => {
+              const isSlot = item.kind === "member_slot";
+              const isRevision = item.kind === "plan_revision";
+              return (
+                <TeamCollabFeedRow
+                  key={item.id}
+                  directiveFallbackNode={
+                    item.kind === "directive" ? detail.nodes[0] : undefined
+                  }
+                  isActive={isActive}
+                  isActiveMember={
+                    isSlot &&
+                    activeMemberSessionId != null &&
+                    item.sessionId === activeMemberSessionId
+                  }
+                  isExpanded={expandedSlotIds.has(item.id)}
+                  isJustSettled={justSettledSlotId === item.id}
+                  isSubmittingRevision={
+                    isRevision && submittingRevisionId === item.revision.id
+                  }
+                  item={item}
+                  pendingNodeId={
+                    isSlot && pendingNodeId === item.nodeId
+                      ? pendingNodeId
+                      : null
+                  }
+                  projectId={detail.run.projectId}
+                  revisionErrorMessage={
+                    isRevision
+                      ? (revisionErrorById[item.revision.id] ?? null)
+                      : null
+                  }
+                  revisionMembers={
+                    isRevision
+                      ? detail.run.snapshot.execution.members
+                      : undefined
+                  }
+                  revisionNodes={isRevision ? detail.nodes : undefined}
+                  sessionFileLinks={
+                    isSlot && item.sessionId != null
+                      ? fileLinksBySessionId.get(item.sessionId)
+                      : undefined
+                  }
+                  traceState={traceBySlotId[item.id]}
+                  onApproveGate={onApproveGate}
+                  onApproveRevision={handleApproveRevision}
+                  onCompleteInteractiveNode={onCompleteInteractiveNode}
+                  onOpenChangesDrawer={onOpenChangesDrawer}
+                  onOpenChildIssue={onOpenChildIssue}
+                  onOpenChildRun={onOpenChildRun}
+                  onOpenDiffPath={onOpenDiffPath}
+                  onOpenFilePath={onOpenFilePath}
+                  onOpenMemberTab={onOpenMemberTab}
+                  onRejectRevision={handleRejectRevision}
+                  onRejectToUpstream={onRejectToUpstream}
+                  onRerunNode={onRerunNode}
+                  onRetryFoldTrace={retrySlot}
+                  onRunningTurnChange={handleRunningTurnChange}
+                  onToggleFold={toggleSlot}
+                />
+              );
+            })
           )}
           {isTerminalRun ? (
             <TeamCollabRunEvalCard
@@ -361,9 +411,7 @@ export function TeamCollabOverviewPanel(
               errorMessage={runEval.errorMessage}
               applyingRecommendationId={runEval.applyingRecommendationId}
               applyErrorById={runEval.applyErrorById}
-              onApplyRecommendation={(id) =>
-                void runEval.applyRecommendation(id)
-              }
+              onApplyRecommendation={handleApplyRecommendation}
               onRetryLoad={runEval.reload}
             />
           ) : null}
@@ -376,10 +424,7 @@ export function TeamCollabOverviewPanel(
           projectId={detail.run.projectId}
           runId={detail.run.id}
           onNoticeError={onNoticeError}
-          onDirectiveDispatched={(res) => {
-            mergeConfirmedEvent(res.event);
-            onRefreshRun?.();
-          }}
+          onDirectiveDispatched={handleDirectiveDispatched}
           onPendingSteerAdd={addPendingSteer}
           onPendingSteerConfirm={mergeConfirmedEvent}
           onPendingSteerFail={markPendingSteerFailed}

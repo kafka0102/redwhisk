@@ -233,89 +233,94 @@ describe("TeamCollabMemberCard", () => {
       displayMode: "json",
     });
 
-    const { container, rerender } = renderCard({
-      slot,
-      elapsed: "12s",
-      onRunningTurnChange,
-      onCompleteInteractiveNode,
-      onOpenMemberTab,
-    });
+    const dateNowSpy = vi.spyOn(Date, "now").mockReturnValue(1_700_000_012_000);
+    try {
+      const { container, rerender } = renderCard({
+        slot,
+        onRunningTurnChange,
+        onCompleteInteractiveNode,
+        onOpenMemberTab,
+      });
 
-    expect(useAgentMessageStreamMock).toHaveBeenCalledWith({
-      projectId: 1,
-      sessionId: 501,
-      readOnly: false,
-    });
-    const row = container.querySelector("article.tf-row");
-    expect(row).not.toHaveClass("tf-row--active-member");
-    expect(row).not.toHaveClass("tf-row--just-settled");
-    expect(onRunningTurnChange).toHaveBeenCalledWith("n-inter", true);
-    expect(container.querySelector(".tf-avatar__dot--live")).not.toBeNull();
-    expect(container.querySelector(".tf-live-pill")).toHaveTextContent(
-      "正在输出 · 12s",
-    );
-    expect(screen.getByText("架构师")).toBeInTheDocument();
-    expect(screen.getByText("方案澄清")).toBeInTheDocument();
-    expect(container.querySelector(".tf-live-trace")).not.toBeNull();
-    expect(container.querySelector(".tf-step--steer")).toHaveTextContent(
-      "补充单元测试",
-    );
-    expect(container.querySelector(".tf-step--thinking")).toHaveTextContent(
-      "检查边界条件",
-    );
-    expect(container.querySelector(".tf-step--tool")).toHaveTextContent(
-      "read_file: src/app.ts",
-    );
-    expect(container.querySelector(".tf-stream-draft")).toHaveTextContent(
-      "正在分析 src/app.ts 中的边界条件。",
-    );
-    expect(container.querySelector(".tf-cursor")).not.toBeNull();
+      expect(useAgentMessageStreamMock).toHaveBeenCalledWith({
+        projectId: 1,
+        sessionId: 501,
+        readOnly: false,
+      });
+      const row = container.querySelector("article.tf-row");
+      expect(row).not.toHaveClass("tf-row--active-member");
+      expect(row).not.toHaveClass("tf-row--just-settled");
+      expect(onRunningTurnChange).toHaveBeenCalledWith("n-inter", true);
+      expect(container.querySelector(".tf-avatar__dot--live")).not.toBeNull();
+      expect(container.querySelector(".tf-live-pill")).toHaveTextContent(
+        "正在输出 · 12s",
+      );
+      expect(screen.getByText("架构师")).toBeInTheDocument();
+      expect(screen.getByText("方案澄清")).toBeInTheDocument();
+      expect(container.querySelector(".tf-live-trace")).not.toBeNull();
+      expect(container.querySelector(".tf-step--steer")).toHaveTextContent(
+        "补充单元测试",
+      );
+      expect(container.querySelector(".tf-step--thinking")).toHaveTextContent(
+        "检查边界条件",
+      );
+      expect(container.querySelector(".tf-step--tool")).toHaveTextContent(
+        "read_file: src/app.ts",
+      );
+      expect(container.querySelector(".tf-stream-draft")).toHaveTextContent(
+        "正在分析 src/app.ts 中的边界条件。",
+      );
+      expect(container.querySelector(".tf-cursor")).not.toBeNull();
 
-    await user.click(screen.getByRole("button", { name: "完成本阶段" }));
-    expect(onCompleteInteractiveNode).toHaveBeenCalledWith(node);
+      await user.click(screen.getByRole("button", { name: "完成本阶段" }));
+      expect(onCompleteInteractiveNode).toHaveBeenCalledWith(node);
 
-    await user.click(screen.getByRole("button", { name: "在 Tab 打开会话" }));
-    expect(onOpenMemberTab).toHaveBeenCalledWith(501, node);
+      await user.click(screen.getByRole("button", { name: "在 Tab 打开会话" }));
+      expect(onOpenMemberTab).toHaveBeenCalledWith(501, node);
 
-    // 切换为 idle turnStatus 同步通知 false，且 memberName === node.name 时不重复显示阶段徽章
-    useAgentMessageStreamMock.mockReturnValue({
-      state: makeStreamState({ turnStatus: "idle" }),
-      dispatch: vi.fn(),
-    });
-    const sameNameNode = makeNode({
-      nodeId: "n-agent",
-      name: "开发者",
-      nodeType: "agent",
-      status: "running",
-      memberNameSnapshot: "开发者",
-      sessionId: 501,
-    });
-    rerender(
-      <I18nProvider fixedLocale="zh">
-        <TeamCollabMemberCard
-          isActiveMember
-          projectId={1}
-          slot={makeSlot({
-            node: sameNameNode,
-            memberName: "开发者",
-            phase: "streaming",
-          })}
-          onRunningTurnChange={onRunningTurnChange}
-        />
-      </I18nProvider>,
-    );
-    expect(container.querySelector("article.tf-row")).toHaveClass(
-      "tf-row--active-member",
-    );
-    expect(container.querySelector("article.tf-row")).not.toHaveClass(
-      "tf-row--just-settled",
-    );
-    expect(container.querySelector(".tf-live-pill")).toHaveTextContent(
-      "正在输出 · 0s",
-    );
-    expect(onRunningTurnChange).toHaveBeenCalledWith("n-agent", false);
-    expect(screen.queryByRole("button", { name: "完成本阶段" })).toBeNull();
-    expect(screen.getAllByText("开发者")).toHaveLength(1);
+      // 切换为 idle turnStatus 同步通知 false，且 memberName === node.name 时不重复显示阶段徽章
+      useAgentMessageStreamMock.mockReturnValue({
+        state: makeStreamState({ turnStatus: "idle" }),
+        dispatch: vi.fn(),
+      });
+      const sameNameNode = makeNode({
+        nodeId: "n-agent",
+        name: "开发者",
+        nodeType: "agent",
+        status: "running",
+        memberNameSnapshot: "开发者",
+        sessionId: 501,
+        startedAt: null,
+      });
+      rerender(
+        <I18nProvider fixedLocale="zh">
+          <TeamCollabMemberCard
+            isActiveMember
+            projectId={1}
+            slot={makeSlot({
+              node: sameNameNode,
+              memberName: "开发者",
+              phase: "streaming",
+            })}
+            onRunningTurnChange={onRunningTurnChange}
+          />
+        </I18nProvider>,
+      );
+      expect(container.querySelector("article.tf-row")).toHaveClass(
+        "tf-row--active-member",
+      );
+      expect(container.querySelector("article.tf-row")).not.toHaveClass(
+        "tf-row--just-settled",
+      );
+      expect(container.querySelector(".tf-live-pill")).toHaveTextContent(
+        "正在输出 · 0s",
+      );
+      expect(onRunningTurnChange).toHaveBeenCalledWith("n-agent", false);
+      expect(screen.queryByRole("button", { name: "完成本阶段" })).toBeNull();
+      expect(screen.getAllByText("开发者")).toHaveLength(1);
+    } finally {
+      dateNowSpy.mockRestore();
+    }
   });
 
   it("streaming 降级分支：script、tui、null sessionId 与负合成 sessionId 均不挂载 JSON 流且按条件展示 Tab 按钮", async () => {
@@ -329,6 +334,7 @@ describe("TeamCollabMemberCard", () => {
       nodeType: "script",
       status: "running",
       sessionId: null,
+      startedAt: null,
     });
     const { rerender } = renderCard({
       slot: makeSlot({
@@ -336,7 +342,6 @@ describe("TeamCollabMemberCard", () => {
         phase: "streaming",
         displayMode: null,
       }),
-      elapsed: null,
       onOpenMemberTab,
     });
     expect(useAgentMessageStreamMock).not.toHaveBeenCalled();
@@ -495,7 +500,6 @@ describe("TeamCollabMemberCard", () => {
 
     const { container, rerender } = renderCard({
       slot,
-      elapsed: "45s",
       isJustSettled: true,
       sessionFileLinks,
       onToggleFold,
@@ -542,7 +546,6 @@ describe("TeamCollabMemberCard", () => {
         <TeamCollabMemberCard
           projectId={1}
           slot={slot}
-          elapsed="45s"
           isExpanded
           traceState={{
             entries: [],
@@ -565,7 +568,6 @@ describe("TeamCollabMemberCard", () => {
         <TeamCollabMemberCard
           projectId={1}
           slot={slot}
-          elapsed="45s"
           isExpanded
           traceState={{
             entries: [],

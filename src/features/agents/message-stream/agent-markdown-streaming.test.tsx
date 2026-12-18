@@ -644,7 +644,7 @@ describe("A6: AgentMarkdown 流式分块增量解析与调用方透传", () => {
     });
     const { rerender } = render(
       <I18nProvider initialLocale="zh">
-        <TeamCollabLiveSlotBody elapsed="1s" projectId={1} slot={slot} />
+        <TeamCollabLiveSlotBody projectId={1} slot={slot} />
       </I18nProvider>,
     );
     expect(highlightSpy).toHaveBeenCalledTimes(1);
@@ -659,7 +659,7 @@ describe("A6: AgentMarkdown 流式分块增量解析与调用方透传", () => {
     });
     rerender(
       <I18nProvider initialLocale="zh">
-        <TeamCollabLiveSlotBody elapsed="2s" projectId={1} slot={slot} />
+        <TeamCollabLiveSlotBody projectId={1} slot={slot} />
       </I18nProvider>,
     );
     expect(highlightSpy).toHaveBeenCalledTimes(1);
@@ -671,7 +671,7 @@ describe("A6: AgentMarkdown 流式分块增量解析与调用方透传", () => {
     });
     rerender(
       <I18nProvider initialLocale="zh">
-        <TeamCollabLiveSlotBody elapsed="2s" projectId={1} slot={slot} />
+        <TeamCollabLiveSlotBody projectId={1} slot={slot} />
       </I18nProvider>,
     );
     expect(highlightSpy).toHaveBeenCalledTimes(2);

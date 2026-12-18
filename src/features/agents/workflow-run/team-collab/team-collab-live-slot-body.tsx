@@ -7,6 +7,7 @@ import { useI18n } from "../../../../shared/i18n/i18n";
 import { AgentMarkdown } from "../../message-stream/agent-markdown";
 import type { SessionFileLinks } from "../../message-stream/session-file-links";
 import { useAgentMessageStream } from "../../message-stream/use-agent-message-stream";
+import { ElapsedTimer } from "./elapsed-timer";
 import { TeamCollabStepsList } from "./team-collab-steps-list";
 import { mapTimelineEntriesToCollabSteps } from "./team-collab-steps-and-composer";
 import type { TeamCollabMemberSlotItem } from "./team-collab-types";
@@ -14,7 +15,7 @@ import type { TeamCollabMemberSlotItem } from "./team-collab-types";
 export interface TeamCollabLiveSlotBodyProps {
   projectId: number;
   slot: TeamCollabMemberSlotItem;
-  elapsed: string | null;
+  isActive?: boolean;
   sessionFileLinks?: SessionFileLinks;
   onOpenMemberTab?: (sessionId: number, node: WorkflowRunNodeRecord) => void;
   onRunningTurnChange?: (nodeId: string, isRunning: boolean) => void;
@@ -24,7 +25,7 @@ interface LiveJsonStreamSlotProps {
   projectId: number;
   sessionId: number;
   slot: TeamCollabMemberSlotItem;
-  elapsed: string | null;
+  isActive: boolean;
   sessionFileLinks?: SessionFileLinks;
   onRunningTurnChange?: (nodeId: string, isRunning: boolean) => void;
 }
@@ -33,7 +34,7 @@ function LiveJsonStreamSlot({
   projectId,
   sessionId,
   slot,
-  elapsed,
+  isActive,
   sessionFileLinks,
   onRunningTurnChange,
 }: LiveJsonStreamSlotProps): ReactElement {
@@ -67,9 +68,14 @@ function LiveJsonStreamSlot({
       <div className="tf-live-trace__head">
         <span>
           <Terminal aria-hidden="true" size={12} strokeWidth={2} />
-          {t("agentsFeature.workflowRun.liveTraceHead", {
-            elapsed: elapsed ?? "0s",
-          })}
+          <ElapsedTimer
+            finishedAt={slot.finishedAt}
+            isActive={isActive}
+            render={(elapsed) =>
+              t("agentsFeature.workflowRun.liveTraceHead", { elapsed })
+            }
+            startedAt={slot.startedAt}
+          />
         </span>
         <span className="subtle truncate">
           {liveStatus ?? t("agentsFeature.workflowRun.liveStreamReceiving")}
@@ -98,7 +104,7 @@ function LiveJsonStreamSlot({
 export function TeamCollabLiveSlotBody({
   projectId,
   slot,
-  elapsed,
+  isActive = true,
   sessionFileLinks,
   onOpenMemberTab,
   onRunningTurnChange,
@@ -111,9 +117,14 @@ export function TeamCollabLiveSlotBody({
         <div className="tf-live-trace__head">
           <span>
             <Terminal aria-hidden="true" size={12} strokeWidth={2} />
-            {t("agentsFeature.workflowRun.scriptRunningStatus", {
-              elapsed: elapsed ?? "0s",
-            })}
+            <ElapsedTimer
+              finishedAt={slot.finishedAt}
+              isActive={isActive}
+              render={(elapsed) =>
+                t("agentsFeature.workflowRun.scriptRunningStatus", { elapsed })
+              }
+              startedAt={slot.startedAt}
+            />
           </span>
         </div>
       </div>
@@ -153,7 +164,7 @@ export function TeamCollabLiveSlotBody({
 
   return (
     <LiveJsonStreamSlot
-      elapsed={elapsed}
+      isActive={isActive}
       projectId={projectId}
       sessionFileLinks={sessionFileLinks}
       sessionId={slot.sessionId}

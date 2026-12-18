@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from "react";
 import { act, render, renderHook, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -16,12 +17,39 @@ import {
 import { TeamCollabOverviewPanel } from "./team-collab-overview-panel";
 import { useWorkflowBridgeActions } from "./use-workflow-bridge-actions";
 
-const focusState = vi.hoisted(() => ({
-  windowFocused: true,
-}));
+const focusState = vi.hoisted(() => {
+  let focused = true;
+  const listeners = new Set<() => void>();
+  return {
+    get windowFocused() {
+      return focused;
+    },
+    set windowFocused(next: boolean) {
+      if (focused === next) return;
+      focused = next;
+      for (const listener of Array.from(listeners)) {
+        listener();
+      }
+    },
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    getSnapshot() {
+      return focused;
+    },
+  };
+});
 
 vi.mock("../../../shared/window/use-window-focus", () => ({
-  useWindowFocus: () => focusState.windowFocused,
+  useWindowFocus: () =>
+    useSyncExternalStore(
+      focusState.subscribe,
+      focusState.getSnapshot,
+      focusState.getSnapshot,
+    ),
 }));
 
 vi.mock("@tauri-apps/api/event", () => ({
@@ -163,7 +191,9 @@ describe("TeamCollabOverviewPanel timer gate & isActive forwarding", () => {
     );
     expect(screen.getAllByText("正在输出 · 7s").length).toBeGreaterThan(0);
 
-    focusState.windowFocused = false;
+    act(() => {
+      focusState.windowFocused = false;
+    });
     rerender(
       <I18nProvider fixedLocale="zh">
         <TeamCollabOverviewPanel detail={detail} isActive={true} />
@@ -174,7 +204,9 @@ describe("TeamCollabOverviewPanel timer gate & isActive forwarding", () => {
     });
     expect(screen.getAllByText("正在输出 · 7s").length).toBeGreaterThan(0);
 
-    focusState.windowFocused = true;
+    act(() => {
+      focusState.windowFocused = true;
+    });
     rerender(
       <I18nProvider fixedLocale="zh">
         <TeamCollabOverviewPanel detail={detail} isActive={true} />

@@ -1,11 +1,8 @@
-import type { ReactElement } from "react";
+import { memo, useMemo, type ReactElement } from "react";
 
-import type {
-  WorkflowRunDetail,
-  WorkflowRunNodeRecord,
-} from "../../../../shared/commands/workflow-run-commands";
+import type { WorkflowSnapshotMember } from "../../../../shared/commands/workflow-commands";
+import type { WorkflowRunNodeRecord } from "../../../../shared/commands/workflow-run-commands";
 import type { SessionFileLinks } from "../../message-stream/session-file-links";
-import { formatSubagentElapsed } from "../../message-stream/subagent-roster";
 import { TeamCollabChildBarrierCard } from "./team-collab-child-barrier-card";
 import { TeamCollabDirectiveCard } from "./team-collab-directive-card";
 import { TeamCollabEngineRow } from "./team-collab-engine-row";
@@ -20,16 +17,19 @@ import type { SlotTimelineTraceState } from "./use-team-collab-fold-trace";
 
 export interface TeamCollabFeedRowProps {
   item: TeamCollabFeedItem;
-  detail: WorkflowRunDetail;
-  nowMs: number;
-  activeMemberSessionId: number | null;
+  projectId: number;
+  isActive?: boolean;
+  isActiveMember: boolean;
   pendingNodeId: string | null;
-  expandedSlotIds: ReadonlySet<string>;
-  justSettledSlotId: string | null;
-  traceBySlotId: Readonly<Record<string, SlotTimelineTraceState>>;
-  fileLinksBySessionId: ReadonlyMap<number, SessionFileLinks>;
-  submittingRevisionId: number | null;
-  revisionErrorById: Readonly<Record<number, string>>;
+  isExpanded: boolean;
+  isJustSettled: boolean;
+  traceState?: SlotTimelineTraceState;
+  sessionFileLinks?: SessionFileLinks;
+  isSubmittingRevision: boolean;
+  revisionErrorMessage: string | null;
+  directiveFallbackNode?: WorkflowRunNodeRecord;
+  revisionNodes?: readonly WorkflowRunNodeRecord[];
+  revisionMembers?: readonly WorkflowSnapshotMember[];
   onOpenMemberTab?: (sessionId: number, node: WorkflowRunNodeRecord) => void;
   onCompleteInteractiveNode?: (node: WorkflowRunNodeRecord) => void;
   onApproveGate?: (node: WorkflowRunNodeRecord) => void;
@@ -50,18 +50,21 @@ export interface TeamCollabFeedRowProps {
 /**
  * 渲染单条小队协作时间线条目（成员节点、引擎交接、用户插话、Directive、计划修订或子屏障）。
  */
-export function TeamCollabFeedRow({
+export const TeamCollabFeedRow = memo(function TeamCollabFeedRow({
   item,
-  detail,
-  nowMs,
-  activeMemberSessionId,
+  projectId,
+  isActive = true,
+  isActiveMember,
   pendingNodeId,
-  expandedSlotIds,
-  justSettledSlotId,
-  traceBySlotId,
-  fileLinksBySessionId,
-  submittingRevisionId,
-  revisionErrorById,
+  isExpanded,
+  isJustSettled,
+  traceState,
+  sessionFileLinks,
+  isSubmittingRevision,
+  revisionErrorMessage,
+  directiveFallbackNode,
+  revisionNodes,
+  revisionMembers,
   onOpenMemberTab,
   onCompleteInteractiveNode,
   onApproveGate,
@@ -78,6 +81,14 @@ export function TeamCollabFeedRow({
   onRunningTurnChange,
   onToggleFold,
 }: TeamCollabFeedRowProps): ReactElement {
+  const handleOpenDirectiveSessionTab = useMemo(
+    () =>
+      onOpenMemberTab && directiveFallbackNode
+        ? (sid: number) => onOpenMemberTab(sid, directiveFallbackNode)
+        : undefined,
+    [directiveFallbackNode, onOpenMemberTab],
+  );
+
   if (item.kind === "engine_handoff") {
     return <TeamCollabEngineRow item={item} />;
   }
@@ -88,11 +99,7 @@ export function TeamCollabFeedRow({
     return (
       <TeamCollabDirectiveCard
         item={item}
-        onOpenSessionTab={
-          onOpenMemberTab && detail.nodes[0]
-            ? (sid) => onOpenMemberTab(sid, detail.nodes[0])
-            : undefined
-        }
+        onOpenSessionTab={handleOpenDirectiveSessionTab}
       />
     );
   }
@@ -100,10 +107,10 @@ export function TeamCollabFeedRow({
     return (
       <TeamCollabPlanRevisionCard
         revision={item.revision}
-        nodes={detail.nodes}
-        members={detail.run.snapshot.execution.members}
-        isSubmitting={submittingRevisionId === item.revision.id}
-        errorMessage={revisionErrorById[item.revision.id] ?? null}
+        nodes={revisionNodes}
+        members={revisionMembers}
+        isSubmitting={isSubmittingRevision}
+        errorMessage={revisionErrorMessage}
         onApprove={onApproveRevision}
         onReject={onRejectRevision}
       />
@@ -119,21 +126,17 @@ export function TeamCollabFeedRow({
     );
   }
 
-  const elapsed = formatSubagentElapsed(item.startedAt, item.finishedAt, nowMs);
-  const sid = item.sessionId;
   return (
     <TeamCollabMemberCard
-      elapsed={elapsed}
-      isActiveMember={
-        activeMemberSessionId != null && sid === activeMemberSessionId
-      }
-      isExpanded={expandedSlotIds.has(item.id)}
-      isJustSettled={justSettledSlotId === item.id}
+      isActive={isActive}
+      isActiveMember={isActiveMember}
+      isExpanded={isExpanded}
+      isJustSettled={isJustSettled}
       pendingNodeId={pendingNodeId}
-      projectId={detail.run.projectId}
-      sessionFileLinks={sid != null ? fileLinksBySessionId.get(sid) : undefined}
+      projectId={projectId}
+      sessionFileLinks={sessionFileLinks}
       slot={item}
-      traceState={traceBySlotId[item.id]}
+      traceState={traceState}
       onApproveGate={onApproveGate}
       onCompleteInteractiveNode={onCompleteInteractiveNode}
       onOpenChangesDrawer={onOpenChangesDrawer}
@@ -147,4 +150,4 @@ export function TeamCollabFeedRow({
       onToggleFold={onToggleFold}
     />
   );
-}
+});

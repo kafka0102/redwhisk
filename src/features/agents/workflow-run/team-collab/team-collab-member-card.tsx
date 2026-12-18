@@ -8,7 +8,7 @@ import {
   GitPullRequest,
   ScrollText,
 } from "lucide-react";
-import { useMemo, type CSSProperties, type ReactElement } from "react";
+import { memo, useMemo, type CSSProperties, type ReactElement } from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -16,10 +16,12 @@ import type { WorkflowRunNodeRecord } from "../../../../shared/commands/workflow
 import { useI18n } from "../../../../shared/i18n/i18n";
 import { AgentMarkdown } from "../../message-stream/agent-markdown";
 import type { SessionFileLinks } from "../../message-stream/session-file-links";
+import { formatSubagentElapsed } from "../../message-stream/subagent-roster";
 import {
   WORKFLOW_NODE_STATUS_I18N_KEY,
   WORKFLOW_REASON_I18N_KEY,
 } from "../workflow-run-node-labels";
+import { ElapsedTimer } from "./elapsed-timer";
 import { TeamCollabLiveSlotBody } from "./team-collab-live-slot-body";
 import { TeamCollabStepsList } from "./team-collab-steps-list";
 import { mapTimelineEntriesToCollabSteps } from "./team-collab-steps-and-composer";
@@ -33,7 +35,7 @@ import type { SlotTimelineTraceState } from "./use-team-collab-fold-trace";
 export interface TeamCollabMemberCardProps {
   projectId: number;
   slot: TeamCollabMemberSlotItem;
-  elapsed?: string | null;
+  isActive?: boolean;
   isActiveMember?: boolean;
   isExpanded?: boolean;
   isJustSettled?: boolean;
@@ -74,10 +76,10 @@ function renderArtifactIcon(kind: TeamCollabArtifact["kind"]): ReactElement {
 /**
  * 小队成员消息槽位卡：头像状态点、流式实时输出、完成原地折叠、产物快捷卡与对称门禁操作条。
  */
-export function TeamCollabMemberCard({
+export const TeamCollabMemberCard = memo(function TeamCollabMemberCard({
   projectId,
   slot,
-  elapsed = null,
+  isActive = true,
   isActiveMember = false,
   isExpanded = false,
   isJustSettled = false,
@@ -204,9 +206,14 @@ export function TeamCollabMemberCard({
             {isStreaming ? (
               <span className="tf-live-pill">
                 <span aria-hidden="true" className="tf-live-pill__dot" />
-                {t("agentsFeature.workflowRun.liveOutputPill", {
-                  elapsed: elapsed ?? "0s",
-                })}
+                <ElapsedTimer
+                  finishedAt={slot.finishedAt}
+                  isActive={isActive}
+                  render={(elapsed) =>
+                    t("agentsFeature.workflowRun.liveOutputPill", { elapsed })
+                  }
+                  startedAt={slot.startedAt}
+                />
               </span>
             ) : (
               <>
@@ -251,7 +258,7 @@ export function TeamCollabMemberCard({
 
         {isStreaming ? (
           <TeamCollabLiveSlotBody
-            elapsed={elapsed}
+            isActive={isActive}
             projectId={projectId}
             sessionFileLinks={effectiveFileLinks}
             slot={slot}
@@ -269,7 +276,12 @@ export function TeamCollabMemberCard({
               >
                 <span className="tf-fold-bar__summary">
                   {t("agentsFeature.workflowRun.foldSummary", {
-                    elapsed: elapsed ?? "—",
+                    elapsed:
+                      formatSubagentElapsed(
+                        slot.startedAt,
+                        slot.finishedAt,
+                        slot.finishedAt ?? 0,
+                      ) ?? "—",
                   })}
                   {steps.length > 0
                     ? t("agentsFeature.workflowRun.foldStepCount", {
@@ -447,4 +459,4 @@ export function TeamCollabMemberCard({
       </div>
     </article>
   );
-}
+});

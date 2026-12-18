@@ -237,6 +237,13 @@ export default tseslint.config(
     },
   },
   {
+    // 共享引用计数 1s 时钟组件实现豁免；内部已接入 isActive 与 useWindowFocus() 门控及引用计数清理。
+    files: ["src/features/agents/workflow-run/team-collab/elapsed-timer.tsx"],
+    rules: {
+      "local/no-raw-set-interval": "off",
+    },
+  },
+  {
     files: ["eslint-rules/**/*.test.js"],
     languageOptions: {
       globals: {
