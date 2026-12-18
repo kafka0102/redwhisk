@@ -1,6 +1,14 @@
-import { cleanup, render, screen, within } from "@testing-library/react";
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import "../../shared/styles/issue-detail.css";
 
 import { I18nProvider } from "../../shared/i18n/i18n";
 import { listSavedAgentSkills } from "../../shared/agent-skills/managed-skill-commands";
@@ -641,5 +649,73 @@ describe("IssuesActivity backlog/planning 统一详情路由与精简编辑页",
     expect(
       within(backToBacklogDetail).getByRole("button", { name: "启动执行" }),
     ).toBeInTheDocument();
+  });
+
+  it("进入只读详情时复用父级标签目录颜色且不重复调用 listProjectLabels", async () => {
+    const user = userEvent.setup();
+    crossMocks.listProjectLabels.mockResolvedValue({
+      labels: [
+        {
+          id: 1,
+          name: "perf",
+          scope: "project",
+          projectId: 1,
+          color: "#22aa88",
+          workflowSkill: null,
+          workflowIds: [],
+          skillIds: [],
+          del: 0,
+        },
+      ],
+    });
+    currentIssues = currentIssues.map((item) =>
+      item.id === 103 ? { ...item, labels: [], remoteLabels: ["perf"] } : item,
+    );
+    vi.mocked(getIssueDetail).mockResolvedValue({
+      projection: {
+        provider: "github",
+        repo: "acme/redwhisk",
+        externalUrl: "https://github.com/acme/redwhisk/issues/88",
+        remoteState: "open",
+        authorLogin: "lin",
+        assignees: [],
+        labels: ["perf"],
+      },
+      linkedChangeRequests: [],
+      writebackPending: false,
+      writebackError: null,
+      unavailableBanner: null,
+      links: [],
+      availableSources: [],
+    });
+
+    render(
+      <I18nProvider fixedLocale="zh">
+        <IssuesActivity projectId={1} />
+      </I18nProvider>,
+    );
+
+    const cardButton = await screen.findByRole("button", {
+      name: "远端镜像待办任务",
+    });
+    await user.click(cardButton);
+
+    const detailRegion = await screen.findByRole("region", {
+      name: "Issue 详情",
+    });
+    const labelGroup = await within(detailRegion).findByRole("group", {
+      name: "标签",
+    });
+
+    await waitFor(() => {
+      const chip = within(labelGroup).getByText("perf");
+      expect(chip).toHaveClass(
+        "issue-detail__readonly-label",
+        "issue-detail__readonly-label--colored",
+      );
+      expect(chip).toHaveStyle({ backgroundColor: "#22aa88" });
+      expect(window.getComputedStyle(chip).color).toBe("rgb(255, 255, 255)");
+    });
+    expect(crossMocks.listProjectLabels).toHaveBeenCalledTimes(1);
   });
 });

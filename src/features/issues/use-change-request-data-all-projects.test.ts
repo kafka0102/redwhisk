@@ -55,6 +55,16 @@ function makeResponse(
   };
 }
 
+function createDeferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
 describe("useChangeRequestData (all projects)", () => {
   beforeEach(() => {
     eventHandlers.clear();
@@ -96,23 +106,35 @@ describe("useChangeRequestData (all projects)", () => {
     expect(listMock).not.toHaveBeenCalled();
   });
 
-  it("All 态 runSync 按 projectIds 逐个顺序同步：任一失败取首个 errorCode 且不 reload", async () => {
-    const order: number[] = [];
-    syncMock.mockImplementation(async (id) => {
-      order.push(id);
-      if (id === 1) {
-        return { outcome: "synced", errorCode: null };
-      }
-      if (id === 2) {
-        return { outcome: "credential_expired", errorCode: "token_expired" };
-      }
-      return { outcome: "cache_failed", errorCode: "second_error" };
+  it("All 态 runSync 受并发上限 4 约束且乱序完成时 credential_expired 优先于 cache_failed", async () => {
+    const syncDeferreds = new Map<
+      number,
+      ReturnType<
+        typeof createDeferred<{
+          outcome: "synced" | "skipped" | "credential_expired" | "cache_failed";
+          errorCode: string | null;
+        }>
+      >
+    >();
+    let inFlight = 0;
+    let maxInFlight = 0;
+    syncMock.mockImplementation((id) => {
+      inFlight += 1;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      const deferred = createDeferred<{
+        outcome: "synced" | "skipped" | "credential_expired" | "cache_failed";
+        errorCode: string | null;
+      }>();
+      syncDeferreds.set(id, deferred);
+      return deferred.promise.finally(() => {
+        inFlight -= 1;
+      });
     });
 
     const { result } = renderHook(() =>
       useChangeRequestData({
         projectId: null,
-        projectIds: [1, 2, 3],
+        projectIds: [1, 2, 3, 4, 5, 6],
         sourceMode: "mixed",
         enabled: true,
       }),
@@ -123,21 +145,59 @@ describe("useChangeRequestData (all projects)", () => {
     });
     listMock.mockClear();
 
-    let outcome: string | undefined;
-    await act(async () => {
-      outcome = await result.current.runSync();
+    let runPromise: Promise<string> | undefined;
+    act(() => {
+      runPromise = result.current.runSync();
     });
 
-    expect(order).toEqual([1, 2, 3]);
+    expect(syncMock).toHaveBeenCalledTimes(4);
+    expect(maxInFlight).toBe(4);
+
+    // 乱序完成：index 2 (project 3) 先返回 cache_failed，index 4 (project 5) 与 index 1 (project 2) 后返回 credential_expired
+    await act(async () => {
+      syncDeferreds
+        .get(3)
+        ?.resolve({ outcome: "cache_failed", errorCode: "third_cache_error" });
+    });
+    await waitFor(() => {
+      expect(syncMock).toHaveBeenCalledTimes(5);
+    });
+
+    await act(async () => {
+      syncDeferreds
+        .get(1)
+        ?.resolve({ outcome: "cache_failed", errorCode: "first_cache_error" });
+    });
+    await waitFor(() => {
+      expect(syncMock).toHaveBeenCalledTimes(6);
+    });
+
+    let outcome: string | undefined;
+    await act(async () => {
+      syncDeferreds.get(5)?.resolve({
+        outcome: "credential_expired",
+        errorCode: "later_cred_error",
+      });
+      syncDeferreds.get(2)?.resolve({
+        outcome: "credential_expired",
+        errorCode: "earlier_cred_error",
+      });
+      syncDeferreds.get(4)?.resolve({ outcome: "synced", errorCode: null });
+      syncDeferreds.get(6)?.resolve({ outcome: "synced", errorCode: null });
+      outcome = await runPromise;
+    });
+
+    expect(maxInFlight).toBe(4);
+    expect(syncMock).toHaveBeenCalledTimes(6);
     expect(outcome).toBe("failed");
-    expect(result.current.syncError).toBe("token_expired");
+    expect(result.current.syncError).toBe("earlier_cred_error");
     expect(listMock).not.toHaveBeenCalled();
   });
 
   it("All 态 runSync 抛错时记为 cache_failed 并取首个错误", async () => {
     syncMock.mockRejectedValueOnce(new Error("boom")).mockResolvedValueOnce({
-      outcome: "credential_expired",
-      errorCode: "expired",
+      outcome: "cache_failed",
+      errorCode: "second_error",
     });
 
     const { result } = renderHook(() =>
@@ -372,5 +432,129 @@ describe("useChangeRequestData (all projects)", () => {
     });
 
     expect(result.current.response).toBeNull();
+  });
+
+  it("All 态仅有 cache_failed 时乱序完成取最小索引，且 errorCode 为 null 时回退 outcome", async () => {
+    const first = createDeferred<{
+      outcome: "cache_failed";
+      errorCode: string | null;
+    }>();
+    const second = createDeferred<{
+      outcome: "cache_failed";
+      errorCode: string | null;
+    }>();
+    syncMock.mockImplementation((id) =>
+      id === 1 ? first.promise : second.promise,
+    );
+
+    const { result } = renderHook(() =>
+      useChangeRequestData({
+        projectId: null,
+        projectIds: [1, 2],
+        sourceMode: "mixed",
+        enabled: true,
+      }),
+    );
+
+    await waitFor(() => {
+      expect(listMock).toHaveBeenCalledTimes(1);
+    });
+
+    let runPromise: Promise<string> | undefined;
+    act(() => {
+      runPromise = result.current.runSync();
+    });
+
+    // index 1 先完成，index 0 后完成且 errorCode 为 null -> 回退 "cache_failed" 并胜出
+    await act(async () => {
+      second.resolve({ outcome: "cache_failed", errorCode: "second_cache" });
+      await Promise.resolve();
+      first.resolve({ outcome: "cache_failed", errorCode: null });
+    });
+
+    expect(await runPromise).toBe("failed");
+    expect(result.current.syncError).toBe("cache_failed");
+
+    // credential_expired 且 errorCode 为 null 时回退 "credential_expired"
+    syncMock.mockReset().mockResolvedValue({
+      outcome: "credential_expired",
+      errorCode: null,
+    });
+    let credOutcome: string | undefined;
+    await act(async () => {
+      credOutcome = await result.current.runSync();
+    });
+    expect(credOutcome).toBe("failed");
+    expect(result.current.syncError).toBe("credential_expired");
+  });
+
+  it("All 态 runSync 在 scopeEpoch 变化后停止启动队列中剩余项目并丢弃延迟回包", async () => {
+    const syncDeferreds = new Map<
+      number,
+      ReturnType<typeof createDeferred<{ outcome: "synced"; errorCode: null }>>
+    >();
+    syncMock.mockImplementation((id) => {
+      const deferred = createDeferred<{
+        outcome: "synced";
+        errorCode: null;
+      }>();
+      syncDeferreds.set(id, deferred);
+      return deferred.promise;
+    });
+
+    const { result, rerender } = renderHook(
+      ({
+        projectId,
+        projectIds,
+        sourceMode,
+      }: {
+        projectId: number | null;
+        projectIds?: number[];
+        sourceMode: "local" | "remote" | "mixed" | null;
+      }) =>
+        useChangeRequestData({
+          projectId,
+          projectIds,
+          sourceMode,
+          enabled: true,
+        }),
+      {
+        initialProps: {
+          projectId: null as number | null,
+          projectIds: [1, 2, 3, 4, 5, 6] as number[] | undefined,
+          sourceMode: "mixed" as "local" | "remote" | "mixed" | null,
+        },
+      },
+    );
+
+    await waitFor(() => {
+      expect(listMock).toHaveBeenCalledTimes(1);
+    });
+    listMock.mockClear();
+
+    let runPromise: Promise<string> | undefined;
+    act(() => {
+      runPromise = result.current.runSync();
+    });
+    expect(syncMock).toHaveBeenCalledTimes(4);
+
+    rerender({
+      projectId: 99,
+      projectIds: undefined,
+      sourceMode: "local",
+    });
+
+    let outcome: string | undefined;
+    await act(async () => {
+      for (const id of [1, 2, 3, 4]) {
+        syncDeferreds.get(id)?.resolve({ outcome: "synced", errorCode: null });
+      }
+      outcome = await runPromise;
+    });
+
+    expect(syncMock).toHaveBeenCalledTimes(4);
+    expect(outcome).toBe("skipped");
+    expect(result.current.syncError).toBeNull();
+    expect(listMock).not.toHaveBeenCalled();
   });
 });

@@ -22,6 +22,7 @@ import { IssueTimeline } from "./issue-timeline";
 import { IssueDescriptionMarkdown } from "./issue-detail-description";
 import { useI18n } from "../../../shared/i18n/i18n";
 import { useTauriEvent } from "../../../shared/tauri-event/use-tauri-event";
+import type { ProjectLabelRecord } from "../../../shared/commands/label-commands";
 import type { IssueBoardStageSettingsRecord } from "../../../shared/issues/issue-board-stage-commands";
 import { DEFAULT_ISSUE_BOARD_STAGE_SETTINGS } from "../../../shared/issues/issue-stages";
 import {
@@ -82,6 +83,7 @@ interface IssueReadOnlyPageProps {
     "enablePlanningStage" | "enableBlockedStage" | "enableCancelledStage"
   >;
   dragRegion?: boolean;
+  availableLabels?: ProjectLabelRecord[];
 }
 
 export function IssueReadOnlyPage({
@@ -105,6 +107,7 @@ export function IssueReadOnlyPage({
   projectName,
   stageSettings = DEFAULT_ISSUE_BOARD_STAGE_SETTINGS,
   dragRegion = false,
+  availableLabels: providedAvailableLabels,
 }: IssueReadOnlyPageProps) {
   const { messages, t } = useI18n();
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
@@ -135,16 +138,19 @@ export function IssueReadOnlyPage({
   );
   const rawDescription = selectedIssue?.description ?? form.description;
   const linkedSessionId = selectedIssue?.linkedSessionId ?? null;
+  const selectedIssueId = selectedIssue?.id ?? null;
   const projectId = selectedIssue?.projectId ?? 0;
   const labelCatalogProjectIdRef = useRef(projectId);
   useEffect(() => {
     labelCatalogProjectIdRef.current = projectId;
   }, [projectId]);
-  const { availableLabels } = useIssueLabelCatalog(
+  const { availableLabels: fetchedAvailableLabels } = useIssueLabelCatalog(
     projectId,
     labelCatalogProjectIdRef,
     t,
+    providedAvailableLabels === undefined,
   );
+  const availableLabels = providedAvailableLabels ?? fetchedAvailableLabels;
   const activeDetail =
     selectedIssue != null && detailIssueId === selectedIssue.id ? detail : null;
   const readonlyLabels = readOnlyDetailLabels({
@@ -210,11 +216,11 @@ export function IssueReadOnlyPage({
   );
 
   useEffect(() => {
-    if (selectedIssue == null) {
+    if (selectedIssueId == null) {
       return;
     }
-    const issueId = selectedIssue.id;
-    const requestProjectId = selectedIssue.projectId;
+    const issueId = selectedIssueId;
+    const requestProjectId = projectId;
     let cancelled = false;
     void getIssueDetail({ projectId: requestProjectId, issueId })
       .then((next) => {
@@ -255,7 +261,7 @@ export function IssueReadOnlyPage({
       cancelled = true;
       detailEpochRef.current += 1;
     };
-  }, [selectedIssue]);
+  }, [projectId, selectedIssueId]);
 
   return (
     <section

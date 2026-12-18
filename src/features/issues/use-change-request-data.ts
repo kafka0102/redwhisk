@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { subscribeTauriEvent } from "../../shared/tauri-event/use-tauri-event";
 import { useWindowFocus } from "../../shared/window/use-window-focus";
+import { mapPool } from "../../shared/workspace/map-pool";
 import {
   CHANGE_REQUEST_SYNC_CHANGED_EVENT,
   listProjectChangeRequests,
@@ -16,6 +17,8 @@ import {
   usePageVisible,
   type AutoSyncResult,
 } from "./use-issue-auto-sync";
+
+const CHANGE_REQUEST_SYNC_CONCURRENCY = 4;
 
 export interface ChangeRequestData {
   filter: ChangeRequestFilter;
@@ -187,31 +190,69 @@ export function useChangeRequestData({
         return result.outcome === "synced" ? "synced" : "skipped";
       }
 
-      let firstError: string | null = null;
-      let hasSynced = false;
-      for (const id of stableProjectIds) {
-        try {
-          const result = await syncProjectChangeRequests(id);
-          if (
-            result.outcome === "cache_failed" ||
-            result.outcome === "credential_expired"
-          ) {
-            firstError ??= result.errorCode ?? result.outcome;
-          } else if (result.outcome === "synced") {
-            hasSynced = true;
+      type AllProjectSyncOutcome =
+        | { kind: "synced" }
+        | { kind: "skipped" }
+        | { kind: "credential_expired" | "cache_failed"; message: string };
+
+      const outcomesByIndex: Array<AllProjectSyncOutcome | null> = new Array(
+        stableProjectIds.length,
+      ).fill(null);
+
+      await mapPool(
+        stableProjectIds,
+        CHANGE_REQUEST_SYNC_CONCURRENCY,
+        async (id, index) => {
+          if (epoch !== projectEpochRef.current) {
+            return;
           }
-        } catch {
-          firstError ??= "cache_failed";
-        }
-        if (epoch !== projectEpochRef.current) {
-          return "skipped";
-        }
+          try {
+            const result = await syncProjectChangeRequests(id);
+            if (
+              result.outcome === "cache_failed" ||
+              result.outcome === "credential_expired"
+            ) {
+              outcomesByIndex[index] = {
+                kind: result.outcome,
+                message: result.errorCode ?? result.outcome,
+              };
+            } else if (result.outcome === "synced") {
+              outcomesByIndex[index] = { kind: "synced" };
+            } else {
+              outcomesByIndex[index] = { kind: "skipped" };
+            }
+          } catch {
+            outcomesByIndex[index] = {
+              kind: "cache_failed",
+              message: "cache_failed",
+            };
+          }
+        },
+      );
+
+      if (epoch !== projectEpochRef.current) {
+        return "skipped";
       }
 
-      if (firstError !== null) {
-        setSyncErrorState({ projectId: null, syncError: firstError });
+      // 并发乱序完成时按确定性优先级聚合：credential_expired 优先于 cache_failed。
+      const credentialExpired = outcomesByIndex.find(
+        (item): item is { kind: "credential_expired"; message: string } =>
+          item?.kind === "credential_expired",
+      );
+      const cacheFailed = outcomesByIndex.find(
+        (item): item is { kind: "cache_failed"; message: string } =>
+          item?.kind === "cache_failed",
+      );
+      const selectedError = credentialExpired ?? cacheFailed ?? null;
+
+      if (selectedError !== null) {
+        setSyncErrorState({
+          projectId: null,
+          syncError: selectedError.message,
+        });
         return "failed";
       }
+      const hasSynced = outcomesByIndex.some((item) => item?.kind === "synced");
       setSyncErrorState({ projectId: null, syncError: null });
       await reload();
       return hasSynced ? "synced" : "skipped";
