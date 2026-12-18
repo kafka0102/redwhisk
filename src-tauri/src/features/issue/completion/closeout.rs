@@ -22,18 +22,30 @@ pub struct AppliedCloseout {
     pub draft: bool,
 }
 
-pub fn route_closeout(
-    isolated_worktree: bool,
-    branch_mismatch: bool,
-    forge_known: bool,
-    worktree_has_no_new_commits: bool,
-    action: Option<CloseoutAction>,
-) -> CloseoutRoute {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CloseoutContext {
+    pub isolated_worktree: bool,
+    pub branch_mismatch: bool,
+    pub forge_known: bool,
+    pub worktree_has_no_new_commits: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SavedCloseoutPolicy<'a> {
+    pub confirm_completion_action: bool,
+    pub saved_action: CloseoutAction,
+    pub saved_target: ProjectPrTarget,
+    pub issue_base: Option<&'a str>,
+    pub repo_default_branch: Option<&'a str>,
+    pub draft: bool,
+}
+
+pub fn route_closeout(context: CloseoutContext, action: Option<CloseoutAction>) -> CloseoutRoute {
     // 没有隔离 worktree，或已经在 base 上：不弹窗，直接完成。
-    if !isolated_worktree || !branch_mismatch {
+    if !context.isolated_worktree || !context.branch_mismatch {
         return CloseoutRoute::Complete;
     }
-    if !forge_known || worktree_has_no_new_commits {
+    if !context.forge_known || context.worktree_has_no_new_commits {
         return CloseoutRoute::Reconcile;
     }
     match action {
@@ -45,35 +57,24 @@ pub fn route_closeout(
 
 /// 否，且今天会弹出完成选择窗、本次还没有选择：用已保存动作收尾。
 pub fn applied_saved_closeout(
-    isolated_worktree: bool,
-    branch_mismatch: bool,
-    forge_known: bool,
-    worktree_has_no_new_commits: bool,
+    context: CloseoutContext,
     decided: Option<CloseoutAction>,
-    confirm_completion_action: bool,
-    saved_action: CloseoutAction,
-    saved_target: ProjectPrTarget,
-    issue_base: Option<&str>,
-    repo_default_branch: Option<&str>,
-    draft: bool,
+    policy: SavedCloseoutPolicy<'_>,
 ) -> Option<AppliedCloseout> {
-    if confirm_completion_action || decided.is_some() {
+    if policy.confirm_completion_action || decided.is_some() {
         return None;
     }
-    if route_closeout(
-        isolated_worktree,
-        branch_mismatch,
-        forge_known,
-        worktree_has_no_new_commits,
-        None,
-    ) != CloseoutRoute::Prompt
-    {
+    if route_closeout(context, None) != CloseoutRoute::Prompt {
         return None;
     }
     Some(AppliedCloseout {
-        action: saved_action,
-        base: resolved_saved_base(saved_target, issue_base, repo_default_branch),
-        draft,
+        action: policy.saved_action,
+        base: resolved_saved_base(
+            policy.saved_target,
+            policy.issue_base,
+            policy.repo_default_branch,
+        ),
+        draft: policy.draft,
     })
 }
 
@@ -93,14 +94,41 @@ fn resolved_saved_base(
 
 #[cfg(test)]
 mod tests {
-    use super::{applied_saved_closeout, route_closeout, CloseoutRoute};
+    use super::{
+        applied_saved_closeout, route_closeout, CloseoutContext, CloseoutRoute, SavedCloseoutPolicy,
+    };
     use crate::types::issue_completion::CloseoutAction;
     use crate::types::project::ProjectPrTarget;
+
+    fn ctx(
+        isolated_worktree: bool,
+        branch_mismatch: bool,
+        forge_known: bool,
+        worktree_has_no_new_commits: bool,
+    ) -> CloseoutContext {
+        CloseoutContext {
+            isolated_worktree,
+            branch_mismatch,
+            forge_known,
+            worktree_has_no_new_commits,
+        }
+    }
+
+    fn open_pr_policy(confirm_completion_action: bool) -> SavedCloseoutPolicy<'static> {
+        SavedCloseoutPolicy {
+            confirm_completion_action,
+            saved_action: CloseoutAction::OpenPullRequest,
+            saved_target: ProjectPrTarget::IssueBase,
+            issue_base: Some("main"),
+            repo_default_branch: None,
+            draft: false,
+        }
+    }
 
     #[test]
     fn on_base_completes_without_dialog() {
         assert_eq!(
-            route_closeout(true, false, true, false, None),
+            route_closeout(ctx(true, false, true, false), None),
             CloseoutRoute::Complete
         );
     }
@@ -108,7 +136,7 @@ mod tests {
     #[test]
     fn current_checkout_completes_without_dialog() {
         assert_eq!(
-            route_closeout(false, true, true, false, None),
+            route_closeout(ctx(false, true, true, false), None),
             CloseoutRoute::Complete
         );
     }
@@ -116,7 +144,7 @@ mod tests {
     #[test]
     fn unknown_host_keeps_merge() {
         assert_eq!(
-            route_closeout(true, true, false, false, None),
+            route_closeout(ctx(true, true, false, false), None),
             CloseoutRoute::Reconcile
         );
     }
@@ -124,72 +152,44 @@ mod tests {
     #[test]
     fn known_host_prompts_without_probing_cli() {
         assert_eq!(
-            route_closeout(true, true, true, false, None),
+            route_closeout(ctx(true, true, true, false), None),
             CloseoutRoute::Prompt
         );
     }
 
     #[test]
     fn known_host_prompts_then_opens() {
+        let ready = ctx(true, true, true, false);
+        assert_eq!(route_closeout(ready, None), CloseoutRoute::Prompt);
         assert_eq!(
-            route_closeout(true, true, true, false, None),
-            CloseoutRoute::Prompt
-        );
-        assert_eq!(
-            route_closeout(
-                true,
-                true,
-                true,
-                false,
-                Some(CloseoutAction::OpenPullRequest)
-            ),
+            route_closeout(ready, Some(CloseoutAction::OpenPullRequest)),
             CloseoutRoute::OpenPullRequest
         );
     }
 
     #[test]
     fn no_new_commits_bypasses_known_host_prompt_and_saved_open_pr() {
+        let no_commits = ctx(true, true, true, true);
+        let ready = ctx(true, true, true, false);
+        assert_eq!(route_closeout(no_commits, None), CloseoutRoute::Reconcile);
         assert_eq!(
-            route_closeout(true, true, true, true, None),
+            route_closeout(no_commits, Some(CloseoutAction::OpenPullRequest)),
             CloseoutRoute::Reconcile
         );
-        assert_eq!(
-            route_closeout(
-                true,
-                true,
-                true,
-                true,
-                Some(CloseoutAction::OpenPullRequest)
-            ),
-            CloseoutRoute::Reconcile
-        );
+        assert!(applied_saved_closeout(no_commits, None, open_pr_policy(false)).is_none());
+        assert!(applied_saved_closeout(ready, None, open_pr_policy(false)).is_some());
+    }
+
+    #[test]
+    fn applied_saved_closeout_skips_when_confirmation_required_or_already_decided() {
+        let ready = ctx(true, true, true, false);
+        assert!(applied_saved_closeout(ready, None, open_pr_policy(true)).is_none());
         assert!(applied_saved_closeout(
-            true,
-            true,
-            true,
-            true,
-            None,
-            false,
-            CloseoutAction::OpenPullRequest,
-            ProjectPrTarget::IssueBase,
-            Some("main"),
-            None,
-            false,
+            ready,
+            Some(CloseoutAction::MergeToBase),
+            open_pr_policy(false)
         )
         .is_none());
-        assert!(applied_saved_closeout(
-            true,
-            true,
-            true,
-            false,
-            None,
-            false,
-            CloseoutAction::OpenPullRequest,
-            ProjectPrTarget::IssueBase,
-            Some("main"),
-            None,
-            false,
-        )
-        .is_some());
+        assert!(applied_saved_closeout(ready, None, open_pr_policy(false)).is_some());
     }
 }

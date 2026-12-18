@@ -402,7 +402,7 @@ pub struct WorktreeReconcileRequest<'a> {
     pub target_branch: &'a str,
 }
 
-/// 将 worktree 工作分支合入目标分支并清理 worktree（中性对账，不解读所有权）。
+/// 对账并清理 worktree（中性对账，不解读所有权）：有新增提交时合入目标分支后清理，无新增提交时校验自身干净后直接清理。
 ///
 /// 当 workspace 路径不存在时视为 no-op（与历史完成流自由函数一致）。
 pub fn reconcile_worktree(request: WorktreeReconcileRequest<'_>) -> Result<(), GitWorktreeError> {

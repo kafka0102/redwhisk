@@ -22,7 +22,9 @@ use crate::types::issue::IssueStatus;
 use crate::types::issue_completion::{CloseoutAction, DirtyWorkspaceOption, IssueCompletionPhase};
 use crate::types::project::ProjectPrTarget;
 
-use super::closeout::{applied_saved_closeout, route_closeout, CloseoutRoute};
+use super::closeout::{
+    applied_saved_closeout, route_closeout, CloseoutContext, CloseoutRoute, SavedCloseoutPolicy,
+};
 
 /// machine 的 slim state：phase + 它读写的决策 / 载荷字段。
 ///
@@ -353,36 +355,47 @@ fn after_dirty(state: &CompletionState, world: &CompletionWorld) -> Transition {
     {
         return reconcile(state, world);
     }
-    let isolated_worktree = world.workspace_mode == WorkspaceMode::Worktree;
+    let closeout_context = CloseoutContext {
+        isolated_worktree: world.workspace_mode == WorkspaceMode::Worktree,
+        branch_mismatch: world.branch_mismatch,
+        forge_known: world.forge_known,
+        worktree_has_no_new_commits: world.worktree_has_no_new_commits,
+    };
     let mut next = state.clone();
     if let Some(applied) = applied_saved_closeout(
-        isolated_worktree,
-        world.branch_mismatch,
-        world.forge_known,
-        world.worktree_has_no_new_commits,
+        closeout_context,
         state.closeout_action,
-        world.confirm_completion_action,
-        world.saved_closeout_action,
-        world.saved_pr_target,
-        world.target_branch.as_deref(),
-        world.repo_default_branch.as_deref(),
-        world.saved_closeout_draft,
+        SavedCloseoutPolicy {
+            confirm_completion_action: world.confirm_completion_action,
+            saved_action: world.saved_closeout_action,
+            saved_target: world.saved_pr_target,
+            issue_base: world.target_branch.as_deref(),
+            repo_default_branch: world.repo_default_branch.as_deref(),
+            draft: world.saved_closeout_draft,
+        },
     ) {
         next.closeout_action = Some(applied.action);
         next.closeout_base = Some(applied.base);
         next.closeout_draft = applied.draft;
     }
-    match route_closeout(
-        isolated_worktree,
-        world.branch_mismatch,
-        world.forge_known,
-        world.worktree_has_no_new_commits,
-        next.closeout_action,
-    ) {
-        CloseoutRoute::Reconcile => reconcile(&next, world),
-        CloseoutRoute::Complete => complete(&next, world),
+    match route_closeout(closeout_context, next.closeout_action) {
+        CloseoutRoute::Reconcile => {
+            clear_downgraded_open_pr(&mut next);
+            reconcile(&next, world)
+        }
+        CloseoutRoute::Complete => {
+            clear_downgraded_open_pr(&mut next);
+            complete(&next, world)
+        }
         CloseoutRoute::Prompt => prompt_closeout(&next, world),
         CloseoutRoute::OpenPullRequest => open_pull_request(&next, world),
+    }
+}
+
+fn clear_downgraded_open_pr(state: &mut CompletionState) {
+    if state.closeout_action == Some(CloseoutAction::OpenPullRequest) {
+        state.closeout_action = None;
+        state.closeout_base = None;
     }
 }
 

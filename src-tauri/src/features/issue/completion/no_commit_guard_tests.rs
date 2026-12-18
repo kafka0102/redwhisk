@@ -193,8 +193,8 @@ fn external_and_drifted_zero_commit_worktrees_confirm_keep_or_direct_clean() {
         "dirty main\n"
     );
 
-    // 漂移：actual_path 指向另一 worktree -> drifted=true 且走 ConfirmWorktreeCleanup。
-    let (temp3, repo3, _wt3, conn3) = setup_gh_env("issue-16");
+    // 漂移：actual_path 指向另一 worktree -> drifted=true 且走 ConfirmWorktreeCleanup，支持保留与直清闭环。
+    let (temp3, repo3, wt3, conn3) = setup_gh_env("issue-16");
     let drifted_wt = temp3.path().join("worktrees").join("drifted");
     git(
         &repo3,
@@ -208,10 +208,11 @@ fn external_and_drifted_zero_commit_worktrees_confirm_keep_or_direct_clean() {
         ],
     );
     let svc3 = IssueService::new(IssueRepository::new(&conn3), ProjectRepository::new(&conn3));
+    let drifted_path = drifted_wt.to_string_lossy().to_string();
     let drifted = svc3
         .complete_issue_flow(
             CompleteIssueFlowInput {
-                actual_path: Some(drifted_wt.to_string_lossy().to_string()),
+                actual_path: Some(drifted_path.clone()),
                 ..default_input(16)
             },
             temp3.path().join("data"),
@@ -223,6 +224,74 @@ fn external_and_drifted_zero_commit_worktrees_confirm_keep_or_direct_clean() {
     assert_eq!(
         drifted.action,
         CompleteIssueFlowAction::ConfirmWorktreeCleanup
+    );
+    let kept_drifted = svc3
+        .complete_issue_flow(
+            CompleteIssueFlowInput {
+                actual_path: Some(drifted_path),
+                worktree_cleanup_decision: Some(false),
+                ..default_input(16)
+            },
+            temp3.path().join("data"),
+            &pty,
+            &reg,
+        )
+        .expect("keep drifted");
+    assert_eq!(kept_drifted.action, CompleteIssueFlowAction::Completed);
+    assert!(wt3.is_dir());
+    assert!(branch_exists(&repo3, "issue-16").unwrap());
+    assert!(drifted_wt.is_dir());
+
+    let (temp4, repo4, wt4, conn4) = setup_gh_env("issue-16");
+    let drifted_wt4 = temp4.path().join("worktrees").join("drifted-del");
+    git(
+        &repo4,
+        &[
+            "worktree",
+            "add",
+            "-b",
+            "drifted-branch-del",
+            drifted_wt4.to_string_lossy().as_ref(),
+            "main",
+        ],
+    );
+    let svc4 = IssueService::new(IssueRepository::new(&conn4), ProjectRepository::new(&conn4));
+    let drifted_path4 = drifted_wt4.to_string_lossy().to_string();
+    let drifted4 = svc4
+        .complete_issue_flow(
+            CompleteIssueFlowInput {
+                actual_path: Some(drifted_path4.clone()),
+                ..default_input(16)
+            },
+            temp4.path().join("data"),
+            &pty,
+            &reg,
+        )
+        .expect("drifted confirm del");
+    assert!(drifted4.drifted);
+    assert_eq!(
+        drifted4.action,
+        CompleteIssueFlowAction::ConfirmWorktreeCleanup
+    );
+    let deleted_drifted = svc4
+        .complete_issue_flow(
+            CompleteIssueFlowInput {
+                actual_path: Some(drifted_path4),
+                worktree_cleanup_decision: Some(true),
+                ..default_input(16)
+            },
+            temp4.path().join("data"),
+            &pty,
+            &reg,
+        )
+        .expect("delete drifted");
+    assert_eq!(deleted_drifted.action, CompleteIssueFlowAction::Completed);
+    assert!(!wt4.exists());
+    assert!(!branch_exists(&repo4, "issue-16").unwrap());
+    assert!(drifted_wt4.is_dir());
+    assert_eq!(
+        fs::read_to_string(repo4.join("base.txt")).unwrap(),
+        "dirty main\n"
     );
 }
 

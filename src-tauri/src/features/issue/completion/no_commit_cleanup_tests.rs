@@ -295,6 +295,60 @@ fn github_with_new_commit_still_prompts_closeout_and_blocks_on_dirty_main() {
     assert!(worktree_dir.is_dir());
 }
 
+#[test]
+fn prompting_closeout_open_pr_downgraded_by_no_new_commits_enqueues_remote_close_writeback() {
+    let (temp, repo_dir, worktree_dir, conn) =
+        setup_worktree_env("https://github.com/acme/redwhisk.git", "issue-16", true);
+    seed_remote_writeback_fixtures(&conn);
+    conn.execute(
+        "INSERT INTO issue_completion_flows (
+            issue_id, session_id, phase, ignore_dirty, updated_at
+         ) VALUES (16, 30, 'prompting_closeout_action', 0, 1)",
+        [],
+    )
+    .unwrap();
+    let svc = IssueService::new(IssueRepository::new(&conn), ProjectRepository::new(&conn));
+
+    let res = svc
+        .complete_issue_flow(
+            CompleteIssueFlowInput {
+                closeout_action: Some(CloseoutAction::OpenPullRequest),
+                closeout_base: Some("main".to_string()),
+                closeout_draft: Some(false),
+                ..default_input(16)
+            },
+            temp.path().join("data"),
+            &PtySessionManager::new(),
+            &AgentSessionRegistry::new(),
+        )
+        .expect("complete downgraded open pr");
+
+    assert_eq!(res.action, CompleteIssueFlowAction::Completed);
+    assert!(!worktree_dir.exists());
+    assert!(!branch_exists(&repo_dir, "issue-16").unwrap());
+    let pr_count: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM issue_pull_requests WHERE issue_id = 16",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(pr_count, 0);
+
+    let mut ops: Vec<String> = conn
+        .prepare("SELECT op FROM issue_sync_outbox WHERE issue_id = 16 ORDER BY op")
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .map(|r| r.unwrap())
+        .collect();
+    ops.sort();
+    assert_eq!(
+        ops,
+        vec!["post_comment".to_string(), "set_state".to_string()]
+    );
+}
+
 fn seed_remote_writeback_fixtures(conn: &Connection) {
     conn.execute(
         "UPDATE projects SET issue_writeback_close_on_complete = 1, issue_writeback_comment = 1 WHERE id = 1",

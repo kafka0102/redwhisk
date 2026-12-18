@@ -384,3 +384,91 @@ fn no_new_commits_still_prompts_dirty_workspace_decision() {
     let t = advance(&detecting(), &world, CompletionEvent::Begin).unwrap();
     assert_phase(&t, IssueCompletionPhase::PromptingDirtyDecision);
 }
+
+#[test]
+fn closeout_decided_open_pr_downgraded_by_no_new_commits_clears_open_pr_action() {
+    let mut world = worktree_world(WorktreeOwner::Redwhisk, true);
+    world.forge_known = true;
+    world.worktree_has_no_new_commits = true;
+    let mut state = detecting();
+    state.phase = IssueCompletionPhase::PromptingCloseoutAction;
+    let t = advance(
+        &state,
+        &world,
+        CompletionEvent::CloseoutDecided {
+            action: CloseoutAction::OpenPullRequest,
+            base: "main".to_string(),
+            draft: true,
+        },
+    )
+    .unwrap();
+    assert_phase(&t, IssueCompletionPhase::Completed);
+    assert_eq!(t.new_state.closeout_action, None);
+    assert_eq!(t.new_state.closeout_base, None);
+    assert!(matches!(
+        t.effects.first(),
+        Some(Effect::AttemptRebaseAndCleanup {
+            on_failure: FailurePolicy::Block
+        })
+    ));
+    assert!(matches!(
+        t.effects.get(1),
+        Some(Effect::CommitCompletion { .. })
+    ));
+    assert!(t
+        .effects
+        .iter()
+        .all(|e| !matches!(e, Effect::PublishPullRequest { .. })));
+}
+
+#[test]
+fn closeout_decided_open_pr_downgraded_by_complete_route_clears_open_pr_action() {
+    let mut world = worktree_world(WorktreeOwner::Redwhisk, false);
+    world.forge_known = true;
+    let mut state = detecting();
+    state.phase = IssueCompletionPhase::PromptingCloseoutAction;
+    let t = advance(
+        &state,
+        &world,
+        CompletionEvent::CloseoutDecided {
+            action: CloseoutAction::OpenPullRequest,
+            base: "main".to_string(),
+            draft: true,
+        },
+    )
+    .unwrap();
+    assert_phase(&t, IssueCompletionPhase::Completed);
+    assert_eq!(t.new_state.closeout_action, None);
+    assert_eq!(t.new_state.closeout_base, None);
+    assert_eq!(t.effects.len(), 1);
+    assert!(matches!(t.effects[0], Effect::CommitCompletion { .. }));
+}
+
+#[test]
+fn closeout_decided_merge_to_base_with_no_new_commits_preserves_merge_action() {
+    let mut world = worktree_world(WorktreeOwner::Redwhisk, true);
+    world.forge_known = true;
+    world.worktree_has_no_new_commits = true;
+    let mut state = detecting();
+    state.phase = IssueCompletionPhase::PromptingCloseoutAction;
+    let t = advance(
+        &state,
+        &world,
+        CompletionEvent::CloseoutDecided {
+            action: CloseoutAction::MergeToBase,
+            base: "main".to_string(),
+            draft: false,
+        },
+    )
+    .unwrap();
+    assert_phase(&t, IssueCompletionPhase::Completed);
+    assert_eq!(
+        t.new_state.closeout_action,
+        Some(CloseoutAction::MergeToBase)
+    );
+    assert_eq!(t.new_state.closeout_base.as_deref(), Some("main"));
+    assert!(matches!(
+        t.effects.first(),
+        Some(Effect::AttemptRebaseAndCleanup { .. })
+    ));
+}

@@ -55,8 +55,8 @@ _Avoid_: 合并策略、快进或 merge commit 确认、git 合并方式
 _Avoid_: 同一仓库、同一组织、已移除项目
 
 **完成流程 dirty 三选 · 不提交（Skip）**：
-用户选择不把未提交改动做成新 commit 即继续完成；当后续需要 Worktree 对账合入时，系统在对账前丢弃 **Agent worktree** 上的未提交改动（含未跟踪临时文件），仅合入已提交内容；目标分支工作区 dirty 仍阻断；无需对账的当前分支路径则直接标记完成且不改写工作区文件。
-_Avoid_: 跳过合入、stash 保留、忽略 ensure_clean、清扫目标主工作区
+用户选择不把未提交改动做成新 commit 即继续完成；当后续需要 Worktree 对账时，系统在对账前丢弃 **Agent worktree** 上的未提交改动（含未跟踪临时文件）：存在相对目标分支的新增提交时仅合入已提交内容且目标分支工作区 dirty 仍阻断，无新增提交时跳过合入（不要求目标分支工作区干净）直接清理 worktree 与工作分支；无需对账的当前分支路径则直接标记完成且不改写工作区文件。
+_Avoid_: 有新增提交时跳过合入、stash 保留、忽略 ensure_clean、清扫目标主工作区
 
 **Worktree 所有权**：
 某一 Agent worktree 由谁负责自动清理：RedWhisk 托管，或外部 / 用户提供。仅 RedWhisk 托管的 worktree 在完成流程中可被自动对账清理（且须通过「Worktree 引用计数」归零门禁）；外部 worktree 需用户确认。
