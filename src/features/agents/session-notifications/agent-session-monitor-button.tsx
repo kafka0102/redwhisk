@@ -1,5 +1,5 @@
 import { Bot, ExternalLink } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   getCurrentWindow,
   LogicalPosition,
@@ -14,21 +14,15 @@ import {
   DropdownMenuItem,
 } from "../../../components/ui/dropdown-menu";
 import { useI18n } from "../../../shared/i18n/i18n";
-import { getCommandErrorMessage } from "../../../shared/commands/command-error";
-import { listAgentSessions } from "../agent-session-commands";
 import type { AgentSessionListItem } from "../agent-session-commands";
 import { formatSessionTitle } from "../agent-session-formatters";
 import {
   formatSessionMonitorStatusLabel,
   formatSessionMonitorUpdatedAt,
-  selectSessionMonitorItems,
 } from "./session-monitor-rules";
-import {
-  closeSessionMonitorWindow,
-  listMonitoredAgentSessions,
-} from "./session-monitor-commands";
+import { closeSessionMonitorWindow } from "./session-monitor-commands";
+import { useAgentSessionMonitor } from "./use-agent-session-monitor";
 
-const DEFAULT_MONITOR_REFRESH_INTERVAL_MS = 1_500;
 const MONITOR_CLOSE_DELAY_MS = 150;
 const DESKTOP_COLLAPSED_SIZE = 44;
 const DESKTOP_EXPANDED_HEIGHT = 460;
@@ -46,48 +40,22 @@ export function AgentSessionMonitorButton({
   mode = "in-app",
   onViewSession,
   projectId,
-  refreshIntervalMs = DEFAULT_MONITOR_REFRESH_INTERVAL_MS,
+  refreshIntervalMs,
 }: AgentSessionMonitorButtonProps) {
-  const { locale, messages, t } = useI18n();
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const { locale, messages } = useI18n();
   const [isOpen, setIsOpen] = useState(false);
   const [isContextMenuOpen, setIsContextMenuOpen] = useState(false);
-  const [isLoading, setIsLoading] = useState(false);
   const [selectedSessionId, setSelectedSessionId] = useState<number | null>(
     null,
   );
-  const [sessions, setSessions] = useState<AgentSessionListItem[]>([]);
   const closeTimeoutRef = useRef<number | null>(null);
   const hasUserDraggedDesktopWindowRef = useRef(false);
-  const visibleSessions = useMemo(
-    () => selectSessionMonitorItems(sessions),
-    [sessions],
-  );
+  const { errorMessage, isLoading, visibleSessions } = useAgentSessionMonitor({
+    isOpen,
+    projectId,
+    refreshIntervalMs,
+  });
   const isDesktopMode = mode === "desktop";
-
-  const loadSessions = useCallback(
-    async (showLoading: boolean) => {
-      if (showLoading) {
-        setIsLoading(true);
-      }
-      setErrorMessage(null);
-
-      try {
-        const response =
-          projectId == null
-            ? await listMonitoredAgentSessions()
-            : await listAgentSessions(projectId);
-        setSessions(response.sessions);
-      } catch (error) {
-        setErrorMessage(getCommandErrorMessage(error, t));
-      } finally {
-        if (showLoading) {
-          setIsLoading(false);
-        }
-      }
-    },
-    [projectId, t],
-  );
 
   useEffect(
     () => () => {
@@ -108,24 +76,6 @@ export function AgentSessionMonitorButton({
       !hasUserDraggedDesktopWindowRef.current,
     );
   }, [isDesktopMode, isOpen]);
-
-  useEffect(() => {
-    if (!isOpen) {
-      return undefined;
-    }
-
-    const initialLoadId = window.setTimeout(() => {
-      void loadSessions(true);
-    }, 0);
-    const intervalId = window.setInterval(() => {
-      void loadSessions(false);
-    }, refreshIntervalMs);
-
-    return () => {
-      window.clearTimeout(initialLoadId);
-      window.clearInterval(intervalId);
-    };
-  }, [isOpen, loadSessions, refreshIntervalMs]);
 
   function closeMonitor() {
     if (closeTimeoutRef.current !== null) {

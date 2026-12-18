@@ -141,7 +141,9 @@ export const FileTreePanel = memo(function FileTreePanel({
 
   const handleToggle = useCallback(
     (id: string) => {
-      onDirectoryOpen?.(id);
+      if (treeApiRef.current?.isOpen(id) !== false) {
+        onDirectoryOpen?.(id);
+      }
       syncOpenState();
     },
     [onDirectoryOpen, syncOpenState],

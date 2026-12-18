@@ -17,9 +17,10 @@ export interface AgentSessionListChangedEvent {
  */
 export function isAgentSessionListChangedFor(
   event: AgentSessionListChangedEvent,
-  scope: { projectId: number; sessionId?: number | null },
+  scope: { projectId?: number | null; sessionId?: number | null },
 ): boolean {
-  if (event.projectId !== scope.projectId) {
+  const projectId = scope.projectId ?? null;
+  if (projectId !== null && event.projectId !== projectId) {
     return false;
   }
   const sessionId = scope.sessionId ?? null;

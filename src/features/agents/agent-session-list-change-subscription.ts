@@ -23,7 +23,7 @@ export const SESSION_LIST_EVENT_REFRESH_DEBOUNCE_MS = 500;
  * 里决定何时订阅（可见 / 聚焦 / 面板在看在用），并在 teardown 里连带作废停泊中的补刷新。
  */
 export function subscribeDebouncedSessionListChange(
-  scope: { projectId: number; sessionId?: number | null },
+  scope: { projectId?: number | null; sessionId?: number | null },
   onInvalidate: () => void,
 ): () => void {
   let debounceTimer: number | null = null;

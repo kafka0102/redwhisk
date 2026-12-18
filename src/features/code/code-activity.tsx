@@ -192,7 +192,12 @@ export function CodeActivity({
     directoryKinds,
     loadDirectory,
     refreshDirectory,
-  } = useCodeWorkspaceFileTree(projectId, selectedRootWorkspacePath, true);
+  } = useCodeWorkspaceFileTree(
+    projectId,
+    selectedRootWorkspacePath,
+    true,
+    openFolders,
+  );
 
   const { unavailableReason } = useCodeLanguageIntelligence({
     activeTab,
