@@ -12,9 +12,15 @@
 
 import remarkGfm from "remark-gfm";
 import type { TFunction } from "i18next";
-import type { Components } from "react-markdown";
+import type { Components, ExtraProps } from "react-markdown";
 import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
-import { memo, useMemo } from "react";
+import {
+  createContext,
+  memo,
+  useContext,
+  useMemo,
+  type ReactNode,
+} from "react";
 
 import { useI18n } from "../../../shared/i18n/i18n";
 import {
@@ -32,6 +38,7 @@ import {
   resolveInlineCodeFilePath,
 } from "./inline-code-kind";
 import { MarkdownInlineImage } from "./markdown-inline-image";
+import { splitStreamingMarkdownBlocks } from "./markdown-stream-blocks";
 import { MessageCodeBlock } from "./message-code-block";
 import type { MessageLightboxImage } from "./message-image-lightbox";
 import { rehypeSplitBareAutolinkAtCjkFullStop } from "./rehype-split-bare-autolink";
@@ -57,142 +64,225 @@ const REHYPE_PLUGINS = [
   rehypeSplitBareAutolinkAtCjkFullStop,
 ];
 
-/**
- * 构造 react-markdown 的组件映射。
- *
- * `sessionFileLinks` 缺失（Issue 时间轴、TUI 归档回看等复用方）时不接管本地路径，
- * 本地路径回落纯文本。
- */
-function createMarkdownComponents(
-  sessionFileLinks: SessionFileLinks | undefined,
-  isWorkspaceFilePath: (relativePath: string) => boolean,
-  onOpenImageLightbox: ((image: MessageLightboxImage) => void) | undefined,
-  t: TFunction,
-): Components {
-  return {
-    a({ href, children }) {
-      const reference = href ? parseFileReference(href) : null;
-      if (reference?.kind === "external") {
-        return (
-          <a href={reference.href} target="_blank" rel="noreferrer">
-            {children}
-          </a>
-        );
-      }
+/** 流式输出时候选工作区路径探测去抖间隔（ms）。 */
+const STREAMING_FILE_EXISTENCE_DEBOUNCE_MS = 300;
 
-      const filePath =
-        reference?.kind === "local" && sessionFileLinks !== undefined
-          ? resolveWorkspaceRelativePath(
-              reference.path.replace(/[?#].*$/, ""),
-              sessionFileLinks.workspacePath,
-              sessionFileLinks.homePath,
-            )
-          : null;
-      if (
-        sessionFileLinks === undefined ||
-        filePath === null ||
-        (sessionFileLinks.verifyFileLinks === true &&
-          !isWorkspaceFilePath(filePath))
-      ) {
-        // 解析不了的链接不带 href，也不把原始指令（如 :codex-file-citation）显示出来。
-        return <span>{children}</span>;
-      }
-
-      return (
-        <button
-          type="button"
-          className="agents-message__file-link"
-          aria-label={t("agentsFeature.openWorkspaceFileLink", {
-            path: filePath,
-          })}
-          onClick={() => sessionFileLinks.openFilePath(filePath)}
-        >
-          {children}
-        </button>
-      );
-    },
-    ol({ children, start }) {
-      return (
-        <ol className="agents-message__ordered-list" start={start}>
-          {children}
-        </ol>
-      );
-    },
-    ul({ children }) {
-      return <ul className="agents-message__unordered-list">{children}</ul>;
-    },
-    img({ src, alt, title }) {
-      return (
-        <MarkdownInlineImage
-          src={typeof src === "string" ? src : undefined}
-          alt={typeof alt === "string" ? alt : undefined}
-          title={typeof title === "string" ? title : undefined}
-          sessionFileLinks={sessionFileLinks}
-          onOpenImageLightbox={onOpenImageLightbox}
-        />
-      );
-    },
-    ...markdownTableComponents,
-    // 围栏代码块由 `pre` 接管：react-markdown 只在围栏代码外生成 `<pre>`（行内代码
-    // 没有这一层），所以「是不是围栏」只在这里判断 —— 只看 `code` 的 className 区分
-    // 不出两者（没有 info string 的围栏不带 `language-*`）。围栏原文与 info string
-    // 取自 `node`，避免外层 `<pre>` 与 `MessageCodeBlock` 自带的 `<pre>` 叠成两层。
-    pre({ children, node }) {
-      const codeElement = node?.children[0];
-      if (codeElement?.type !== "element" || codeElement.tagName !== "code") {
-        return <pre className="agents-message__code-block">{children}</pre>;
-      }
-      const rawText = codeElement.children[0];
-      const rawClassName = codeElement.properties.className;
-      const className = Array.isArray(rawClassName)
-        ? rawClassName.join(" ")
-        : undefined;
-      const code = rawText?.type === "text" ? rawText.value : "";
-      if (isHtmlPreviewFenceLanguage(className)) {
-        return <HtmlPrototypeCard source={{ kind: "inline", html: code }} />;
-      }
-      return <MessageCodeBlock className={className} code={code} />;
-    },
-    code({ className, children }) {
-      // react-markdown v10 把 inline/block 都走 code；围栏代码已由上面的 `pre`
-      // 渲染器接管，这里只渲染行内代码，非行内分支保留原有 `<code>` 结构。
-      const isInline =
-        typeof className !== "string" || !className.includes("language-");
-      if (!isInline) {
-        return <code className={className}>{children}</code>;
-      }
-
-      const inlineText = typeof children === "string" ? children : null;
-      const filePath =
-        inlineText === null
-          ? null
-          : inlineCodeFilePath(inlineText, sessionFileLinks);
-      // 中间的 undefined 判定只为让 TS 收窄出 sessionFileLinks：
-      // inlineCodeFilePath 返回非 null 时它必然已定义。
-      if (
-        filePath === null ||
-        sessionFileLinks === undefined ||
-        !isWorkspaceFilePath(filePath)
-      ) {
-        return <code className="agents-message__code-inline">{children}</code>;
-      }
-
-      const openFilePath = sessionFileLinks.openFilePath;
-      return (
-        <button
-          type="button"
-          className="agents-message__code-inline agents-message__code-inline--link"
-          aria-label={t("agentsFeature.openWorkspaceFileLink", {
-            path: filePath,
-          })}
-          onClick={() => openFilePath(filePath)}
-        >
-          {children}
-        </button>
-      );
-    },
-  };
+interface AgentMarkdownEnvValue {
+  sessionFileLinks: SessionFileLinks | undefined;
+  onOpenImageLightbox: ((image: MessageLightboxImage) => void) | undefined;
+  t: TFunction;
 }
+
+const AgentMarkdownEnvContext = createContext<AgentMarkdownEnvValue>({
+  sessionFileLinks: undefined,
+  onOpenImageLightbox: undefined,
+  t: String as unknown as TFunction,
+});
+
+const WorkspaceFileExistenceContext = createContext<
+  (relativePath: string) => boolean
+>(() => false);
+
+const MarkdownCodeStreamingContext = createContext<boolean>(false);
+
+function MarkdownAnchor({
+  href,
+  children,
+}: {
+  href?: string;
+  children?: ReactNode;
+}) {
+  const { sessionFileLinks, t } = useContext(AgentMarkdownEnvContext);
+  const isWorkspaceFilePath = useContext(WorkspaceFileExistenceContext);
+  const reference = href ? parseFileReference(href) : null;
+  if (reference?.kind === "external") {
+    return (
+      <a href={reference.href} target="_blank" rel="noreferrer">
+        {children}
+      </a>
+    );
+  }
+
+  if (sessionFileLinks === undefined || reference?.kind !== "local") {
+    // 解析不了的链接不带 href，也不把原始指令（如 :codex-file-citation）显示出来。
+    return <span>{children}</span>;
+  }
+
+  const filePath = resolveWorkspaceRelativePath(
+    reference.path.replace(/[?#].*$/, ""),
+    sessionFileLinks.workspacePath,
+    sessionFileLinks.homePath,
+  );
+  if (
+    filePath === null ||
+    (sessionFileLinks.verifyFileLinks === true &&
+      !isWorkspaceFilePath(filePath))
+  ) {
+    // 解析不了的链接不带 href，也不把原始指令（如 :codex-file-citation）显示出来。
+    return <span>{children}</span>;
+  }
+
+  return (
+    <button
+      type="button"
+      className="agents-message__file-link"
+      aria-label={t("agentsFeature.openWorkspaceFileLink", {
+        path: filePath,
+      })}
+      onClick={() => sessionFileLinks.openFilePath(filePath)}
+    >
+      {children}
+    </button>
+  );
+}
+
+function MarkdownImage({
+  src,
+  alt,
+  title,
+}: {
+  src?: string;
+  alt?: string;
+  title?: string;
+}) {
+  const { sessionFileLinks, onOpenImageLightbox } = useContext(
+    AgentMarkdownEnvContext,
+  );
+  return (
+    <MarkdownInlineImage
+      src={src}
+      alt={alt}
+      title={title}
+      sessionFileLinks={sessionFileLinks}
+      onOpenImageLightbox={onOpenImageLightbox}
+    />
+  );
+}
+
+interface HastPreCodeElement {
+  properties: { className?: unknown };
+  children: Array<{ value: string }>;
+}
+
+function MarkdownPre({
+  node,
+}: {
+  children?: ReactNode;
+  node?: ExtraProps["node"];
+}) {
+  const isStreaming = useContext(MarkdownCodeStreamingContext);
+  // react-markdown 在无 rehype-raw 时仅由 mdast code 节点生成 <pre><code><text></code></pre>，
+  // 直接按该固定 HAST 形状读取原文与 language-* className，避免引入不可达分支。
+  const codeElement = (node as { children: HastPreCodeElement[] }).children[0];
+  const rawClassName = codeElement.properties.className;
+  const className = Array.isArray(rawClassName)
+    ? rawClassName.join(" ")
+    : undefined;
+  const code = codeElement.children[0].value;
+  if (isHtmlPreviewFenceLanguage(className)) {
+    return <HtmlPrototypeCard source={{ kind: "inline", html: code }} />;
+  }
+  return (
+    <MessageCodeBlock
+      className={className}
+      code={code}
+      isStreaming={isStreaming}
+    />
+  );
+}
+
+function MarkdownInlineCode({ children }: { children?: ReactNode }) {
+  const { sessionFileLinks, t } = useContext(AgentMarkdownEnvContext);
+  const isWorkspaceFilePath = useContext(WorkspaceFileExistenceContext);
+  if (sessionFileLinks === undefined) {
+    return <code className="agents-message__code-inline">{children}</code>;
+  }
+  // 行内反引号 span 在无 rehype-raw 时固定只产出纯文本字符串子节点。
+  const filePath = resolveInlineCodeFilePath(
+    children as string,
+    sessionFileLinks.workspacePath,
+    sessionFileLinks.homePath,
+  );
+  if (filePath === null || !isWorkspaceFilePath(filePath)) {
+    return <code className="agents-message__code-inline">{children}</code>;
+  }
+
+  const openFilePath = sessionFileLinks.openFilePath;
+  return (
+    <button
+      type="button"
+      className="agents-message__code-inline agents-message__code-inline--link"
+      aria-label={t("agentsFeature.openWorkspaceFileLink", {
+        path: filePath,
+      })}
+      onClick={() => openFilePath(filePath)}
+    >
+      {children}
+    </button>
+  );
+}
+
+/**
+ * 模块级静态组件映射：通过 Context 接收环境与路径存在性更新，避免 `ReactMarkdown`
+ * 因 `components` 引用变化重建子树导致代码块或 HTML 预览 iframe 卸载。
+ */
+const STATIC_COMPONENTS: Components = {
+  a({ href, children }) {
+    return <MarkdownAnchor href={href}>{children}</MarkdownAnchor>;
+  },
+  ol({ children, start }) {
+    return (
+      <ol className="agents-message__ordered-list" start={start}>
+        {children}
+      </ol>
+    );
+  },
+  ul({ children }) {
+    return <ul className="agents-message__unordered-list">{children}</ul>;
+  },
+  img({ src, alt, title }) {
+    return (
+      <MarkdownImage
+        // react-markdown 从 Markdown 语法解析出的图片地址只可能是 string | undefined。
+        src={src as string | undefined}
+        alt={alt}
+        title={title}
+      />
+    );
+  },
+  ...markdownTableComponents,
+  // 围栏代码块由 `pre` 接管：react-markdown 只在围栏代码外生成 `<pre>`（行内代码
+  // 没有这一层），所以「是不是围栏」只在这里判断 —— 只看 `code` 的 className 区分
+  // 不出两者（没有 info string 的围栏不带 `language-*`）。围栏原文与 info string
+  // 取自 `node`，避免外层 `<pre>` 与 `MessageCodeBlock` 自带的 `<pre>` 叠成两层。
+  pre({ children, node }) {
+    return <MarkdownPre node={node}>{children}</MarkdownPre>;
+  },
+  code({ children }) {
+    return <MarkdownInlineCode>{children}</MarkdownInlineCode>;
+  },
+};
+
+const MemoizedMarkdownChunk = memo(function MemoizedMarkdownChunk({
+  content,
+  isStreaming,
+}: {
+  content: string;
+  isStreaming: boolean;
+}) {
+  return (
+    <MarkdownCodeStreamingContext.Provider value={isStreaming}>
+      <ReactMarkdown
+        remarkPlugins={REMARK_PLUGINS}
+        rehypePlugins={REHYPE_PLUGINS}
+        components={STATIC_COMPONENTS}
+        urlTransform={transformUrl}
+      >
+        {content}
+      </ReactMarkdown>
+    </MarkdownCodeStreamingContext.Provider>
+  );
+});
 
 interface AgentMarkdownProps {
   children: string;
@@ -205,6 +295,8 @@ interface AgentMarkdownProps {
   workspaceHtmlPreviewPaths?: readonly string[];
   /** 点击已加载内联图片时打开统一 Lightbox；省略时保持可渲染且点击无副作用。 */
   onOpenImageLightbox?: (image: MessageLightboxImage) => void;
+  /** 是否处于流式输出阶段；启用时按已闭合顶层块增量解析并对代码高亮与探测去抖。 */
+  isStreaming?: boolean;
 }
 
 /** 无候选路径时的稳定空数组，避免每次渲染换新引用导致探测 effect 重跑。 */
@@ -283,6 +375,7 @@ export const AgentMarkdown = memo(function AgentMarkdown({
   sessionFileLinks,
   workspaceHtmlPreviewPaths,
   onOpenImageLightbox,
+  isStreaming = false,
 }: AgentMarkdownProps) {
   const { t } = useI18n();
   const htmlCandidatePaths = useMemo(() => {
@@ -294,23 +387,30 @@ export const AgentMarkdown = memo(function AgentMarkdown({
     }
     return extractMarkdownHtmlFilePaths(children, sessionFileLinks);
   }, [children, sessionFileLinks, workspaceHtmlPreviewPaths]);
-  const candidatePaths = useMemo(
+  const rawCandidatePaths = useMemo(
     () => collectCandidatePaths(children, sessionFileLinks, htmlCandidatePaths),
     [children, htmlCandidatePaths, sessionFileLinks],
+  );
+  const candidatePathsKey = rawCandidatePaths.join("\0");
+  const candidatePaths = useMemo(
+    () =>
+      candidatePathsKey.length === 0
+        ? NO_CANDIDATE_PATHS
+        : candidatePathsKey.split("\0"),
+    [candidatePathsKey],
   );
   const isWorkspaceFilePath = useWorkspaceFileExistence(
     sessionFileLinks,
     candidatePaths,
+    isStreaming ? STREAMING_FILE_EXISTENCE_DEBOUNCE_MS : 0,
   );
-  const components = useMemo(
-    () =>
-      createMarkdownComponents(
-        sessionFileLinks,
-        isWorkspaceFilePath,
-        onOpenImageLightbox,
-        t,
-      ),
-    [isWorkspaceFilePath, onOpenImageLightbox, sessionFileLinks, t],
+  const envValue = useMemo<AgentMarkdownEnvValue>(
+    () => ({ sessionFileLinks, onOpenImageLightbox, t }),
+    [onOpenImageLightbox, sessionFileLinks, t],
+  );
+  const blocks = useMemo(
+    () => (isStreaming ? splitStreamingMarkdownBlocks(children) : [children]),
+    [children, isStreaming],
   );
 
   const existingHtmlPaths = useMemo(
@@ -325,14 +425,17 @@ export const AgentMarkdown = memo(function AgentMarkdown({
 
   return (
     <div className="agents-message__markdown">
-      <ReactMarkdown
-        remarkPlugins={REMARK_PLUGINS}
-        rehypePlugins={REHYPE_PLUGINS}
-        components={components}
-        urlTransform={transformUrl}
-      >
-        {children}
-      </ReactMarkdown>
+      <AgentMarkdownEnvContext.Provider value={envValue}>
+        <WorkspaceFileExistenceContext.Provider value={isWorkspaceFilePath}>
+          {blocks.map((block, index) => (
+            <MemoizedMarkdownChunk
+              key={index}
+              content={block}
+              isStreaming={isStreaming && index === blocks.length - 1}
+            />
+          ))}
+        </WorkspaceFileExistenceContext.Provider>
+      </AgentMarkdownEnvContext.Provider>
       {sessionFileLinks === undefined
         ? null
         : existingHtmlPaths.map((filePath) => (

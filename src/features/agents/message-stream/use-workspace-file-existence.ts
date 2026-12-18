@@ -84,10 +84,12 @@ function setsEqual(left: ReadonlySet<string>, right: ReadonlySet<string>) {
  * 批量探测候选路径的存在性，返回「该工作区相对路径是否存在」的判定函数。
  *
  * `sessionFileLinks` 缺失（Issue 时间轴、TUI 归档回看）时不发任何请求，判定恒为 false。
+ * 流式输出可传入 `debounceMs > 0` 延迟未命中缓存的探测，避免半成品路径频发 IPC。
  */
 export function useWorkspaceFileExistence(
   sessionFileLinks: SessionFileLinks | undefined,
   candidatePaths: readonly string[],
+  debounceMs = 0,
 ): (relativePath: string) => boolean {
   const projectId = sessionFileLinks?.projectId;
   const sessionId = sessionFileLinks?.sessionId;
@@ -121,21 +123,33 @@ export function useWorkspaceFileExistence(
     }
 
     let isCancelled = false;
-    void Promise.all(
-      unknownPaths.map((filePath) =>
-        probeFileExistence(projectId, sessionId, filePath),
-      ),
-    ).then(() => {
-      if (!isCancelled) {
-        updateExistingPaths(
-          collectExistingPaths(projectId, sessionId, candidatePaths),
-        );
-      }
-    });
+    const runProbes = () => {
+      void Promise.all(
+        unknownPaths.map((filePath) =>
+          probeFileExistence(projectId, sessionId, filePath),
+        ),
+      ).then(() => {
+        if (!isCancelled) {
+          updateExistingPaths(
+            collectExistingPaths(projectId, sessionId, candidatePaths),
+          );
+        }
+      });
+    };
+
+    if (debounceMs > 0) {
+      const timerId = setTimeout(runProbes, debounceMs);
+      return () => {
+        isCancelled = true;
+        clearTimeout(timerId);
+      };
+    }
+
+    runProbes();
     return () => {
       isCancelled = true;
     };
-  }, [candidatePaths, projectId, sessionId]);
+  }, [candidatePaths, debounceMs, projectId, sessionId]);
 
   return useCallback(
     (relativePath: string) => existingPaths.has(relativePath),

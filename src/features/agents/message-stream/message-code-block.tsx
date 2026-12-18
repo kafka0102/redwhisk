@@ -21,7 +21,7 @@ import typescript from "highlight.js/lib/languages/typescript";
 import xml from "highlight.js/lib/languages/xml";
 import yaml from "highlight.js/lib/languages/yaml";
 import { Copy } from "lucide-react";
-import { memo, useCallback, useMemo } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { copyTextToClipboard } from "../../../shared/commands/copy-text-to-clipboard";
 import { useI18n } from "../../../shared/i18n/i18n";
@@ -107,21 +107,125 @@ function highlightCode(code: string, info: string | null): string | null {
   }
 }
 
+/** 流式活跃代码块语法高亮节流间隔（ms）。 */
+const STREAMING_HIGHLIGHT_THROTTLE_MS = 150;
+
+interface HighlightBaseline {
+  prefixCode: string;
+  info: string | null;
+  html: string | null;
+}
+
+function streamingPrefixCode(code: string): string {
+  return code.endsWith("\n") ? code.slice(0, -1) : code;
+}
+
 interface MessageCodeBlockProps {
   /** react-markdown 传下来的 `language-*` class，没有围栏语言时为 `undefined`。 */
   className: string | undefined;
   /** 围栏内的原文。 */
   code: string;
+  /** 是否处于流式增量接收阶段；默认 `false` 同步高亮。 */
+  isStreaming?: boolean;
 }
 
 /** 围栏代码块：语言标签 + icon-only 复制按钮 + `<pre><code>`。 */
 export const MessageCodeBlock = memo(function MessageCodeBlock({
   className,
   code,
+  isStreaming = false,
 }: MessageCodeBlockProps) {
   const { messages, t } = useI18n();
   const info = codeBlockInfoString(className);
-  const highlighted = useMemo(() => highlightCode(code, info), [code, info]);
+  const syncHighlighted = useMemo(
+    () => (isStreaming ? null : highlightCode(code, info)),
+    [code, info, isStreaming],
+  );
+
+  const [settled, setSettled] = useState<HighlightBaseline | null>(null);
+  const latestRef = useRef({ code, info });
+  const settledRef = useRef<HighlightBaseline | null>(null);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastHighlightAtRef = useRef<number>(0);
+
+  useEffect(() => {
+    latestRef.current = { code, info };
+
+    const clearPendingTimer = () => {
+      if (timerRef.current !== null) {
+        clearTimeout(timerRef.current);
+        timerRef.current = null;
+      }
+    };
+
+    const commitHighlight = (targetCode: string, targetInfo: string | null) => {
+      const prefixCode = streamingPrefixCode(targetCode);
+      const next: HighlightBaseline = {
+        prefixCode,
+        info: targetInfo,
+        html: highlightCode(prefixCode, targetInfo),
+      };
+      settledRef.current = next;
+      lastHighlightAtRef.current = Date.now();
+      setSettled(next);
+    };
+
+    if (!isStreaming) {
+      clearPendingTimer();
+      if (settledRef.current !== null) {
+        settledRef.current = null;
+        setSettled(null);
+      }
+      return;
+    }
+
+    const currentSettled = settledRef.current;
+    const now = Date.now();
+    const shouldResetImmediately =
+      currentSettled === null ||
+      currentSettled.info !== info ||
+      !code.startsWith(currentSettled.prefixCode) ||
+      now - lastHighlightAtRef.current >= STREAMING_HIGHLIGHT_THROTTLE_MS;
+
+    if (shouldResetImmediately) {
+      clearPendingTimer();
+      commitHighlight(code, info);
+      return;
+    }
+
+    if (timerRef.current === null) {
+      const elapsed = now - lastHighlightAtRef.current;
+      const delay = Math.max(0, STREAMING_HIGHLIGHT_THROTTLE_MS - elapsed);
+      timerRef.current = setTimeout(() => {
+        timerRef.current = null;
+        const latest = latestRef.current;
+        commitHighlight(latest.code, latest.info);
+      }, delay);
+    }
+  }, [code, info, isStreaming]);
+
+  useEffect(
+    () => () => {
+      if (timerRef.current !== null) {
+        clearTimeout(timerRef.current);
+        timerRef.current = null;
+      }
+    },
+    [],
+  );
+
+  let displayHtml: string | null = null;
+  let displaySuffix = "";
+  if (!isStreaming) {
+    displayHtml = syncHighlighted;
+  } else if (
+    settled !== null &&
+    settled.info === info &&
+    code.startsWith(settled.prefixCode)
+  ) {
+    displayHtml = settled.html;
+    displaySuffix = code.slice(settled.prefixCode.length);
+  }
 
   const handleCopy = useCallback(async () => {
     if (await copyTextToClipboard(code)) {
@@ -148,16 +252,21 @@ export const MessageCodeBlock = memo(function MessageCodeBlock({
         </button>
       </div>
       <pre className="agents-message__code-block">
-        {highlighted === null ? (
+        {displayHtml === null ? (
           // 回落分支渲染原始文本：语言未注册或高亮抛错时逐字保留原文。
           <code className={className}>{code}</code>
-        ) : (
+        ) : displaySuffix.length === 0 ? (
           // highlight.js 的 value 是它自己对原文做 HTML 转义后拼出的标记，
           // 只产出 `<span class="hljs-*">` 包裹的转义文本，不会带出代码里的原始标签。
           <code
             className={className}
-            dangerouslySetInnerHTML={{ __html: highlighted }}
+            dangerouslySetInnerHTML={{ __html: displayHtml }}
           />
+        ) : (
+          <code className={className}>
+            <span dangerouslySetInnerHTML={{ __html: displayHtml }} />
+            <span>{displaySuffix}</span>
+          </code>
         )}
       </pre>
     </div>

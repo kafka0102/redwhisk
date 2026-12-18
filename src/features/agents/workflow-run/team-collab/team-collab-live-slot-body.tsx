@@ -79,7 +79,10 @@ function LiveJsonStreamSlot({
       <TeamCollabStepsList locale={locale} steps={steps} />
       {streamDraft ? (
         <div className="tf-stream-draft">
-          <AgentMarkdown sessionFileLinks={sessionFileLinks}>
+          <AgentMarkdown
+            isStreaming={isTurnRunning}
+            sessionFileLinks={sessionFileLinks}
+          >
             {streamDraft}
           </AgentMarkdown>
           <span aria-hidden="true" className="tf-cursor" />
