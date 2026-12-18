@@ -84,9 +84,11 @@ detecting_workspace
 
 未提交改动的选择为 `auto_commit`、`skip`、`cancel`。自动提交是向关联 Agent 注入明确 completion 指令并检测 Git 结果，不是应用执行 `git add .` 或静默提交。
 
+- **无新增提交直接清理（[ADR-0075](../adr/0075-completion-no-commit-worktree-direct-cleanup.md)）**：Issue 与独立 Agent Session 完成流在 `src-tauri/src/git/worktree.rs` 的 `worktree_has_no_new_commits` 确认工作分支与 worktree 当前 `HEAD` 均已是目标分支祖先时，对账入口 `reconcile_worktree` 跳过主仓库干净校验、rebase、切分支与快进合并，仅在确认 worktree 自身干净（或已选 `Skip` 丢弃未提交改动）后直接删除 worktree 目录与工作分支、`prune` 并失效列表缓存；Issue 完成流同时通过 `src-tauri/src/features/issue/completion/closeout.rs` 的 `route_closeout` 与 `applied_saved_closeout` 跳过完成方式选择弹窗与自动创建空 PR/MR，照常执行远程完成写回；Git 探测异常保守回退原对账路径。
+
 ## Git 安全边界
 
-- 变基或 fast-forward 前必须检查 target 与 workspace 均干净。
+- 变基或 fast-forward 前必须检查 target 与 workspace 均干净；无新增提交走直接清理路径时不校验主仓库干净度（不触发 `target_worktree_dirty` 阻断），但仍对 worktree 自身未提交改动执行 dirty 三选与 `workspace_worktree_dirty` 保护，并保留外部/漂移 worktree 删除确认、Git 操作状态拦截与引用计数归零门禁。
 - 检测到 merge、rebase、cherry-pick、revert、sequencer 或未合并状态时，流程进入阻断/需人工处理路径。
 - `rebase_and_fast_forward` 只能在干净的 RedWhisk 管理路径上执行；失败不可自动掩盖或改写历史。
 - workspace inspector 读取文件时必须使用仓库内相对路径、canonical path 检查和符号链接越界防护；不要把用户传入路径直接交给文件系统。

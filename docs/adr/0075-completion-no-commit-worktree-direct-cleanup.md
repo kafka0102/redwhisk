@@ -2,7 +2,7 @@
 
 ## 状态
 
-采纳（待执行）。
+采纳（已执行）。
 
 ## 背景
 
@@ -35,7 +35,7 @@ Session 页与 Issue 看板/详情的完成入口分别路由到关联 Issue 完
 
 - `CONTEXT.md`（「完成后是否确认合并方式」「Worktree 对账」「Worktree 所有权」「Worktree 引用计数」）
 - 相关：[ADR-0010](./0010-worktree-lifecycle-deep-module.md)、[ADR-0026](./0026-completion-skip-discards-worktree-dirty.md)
-- `src-tauri/src/git/worktree.rs` 的 `reconcile_worktree`、`is_branch_merged`、`rebase_and_fast_forward`、`cleanup_worktree`、`discard_worktree_changes`
+- `src-tauri/src/git/worktree.rs` 的 `worktree_has_no_new_commits`、`reconcile_worktree`、`is_branch_merged`、`rebase_and_fast_forward`、`cleanup_worktree`、`discard_worktree_changes`
 - `src-tauri/src/features/issue/completion/closeout.rs` 的 `route_closeout`、`applied_saved_closeout`
 - `src-tauri/src/features/issue/completion/state_machine.rs` 的 `advance`、`CompletionWorld`
 - `src-tauri/src/features/agent_session/standalone_complete.rs` 的 `complete_standalone_agent_session`

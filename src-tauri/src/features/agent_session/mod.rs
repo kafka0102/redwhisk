@@ -213,6 +213,10 @@ mod standalone_complete_dirty_tests;
 #[cfg(test)]
 mod standalone_complete_external_tests;
 #[cfg(test)]
+mod standalone_complete_no_commit_guards_tests;
+#[cfg(test)]
+mod standalone_complete_no_commit_tests;
+#[cfg(test)]
 mod standalone_complete_path_tests;
 #[cfg(test)]
 mod standalone_complete_test_support;
