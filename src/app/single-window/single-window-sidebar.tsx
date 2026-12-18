@@ -5,13 +5,10 @@ import {
   PanelLeftClose,
 } from "lucide-react";
 import {
-  useCallback,
-  useEffect,
   useMemo,
   useRef,
   useState,
   type CSSProperties,
-  type KeyboardEvent,
   type MouseEvent as ReactMouseEvent,
   type ReactElement,
 } from "react";
@@ -29,12 +26,12 @@ import type { ExecutionDisplayMeta } from "../../features/agents/single-window/e
 import type { SingleWindowSessionStatusTab } from "../../features/agents/single-window/single-window-session-grouping";
 import { useI18n } from "../../shared/i18n/i18n";
 import { SIDEBAR_RESIZE_STEP } from "../../shared/layout/sidebar-width";
+import { useCssVarSplitterDrag } from "../../shared/layout/use-css-var-splitter-drag";
 import type { ProjectSummary } from "../app";
 import { NewSessionTrigger } from "./single-window-sidebar-popovers";
 import { SingleWindowSidebarSessionRow } from "./single-window-sidebar-session-row";
 import { SingleWindowSidebarStatusFilter } from "./single-window-sidebar-status-filter";
 import {
-  clampSingleWindowSidebarWidth,
   formatStatusTabCount,
   SINGLE_WINDOW_SIDEBAR_DEFAULT_WIDTH,
   SINGLE_WINDOW_SIDEBAR_MAX_WIDTH,
@@ -123,46 +120,26 @@ export function SingleWindowSidebar({
     }
   }
 
-  const dragStateRef = useRef<{ startWidth: number; startX: number } | null>(
-    null,
-  );
+  const containerRef = useRef<HTMLDivElement | null>(null);
 
   const panelFocus = controlledPanelFocus ?? internalPanelFocus;
   const activeFilter = controlledActiveFilter ?? internalActiveFilter;
   const activeExpanded = panelFocus === "active";
   const completedExpanded = panelFocus === "completed";
 
-  const clearDragState = useCallback(() => {
-    if (!dragStateRef.current) {
-      return;
-    }
-    dragStateRef.current = null;
-    window.document.body.style.cursor = "";
-    window.document.body.style.userSelect = "";
-  }, []);
-
-  useEffect(() => {
-    function handleMouseMove(event: MouseEvent) {
-      if (!dragStateRef.current) {
-        return;
-      }
-      const nextWidth =
-        dragStateRef.current.startWidth +
-        event.clientX -
-        dragStateRef.current.startX;
-      setSidebarWidth(clampSingleWindowSidebarWidth(nextWidth));
-    }
-
-    window.addEventListener("mousemove", handleMouseMove);
-    window.addEventListener("mouseup", clearDragState);
-    window.addEventListener("blur", clearDragState);
-    return () => {
-      window.removeEventListener("mousemove", handleMouseMove);
-      window.removeEventListener("mouseup", clearDragState);
-      window.removeEventListener("blur", clearDragState);
-      clearDragState();
-    };
-  }, [clearDragState]);
+  const {
+    handleMouseDown: handleSplitterMouseDown,
+    handleKeyDown: handleSplitterKeyDown,
+  } = useCssVarSplitterDrag({
+    containerRef,
+    cssVarName: "--sw-sidebar-width",
+    width: sidebarWidth,
+    minWidth: SINGLE_WINDOW_SIDEBAR_MIN_WIDTH,
+    maxWidth: SINGLE_WINDOW_SIDEBAR_MAX_WIDTH,
+    step: SIDEBAR_RESIZE_STEP,
+    direction: "ltr",
+    onCommitWidth: setSidebarWidth,
+  });
 
   const projectsById = useMemo(() => {
     const map = new Map<number, ProjectSummary>();
@@ -261,20 +238,6 @@ export function SingleWindowSidebar({
     }
   }
 
-  function handleSplitterKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-    if (event.key === "ArrowLeft") {
-      event.preventDefault();
-      setSidebarWidth((current) =>
-        clampSingleWindowSidebarWidth(current - SIDEBAR_RESIZE_STEP),
-      );
-    } else if (event.key === "ArrowRight") {
-      event.preventDefault();
-      setSidebarWidth((current) =>
-        clampSingleWindowSidebarWidth(current + SIDEBAR_RESIZE_STEP),
-      );
-    }
-  }
-
   function renderSessionList(
     sessions: AgentSessionListItem[],
     emptyText: string,
@@ -316,6 +279,7 @@ export function SingleWindowSidebar({
 
   return (
     <div
+      ref={containerRef}
       className={`sw-sidebar-container${
         isCollapsed ? " sw-sidebar-container--collapsed" : ""
       }`}
@@ -427,15 +391,7 @@ export function SingleWindowSidebar({
           aria-valuemax={SINGLE_WINDOW_SIDEBAR_MAX_WIDTH}
           aria-valuenow={sidebarWidth}
           className="sw-sidebar-splitter"
-          onMouseDown={(event) => {
-            event.preventDefault();
-            dragStateRef.current = {
-              startWidth: sidebarWidth,
-              startX: event.clientX,
-            };
-            window.document.body.style.cursor = "col-resize";
-            window.document.body.style.userSelect = "none";
-          }}
+          onMouseDown={handleSplitterMouseDown}
           onKeyDown={handleSplitterKeyDown}
         />
       )}

@@ -203,6 +203,7 @@ export function ChangesActivity({
         selectedRoot={shell.selectedRoot}
         onSelectRoot={shell.selectRoot}
         sidebarWidth={shell.sidebarWidth}
+        containerRef={shell.containerRef}
         onBeginResize={shell.beginResize}
         branchPrefix={branchPrefix}
         branchPrefixDotColor={branchPrefixDotColor}

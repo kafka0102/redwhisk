@@ -1,4 +1,10 @@
-import { useCallback, type Dispatch, type SetStateAction } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  type Dispatch,
+  type SetStateAction,
+} from "react";
 import { toast } from "sonner";
 
 import {
@@ -23,10 +29,15 @@ export function useSingleWindowSessionRename({
   title: string,
 ) => Promise<void> {
   const { t } = useI18n();
+  const allSessionsRef = useRef(allSessions);
+
+  useEffect(() => {
+    allSessionsRef.current = allSessions;
+  }, [allSessions]);
 
   return useCallback(
     async (sessionId: number, title: string) => {
-      const target = allSessions.find(
+      const target = allSessionsRef.current.find(
         (session) => session.sessionId === sessionId,
       );
       if (!target || target.issueId !== null) {
@@ -61,6 +72,6 @@ export function useSingleWindowSessionRename({
         throw error;
       }
     },
-    [allSessions, refreshSessions, setAllSessions, t],
+    [refreshSessions, setAllSessions, t],
   );
 }

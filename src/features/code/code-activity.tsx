@@ -596,6 +596,7 @@ export function CodeActivity({
         selectedRoot={selectedRoot}
         onSelectRoot={handleSelectRoot}
         sidebarWidth={shell.sidebarWidth}
+        containerRef={shell.containerRef}
         onBeginResize={shell.beginResize}
         branchPrefix={branchPrefix}
         branchPrefixDotColor={branchPrefixDotColor}

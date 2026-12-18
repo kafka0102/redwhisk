@@ -1,5 +1,6 @@
 import {
   type MouseEvent as ReactMouseEvent,
+  type RefObject,
   useCallback,
   useEffect,
   useMemo,
@@ -7,6 +8,8 @@ import {
   useState,
 } from "react";
 
+import { SIDEBAR_RESIZE_STEP } from "../layout/sidebar-width";
+import { useCssVarSplitterDrag } from "../layout/use-css-var-splitter-drag";
 import type { CodeWorkspaceRoot } from "./workspace-commands";
 import { useCodeWorkspaceRoots } from "./use-code-workspace-roots";
 
@@ -41,6 +44,7 @@ export interface UseWorkspaceShellResult {
   selectedRootWorkspacePath: string | null;
   selectRoot: (root: CodeWorkspaceRoot) => void;
   sidebarWidth: number;
+  containerRef: RefObject<HTMLElement | null>;
   beginResize: (event: ReactMouseEvent<HTMLDivElement>) => void;
 }
 
@@ -69,7 +73,7 @@ export function useWorkspaceShell({
     initialSelectedRootPath,
   );
   const [sidebarWidth, setSidebarWidth] = useState(initialSidebarWidth);
-  const dragCleanupRef = useRef<(() => void) | null>(null);
+  const containerRef = useRef<HTMLElement | null>(null);
 
   // onRootChange 用 ref 桥接，避免它成为 selectRoot / effect 的频繁依赖。
   // ref 在 effect（commit 阶段）更新，不在 render 期间写（react/refs 规则）。
@@ -106,35 +110,16 @@ export function useWorkspaceShell({
     });
   }, [workspaceRoots, selectedRootPath, selectRoot]);
 
-  useEffect(
-    () => () => {
-      dragCleanupRef.current?.();
-    },
-    [],
-  );
-
-  const beginResize = useCallback(
-    (event: ReactMouseEvent<HTMLDivElement>) => {
-      event.preventDefault();
-      const startX = event.clientX;
-      const startWidth = sidebarWidth;
-      const onMouseMove = (moveEvent: globalThis.MouseEvent) => {
-        setSidebarWidth(
-          Math.min(640, Math.max(230, startWidth + moveEvent.clientX - startX)),
-        );
-      };
-      const onMouseUp = () => {
-        window.removeEventListener("mousemove", onMouseMove);
-        window.removeEventListener("mouseup", onMouseUp);
-        dragCleanupRef.current = null;
-      };
-      dragCleanupRef.current?.();
-      dragCleanupRef.current = onMouseUp;
-      window.addEventListener("mousemove", onMouseMove);
-      window.addEventListener("mouseup", onMouseUp);
-    },
-    [sidebarWidth],
-  );
+  const { handleMouseDown: beginResize } = useCssVarSplitterDrag({
+    containerRef,
+    cssVarName: "--code-sidebar-width",
+    width: sidebarWidth,
+    minWidth: 230,
+    maxWidth: 640,
+    step: SIDEBAR_RESIZE_STEP,
+    direction: "ltr",
+    onCommitWidth: setSidebarWidth,
+  });
 
   return {
     roots: workspaceRoots,
@@ -143,6 +128,7 @@ export function useWorkspaceShell({
     selectedRootWorkspacePath: selectedRoot?.path ?? null,
     selectRoot,
     sidebarWidth,
+    containerRef,
     beginResize,
   };
 }

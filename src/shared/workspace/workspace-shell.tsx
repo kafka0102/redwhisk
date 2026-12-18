@@ -3,6 +3,7 @@ import type {
   CSSProperties,
   MouseEvent as ReactMouseEvent,
   ReactNode,
+  RefObject,
 } from "react";
 
 import {
@@ -22,6 +23,7 @@ interface WorkspaceShellProps {
   selectedRoot: CodeWorkspaceRoot | null;
   onSelectRoot: (root: CodeWorkspaceRoot) => void;
   sidebarWidth: number;
+  containerRef?: RefObject<HTMLElement | null>;
   onBeginResize: (event: ReactMouseEvent<HTMLDivElement>) => void;
   /** 侧栏分支下拉之外的内容（code: 文件树；changes: 变更面板）。 */
   sidebar: ReactNode;
@@ -53,6 +55,7 @@ export function WorkspaceShell({
   selectedRoot,
   onSelectRoot,
   sidebarWidth,
+  containerRef,
   onBeginResize,
   sidebar,
   main,
@@ -70,6 +73,7 @@ export function WorkspaceShell({
 
   return (
     <section
+      ref={containerRef}
       className="code-workspace"
       aria-label={ariaLabel}
       style={{ "--code-sidebar-width": `${sidebarWidth}px` } as CSSProperties}
