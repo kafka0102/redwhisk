@@ -11,7 +11,7 @@
 //   统一订阅后下传，避免双订阅。
 
 import { LoaderCircle } from "lucide-react";
-import { memo, useEffect, useLayoutEffect, useRef, type UIEvent } from "react";
+import { memo, useEffect, useRef, type UIEvent } from "react";
 
 import type { AgentTimelineItem } from "../agent-stream-types";
 import type { AgentType } from "../agent-session-commands";
@@ -129,10 +129,6 @@ export const AgentMessageStreamView = memo(function AgentMessageStreamView({
   const { messages, t } = useI18n();
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const isPinnedRef = useRef(true);
-  const isActiveRef = useRef(isActive);
-  useLayoutEffect(() => {
-    isActiveRef.current = isActive;
-  }, [isActive]);
   const {
     navTarget,
     measureNav,
@@ -194,33 +190,6 @@ export const AgentMessageStreamView = memo(function AgentMessageStreamView({
       windowFocused,
       contentVersion,
     });
-  useEffect(() => {
-    if (!isActiveRef.current) {
-      return;
-    }
-    if (pendingReturnScrollRef.current) {
-      return;
-    }
-    if (!isPinnedRef.current) {
-      return;
-    }
-    const node = scrollRef.current;
-    if (!node) {
-      return;
-    }
-    node.scrollTop = node.scrollHeight;
-  }, [
-    entries.length,
-    lastSignature,
-    turnStatus,
-    shouldShowThinking,
-    hasTrailingActiveReasoningCard,
-    parentOutputStalled,
-    hasClaudeOutput,
-    turnInterrupted,
-    subagentInterrupted,
-    pendingReturnScrollRef,
-  ]);
   // 拖拽选择修正：指针落到命中不到文本的位置（滚动容器 padding、容器外相邻区域）时，
   // 内核会把选区端点夹到容器内容起点（长会话表现为整段被选中），这里把端点贴回内容盒
   // 边缘的可见文本。详见 selection-drag-clamp.ts。
@@ -231,12 +200,32 @@ export const AgentMessageStreamView = memo(function AgentMessageStreamView({
     }
     return installSelectionDragClamp({ element: node });
   }, []);
-  // 内容变化（消息条目 / 思考占位）后等 DOM 提交再重测，覆盖流式增长场景。
+  // 内容或激活状态变化后在单帧 rAF 内先读后写：集中读取滚动盒几何属性，
+  // 再同步更新跳转按钮与贴底位置，避免同步写后读引发的强制回流。
   useEffect(() => {
     if (!isActive) {
       return;
     }
-    const id = requestAnimationFrame(measureNav);
+    const id = requestAnimationFrame(() => {
+      const node = scrollRef.current;
+      if (!node) {
+        return;
+      }
+      const { scrollHeight, clientHeight, scrollTop } = node;
+      const shouldAutoScroll =
+        !pendingReturnScrollRef.current && isPinnedRef.current;
+      const effectiveScrollTop = shouldAutoScroll
+        ? Math.max(0, scrollHeight - clientHeight)
+        : scrollTop;
+      measureNav({
+        scrollHeight,
+        clientHeight,
+        scrollTop: effectiveScrollTop,
+      });
+      if (shouldAutoScroll) {
+        node.scrollTop = scrollHeight;
+      }
+    });
     return () => cancelAnimationFrame(id);
   }, [
     isActive,
@@ -250,6 +239,7 @@ export const AgentMessageStreamView = memo(function AgentMessageStreamView({
     turnInterrupted,
     subagentInterrupted,
     measureNav,
+    pendingReturnScrollRef,
   ]);
   function handleScroll(event: UIEvent<HTMLDivElement>) {
     const node = event.currentTarget;

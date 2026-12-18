@@ -372,7 +372,7 @@ export function AgentTuiArchiveMarkdownView({
 
   // 归档内容异步填充，等 DOM 提交后再测量按钮方向；随状态变化重测。
   useEffect(() => {
-    const id = requestAnimationFrame(measureNav);
+    const id = requestAnimationFrame(() => measureNav());
     return () => cancelAnimationFrame(id);
   }, [measureNav, state]);
 
