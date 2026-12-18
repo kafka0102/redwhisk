@@ -1403,7 +1403,7 @@ describe("single-window browser layout geometry", () => {
       expect(measured.expanded.headerLogoWidth).toBe(20);
       expect(measured.expanded.headerLogoHeight).toBe(20);
       expect(measured.expanded.headerBrandLeft).toBe(92);
-      expect(measured.expanded.projectTriggerWidth).toBe(268);
+      expect(measured.expanded.projectTriggerWidth).toBe(240);
       expect(measured.expanded.projectTriggerHeight).toBe(28);
       expect(measured.expanded.projectTriggerLeft).toBeGreaterThan(
         measured.expanded.headerBrandRight,

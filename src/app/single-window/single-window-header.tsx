@@ -15,7 +15,7 @@ export interface SingleWindowHeaderProps {
   onRequestAddProject: () => void;
 }
 
-/** 单窗口 40px 通栏顶栏：红绿灯安全区、应用标识、加宽项目选择器与右侧更新徽标。 */
+/** 单窗口 40px 通栏顶栏：红绿灯安全区、应用标识、无框自适应项目选择器与右侧更新徽标。 */
 export function SingleWindowHeader({
   projects,
   projectScope,

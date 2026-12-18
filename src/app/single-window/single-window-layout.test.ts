@@ -132,14 +132,23 @@ describe("single-window CSS layout contracts", () => {
     );
   });
 
-  it("keeps unified header controls with widened project trigger and removes obsolete workspace topbar rules", () => {
+  it("keeps unified header controls with frameless adaptive project trigger and removes obsolete workspace topbar rules", () => {
     const swCss = readStyleFile(
       "src/app/single-window/single-window-workbench.css",
     );
     const shellCss = readStyleFile("src/shared/styles/workbench-shell.css");
 
     expect(swCss).toMatch(
-      /\.sw-project-trigger--header\s*\{[^}]*width:\s*268px[^}]*height:\s*28px[^}]*justify-content:\s*space-between/s,
+      /\.sw-project-trigger--header\s*\{[^}]*width:\s*auto;[^}]*max-width:\s*min\(240px,\s*100%\);[^}]*height:\s*28px;[^}]*margin-left:\s*0;[^}]*justify-content:\s*flex-start;[^}]*gap:\s*6px;[^}]*padding:\s*0 7px;[^}]*border:\s*1px solid transparent;[^}]*background:\s*transparent;/s,
+    );
+    expect(swCss).toMatch(
+      /\.sw-project-trigger--header\s+\.sw-project-trigger__main\s*\{[^}]*flex:\s*0 1 auto;/s,
+    );
+    expect(swCss).toMatch(
+      /\.sw-project-trigger:hover,\s*\.sw-project-trigger\[aria-expanded="true"\]\s*\{[^}]*background:\s*var\(--color-surface-muted\);/s,
+    );
+    expect(swCss.indexOf(".sw-project-trigger--header")).toBeLessThan(
+      swCss.indexOf(".sw-project-trigger:hover"),
     );
     expect(swCss).toMatch(/\.sw-popover--header\s*\{[^}]*width:\s*284px/s);
     expect(shellCss).toMatch(/\.update-prompt\s*\{[^}]*margin-left:\s*auto/s);
