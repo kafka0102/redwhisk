@@ -19,6 +19,7 @@ import {
   isHardConfirmSession,
   reconcileAttentionSnapshot,
   type ExecutionActiveFilter,
+  type ExecutionActiveNodeMeta,
   type ExecutionAttentionContext,
   type ExecutionPanelFocus,
   type ExecutionSessionSnapshotState,
@@ -56,6 +57,9 @@ export interface UseExecutionAttentionResult {
   reconcileScopeFilter: (
     allSessions: readonly AgentSessionListItem[],
     targetProjectId: number,
+    executionMetaBySessionId?: Readonly<
+      Record<number, ExecutionActiveNodeMeta>
+    >,
   ) => void;
   resetToActiveAll: () => void;
 }
@@ -352,7 +356,7 @@ export function useExecutionAttention({
         setExecPanelFocus("active");
         setExecActiveFilter(
           isHardConfirmSession(session, attentionContextRef.current)
-            ? "confirm"
+            ? "review"
             : "all",
         );
       }
@@ -361,11 +365,19 @@ export function useExecutionAttention({
   );
 
   const reconcileScopeFilter = useCallback(
-    (allSessions: readonly AgentSessionListItem[], targetProjectId: number) => {
+    (
+      allSessions: readonly AgentSessionListItem[],
+      targetProjectId: number,
+      executionMetaBySessionId?: Readonly<
+        Record<number, ExecutionActiveNodeMeta>
+      >,
+    ) => {
       const counts = countExecutionSessions(
         allSessions,
         targetProjectId,
         attentionContextRef.current,
+        undefined,
+        executionMetaBySessionId,
       );
       setExecPanelFocus((currentFocus) =>
         currentFocus === "completed" && counts.completed === 0 && counts.all > 0

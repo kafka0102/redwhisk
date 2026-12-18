@@ -399,8 +399,10 @@ ${stylesheet()}
       <div id="sb-container" class="sw-sidebar-container">
         <aside id="sb" class="sw-sidebar">
           <div id="sidebar-head" class="sw-sidebar-head">
-            <div class="sw-status-filter">
-              <button type="button" role="combobox" class="sw-status-select-trigger is-active">运行中(1)</button>
+            <div role="tablist" class="sw-status-tabs">
+              <button type="button" role="tab" aria-selected="false" class="sw-status-tab"><span class="sw-status-tab__count">2</span></button>
+              <button type="button" role="tab" aria-selected="true" class="sw-status-tab is-active"><span class="sw-status-tab__count">1</span></button>
+              <button type="button" role="tab" aria-selected="false" class="sw-status-tab"><span class="sw-status-tab__count">1</span></button>
             </div>
             <div class="sw-sidebar-head__actions">
               <button id="add-session-btn" type="button" class="sw-icon-btn">+</button>

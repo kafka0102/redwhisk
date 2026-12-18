@@ -6,9 +6,14 @@ import {
   type SingleWindowProjectScope,
 } from "./single-window-session-grouping";
 
-export type ExecutionActiveFilter = "all" | "confirm" | "running";
+export type ExecutionActiveFilter = "all" | "running" | "review";
 export type ExecutionCategory = "confirm" | "running" | "completed";
+export type ExecutionFilterBucket = "running" | "review" | "completed";
 export type ExecutionPanelFocus = "active" | "completed";
+
+export interface ExecutionActiveNodeMeta {
+  activeNodeStatus?: string | null;
+}
 
 export interface ExecutionAttentionContext {
   pendingPermissionSessionIds: ReadonlySet<number>;
@@ -18,8 +23,9 @@ export interface ExecutionAttentionContext {
 
 export interface ExecutionSessionCounts {
   all: number;
-  confirm: number;
   running: number;
+  review: number;
+  confirm: number;
   completed: number;
 }
 
@@ -103,12 +109,80 @@ export function getExecutionSessionCategory(
   return isSessionWaitingConfirmation(session, context) ? "confirm" : "running";
 }
 
-/** 统计指定项目范围内执行面板四个计数（全部活跃、待确认、运行中、已完成）。 */
+/**
+ * 统一判定活跃会话是否正在实际运行（与卡片绿点 100% 同源）：
+ * - 小队活跃节点处于 running / waiting_children 时返回 true；
+ * - 小队活跃节点处于 waiting_approval 时返回 false；
+ * - 其余回退到 isAgentTurnActivelyRunning(session)。
+ */
+export function isExecutionSessionActivelyRunning(
+  session: AgentSessionListItem,
+  executionMeta?: ExecutionActiveNodeMeta | null,
+): boolean {
+  const activeNodeStatus = executionMeta?.activeNodeStatus;
+  if (
+    activeNodeStatus === "running" ||
+    activeNodeStatus === "waiting_children"
+  ) {
+    return true;
+  }
+  if (activeNodeStatus === "waiting_approval") {
+    return false;
+  }
+  return isAgentTurnActivelyRunning(session);
+}
+
+interface ExecutionBucketClassification {
+  bucket: ExecutionFilterBucket;
+  isConfirm: boolean;
+}
+
+function classifyExecutionBucket(
+  session: AgentSessionListItem,
+  context: ExecutionAttentionContext,
+  executionMeta?: ExecutionActiveNodeMeta | null,
+): ExecutionBucketClassification | null {
+  const category = getExecutionSessionCategory(session, context);
+  if (category === null) {
+    return null;
+  }
+  if (category === "completed") {
+    return { bucket: "completed", isConfirm: false };
+  }
+  if (
+    category === "confirm" ||
+    executionMeta?.activeNodeStatus === "waiting_approval"
+  ) {
+    return { bucket: "review", isConfirm: true };
+  }
+  return {
+    bucket: isExecutionSessionActivelyRunning(session, executionMeta)
+      ? "running"
+      : "review",
+    isConfirm: false,
+  };
+}
+
+/**
+ * 将单条会话映射到侧栏三态分桶（running / review / completed）或 null（不入列）。
+ */
+export function getExecutionFilterBucket(
+  session: AgentSessionListItem,
+  context: ExecutionAttentionContext,
+  executionMeta?: ExecutionActiveNodeMeta | null,
+): ExecutionFilterBucket | null {
+  return (
+    classifyExecutionBucket(session, context, executionMeta)?.bucket ?? null
+  );
+}
+
+/** 统计指定项目范围内执行面板计数（全部活跃、运行中、Review、待确认、已完成）。 */
 export function countExecutionSessions(
   sessions: readonly AgentSessionListItem[],
   scope: SingleWindowProjectScope,
   context: ExecutionAttentionContext,
   hiddenProjectIds?: ReadonlySet<number>,
+  executionMetaBySessionId?: Readonly<Record<number, ExecutionActiveNodeMeta>>,
 ): ExecutionSessionCounts {
   const scoped = filterSessionsByProjectScope(
     sessions,
@@ -117,25 +191,33 @@ export function countExecutionSessions(
   );
   const counts: ExecutionSessionCounts = {
     all: 0,
-    confirm: 0,
     running: 0,
+    review: 0,
+    confirm: 0,
     completed: 0,
   };
 
   for (const session of scoped) {
-    const category = getExecutionSessionCategory(session, context);
-    if (category === null) {
+    const classified = classifyExecutionBucket(
+      session,
+      context,
+      executionMetaBySessionId?.[session.sessionId],
+    );
+    if (classified === null) {
       continue;
     }
-    if (category === "completed") {
+    if (classified.bucket === "completed") {
       counts.completed += 1;
       continue;
     }
     counts.all += 1;
-    if (category === "confirm") {
-      counts.confirm += 1;
-    } else {
+    if (classified.bucket === "running") {
       counts.running += 1;
+    } else {
+      counts.review += 1;
+      if (classified.isConfirm) {
+        counts.confirm += 1;
+      }
     }
   }
 
@@ -149,6 +231,7 @@ export function filterExecutionSessions(
   filter: ExecutionActiveFilter | "completed",
   context: ExecutionAttentionContext,
   hiddenProjectIds?: ReadonlySet<number>,
+  executionMetaBySessionId?: Readonly<Record<number, ExecutionActiveNodeMeta>>,
 ): AgentSessionListItem[] {
   const scoped = filterSessionsByProjectScope(
     sessions,
@@ -156,14 +239,18 @@ export function filterExecutionSessions(
     hiddenProjectIds,
   );
   return scoped.filter((session) => {
-    const category = getExecutionSessionCategory(session, context);
-    if (category === null) {
+    const bucket = getExecutionFilterBucket(
+      session,
+      context,
+      executionMetaBySessionId?.[session.sessionId],
+    );
+    if (bucket === null) {
       return false;
     }
     if (filter === "all") {
-      return category !== "completed";
+      return bucket !== "completed";
     }
-    return category === filter;
+    return bucket === filter;
   });
 }
 

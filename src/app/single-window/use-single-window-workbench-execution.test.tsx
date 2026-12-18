@@ -38,7 +38,6 @@ import {
   makeSingleWindowProjectItem,
   makeStandaloneSession,
 } from "./single-window-test-fixtures";
-import { openShadcnSelect } from "../../test/select-helpers";
 import { SingleWindowWorkbenchApp } from "./single-window-workbench-app";
 import {
   clearRequestedSessionAttention,
@@ -351,11 +350,7 @@ describe("useSingleWindowWorkbench & SingleWindowWorkbenchApp 执行链路隔离
 
     // 切入执行视图并点击侧栏会话卡片 → handleSelectSession 标记已读，角标立即消失
     await user.click(execButton);
-    await openShadcnSelect(user, screen, "会话状态筛选");
-    expect(
-      await screen.findByRole("option", { name: "待确认(1)" }),
-    ).toBeInTheDocument();
-    await user.keyboard("{Escape}");
+    expect(screen.getByRole("tab", { name: "Review (1)" })).toBeInTheDocument();
     expect(execButton.querySelector(".activity-bar__badge")?.textContent).toBe(
       "1",
     );
@@ -440,9 +435,10 @@ describe("useSingleWindowWorkbench & SingleWindowWorkbenchApp 执行链路隔离
     await act(async () => {
       emitTauriEvent(OPEN_AGENT_SESSION_EVENT, { sessionId: 101 });
     });
-    expect(
-      screen.getByRole("combobox", { name: "会话状态筛选" }),
-    ).toHaveTextContent(/全部/);
+    expect(screen.getByRole("tab", { name: /^全部 \(/ })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
 
     act(() => {
       emitTauriEvent(AGENT_SESSION_STREAM_EVENT, {
@@ -470,13 +466,13 @@ describe("useSingleWindowWorkbench & SingleWindowWorkbenchApp 执行链路隔离
       expect(result.current.allSessions.length).toBeGreaterThan(0);
     });
 
-    // 从 completed + confirm 前置状态触发创建草稿会话
+    // 从 completed + review 前置状态触发创建草稿会话
     act(() => {
       result.current.setExecPanelFocus("completed");
-      result.current.setExecActiveFilter("confirm");
+      result.current.setExecActiveFilter("review");
     });
     expect(result.current.execPanelFocus).toBe("completed");
-    expect(result.current.execActiveFilter).toBe("confirm");
+    expect(result.current.execActiveFilter).toBe("review");
 
     await act(async () => {
       await result.current.handleDraftSessionCreated(999, 1);
@@ -484,9 +480,9 @@ describe("useSingleWindowWorkbench & SingleWindowWorkbenchApp 执行链路隔离
     expect(result.current.execPanelFocus).toBe("active");
     expect(result.current.execActiveFilter).toBe("all");
 
-    // 仅从 confirm 筛选触发创建草稿会话同样复位到 all
+    // 仅从 review 筛选触发创建草稿会话同样复位到 all
     act(() => {
-      result.current.setExecActiveFilter("confirm");
+      result.current.setExecActiveFilter("review");
     });
     await act(async () => {
       await result.current.handleDraftSessionCreated(1000, 1);
@@ -627,14 +623,14 @@ describe("useSingleWindowWorkbench & SingleWindowWorkbenchApp 执行链路隔离
       expect(result.current.allSessions.length).toBeGreaterThan(0);
     });
 
-    // 项目 3 仅有 completed 会话（counts.all === 0），从 confirm 切入时保留 confirm
+    // 项目 3 仅有 completed 会话（counts.all === 0），从 review 切入时保留 review
     act(() => {
-      result.current.setExecActiveFilter("confirm");
+      result.current.setExecActiveFilter("review");
     });
     act(() => {
       result.current.handleSelectProjectScope(3);
     });
-    expect(result.current.execActiveFilter).toBe("confirm");
+    expect(result.current.execActiveFilter).toBe("review");
 
     // 项目 2 仅有 running 会话（counts.confirm === 0 && counts.all > 0），切入时回退 all
     act(() => {
@@ -800,14 +796,8 @@ describe("useSingleWindowWorkbench & SingleWindowWorkbenchApp 执行链路隔离
     });
     expect(runningCard.querySelector(".exec-dot--confirm")).toBeNull();
 
-    await openShadcnSelect(user, screen, "会话状态筛选");
-    expect(
-      await screen.findByRole("option", { name: "待确认(0)" }),
-    ).toBeInTheDocument();
-    expect(
-      await screen.findByRole("option", { name: "运行中(1)" }),
-    ).toBeInTheDocument();
-    await user.keyboard("{Escape}");
+    expect(screen.getByRole("tab", { name: "Review (0)" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "运行中 (1)" })).toBeInTheDocument();
 
     // 4. 切换回 Issues 视图（离开聚焦）→ 导航红字 1 不回弹
     await user.click(screen.getByRole("button", { name: "Issues" }));
@@ -925,13 +915,10 @@ describe("useSingleWindowWorkbench & SingleWindowWorkbenchApp 执行链路隔离
     expect(cardA).toHaveClass("exec-item--attention");
     expect(cardB).toHaveClass("exec-item--attention");
 
-    await openShadcnSelect(user, screen, "会话状态筛选");
-    expect(
-      await screen.findByRole("option", { name: "待确认(2)" }),
-    ).toBeInTheDocument();
-    await user.keyboard("{Escape}");
+    const reviewTabBefore = screen.getByRole("tab", { name: "Review (2)" });
+    expect(reviewTabBefore.querySelector(".tab-count--danger")).not.toBeNull();
 
-    // 点击卡片 A -> 角标 1、A 立即变蓝点且停闪、B 仍橘红+扫光
+    // 点击卡片 A -> 角标 1、A 立即变蓝点且停闪、B 仍橘红+扫光，两卡均留在 Review (2) 且仍标红
     await user.click(cardA);
     expect(execButton.querySelector(".activity-bar__badge")?.textContent).toBe(
       "1",
@@ -940,23 +927,22 @@ describe("useSingleWindowWorkbench & SingleWindowWorkbenchApp 执行链路隔离
     expect(cardA).not.toHaveClass("exec-item--attention");
     expect(cardB.querySelector(".exec-dot--confirm")).not.toBeNull();
     expect(cardB).toHaveClass("exec-item--attention");
-
-    await openShadcnSelect(user, screen, "会话状态筛选");
     expect(
-      await screen.findByRole("option", { name: "待确认(1)" }),
-    ).toBeInTheDocument();
-    await user.keyboard("{Escape}");
+      screen
+        .getByRole("tab", { name: "Review (2)" })
+        .querySelector(".tab-count--danger"),
+    ).not.toBeNull();
 
-    // 点击卡片 B -> 角标归零、两卡均为蓝点且待确认(0)
+    // 点击卡片 B -> 角标归零、两卡均为蓝点，均留在 Review (2) 且移除危险标红
     await user.click(cardB);
     expect(execButton.querySelector(".activity-bar__badge")).toBeNull();
     expect(cardB.querySelector(".exec-dot--in-progress")).not.toBeNull();
     expect(cardB).not.toHaveClass("exec-item--attention");
-    await openShadcnSelect(user, screen, "会话状态筛选");
     expect(
-      await screen.findByRole("option", { name: "待确认(0)" }),
-    ).toBeInTheDocument();
-    await user.keyboard("{Escape}");
+      screen
+        .getByRole("tab", { name: "Review (2)" })
+        .querySelector(".tab-count--danger"),
+    ).toBeNull();
   });
 
   it("attention='requested' 点击触发 setAgentSessionAttention 清库且刷新不回弹，硬阻塞权限点击停闪保角标并可恢复", async () => {

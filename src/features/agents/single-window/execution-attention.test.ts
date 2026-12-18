@@ -98,13 +98,14 @@ describe("execution-attention", () => {
       expect(countExecutionSessions([activeReviewSession], "all", ctx)).toEqual(
         {
           all: 1,
-          confirm: 0,
           running: 1,
+          review: 0,
+          confirm: 0,
           completed: 0,
         },
       );
       expect(
-        filterExecutionSessions([activeReviewSession], "all", "confirm", ctx),
+        filterExecutionSessions([activeReviewSession], "all", "review", ctx),
       ).toEqual([]);
       expect(
         filterExecutionSessions(
@@ -188,19 +189,20 @@ describe("execution-attention", () => {
         filterExecutionSessions(all, "all", "all", ctx).map((s) => s.sessionId),
       ).toEqual([203]);
       expect(
-        filterExecutionSessions(all, "all", "confirm", ctx).map(
+        filterExecutionSessions(all, "all", "review", ctx).map(
           (s) => s.sessionId,
         ),
       ).toEqual([]);
       expect(countExecutionSessions(all, "all", ctx)).toEqual({
         all: 1,
-        confirm: 0,
         running: 1,
+        review: 0,
+        confirm: 0,
         completed: 0,
       });
     });
 
-    it("全部/待确认/运行中/已完成 筛选互斥且统计精确", () => {
+    it("全部/运行中/Review/已完成 筛选互斥且统计精确", () => {
       const confirmSession = makeAgentSession({
         sessionId: 211,
         issueStatus: "review",
@@ -221,8 +223,9 @@ describe("execution-attention", () => {
 
       expect(countExecutionSessions(list, "all", ctx)).toEqual({
         all: 2,
-        confirm: 1,
         running: 1,
+        review: 1,
+        confirm: 1,
         completed: 1,
       });
       expect(
@@ -231,7 +234,7 @@ describe("execution-attention", () => {
         ),
       ).toEqual([211, 212]);
       expect(
-        filterExecutionSessions(list, "all", "confirm", ctx).map(
+        filterExecutionSessions(list, "all", "review", ctx).map(
           (s) => s.sessionId,
         ),
       ).toEqual([211]);

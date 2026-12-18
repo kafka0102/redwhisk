@@ -299,7 +299,7 @@ describe("resolveExecutionCardViewModel", () => {
       ).toBe("running");
     });
 
-    it("独立会话在 isTurnRunning=false 时返回 in-progress，true 或省略字段时返回 running", () => {
+    it("独立会话仅在 isTurnRunning=true 时返回 running，false 或省略字段时返回 in-progress", () => {
       const standaloneBase = makeAgentSession({
         sessionId: 501,
         issueId: null,
@@ -326,7 +326,7 @@ describe("resolveExecutionCardViewModel", () => {
       Reflect.deleteProperty(legacyStandalone, "isTurnRunning");
       expect(
         resolveExecutionCardViewModel({ session: legacyStandalone }).statusTone,
-      ).toBe("running");
+      ).toBe("in-progress");
     });
 
     it("关联 blocked Issue 且 status=running、isTurnRunning=false 时返回 in-progress", () => {

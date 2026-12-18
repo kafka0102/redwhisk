@@ -1,22 +1,26 @@
+import { Eye, Layers, Play, type LucideIcon } from "lucide-react";
 import type { ReactElement } from "react";
 
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-} from "@/components/ui/select";
-import type { ExecutionActiveFilter } from "../../features/agents/single-window/execution-attention";
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
+import type {
+  ExecutionActiveFilter,
+  ExecutionSessionCounts,
+} from "../../features/agents/single-window/execution-attention";
 import { useI18n } from "../../shared/i18n/i18n";
-import {
-  applySelectedStatusFilter,
-  formatStatusTabCount,
-} from "./single-window-types";
+import { formatStatusTabCount } from "./single-window-types";
 
 export interface SingleWindowSidebarStatusFilterProps {
   activeFilter: ExecutionActiveFilter;
   activeExpanded: boolean;
-  counts: Record<ExecutionActiveFilter, number>;
+  counts: Pick<
+    ExecutionSessionCounts,
+    "all" | "running" | "review" | "confirm"
+  >;
   onSelectFilter: (filter: ExecutionActiveFilter) => void;
   onOpenWhenCollapsed: () => void;
 }
@@ -24,20 +28,23 @@ export interface SingleWindowSidebarStatusFilterProps {
 const ACTIVE_FILTERS: ReadonlyArray<{
   key: ExecutionActiveFilter;
   labelKey: string;
+  Icon: LucideIcon;
 }> = [
-  { key: "all", labelKey: "agentsFeature.singleWindowTabAll" },
-  { key: "confirm", labelKey: "agentsFeature.singleWindowTabConfirm" },
-  { key: "running", labelKey: "agentsFeature.singleWindowTabRunning" },
+  { key: "all", labelKey: "agentsFeature.singleWindowTabAll", Icon: Layers },
+  {
+    key: "running",
+    labelKey: "agentsFeature.singleWindowTabRunning",
+    Icon: Play,
+  },
+  {
+    key: "review",
+    labelKey: "agentsFeature.singleWindowTabReview",
+    Icon: Eye,
+  },
 ];
 
-const ACTIVE_FILTER_LABEL_KEYS: Record<ExecutionActiveFilter, string> = {
-  all: "agentsFeature.singleWindowTabAll",
-  confirm: "agentsFeature.singleWindowTabConfirm",
-  running: "agentsFeature.singleWindowTabRunning",
-};
-
 /**
- * 侧栏活跃会话三态筛选下拉框（名称后附带数量，展开菜单更宽以避免截断）。
+ * 侧栏活跃会话三态图标筛选标签栏（全部 / 运行中 / Review，悬停与聚焦提示含精确数量）。
  */
 export function SingleWindowSidebarStatusFilter({
   activeFilter,
@@ -47,80 +54,51 @@ export function SingleWindowSidebarStatusFilter({
   onOpenWhenCollapsed,
 }: SingleWindowSidebarStatusFilterProps): ReactElement {
   const { t } = useI18n();
-  const activeExactCount = counts[activeFilter];
-  const activeLabel = t(ACTIVE_FILTER_LABEL_KEYS[activeFilter]);
-  const activeDisplayCount = formatStatusTabCount(activeExactCount);
-  const activeTitle = `${activeLabel}(${activeExactCount})`;
 
   return (
-    <div className="sw-status-filter">
-      <Select<ExecutionActiveFilter>
-        value={activeFilter}
-        onValueChange={(nextValue) =>
-          applySelectedStatusFilter(nextValue, onSelectFilter)
-        }
-        onOpenChange={(open) => {
-          if (open && !activeExpanded) {
-            onOpenWhenCollapsed();
-          }
-        }}
+    <TooltipProvider>
+      <div
+        role="tablist"
+        aria-label={t("singleWindow.statusTabsAriaLabel")}
+        className="sw-status-tabs"
       >
-        <SelectTrigger
-          aria-label={t("singleWindow.statusTabsAriaLabel")}
-          title={activeTitle}
-          size="sm"
-          className={`sw-status-select-trigger${activeExpanded ? " is-active" : ""}`}
-        >
-          <span data-slot="select-value" className="sw-status-select-value">
-            <span className="sw-status-select-value__text">
-              {activeLabel}(
-              <span
-                className={`sw-status-select-count${
-                  activeFilter === "confirm" && activeExactCount > 0
-                    ? " tab-count--danger"
-                    : ""
-                }`}
+        {ACTIVE_FILTERS.map(({ key, labelKey, Icon }) => {
+          const exactCount = counts[key];
+          const label = t(labelKey);
+          const tabAccessibleLabel = `${label} (${exactCount})`;
+          const isSelected = activeExpanded && activeFilter === key;
+          const isDanger = key === "review" && counts.confirm > 0;
+
+          return (
+            <Tooltip key={key}>
+              <TooltipTrigger
+                role="tab"
+                aria-selected={isSelected}
+                aria-label={tabAccessibleLabel}
+                className={`sw-status-tab${isSelected ? " is-active" : ""}`}
+                onClick={() => {
+                  if (!activeExpanded) {
+                    onOpenWhenCollapsed();
+                  }
+                  onSelectFilter(key);
+                }}
               >
-                {activeDisplayCount}
-              </span>
-              )
-            </span>
-          </span>
-        </SelectTrigger>
-        <SelectContent
-          align="start"
-          alignItemWithTrigger={false}
-          className="sw-status-select-content"
-        >
-          {ACTIVE_FILTERS.map(({ key, labelKey }) => {
-            const exactCount = counts[key];
-            const label = t(labelKey);
-            const displayCount = formatStatusTabCount(exactCount);
-            return (
-              <SelectItem
-                key={key}
-                value={key}
-                title={`${label}(${exactCount})`}
-                className="sw-status-select-item"
-              >
-                <span className="sw-status-select-item__text">
-                  {label}(
-                  <span
-                    className={`sw-status-select-count${
-                      key === "confirm" && exactCount > 0
-                        ? " tab-count--danger"
-                        : ""
-                    }`}
-                  >
-                    {displayCount}
-                  </span>
-                  )
+                <Icon aria-hidden="true" size={14} strokeWidth={1.9} />
+                <span
+                  className={`sw-status-tab__count${
+                    isDanger ? " tab-count--danger" : ""
+                  }`}
+                >
+                  {formatStatusTabCount(exactCount)}
                 </span>
-              </SelectItem>
-            );
-          })}
-        </SelectContent>
-      </Select>
-    </div>
+              </TooltipTrigger>
+              <TooltipContent side="bottom">
+                {tabAccessibleLabel}
+              </TooltipContent>
+            </Tooltip>
+          );
+        })}
+      </div>
+    </TooltipProvider>
   );
 }

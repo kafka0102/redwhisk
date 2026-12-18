@@ -4,7 +4,6 @@ import { describe, expect, it, vi } from "vitest";
 import i18n from "../../shared/i18n/i18n-instance";
 import { I18nProvider } from "../../shared/i18n/i18n";
 import { makeAgentSession } from "../../test/agent-session-fixture";
-import { openShadcnSelect } from "../../test/select-helpers";
 import type { ProjectSummary } from "../app";
 import {
   SingleWindowSidebar,
@@ -46,6 +45,7 @@ function renderSidebar(
         issueStatus: null,
         title: "修复单窗口布局",
         status: "running",
+        isTurnRunning: true,
         agentProfileName: "Codex",
       }),
       makeAgentSession({
@@ -120,11 +120,9 @@ describe("SingleWindowSidebarSessionRow", () => {
     await user.click(sessionRowBtn);
     expect(props.onSelectSession).toHaveBeenCalledWith(props.allSessions[0]);
 
-    await openShadcnSelect(user, screen, "会话状态筛选");
-    await user.click(await screen.findByRole("option", { name: /待确认/ }));
-    expect(props.onSelectStatusTab).toHaveBeenCalledWith("confirm");
-    await openShadcnSelect(user, screen, "会话状态筛选");
-    await user.click(await screen.findByRole("option", { name: /运行中/ }));
+    await user.click(screen.getByRole("tab", { name: /^Review \(/ }));
+    expect(props.onSelectStatusTab).toHaveBeenCalledWith("review");
+    await user.click(screen.getByRole("tab", { name: /^运行中 \(/ }));
 
     rerender(
       <I18nProvider initialLocale="zh">
@@ -535,7 +533,7 @@ describe("SingleWindowSidebarSessionRow", () => {
     renderSidebar({
       allSessions: [standaloneIdleSession],
       projectScope: 1,
-      statusTab: "running",
+      statusTab: "all",
     });
 
     const card = screen.getByRole("button", {
@@ -575,7 +573,7 @@ describe("SingleWindowSidebarSessionRow", () => {
     const { rerender, props } = renderSidebar({
       allSessions: [idleLinkedSession],
       projectScope: 1,
-      statusTab: "running",
+      statusTab: "all",
     });
 
     const idleCard = screen.getByRole("button", {
@@ -695,6 +693,7 @@ describe("SingleWindowSidebarSessionRow", () => {
         issueStatus: "running",
         title: "带分支项目任务",
         status: "running",
+        isTurnRunning: true,
         workspaceMode: "worktree",
         workspaceBranch: "feat/icon-42",
       }),
@@ -708,6 +707,7 @@ describe("SingleWindowSidebarSessionRow", () => {
         issueStatus: null,
         title: "主分支独立任务",
         status: "running",
+        isTurnRunning: true,
         workspaceMode: "current_branch",
         originBranch: "main",
       }),

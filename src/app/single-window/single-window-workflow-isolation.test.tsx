@@ -16,7 +16,6 @@ import {
   listWorkflowRuns,
 } from "../../shared/commands/workflow-run-commands";
 import { I18nProvider } from "../../shared/i18n/i18n";
-import { openShadcnSelect } from "../../test/select-helpers";
 import { makeSingleWindowProjectItem } from "./single-window-test-fixtures";
 import { SingleWindowWorkbenchApp } from "./single-window-workbench-app";
 import {
@@ -220,8 +219,7 @@ describe("SingleWindowWorkbenchApp 工作流隔离门控", () => {
 
     const execNav = screen.getByRole("button", { name: /执行/ });
     await user.click(execNav);
-    await openShadcnSelect(user, screen, "会话状态筛选");
-    await user.click(await screen.findByRole("option", { name: /全部/ }));
+    await user.click(screen.getByRole("tab", { name: /^全部 \(/ }));
 
     await waitFor(() =>
       expect(container.querySelectorAll(".exec-item--attention")).toHaveLength(

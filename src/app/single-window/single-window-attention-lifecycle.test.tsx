@@ -29,7 +29,6 @@ import {
   listWorkflowRuns,
 } from "../../shared/commands/workflow-run-commands";
 import { I18nProvider } from "../../shared/i18n/i18n";
-import { openShadcnSelect } from "../../test/select-helpers";
 import {
   makeSingleWindowProjectItem,
   makeStandaloneSession,
@@ -234,30 +233,33 @@ function readSidebarConfirmDotCount(): number {
   return activeList.querySelectorAll(".exec-dot--confirm").length;
 }
 
-async function readConfirmFilterCount(
-  user: ReturnType<typeof userEvent.setup>,
-): Promise<number> {
-  await openShadcnSelect(user, screen, "会话状态筛选");
-  const option = await screen.findByRole("option", {
-    name: /^待确认\(\d+\)$/,
-  });
-  const match = /待确认\((\d+)\)/.exec(option.textContent ?? "");
-  const count = match ? Number.parseInt(match[1], 10) : -1;
-  await user.keyboard("{Escape}");
-  return count;
+function readSidebarBlueDotCount(): number {
+  const activeList = screen.getByRole("list", { name: "会话列表" });
+  return activeList.querySelectorAll(".exec-dot--in-progress").length;
+}
+
+function readReviewTabState(): { count: number; hasDanger: boolean } {
+  const tab = screen.getByRole("tab", { name: /^Review \(\d+\)$/ });
+  const match = /^Review \((\d+)\)$/.exec(tab.getAttribute("aria-label") ?? "");
+  return {
+    count: match ? Number.parseInt(match[1], 10) : -1,
+    hasDanger: tab.querySelector(".tab-count--danger") !== null,
+  };
 }
 
 async function expectThreeNumberInvariant(
-  user: ReturnType<typeof userEvent.setup>,
+  _user: ReturnType<typeof userEvent.setup>,
   execButton: HTMLElement,
   expected: number,
 ) {
   const badgeCount = readBadgeCount(execButton);
   const sidebarConfirmDotCount = readSidebarConfirmDotCount();
-  const confirmFilterCount = await readConfirmFilterCount(user);
+  const sidebarBlueDotCount = readSidebarBlueDotCount();
+  const reviewTab = readReviewTabState();
   expect(badgeCount).toBe(expected);
   expect(sidebarConfirmDotCount).toBe(expected);
-  expect(confirmFilterCount).toBe(expected);
+  expect(reviewTab.count).toBe(expected + sidebarBlueDotCount);
+  expect(reviewTab.hasDanger).toBe(expected > 0);
 }
 
 describe("SingleWindowWorkbenchApp 待确认生命周期与三数恒等端到端集成测试", () => {

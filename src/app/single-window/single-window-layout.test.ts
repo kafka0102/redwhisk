@@ -48,7 +48,25 @@ describe("single-window CSS layout contracts", () => {
       /\.sw-header-brand__logo\s*\{[^}]*width:\s*20px[^}]*height:\s*20px[^}]*border-radius:\s*4px[^}]*object-fit:\s*cover[^}]*border:\s*1px\s+solid\s+var\(--color-border\)[^}]*background:\s*var\(--color-surface\)[^}]*flex-shrink:\s*0[^}]*display:\s*block/s,
     );
     expect(swCss).toMatch(
-      /\.sw-sidebar-head\s*\{[^}]*height:\s*40px[^}]*padding:\s*0\s+8px[^}]*border-bottom:\s*1px\s+solid\s+var\(--color-border\)/s,
+      /\.sw-sidebar-head\s*\{[^}]*height:\s*40px[^}]*padding:\s*0\s+8px[^}]*border-bottom:\s*1px\s+solid\s+var\(--color-border\)[^}]*gap:\s*6px/s,
+    );
+    expect(swCss).not.toMatch(
+      /\.sw-status-filter|\.sw-status-select-trigger|\.sw-status-select-content|\.sw-status-select-item/,
+    );
+    expect(swCss).toMatch(
+      /\.sw-status-tabs\s*\{[^}]*grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)[^}]*background:\s*#f7f8fa[^}]*border:\s*1px\s+solid\s+var\(--color-border\)/s,
+    );
+    expect(swCss).toMatch(
+      /:root\[data-theme="dark"\]\s+\.sw-status-tabs\s*\{[^}]*background:\s*#222325[^}]*border-color:\s*#3c3f45/s,
+    );
+    expect(swCss).toMatch(
+      /\.sw-status-tab\s*\{[^}]*border:\s*1px\s+solid\s+transparent/s,
+    );
+    expect(swCss).toMatch(
+      /\.sw-status-tab\.is-active\s*\{[^}]*background:\s*#e4e7ee[^}]*box-shadow:\s*none/s,
+    );
+    expect(swCss).toMatch(
+      /:root\[data-theme="dark"\]\s+\.sw-status-tab\.is-active\s*\{[^}]*background:\s*#141517[^}]*color:\s*#ffffff/s,
     );
     expect(swCss).not.toMatch(
       /\.sw-collapsed-expand-anchor|\.sw-workbench--sidebar-collapsed|\.sw-sidebar-container--collapsed/,

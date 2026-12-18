@@ -33,7 +33,6 @@ import {
   makeSingleWindowProjectItem,
   makeStandaloneSession,
 } from "./single-window-test-fixtures";
-import { openShadcnSelect } from "../../test/select-helpers";
 import { SingleWindowWorkbenchApp } from "./single-window-workbench-app";
 
 const tauriEventMocks = vi.hoisted(() => ({
@@ -222,6 +221,7 @@ describe("SingleWindow 单项目 Session 归属检测与切换同步", () => {
           projectName: "redwhisk",
           title: "项目一运行中会话",
           status: "running",
+          isTurnRunning: true,
         }),
         makeAgentSession({
           sessionId: 202,
@@ -319,9 +319,10 @@ describe("SingleWindow 单项目 Session 归属检测与切换同步", () => {
     expect(screen.getByTestId("mock-sessions-pane")).toHaveTextContent(
       "SessionPane:empty",
     );
-    expect(
-      screen.getByRole("combobox", { name: "会话状态筛选" }),
-    ).toHaveTextContent(/全部/);
+    expect(screen.getByRole("tab", { name: /^全部 \(/ })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
     expect(
       within(screen.getByRole("list", { name: "会话列表" })).getByRole(
         "button",
@@ -390,19 +391,20 @@ describe("SingleWindow 单项目 Session 归属检测与切换同步", () => {
     expect(screen.getByTestId("mock-sessions-pane")).toHaveTextContent(
       "SessionPane:empty",
     );
-    expect(
-      screen.getByRole("combobox", { name: "会话状态筛选" }),
-    ).toHaveTextContent(/全部/);
+    expect(screen.getByRole("tab", { name: /^全部 \(/ })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
 
     // 在项目 2 手动切到空的「运行中」筛选项，切去 Issues 再返回会话，保持用户选中的「运行中」
-    await openShadcnSelect(user, screen, "会话状态筛选");
-    await user.click(await screen.findByRole("option", { name: /运行中/ }));
+    await user.click(screen.getByRole("tab", { name: /^运行中 \(/ }));
     expect(screen.getByText("暂无 Session")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Issues" }));
     await user.click(screen.getByRole("button", { name: "执行" }));
-    expect(
-      screen.getByRole("combobox", { name: "会话状态筛选" }),
-    ).toHaveTextContent(/运行中/);
+    expect(screen.getByRole("tab", { name: /^运行中 \(/ })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
     expect(screen.getByText("暂无 Session")).toBeInTheDocument();
   });
 
@@ -416,9 +418,10 @@ describe("SingleWindow 单项目 Session 归属检测与切换同步", () => {
     await user.click(screen.getByRole("button", { name: /^所有项目$/ }));
     await user.click(screen.getByRole("button", { name: "acme-api" }));
     await user.click(screen.getByRole("button", { name: "执行" }));
-    expect(
-      screen.getByRole("combobox", { name: "会话状态筛选" }),
-    ).toHaveTextContent(/全部/);
+    expect(screen.getByRole("tab", { name: /^全部 \(/ })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
     expect(screen.getByTestId("mock-sessions-pane")).toHaveTextContent(
       "SessionPane:empty",
     );
@@ -428,8 +431,7 @@ describe("SingleWindow 单项目 Session 归属检测与切换同步", () => {
       screen.getByRole("button", { name: /acme-api \(切换项目范围\)/ }),
     );
     await user.click(screen.getByRole("button", { name: "所有项目" }));
-    await openShadcnSelect(user, screen, "会话状态筛选");
-    await user.click(await screen.findByRole("option", { name: /运行中/ }));
+    await user.click(screen.getByRole("tab", { name: /^运行中 \(/ }));
     await user.click(await screen.findByText("项目一运行中会话"));
 
     // 模拟：初始列表临时为空，切到项目 2 期间 selectedSessionId 仍指向 101，随后列表事件拉回 101 (属于项目 1)
@@ -468,6 +470,7 @@ describe("SingleWindow 单项目 Session 归属检测与切换同步", () => {
           projectName: "redwhisk",
           title: "项目一运行中会话",
           status: "running",
+          isTurnRunning: true,
         }),
         makeAgentSession({
           sessionId: 202,
@@ -528,6 +531,7 @@ describe("SingleWindow 单项目 Session 归属检测与切换同步", () => {
           projectName: "redwhisk",
           title: "项目一运行中会话",
           status: "running",
+          isTurnRunning: true,
         }),
         makeAgentSession({
           sessionId: 202,

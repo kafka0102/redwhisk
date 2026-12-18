@@ -346,8 +346,7 @@ describe("SingleWindowWorkbenchApp 工作流总接线", () => {
       }),
     ).toBeVisible();
 
-    await openShadcnSelect(user, screen, "会话状态筛选");
-    await user.click(await screen.findByRole("option", { name: /全部/ }));
+    await user.click(screen.getByRole("tab", { name: /^全部 \(/ }));
     await user.click(await screen.findByText("自由探索会话"));
     await user.click(btn("打开状态选项"));
     await user.click(screen.getByRole("menuitem", { name: "转为工作流" }));

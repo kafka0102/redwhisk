@@ -372,21 +372,15 @@ async function runScenario(root) {
   if (!topPanel.classList.contains("exec-panel--collapsed")) {
     failures.push("expected top panel collapsed when completed expanded");
   }
-  const filterTrigger = topPanel.querySelector(".sw-status-select-trigger");
-  filterTrigger.click();
+  const firstStatusTab = topPanel.querySelector('.sw-status-tab[role="tab"]');
+  firstStatusTab.click();
   await waitFor(() => topPanel.classList.contains("exec-panel--expanded"), "top panel restored");
   if (!bottomPanel.classList.contains("exec-panel--collapsed")) {
     failures.push("expected bottom panel collapsed when top restored");
   }
-  const selectPopup = await waitFor(
-    () => document.querySelector(".sw-status-select-content"),
-    "filter select popup",
-  );
-  const firstFilterOption = selectPopup.querySelector(".sw-status-select-item");
-  firstFilterOption.click();
   await waitFor(
-    () => filterTrigger.getAttribute("aria-expanded") === "false",
-    "filter select popup closed",
+    () => firstStatusTab.getAttribute("aria-selected") === "true",
+    "status tab selected after restoring top panel",
   );
 
   // 3. All 项目点 + 弹出项目选择下拉 -> 选项目进入 SingleWindowDraftView 渲染 + 附件按钮

@@ -64,7 +64,7 @@ function resolveInitialFilter(
   statusTab?: SingleWindowSessionStatusTab,
 ): ExecutionActiveFilter {
   if (statusTab === "confirm" || statusTab === "review") {
-    return "confirm";
+    return "review";
   }
   if (statusTab === "running") {
     return "running";
@@ -180,8 +180,15 @@ export function SingleWindowSidebar({
         projectScope,
         attentionContext,
         hiddenProjectIds,
+        executionMetaBySessionId,
       ),
-    [allSessions, attentionContext, hiddenProjectIds, projectScope],
+    [
+      allSessions,
+      attentionContext,
+      executionMetaBySessionId,
+      hiddenProjectIds,
+      projectScope,
+    ],
   );
 
   const activeSessions = useMemo(
@@ -192,11 +199,13 @@ export function SingleWindowSidebar({
         activeFilter,
         attentionContext,
         hiddenProjectIds,
+        executionMetaBySessionId,
       ),
     [
       activeFilter,
       allSessions,
       attentionContext,
+      executionMetaBySessionId,
       hiddenProjectIds,
       projectScope,
     ],
@@ -242,7 +251,7 @@ export function SingleWindowSidebar({
     const target = event.target as HTMLElement | null;
     if (
       target?.closest(".sw-sidebar-head__actions") ||
-      target?.closest(".sw-status-filter")
+      target?.closest(".sw-status-tabs")
     ) {
       return;
     }
@@ -327,7 +336,6 @@ export function SingleWindowSidebar({
               onSelectFilter={handleSelectActiveFilter}
               onOpenWhenCollapsed={() => {
                 setPanelFocus("active");
-                onSelectStatusTab?.(activeFilter);
               }}
             />
             <div className="sw-sidebar-head__actions">

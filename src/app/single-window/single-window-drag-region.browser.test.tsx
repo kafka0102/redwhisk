@@ -659,13 +659,13 @@ const activityBarSettingsBtn = probeRect(document.querySelector(".activity-bar__
 slot.innerHTML = views.sessionWithSidePanel;
 const leftSidebarChromeAbsent = document.querySelector(".sw-sidebar-chrome") === null;
 const sidebarHead = document.querySelector(".sw-sidebar-head");
-const statusFilterRect = document.querySelector(".sw-status-filter").getBoundingClientRect();
+const statusFilterRect = document.querySelector(".sw-status-tabs").getBoundingClientRect();
 const headActionsRect = document.querySelector(".sw-sidebar-head__actions").getBoundingClientRect();
 const leftSidebarHeadBlank = probePoint(
   Math.round((statusFilterRect.right + headActionsRect.left) / 2),
   Math.round(sidebarHead.getBoundingClientRect().top + 20),
 );
-const leftSidebarStatusTab = probeRect(document.querySelector(".sw-status-select-trigger"));
+const leftSidebarStatusTab = probeRect(document.querySelector(".sw-status-tab"));
 
 const tabsList = document.querySelector(".session-workspace-tabs__list");
 const tabsListRect = tabsList.getBoundingClientRect();

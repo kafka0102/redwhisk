@@ -7,6 +7,7 @@ import {
 import {
   EMPTY_EXECUTION_ATTENTION_CONTEXT,
   getExecutionSessionCategory,
+  isExecutionSessionActivelyRunning,
   isSessionWaitingConfirmation,
   type ExecutionAttentionContext,
 } from "./execution-attention";
@@ -71,13 +72,9 @@ function resolveActiveTone(
   session: AgentSessionListItem,
   executionMeta?: ExecutionDisplayMeta | null,
 ): "running" | "in-progress" {
-  if (
-    executionMeta?.activeNodeStatus === "running" ||
-    executionMeta?.activeNodeStatus === "waiting_children"
-  ) {
-    return "running";
-  }
-  return session.isTurnRunning === false ? "in-progress" : "running";
+  return isExecutionSessionActivelyRunning(session, executionMeta)
+    ? "running"
+    : "in-progress";
 }
 
 function resolveStatusTone(
