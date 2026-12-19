@@ -108,6 +108,31 @@ pub(super) fn open_session(
     })
 }
 
+/// agy 启动初期模型目录刷新失败（网络 EOF / 登录态未就绪）时会瞬时返回 `Unknown model ID`，退避重试的间隔。
+const UNKNOWN_MODEL_RETRY_DELAYS_MS: [u64; 3] = [1000, 2000, 4000];
+
+fn is_unknown_model_error(error: &AntigravityStreamingError) -> bool {
+    matches!(error, AntigravityStreamingError::ServerError { message } if message.contains("Unknown model ID"))
+}
+
+/// 对瞬时 `Unknown model ID` 按 `delays_ms` 退避重试；其它错误与重试耗尽后的错误原样返回。
+pub(super) fn retry_unknown_model<T>(
+    delays_ms: &[u64],
+    sleep: impl Fn(std::time::Duration),
+    mut attempt: impl FnMut() -> Result<T, AntigravityStreamingError>,
+) -> Result<T, AntigravityStreamingError> {
+    let mut delays = delays_ms.iter();
+    loop {
+        match attempt() {
+            Err(error) if is_unknown_model_error(&error) => match delays.next() {
+                Some(delay) => sleep(std::time::Duration::from_millis(*delay)),
+                None => return Err(error),
+            },
+            other => return other,
+        }
+    }
+}
+
 /// 握手后同步启动期请求的 `model` / `effort` / `mode_id`（非 `full-access`），并产出待广播配置事件。
 pub(super) fn sync_startup_config(
     transport: &AntigravityStreamingTransport,
@@ -118,14 +143,17 @@ pub(super) fn sync_startup_config(
     let mut events = Vec::new();
 
     if let Some(model_id) = trimmed_non_empty(config.model.as_deref()) {
-        let response = transport.request(
-            SESSION_SET_CONFIG_OPTION_METHOD,
-            json!({
-                "sessionId": session_id,
-                "configId": CONFIG_ID_MODEL,
-                "value": model_id,
-            }),
-        )?;
+        let response =
+            retry_unknown_model(&UNKNOWN_MODEL_RETRY_DELAYS_MS, std::thread::sleep, || {
+                transport.request(
+                    SESSION_SET_CONFIG_OPTION_METHOD,
+                    json!({
+                        "sessionId": session_id,
+                        "configId": CONFIG_ID_MODEL,
+                        "value": model_id,
+                    }),
+                )
+            })?;
         catalog.apply_update(&response);
         catalog.set_current_model(model_id.clone());
         events.push(AgentStreamEvent::ModelChanged { model_id });

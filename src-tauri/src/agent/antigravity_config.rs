@@ -63,6 +63,14 @@ const BUILTIN_ANTIGRAVITY_MODELS: [(&str, &str, &str, &[&str]); 7] = [
     ),
 ];
 
+/// 不在内置目录中的显示名 → 模型 ID（agy 实时目录中的 Orchestrator 系列）。
+const EXTRA_DISPLAY_ALIASES: [(&str, &str); 4] = [
+    ("gemini-pro-orchestrator-neon", "Orchestrator (Neon)"),
+    ("gemini-pro-orchestrator", "Orchestrator (Carbon)"),
+    ("gemini-4-neon", "Gemini Neon"),
+    ("gemini-4-carbon", "Gemini Carbon"),
+];
+
 /// `~/.gemini/antigravity-cli/settings.json` 解析结果（仅 RedWhisk 关心的字段）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AntigravitySettingsSnapshot {
@@ -82,7 +90,7 @@ pub fn read_settings_from_home(home_dir: &Path) -> Option<AntigravitySettingsSna
 pub fn parse_settings(content: &str) -> Option<AntigravitySettingsSnapshot> {
     let value: Value = serde_json::from_str(content).ok()?;
     let object = value.as_object()?;
-    let model = non_empty_string(object.get("model"));
+    let model = non_empty_string(object.get("model")).map(|raw| normalize_model_alias(&raw));
     let effort = non_empty_string(object.get("effort"))
         .or_else(|| non_empty_string(object.get("thought_level")))
         .or_else(|| non_empty_string(object.get("thoughtLevel")));
@@ -107,6 +115,37 @@ pub fn resolve_models(home_dir: Option<&Path>, selected_model_id: Option<&str>) 
     let mut models = builtin_models();
     mark_selected(&mut models, selected.as_deref());
     models
+}
+
+/// agy 的 `settings.json` 可能写入显示名（如 `Orchestrator (Neon)`），而 ACP 只接受模型 ID。
+///
+/// 已知显示名（内置目录 + Orchestrator）映射为 ID，忽略大小写与末尾 `(Low|Medium|High|XHigh)` 强度后缀；
+/// 未识别的值原样返回（可能已是 ID 或自定义模型）。
+fn normalize_model_alias(raw: &str) -> String {
+    let trimmed = raw.trim();
+    let mut base = trimmed;
+    if let Some(open) = trimmed.rfind('(') {
+        let suffix = trimmed[open..]
+            .trim_matches(|c| c == '(' || c == ')')
+            .to_ascii_lowercase();
+        if trimmed.ends_with(')')
+            && ["low", "medium", "high", "xhigh", "extra"].contains(&suffix.as_str())
+        {
+            base = trimmed.get(..open).unwrap_or(trimmed).trim_end();
+        }
+    }
+    let lowered = base.to_ascii_lowercase();
+    for (id, label) in EXTRA_DISPLAY_ALIASES {
+        if label.eq_ignore_ascii_case(&lowered) {
+            return (*id).to_string();
+        }
+    }
+    for (id, label, _, _) in BUILTIN_ANTIGRAVITY_MODELS.iter() {
+        if label.eq_ignore_ascii_case(&lowered) {
+            return (*id).to_string();
+        }
+    }
+    trimmed.to_string()
 }
 
 fn antigravity_settings_path(home_dir: &Path) -> PathBuf {
@@ -188,6 +227,25 @@ mod tests {
             .expect("valid settings");
         assert_eq!(parsed.model.as_deref(), Some("claude-sonnet-5-5"));
         assert_eq!(parsed.effort.as_deref(), Some("high"));
+    }
+
+    #[test]
+    fn parse_settings_maps_display_names_to_model_ids() {
+        let model = |raw: &str| {
+            parse_settings(&format!(r#"{{"model": "{raw}"}}"#))
+                .expect("valid")
+                .model
+                .expect("model")
+        };
+        assert_eq!(model("Orchestrator (Neon)"), "gemini-pro-orchestrator-neon");
+        assert_eq!(model("Orchestrator (Carbon)"), "gemini-pro-orchestrator");
+        assert_eq!(model("Claude Sonnet 5.5 (Medium)"), "claude-sonnet-5-5");
+        assert_eq!(model("Gemini 4 Neon"), "gemini-4-neon");
+        assert_eq!(model("claude-sonnet-5-5"), "claude-sonnet-5-5");
+        assert_eq!(model("my-custom-model"), "my-custom-model");
+        // 后缀不是强度词、或括号未闭合时不得剥离。
+        assert_eq!(model("Gemini 4 Neon (Beta)"), "Gemini 4 Neon (Beta)");
+        assert_eq!(model("Gemini 4 Neon (high"), "Gemini 4 Neon (high");
     }
 
     #[test]

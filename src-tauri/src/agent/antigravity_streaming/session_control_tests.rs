@@ -7,8 +7,9 @@ use std::time::Duration;
 use super::catalog::parse_session_catalog;
 use super::event_mapper::METHOD_SESSION_UPDATE;
 use super::session::AntigravitySessionHandle;
-use super::session_control::apply_catalog_notification;
+use super::session_control::{apply_catalog_notification, retry_unknown_model};
 use super::session_test_support::{base_config, turn_completed_count, wait_until, write_script};
+use super::transport::AntigravityStreamingError;
 use crate::agent::session_handle::{AgentSessionError, AgentSessionHandle};
 use crate::types::agent_session_stream::AgentStreamEvent;
 use serde_json::json;
@@ -399,4 +400,56 @@ fn open_session_serializes_empty_and_non_empty_mcp_servers_for_new_and_resume() 
             "env": [{ "name": "REDWHISK_GATE_TOKEN", "value": "tok-1" }]
         }])
     );
+}
+
+#[test]
+fn retry_unknown_model_retries_transient_error_then_succeeds() {
+    let calls = std::cell::Cell::new(0);
+    let sleeps = std::cell::RefCell::new(Vec::new());
+    let result = retry_unknown_model(
+        &[10, 20],
+        |d| sleeps.borrow_mut().push(d.as_millis()),
+        || {
+            calls.set(calls.get() + 1);
+            if calls.get() < 3 {
+                Err(AntigravityStreamingError::ServerError {
+                    message: "Unknown model ID: claude-sonnet-5-5".into(),
+                })
+            } else {
+                Ok(7)
+            }
+        },
+    );
+    assert_eq!(result.expect("ok"), 7);
+    assert_eq!(calls.get(), 3);
+    assert_eq!(*sleeps.borrow(), vec![10, 20]);
+}
+
+#[test]
+fn retry_unknown_model_gives_up_and_ignores_other_errors() {
+    let calls = std::cell::Cell::new(0);
+    let err = retry_unknown_model::<()>(
+        &[1],
+        |_| {},
+        || {
+            calls.set(calls.get() + 1);
+            Err(AntigravityStreamingError::ServerError {
+                message: "Unknown model ID: x".into(),
+            })
+        },
+    )
+    .expect_err("exhausted");
+    assert_eq!(calls.get(), 2);
+    assert!(err.to_string().contains("Unknown model ID"));
+
+    let calls = std::cell::Cell::new(0);
+    let _ = retry_unknown_model::<()>(
+        &[1, 1],
+        |_| {},
+        || {
+            calls.set(calls.get() + 1);
+            Err(AntigravityStreamingError::Protocol("boom".into()))
+        },
+    );
+    assert_eq!(calls.get(), 1);
 }
