@@ -12,7 +12,7 @@ use super::tui_hook_turn::{
 use super::tui_hook_turn_tests::{database, event, insert_session, read_turn, tui, SessionSeed};
 use crate::db::agent_session_repository::AgentSessionRepository;
 
-fn seed(
+pub(super) fn seed(
     db: &Connection,
     id: i64,
     agent_type: &'static str,
@@ -64,7 +64,7 @@ fn write_transcript_line(cli_root: &Path, conv_id: &str, line: String) {
     fs::write(dir.join("transcript.jsonl"), format!("{line}\n")).expect("write transcript");
 }
 
-fn write_ask_transcript(cli_root: &Path, conv_id: &str, step_index: i64) {
+pub(super) fn write_ask_transcript(cli_root: &Path, conv_id: &str, step_index: i64) {
     let line = json!({
         "step_index": step_index,
         "source": "MODEL",
@@ -77,7 +77,7 @@ fn write_ask_transcript(cli_root: &Path, conv_id: &str, step_index: i64) {
     write_transcript_line(cli_root, conv_id, line);
 }
 
-fn write_done_transcript(cli_root: &Path, conv_id: &str) {
+pub(super) fn write_done_transcript(cli_root: &Path, conv_id: &str) {
     let line = json!({
         "step_index": 99,
         "source": "MODEL",

@@ -250,6 +250,8 @@ mod tui_antigravity_question_sync_tests;
 #[cfg(test)]
 mod tui_antigravity_question_tests;
 #[cfg(test)]
+mod tui_antigravity_running_ask_sync_tests;
+#[cfg(test)]
 mod tui_antigravity_turn_sync_tests;
 #[cfg(test)]
 mod tui_archive_backfill_tests;

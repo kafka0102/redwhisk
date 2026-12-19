@@ -53,13 +53,30 @@ WITH RECURSIVE tree(
       AND cs.conversation_id != ?1
       AND cs.conversation_id != t.conversation_id
 )
-SELECT status, not_fully_idle, killed
+SELECT depth, status, not_fully_idle, killed
 FROM tree";
+
+/// 对话树运行态：区分「仅根节点运行」与「存在存活子孙运行」。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum TreeRunState {
+    Idle,
+    RootOnly,
+    DescendantsRunning,
+}
 
 /// 只读检查 Antigravity 对话树是否仍有节点在运行。
 ///
 /// 库缺失、表不可查或找不到根记录时返回 `None`，调用方据此保持现状不做误清。
+#[cfg(test)]
 pub(super) fn is_conversation_tree_running(db_path: &Path, root_session_id: &str) -> Option<bool> {
+    conversation_tree_run_state(db_path, root_session_id).map(|state| state != TreeRunState::Idle)
+}
+
+/// 只读检查对话树运行态；缺库/缺根记录返回 `None`。
+pub(super) fn conversation_tree_run_state(
+    db_path: &Path,
+    root_session_id: &str,
+) -> Option<TreeRunState> {
     let root_id = root_session_id.trim();
     if root_id.is_empty() || !db_path.is_file() {
         return None;
@@ -75,26 +92,33 @@ pub(super) fn is_conversation_tree_running(db_path: &Path, root_session_id: &str
     let rows = stmt
         .query_map(params![root_id, MAX_TREE_DEPTH], |row| {
             Ok((
-                value_ref_to_trimmed_string(row.get_ref(0)?),
-                value_ref_to_bool(row.get_ref(1)?),
+                row.get::<_, i64>(0)?,
+                value_ref_to_trimmed_string(row.get_ref(1)?),
                 value_ref_to_bool(row.get_ref(2)?),
+                value_ref_to_bool(row.get_ref(3)?),
             ))
         })
         .ok()?;
 
     let mut saw_row = false;
-    let mut any_running = false;
+    let mut root_running = false;
     for entry in rows {
-        let Ok((status, not_fully_idle, killed)) = entry else {
+        let Ok((depth, status, not_fully_idle, killed)) = entry else {
             continue;
         };
         saw_row = true;
         if evaluate_node_running(status.as_deref(), not_fully_idle, killed) {
-            any_running = true;
-            break;
+            if depth > 0 {
+                return Some(TreeRunState::DescendantsRunning);
+            }
+            root_running = true;
         }
     }
-    saw_row.then_some(any_running)
+    saw_row.then_some(if root_running {
+        TreeRunState::RootOnly
+    } else {
+        TreeRunState::Idle
+    })
 }
 
 fn evaluate_node_running(status: Option<&str>, not_fully_idle: bool, killed: bool) -> bool {
@@ -164,10 +188,9 @@ impl AntigravityTuiTurnSync {
         let cli_root = db_path.parent();
         let mut changed = Vec::new();
         for session in sessions {
-            match is_conversation_tree_running(db_path, &session.provider_session_id) {
-                Some(true) => {
+            match conversation_tree_run_state(db_path, &session.provider_session_id) {
+                Some(state @ (TreeRunState::RootOnly | TreeRunState::DescendantsRunning)) => {
                     self.consecutive_idle_ticks.remove(&session.session_id);
-                    self.notified_ask_questions.remove(&session.session_id);
                     note_tui_hook_turn_started(session.session_id, now_ms);
                     let mut session_changed = false;
                     if !session.is_turn_running
@@ -177,19 +200,33 @@ impl AntigravityTuiTurnSync {
                     {
                         session_changed = true;
                     }
-                    if session.attention_requested
-                        && matches!(
-                            repository.clear_tui_hook_attention(session.session_id),
-                            Ok(true)
-                        )
-                    {
-                        session_changed = true;
+                    if state == TreeRunState::RootOnly {
+                        // 仅根节点运行：等待用户回答期间树仍 RUNNING，按提问对账 attention。
+                        if self.reconcile_pending_ask_question(
+                            repository,
+                            cli_root,
+                            session.session_id,
+                            &session.provider_session_id,
+                            session.attention_requested,
+                        ) {
+                            session_changed = true;
+                        }
+                    } else {
+                        self.notified_ask_questions.remove(&session.session_id);
+                        if session.attention_requested
+                            && matches!(
+                                repository.clear_tui_hook_attention(session.session_id),
+                                Ok(true)
+                            )
+                        {
+                            session_changed = true;
+                        }
                     }
                     if session_changed {
                         changed.push(session.session_id);
                     }
                 }
-                Some(false) => {
+                Some(TreeRunState::Idle) => {
                     if tui_hook_turn_last_marked_at(session.session_id).is_some_and(|marked_at| {
                         now_ms.saturating_sub(marked_at) < RECENT_HOOK_RUNNING_GUARD_MS
                     }) {
