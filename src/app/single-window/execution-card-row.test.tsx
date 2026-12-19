@@ -65,6 +65,7 @@ describe("SingleWindowSidebarSessionRow 三行对齐执行卡片与银白扫光"
         title: "自由对话无分支",
         sessionKind: "standalone",
         status: "closed",
+        logPath: "/tmp/session-logs/archive/p/s.jsonl",
         agentType: "opencode",
         agentProfileName: "OpenCode",
         startupModel: "qwen-coder",

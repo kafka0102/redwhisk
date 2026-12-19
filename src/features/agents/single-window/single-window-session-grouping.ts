@@ -1,3 +1,4 @@
+import { isCompletedStandaloneSession } from "../agent-session-completed";
 import { isTerminalIssueStatus } from "../../../shared/issues/issue-stages";
 import type { AgentSessionListItem } from "../agent-session-commands";
 
@@ -23,7 +24,8 @@ export interface SingleWindowSessionStatusCounts {
  * 将单条会话映射到单窗口三态 Tab：
  * - 关联 Issue（issueId != null）：running -> "running"、review -> "review"、
  *   completed -> "completed"、backlog -> null（不入列）；issueStatus 缺失时按会话运行态回退。
- * - 独立 Session（issueId == null）：running -> "running"，其余（closed/crashed/stopped）-> "completed"。
+ * - 独立 Session（issueId == null）：仅已归档完成（closed 且 logPath 位于归档目录）-> "completed"，
+ *   其余（含重启后 stopped/crashed/未归档 closed）-> "running"，避免重启即误入已完成分组。
  */
 export function getSingleWindowSessionStatusTab(
   session: AgentSessionListItem,
@@ -50,7 +52,7 @@ export function getSingleWindowSessionStatusTab(
     return session.status === "running" ? "running" : "completed";
   }
 
-  return session.status === "running" ? "running" : "completed";
+  return isCompletedStandaloneSession(session) ? "completed" : "running";
 }
 
 export function filterSessionsByProjectScope(

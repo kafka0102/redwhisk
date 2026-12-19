@@ -693,6 +693,7 @@ describe("SingleWindowWorkbenchApp", () => {
       projectName: "acme-api",
       title: "远程刷新出来的会话",
       status: "closed",
+      logPath: "/tmp/session-logs/archive/p/s.jsonl",
     });
     listAgentSessionsMock.mockResolvedValueOnce({
       sessions: [refreshedSession],

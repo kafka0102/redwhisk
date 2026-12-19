@@ -39,6 +39,7 @@ describe("single-window-session-grouping", () => {
         issueId: null,
         issueStatus: null,
         status: "closed",
+        logPath: "/tmp/session-logs/archive/p/s.jsonl",
       }),
       makeAgentSession({
         sessionId: 5,
@@ -175,46 +176,19 @@ describe("single-window-session-grouping", () => {
     ).toBe("completed");
   });
 
-  it("独立 Session 按运行状态归入 running 或 completed", () => {
-    expect(
+  it("独立 Session 仅归档完成才归入 completed，重启后的 stopped/crashed/未归档 closed 归入 running", () => {
+    const tab = (status: "running" | "closed" | "crashed" | "stopped", logPath: string) =>
       getSingleWindowSessionStatusTab(
-        makeAgentSession({
-          issueId: null,
-          issueStatus: null,
-          status: "running",
-        }),
-      ),
-    ).toBe("running");
+        makeAgentSession({ issueId: null, issueStatus: null, status, logPath }),
+      );
+    const runtime = "/tmp/session-logs/runtime/p/s.jsonl";
+    const archive = "/tmp/session-logs/archive/p/s.jsonl";
 
-    expect(
-      getSingleWindowSessionStatusTab(
-        makeAgentSession({
-          issueId: null,
-          issueStatus: null,
-          status: "closed",
-        }),
-      ),
-    ).toBe("completed");
-
-    expect(
-      getSingleWindowSessionStatusTab(
-        makeAgentSession({
-          issueId: null,
-          issueStatus: null,
-          status: "crashed",
-        }),
-      ),
-    ).toBe("completed");
-
-    expect(
-      getSingleWindowSessionStatusTab(
-        makeAgentSession({
-          issueId: null,
-          issueStatus: null,
-          status: "stopped",
-        }),
-      ),
-    ).toBe("completed");
+    expect(tab("running", runtime)).toBe("running");
+    expect(tab("stopped", runtime)).toBe("running");
+    expect(tab("crashed", runtime)).toBe("running");
+    expect(tab("closed", runtime)).toBe("running");
+    expect(tab("closed", archive)).toBe("completed");
   });
 
   it("按 hiddenProjectIds 仅在 all 视角排除隐藏项目，省略、空集与单项目穿透均不排除", () => {

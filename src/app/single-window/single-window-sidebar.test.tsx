@@ -106,6 +106,7 @@ function renderSidebar(
         issueStatus: null,
         title: "已完成的构建",
         status: "closed",
+        logPath: "/tmp/session-logs/archive/p/s.jsonl",
         agentProfileName: "OpenCode",
       }),
     ],
@@ -873,6 +874,7 @@ describe("SingleWindowSidebar", () => {
         issueStatus: null,
         title: "隐藏项目已完成任务",
         status: "closed",
+        logPath: "/tmp/session-logs/archive/p/s.jsonl",
       }),
     ];
 
