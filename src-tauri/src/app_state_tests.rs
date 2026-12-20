@@ -303,3 +303,44 @@ fn cleanup_on_window_destroyed_clears_project_terminals_only_for_main_window() {
     assert!(!state.project_terminals.contains_session(t_active));
     assert!(!state.project_terminals.contains_session(t_inactive));
 }
+
+#[test]
+fn cleanup_on_window_destroyed_preserves_runtimes_while_recreating_main_window() {
+    let temp = tempfile::tempdir().expect("temp dir");
+    let state = empty_state();
+    let script_cancel = state.workflow_runtime.register_script_cancel(1, "node-a");
+    let agent_handle = Arc::new(RecordingStubHandle::new());
+    state.agent_sessions.register(
+        7,
+        11,
+        Arc::clone(&agent_handle) as Arc<dyn AgentSessionHandle>,
+    );
+    state
+        .pty_sessions
+        .insert_capturing_session_for_project_for_test(31, 9, true);
+    let terminal_id = state
+        .project_terminals
+        .register_for_test_session(7, 1, true);
+    let host = state.code_language_hosts.register_fake_host_for_test(
+        7,
+        "/tmp/project-7",
+        &temp.path().join("p7"),
+    );
+
+    assert!(state.webview_recovery.begin_main_window_recreate());
+    assert!(!state.should_cleanup_runtimes_on_window_destroyed("main"));
+    assert!(state.should_prevent_exit_on_exit_requested(None));
+    assert!(!state.should_prevent_exit_on_exit_requested(Some(0)));
+
+    let terminated = state.cleanup_runtimes_on_window_destroyed("main");
+    assert!(terminated.is_empty());
+    assert!(!script_cancel.load(std::sync::atomic::Ordering::Acquire));
+    assert_eq!(agent_handle.shutdown_count(), 0);
+    assert!(state.agent_sessions.contains(11));
+    assert!(state.project_terminals.contains_session(terminal_id));
+    assert!(host.is_alive());
+
+    state.webview_recovery.finish_main_window_recreate();
+    assert!(state.should_cleanup_runtimes_on_window_destroyed("main"));
+    assert!(!state.should_prevent_exit_on_exit_requested(None));
+}

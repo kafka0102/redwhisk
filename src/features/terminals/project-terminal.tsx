@@ -34,6 +34,7 @@ export function ProjectTerminal({
       <TerminalSurface
         ref={terminalSurfaceRef}
         ariaLabel="Project terminal"
+        isActive={isActive}
         transport={{
           readSnapshot: (maxBytes) =>
             readProjectTerminal({ projectId, sessionId, maxBytes }),

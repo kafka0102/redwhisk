@@ -14,6 +14,7 @@ import {
   rememberRecentBrowserUrl,
   saveRecentBrowserUrls,
 } from "./session-browser-history";
+import { useWorkspaceTabVisibility } from "./workspace-tab-visibility";
 
 interface SessionBrowserTabProps {
   initialUrl?: string | null;
@@ -23,6 +24,7 @@ export function SessionBrowserTab({
   initialUrl = null,
 }: SessionBrowserTabProps) {
   const { messages } = useI18n();
+  const { isHostVisible } = useWorkspaceTabVisibility();
   const browserBarRef = useRef<HTMLDivElement | null>(null);
   const normalizedInitialUrl = initialUrl
     ? normalizeBrowserUrl(initialUrl)
@@ -135,7 +137,7 @@ export function SessionBrowserTab({
         ) : null}
       </div>
       <div className="session-browser-tab__surface">
-        {currentUrl ? (
+        {currentUrl && isHostVisible ? (
           <iframe
             key={`${currentUrl}:${reloadKey}`}
             className="session-browser-tab__frame"

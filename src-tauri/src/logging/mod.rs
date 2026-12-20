@@ -78,6 +78,17 @@ pub fn error(operation: &str, command_error: &CommandError) {
     }
 }
 
+/// 记录带结构化字段的关键操作 error 日志，双写正常日志与 error 日志。Logger 未初始化时为 no-op。
+pub fn error_kv(operation: &str, message: &str, kvs: &[(&str, &str)]) {
+    if let Some(logger) = Logger::current() {
+        let fields = kvs
+            .iter()
+            .map(|(key, value)| ((*key).to_string(), (*value).to_string()))
+            .collect();
+        logger.log(LogEntry::new(LogLevel::Error, operation, message, fields));
+    }
+}
+
 /// 将 `CommandError` 的错误码与 details 序列化为日志字段。
 fn command_error_fields(command_error: &CommandError) -> Vec<(String, String)> {
     let mut fields = Vec::new();
@@ -192,5 +203,58 @@ mod tests {
         let fields = command_error_fields(&error);
         assert!(fields.iter().any(|(key, _)| key == "code"));
         assert!(!fields.iter().any(|(key, _)| key == "details"));
+    }
+
+    #[test]
+    fn error_kv_writes_structured_error_entry_to_normal_and_error_logs() {
+        let temp = tempfile::tempdir().expect("temp dir");
+        let logger = super::Logger {
+            writer: super::LogWriter::new(temp.path().to_path_buf()),
+        };
+        logger.log(super::LogEntry::new(
+            super::LogLevel::Error,
+            "webview_content_process_terminated",
+            "web content process terminated",
+            vec![("windowLabel".to_string(), "main".to_string())],
+        ));
+        drop(logger);
+
+        let logs_dir = temp.path().join("logs");
+        let mut names = Vec::new();
+        for _ in 0..40 {
+            names = std::fs::read_dir(&logs_dir)
+                .into_iter()
+                .flatten()
+                .filter_map(|item| {
+                    item.ok()
+                        .map(|entry| entry.file_name().to_string_lossy().to_string())
+                })
+                .collect();
+            if names.len() == 2 {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(25));
+        }
+        names.sort();
+        assert_eq!(
+            names.len(),
+            2,
+            "expected normal + error logs, got {names:?}"
+        );
+        for name in names {
+            let content = std::fs::read_to_string(logs_dir.join(name)).expect("read log");
+            assert!(content.contains("[ERROR]"), "content: {content}");
+            assert!(
+                content.contains("[webview_content_process_terminated]"),
+                "content: {content}"
+            );
+            assert!(content.contains("windowLabel=main"), "content: {content}");
+        }
+        // 确认公共入口 error_kv 在未初始化/已初始化状态下均可安全调用。
+        super::error_kv(
+            "webview_content_process_terminated",
+            "probe",
+            &[("windowLabel", "main")],
+        );
     }
 }

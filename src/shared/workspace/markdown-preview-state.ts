@@ -1,3 +1,7 @@
+import { evictLruEntries, touchLruEntry } from "./lru-map";
+
+export const MAX_MARKDOWN_PREVIEW_STATES = 200;
+
 /**
  * Markdown 阅读模式与预览滚动位置。
  *
@@ -17,7 +21,12 @@ export function readMarkdownPreviewMode(
   if (readingKey == null) {
     return defaultMode;
   }
-  return previewModes.get(readingKey) ?? defaultMode;
+  const existing = previewModes.get(readingKey);
+  if (existing === undefined) {
+    return defaultMode;
+  }
+  touchLruEntry(previewModes, readingKey, existing);
+  return existing;
 }
 
 export function writeMarkdownPreviewMode(
@@ -27,20 +36,31 @@ export function writeMarkdownPreviewMode(
   if (readingKey == null) {
     return;
   }
-  previewModes.set(readingKey, mode);
+  touchLruEntry(previewModes, readingKey, mode);
+  evictLruEntries(previewModes, MAX_MARKDOWN_PREVIEW_STATES, () => false);
 }
 
 export function readMarkdownPreviewScrollOffset(
   readingKey: string,
 ): number | null {
-  return previewScrollOffsets.get(readingKey) ?? null;
+  const existing = previewScrollOffsets.get(readingKey);
+  if (existing === undefined) {
+    return null;
+  }
+  touchLruEntry(previewScrollOffsets, readingKey, existing);
+  return existing;
 }
 
 export function writeMarkdownPreviewScrollOffset(
   readingKey: string,
   offset: number,
 ): void {
-  previewScrollOffsets.set(readingKey, Math.max(0, offset));
+  touchLruEntry(previewScrollOffsets, readingKey, Math.max(0, offset));
+  evictLruEntries(
+    previewScrollOffsets,
+    MAX_MARKDOWN_PREVIEW_STATES,
+    () => false,
+  );
 }
 
 export function clearMarkdownPreviewState(readingKey: string): void {

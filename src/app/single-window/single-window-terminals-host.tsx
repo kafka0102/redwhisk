@@ -116,6 +116,9 @@ export function SingleWindowTerminalsHost({
   const [externalActionByProjectId, setExternalActionByProjectId] = useState<
     Record<number, ProjectTerminalExternalAction>
   >({});
+  const [actionTargetProjectId, setActionTargetProjectId] = useState<
+    number | null
+  >(null);
   const actionTokenRef = useRef(0);
 
   const allGroups = useMemo(
@@ -179,14 +182,20 @@ export function SingleWindowTerminalsHost({
         singleScopeProject,
         openedTerminalProjectIds,
         pendingCreateProjectId,
+        activeVisibleProjectId,
+        actionTargetProjectId,
+        projectTerminalsStateByProjectId,
         projectById,
       }),
     [
+      actionTargetProjectId,
+      activeVisibleProjectId,
       isAllScope,
       isTerminalsView,
       openedTerminalProjectIds,
       pendingCreateProjectId,
       projectById,
+      projectTerminalsStateByProjectId,
       singleScopeProject,
       visitedProjectIds,
     ],
@@ -240,6 +249,7 @@ export function SingleWindowTerminalsHost({
         setPendingCreate({ projectId, token });
       }
 
+      setActionTargetProjectId(projectId);
       setExternalActionByProjectId((current) => ({
         ...current,
         [projectId]: { kind: "create", token },
@@ -270,6 +280,7 @@ export function SingleWindowTerminalsHost({
   const handleEditTerminalInAll = useCallback(
     (projectId: number, terminal: ProjectTerminalCardState) => {
       const token = ++actionTokenRef.current;
+      setActionTargetProjectId(projectId);
       setExternalActionByProjectId((current) => ({
         ...current,
         [projectId]: { kind: "edit", configId: terminal.configId, token },
@@ -281,6 +292,7 @@ export function SingleWindowTerminalsHost({
   const handleDeleteTerminalInAll = useCallback(
     (projectId: number, configId: number) => {
       const token = ++actionTokenRef.current;
+      setActionTargetProjectId(projectId);
       setExternalActionByProjectId((current) => ({
         ...current,
         [projectId]: { kind: "delete", configId, token },
@@ -291,6 +303,7 @@ export function SingleWindowTerminalsHost({
 
   const handleResetTerminalsInAll = useCallback((projectId: number) => {
     const token = ++actionTokenRef.current;
+    setActionTargetProjectId(projectId);
     setExternalActionByProjectId((current) => ({
       ...current,
       [projectId]: { kind: "reset", token },
@@ -299,6 +312,7 @@ export function SingleWindowTerminalsHost({
 
   const handleClearTerminalsInAll = useCallback((projectId: number) => {
     const token = ++actionTokenRef.current;
+    setActionTargetProjectId(projectId);
     setExternalActionByProjectId((current) => ({
       ...current,
       [projectId]: { kind: "clear", token },

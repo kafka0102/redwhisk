@@ -78,6 +78,7 @@ interface SessionWorkspaceTabsProps {
   activeTab: SessionWorkspaceTabKind;
   changeTab: SessionWorkspaceChangeTab | null;
   fileTab: SessionWorkspaceFileTab | null;
+  isHostVisible?: boolean;
   projectId: number;
   sessionId: number;
   workspacePath?: string | null;
@@ -103,6 +104,7 @@ export const SessionWorkspaceTabs = memo(function SessionWorkspaceTabs({
   activeTab,
   changeTab,
   fileTab,
+  isHostVisible = true,
   projectId,
   sessionId,
   workspacePath = null,
@@ -341,6 +343,7 @@ export const SessionWorkspaceTabs = memo(function SessionWorkspaceTabs({
           <ToolTabPane
             key={tab.id}
             content={tab.content}
+            isHostVisible={isHostVisible}
             selected={selectedTab === tab.id}
           />
         ))}
@@ -348,6 +351,7 @@ export const SessionWorkspaceTabs = memo(function SessionWorkspaceTabs({
           <FileViewerTabPane
             Viewer={LazySessionFileViewer}
             fileTab={fileTab}
+            isHostVisible={isHostVisible}
             projectId={projectId}
             selected={selectedTab === "file"}
             sessionId={sessionId}
@@ -359,6 +363,7 @@ export const SessionWorkspaceTabs = memo(function SessionWorkspaceTabs({
             MultiViewer={LazyMultiDiffViewer}
             SingleViewer={LazySessionChangeDiff}
             changeTab={changeTab}
+            isHostVisible={isHostVisible}
             projectId={projectId}
             selected={selectedTab === "changes"}
             sessionId={sessionId}

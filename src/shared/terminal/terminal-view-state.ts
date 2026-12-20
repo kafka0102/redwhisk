@@ -1,3 +1,5 @@
+import { evictLruEntries, touchLruEntry } from "../workspace/lru-map";
+
 /**
  * 终端视图滚动状态缓存。
  *
@@ -21,8 +23,20 @@ export interface TerminalViewStateWriter {
   generation: number;
 }
 
+export const MAX_TERMINAL_VIEW_STATES = 200;
+const MAX_TERMINAL_VIEW_GENERATIONS = 400;
+
 const states = new Map<string, TerminalViewState>();
 const generations = new Map<string, number>();
+
+function pruneStaleGenerations(): void {
+  if (generations.size <= MAX_TERMINAL_VIEW_GENERATIONS) {
+    return;
+  }
+  evictLruEntries(generations, MAX_TERMINAL_VIEW_GENERATIONS, (key) =>
+    states.has(key),
+  );
+}
 
 function readGeneration(key: string): number {
   return generations.get(key) ?? 0;
@@ -52,24 +66,32 @@ export function writeTerminalViewState(
   if (writer.generation !== readGeneration(writer.key)) {
     return;
   }
-  states.set(writer.key, state);
+  touchLruEntry(states, writer.key, state);
+  evictLruEntries(states, MAX_TERMINAL_VIEW_STATES, () => false);
 }
 
 export function saveTerminalViewState(
   key: string,
   state: TerminalViewState,
 ): void {
-  states.set(key, state);
+  touchLruEntry(states, key, state);
+  evictLruEntries(states, MAX_TERMINAL_VIEW_STATES, () => false);
 }
 
 export function peekTerminalViewState(key: string): TerminalViewState | null {
-  return states.get(key) ?? null;
+  const existing = states.get(key);
+  if (existing === undefined) {
+    return null;
+  }
+  touchLruEntry(states, key, existing);
+  return existing;
 }
 
 /** 删除指定终端缓存并递增 generation，防止旧实例卸载时复活已删除会话状态。 */
 export function clearTerminalViewState(key: string): void {
   states.delete(key);
-  generations.set(key, readGeneration(key) + 1);
+  touchLruEntry(generations, key, readGeneration(key) + 1);
+  pruneStaleGenerations();
 }
 
 /** 测试用：清空全部缓存与 writer 代际。 */

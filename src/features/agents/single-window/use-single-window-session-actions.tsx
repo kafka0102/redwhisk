@@ -26,6 +26,7 @@ import type { SessionBrowserToolTab } from "../use-session-tool-tabs";
 import { useStandaloneSessionDelete } from "../use-standalone-session-delete";
 
 const MAX_CACHED_SESSION_VIEWS = 5;
+const MAX_HARD_CACHED_SESSION_VIEWS = 8;
 const EMPTY_TERMINALS: readonly SessionInlineTerminal[] = [];
 const EMPTY_BROWSER_TABS: readonly SessionBrowserToolTab[] = [];
 
@@ -129,8 +130,13 @@ export function useSingleWindowSessionActions({
 
   const currentSessionId = selectedSession?.sessionId ?? null;
 
+  // 仅保护当前正在执行 Turn 的会话；空闲或 review 态但 status="running" 的会话
+  // 允许按 LRU 淘汰，避免长时运行下保活池与工作区缓存无界增长。
   const isOpenSession = useCallback(
-    (sessionId: number) => sessionsById.get(sessionId)?.status === "running",
+    (sessionId: number) => {
+      const session = sessionsById.get(sessionId);
+      return session?.status === "running" && session.isTurnRunning === true;
+    },
     [sessionsById],
   );
 
@@ -138,6 +144,7 @@ export function useSingleWindowSessionActions({
     {
       currentSessionId,
       maxCached: MAX_CACHED_SESSION_VIEWS,
+      hardMaxCached: MAX_HARD_CACHED_SESSION_VIEWS,
       isOpenSession,
     },
   );

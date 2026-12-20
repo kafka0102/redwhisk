@@ -9,6 +9,16 @@
     "studio": "工作室",
     "terminals": "终端"
   },
+  "appErrorBoundary": {
+    "title": "界面渲染出现异常",
+    "description": "当前视图发生未捕获错误，可以重新加载界面或尝试恢复。",
+    "backgroundSafeNote": "后台运行中的智能体会话与项目终端不受影响。",
+    "reloadAction": "重新加载界面",
+    "retryAction": "重试恢复",
+    "resetWindowAction": "重置窗口",
+    "detailsSummary": "错误详情",
+    "unknownError": "未知渲染错误"
+  },
   "updatePrompt": {
     "label": "有新版本",
     "tooltip": "{{currentVersion}} → {{latestVersion}}",
@@ -1631,7 +1641,8 @@
       "retroDeepDiveSessionLabel": "深度复盘会话 #{{sessionId}}",
       "retroOpenDeepDiveSession": "打开会话 #{{sessionId}}",
       "retroCloseButton": "关闭"
-    }
+    },
+    "sessionBrowserLimit": "单个会话最多同时打开 {{max}} 个浏览器标签页。"
   },
   "errors": {
     "AGENT_COMMAND_UNAVAILABLE": {
@@ -2128,7 +2139,10 @@
       "workspacePathRequired": "工作区路径不能为空。"
     },
     "UNKNOWN_COMMAND_ERROR": {
-      "clipboardWriteFailed": "写入剪贴板失败。"
+      "clipboardWriteFailed": "写入剪贴板失败。",
+      "mainWindowReloadFailed": "重新加载主窗口失败。",
+      "mainWindowRecreateFailed": "重置主窗口失败。",
+      "frontendErrorMessageEmpty": "前端错误信息不能为空。"
     }
   },
   "changesBranchMenu": {

@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import {
   clearMessageStreamReturnState,
   createMessageStreamReturnStateWriter,
+  MAX_MESSAGE_STREAM_RETURN_STATES,
   readMessageStreamReturnState,
   resetMessageStreamReturnStateCacheForTests,
   writeMessageStreamReturnState,
@@ -92,5 +93,35 @@ describe("message-stream-return-state", () => {
       scrollOffset: 80,
       wasTurnRunning: false,
     });
+  });
+
+  it("淘汰最久未访问项并清理超限 generations", () => {
+    for (let i = 1; i <= MAX_MESSAGE_STREAM_RETURN_STATES; i += 1) {
+      const writer = createMessageStreamReturnStateWriter(i);
+      writeMessageStreamReturnState(writer, {
+        scrollOffset: i,
+        wasTurnRunning: false,
+      });
+    }
+    expect(readMessageStreamReturnState(1)).toEqual({
+      scrollOffset: 1,
+      wasTurnRunning: false,
+    });
+    const newWriter = createMessageStreamReturnStateWriter(999);
+    writeMessageStreamReturnState(newWriter, {
+      scrollOffset: 99,
+      wasTurnRunning: true,
+    });
+    expect(readMessageStreamReturnState(1)).not.toBeNull();
+    expect(readMessageStreamReturnState(2)).toBeNull();
+    expect(readMessageStreamReturnState(999)).toEqual({
+      scrollOffset: 99,
+      wasTurnRunning: true,
+    });
+
+    for (let i = 1000; i <= 1450; i += 1) {
+      clearMessageStreamReturnState(i);
+    }
+    expect(readMessageStreamReturnState(1)).not.toBeNull();
   });
 });

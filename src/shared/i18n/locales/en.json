@@ -9,6 +9,16 @@
     "studio": "Studio",
     "terminals": "Terminals"
   },
+  "appErrorBoundary": {
+    "title": "Interface encountered an unexpected error",
+    "description": "The window failed to render this view. You can reload the interface or retry without losing running tasks.",
+    "backgroundSafeNote": "Background Agent sessions and project terminals continue running unaffected.",
+    "reloadAction": "Reload Interface",
+    "retryAction": "Try Again",
+    "resetWindowAction": "Reset Window",
+    "detailsSummary": "Error details",
+    "unknownError": "Unknown rendering error"
+  },
   "updatePrompt": {
     "label": "Update available",
     "tooltip": "{{currentVersion}} → {{latestVersion}}",
@@ -1631,7 +1641,8 @@
       "retroDeepDiveSessionLabel": "Deep-Dive Session #{{sessionId}}",
       "retroOpenDeepDiveSession": "Open Session #{{sessionId}}",
       "retroCloseButton": "Close"
-    }
+    },
+    "sessionBrowserLimit": "A session can keep at most {{max}} browser tabs open."
   },
   "errors": {
     "AGENT_COMMAND_UNAVAILABLE": {
@@ -2128,7 +2139,10 @@
       "workspacePathRequired": "The workspace path is required."
     },
     "UNKNOWN_COMMAND_ERROR": {
-      "clipboardWriteFailed": "Could not write to the clipboard."
+      "clipboardWriteFailed": "Could not write to the clipboard.",
+      "mainWindowReloadFailed": "Could not reload the main window.",
+      "mainWindowRecreateFailed": "Could not reset the main window.",
+      "frontendErrorMessageEmpty": "Frontend error message cannot be empty."
     }
   },
   "changesBranchMenu": {

@@ -1,5 +1,6 @@
 pub mod agent;
 pub mod agent_skill;
+pub mod app_menu;
 pub mod app_state;
 pub mod commands;
 pub mod db;
@@ -10,6 +11,7 @@ pub mod local_data_service;
 pub mod logging;
 pub mod secret_store;
 pub mod types;
+pub mod webview_recovery;
 
 use app_state::AppState;
 use features::settings::agent_skill_commands::trigger_global_skill_refresh;
@@ -45,7 +47,16 @@ fn ensure_main_window_resizable(app_handle: &tauri::AppHandle) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let app = tauri::Builder::default()
+    let builder = tauri::Builder::default()
+        .menu(app_menu::build_app_menu)
+        .on_menu_event(|app, event| {
+            webview_recovery::handle_menu_event(app, event.id().as_ref());
+        });
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    let builder = builder.on_web_content_process_terminate(|webview| {
+        webview_recovery::handle_web_content_process_terminate(webview);
+    });
+    let app = builder
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
@@ -142,6 +153,8 @@ pub fn run() {
             features::settings::agent_skill_commands::reconcile_saved_agent_skills,
             commands::core_commands::initialize_local_data,
             commands::core_commands::write_clipboard_text,
+            commands::core_commands::reload_main_window,
+            commands::core_commands::report_frontend_error,
             features::project::commands::create_project,
             features::project::commands::list_projects,
             features::project::commands::remove_project_from_list,
@@ -375,8 +388,23 @@ pub fn run() {
         .expect("error while building tauri application");
 
     // 应用退出：对所有仍持有运行态的项目执行同一终止路径，避免 Agent 变成孤儿进程。
-    app.run(|app_handle, event| {
-        if let tauri::RunEvent::Exit = event {
+    app.run(|app_handle, event| match event {
+        tauri::RunEvent::ExitRequested { code, api, .. } => {
+            if app_handle
+                .try_state::<AppState>()
+                .is_some_and(|state| state.should_prevent_exit_on_exit_requested(code))
+            {
+                api.prevent_exit();
+            }
+        }
+        tauri::RunEvent::WindowEvent {
+            label,
+            event: tauri::WindowEvent::Destroyed,
+            ..
+        } if label == MAIN_WINDOW_LABEL => {
+            webview_recovery::handle_main_window_destroyed_for_recreate(app_handle);
+        }
+        tauri::RunEvent::Exit => {
             if let Some(state) = app_handle.try_state::<AppState>() {
                 for project_id in cleanup_runtimes_on_app_exit(&state) {
                     logging::info_kv(
@@ -396,6 +424,7 @@ pub fn run() {
                 );
             }
         }
+        _ => {}
     });
 }
 

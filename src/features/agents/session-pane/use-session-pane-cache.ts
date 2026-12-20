@@ -3,16 +3,13 @@
 // 配合 `agents-session-pane.tsx` 中「按 sessionId 缓存 AgentSessionView 实例」
 // 的渲染策略使用：已访问过的 session 切回时复用已挂载实例，避免重挂载导致消息流
 // DOM 重建（这是切 session / 切 tab 主线程卡顿的根因）。超出上限时淘汰最久未访问
-// 的实例，控制常驻内存。
+// 的实例，控制常驻内存与 WebView 渲染压力。
 //
-// 上限与 `use-agent-message-stream.ts` 的 `MAX_CACHED_SESSIONS` 对齐，保证实例池
-// 与消息流 state 缓存的淘汰粒度一致。
-//
-// 淘汰策略关键约束：处于 open（运行中）状态的 session 不可被淘汰。原因——
-// 一旦 open session 的 AgentSessionView 实例被卸载，其底层 handle 会被 drop，
-// 对于 claude code 等单轮进程模型的 agent 会触发 transport.shutdown() 杀掉进程，
-// 导致正在执行的 turn 报「claude 进程退出：客户端主动关闭」。因此 LRU 淘汰时
-// 只回收 closed 的 session，open session 即使最久未访问也保留在缓存中。
+// 软保活策略：调用方通过 `isOpenSession` 标记需要优先保留的活跃会话（如当前正在
+// 执行 Turn 的会话）；空闲会话按 LRU 淘汰至 `maxCached`。若同时传入 `hardMaxCached`，
+// 在并发活跃会话超出硬上限时也会回收最久未访问的后台会话，避免实例池无限增长。
+// （后端 Agent 进程句柄由 Rust `AppState::agent_sessions` 持有，卸载 React 实例只
+// 退订 Tauri 事件监听，不会终止后台进程。）
 //
 // 实现说明：当前选中 session 变化时，在 render 阶段同步把它加入缓存（React 支持
 // 在 render 中调用同组件 setState 触发立即重渲染，等价于 getDerivedStateFromProps）。
@@ -25,11 +22,11 @@ import { useCallback, useState } from "react";
 interface UseSessionPaneCacheArgs {
   // 当前选中的 session id；为 null 表示无选中 session。
   currentSessionId: number | null;
-  // 最大缓存的 session 实例数量。
+  // 软上限：空闲会话被淘汰至此数量。
   maxCached: number;
-  // 判断某个 session 是否处于 open（运行中）状态。
-  // open session 即使最久未访问也不会被淘汰，以避免其 handle 被 drop 导致
-  // agent 进程被 kill。返回 true 表示该 session 当前不可淘汰。
+  // 可选硬上限：即使全部命中 isOpenSession，后台实例总量也不超过此上限。
+  hardMaxCached?: number;
+  // 判断某个 session 是否应优先免疫软淘汰（例如正在运行 Turn 的会话）。
   isOpenSession: (sessionId: number) => boolean;
 }
 
@@ -40,9 +37,46 @@ interface SessionPaneCache {
   remove: (sessionId: number) => void;
 }
 
+function reconcileCachedSessionIds(
+  current: readonly number[],
+  currentSessionId: number | null,
+  maxCached: number,
+  isOpenSession: (sessionId: number) => boolean,
+  hardMaxCached?: number,
+): number[] {
+  const next = [...current];
+  while (next.length > maxCached) {
+    const evictIndex = next.findIndex(
+      (id) => id !== currentSessionId && !isOpenSession(id),
+    );
+    if (evictIndex === -1) {
+      break;
+    }
+    next.splice(evictIndex, 1);
+  }
+  if (hardMaxCached !== undefined) {
+    const ceiling = Math.max(1, maxCached, hardMaxCached);
+    if (next.length > ceiling) {
+      next.splice(0, next.length - ceiling);
+    }
+  }
+  return next;
+}
+
+function areIdArraysEqual(
+  left: readonly number[],
+  right: readonly number[],
+): boolean {
+  return (
+    left.length === right.length &&
+    left.every((id, index) => id === right[index])
+  );
+}
+
 export function useSessionPaneCache({
   currentSessionId,
   maxCached,
+  hardMaxCached,
   isOpenSession,
 }: UseSessionPaneCacheArgs): SessionPaneCache {
   const [cachedSessionIds, setCachedSessionIds] = useState<number[]>([]);
@@ -57,22 +91,28 @@ export function useSessionPaneCache({
     setCachedSessionIds((current) => {
       // 先移除已存在的同一 sessionId（避免重复），再追加到末尾。
       const filtered = current.filter((id) => id !== currentSessionId);
-      const next = [...filtered, currentSessionId];
-
-      // 超上限时淘汰头部最久未访问的非当前 closed session；
-      // open session 与当前选中的 currentSessionId 均不得淘汰，避免缓存被 >= maxCached
-      // 条 open session 占满后切到 stopped/closed 会话时把刚选中的会话踢出导致页面空白。
-      while (next.length > maxCached) {
-        const evictIndex = next.findIndex(
-          (id) => id !== currentSessionId && !isOpenSession(id),
-        );
-        if (evictIndex === -1) {
-          break;
-        }
-        next.splice(evictIndex, 1);
-      }
-      return next;
+      filtered.push(currentSessionId);
+      return reconcileCachedSessionIds(
+        filtered,
+        currentSessionId,
+        maxCached,
+        isOpenSession,
+        hardMaxCached,
+      );
     });
+  } else if (cachedSessionIds.length > maxCached) {
+    // 当后台会话的 Turn 结束（isOpenSession 从 true 变为 false）且缓存超出上限时，
+    // 在 render 阶段同步回收溢出条目，避免等到用户下次切换会话才释放内存。
+    const reconciled = reconcileCachedSessionIds(
+      cachedSessionIds,
+      currentSessionId,
+      maxCached,
+      isOpenSession,
+      hardMaxCached,
+    );
+    if (!areIdArraysEqual(cachedSessionIds, reconciled)) {
+      setCachedSessionIds(reconciled);
+    }
   }
 
   // currentSessionId 变为 null（无选中 session）时重置 lastTouched，

@@ -11,6 +11,14 @@
 // owner 失效，阻止已挂载消息流的卸载 cleanup 在删除后把旧状态写回；之后复用同一 id
 // 的新消息流会取得新 owner，可正常记录新 session 的返回状态。
 
+import {
+  evictLruEntries,
+  touchLruEntry,
+} from "../../../shared/workspace/lru-map";
+
+export const MAX_MESSAGE_STREAM_RETURN_STATES = 200;
+const MAX_MESSAGE_STREAM_RETURN_GENERATIONS = 400;
+
 export interface MessageStreamReturnState {
   scrollOffset: number;
   wasTurnRunning: boolean;
@@ -34,11 +42,29 @@ export function createMessageStreamReturnStateWriter(
   };
 }
 
+function pruneStaleReturnGenerations(): void {
+  if (
+    writerGenerationBySessionId.size <= MAX_MESSAGE_STREAM_RETURN_GENERATIONS
+  ) {
+    return;
+  }
+  evictLruEntries(
+    writerGenerationBySessionId,
+    MAX_MESSAGE_STREAM_RETURN_GENERATIONS,
+    (id) => returnStateBySessionId.has(id),
+  );
+}
+
 /** 读取某 session 记录的返回状态；从未记录过时返回 null。 */
 export function readMessageStreamReturnState(
   sessionId: number,
 ): MessageStreamReturnState | null {
-  return returnStateBySessionId.get(sessionId) ?? null;
+  const existing = returnStateBySessionId.get(sessionId);
+  if (existing === undefined) {
+    return null;
+  }
+  touchLruEntry(returnStateBySessionId, sessionId, existing);
+  return existing;
 }
 
 /** 记录某 session 的返回状态；来自已清理 session 的旧写者会被忽略。 */
@@ -52,19 +78,26 @@ export function writeMessageStreamReturnState(
   ) {
     return;
   }
-  returnStateBySessionId.set(writer.sessionId, {
+  touchLruEntry(returnStateBySessionId, writer.sessionId, {
     scrollOffset: Math.max(0, state.scrollOffset),
     wasTurnRunning: state.wasTurnRunning,
   });
+  evictLruEntries(
+    returnStateBySessionId,
+    MAX_MESSAGE_STREAM_RETURN_STATES,
+    () => false,
+  );
 }
 
 /** 删除 session 时清理其返回状态，并使当前挂载实例的后续写入失效。 */
 export function clearMessageStreamReturnState(sessionId: number): void {
   returnStateBySessionId.delete(sessionId);
-  writerGenerationBySessionId.set(
+  touchLruEntry(
+    writerGenerationBySessionId,
     sessionId,
     (writerGenerationBySessionId.get(sessionId) ?? 0) + 1,
   );
+  pruneStaleReturnGenerations();
 }
 
 /** 仅供测试隔离：module-level 单例会跨用例残留。 */

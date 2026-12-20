@@ -177,7 +177,10 @@ describe("single-window-session-grouping", () => {
   });
 
   it("独立 Session 仅归档完成才归入 completed，重启后的 stopped/crashed/未归档 closed 归入 running", () => {
-    const tab = (status: "running" | "closed" | "crashed" | "stopped", logPath: string) =>
+    const tab = (
+      status: "running" | "closed" | "crashed" | "stopped",
+      logPath: string,
+    ) =>
       getSingleWindowSessionStatusTab(
         makeAgentSession({ issueId: null, issueStatus: null, status, logPath }),
       );

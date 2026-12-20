@@ -1,5 +1,9 @@
 import type { editor as MonacoEditor } from "monaco-editor";
 
+import { evictLruEntries, touchLruEntry } from "./lru-map";
+
+export const MAX_EDITOR_READING_POSITIONS = 200;
+
 /**
  * Monaco 编辑器的阅读位置（滚动位置 + 光标），沿用 Monaco 公开的 view state 契约。
  */
@@ -50,14 +54,20 @@ export function createEditorReadingPositionKey(
 export function readEditorReadingPosition(
   readingKey: string,
 ): EditorReadingPosition | null {
-  return readingPositions.get(readingKey) ?? null;
+  const existing = readingPositions.get(readingKey);
+  if (existing === undefined) {
+    return null;
+  }
+  touchLruEntry(readingPositions, readingKey, existing);
+  return existing;
 }
 
 export function writeEditorReadingPosition(
   readingKey: string,
   position: EditorReadingPosition,
 ): void {
-  readingPositions.set(readingKey, position);
+  touchLruEntry(readingPositions, readingKey, position);
+  evictLruEntries(readingPositions, MAX_EDITOR_READING_POSITIONS, () => false);
 }
 
 export function clearEditorReadingPosition(readingKey: string): void {

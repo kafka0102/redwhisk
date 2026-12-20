@@ -828,4 +828,56 @@ describe("ProjectTerminalsActivity", () => {
       screen.getByRole("button", { name: "Session terminals (0)" }),
     ).toBeInTheDocument();
   });
+
+  it("caps mounted session terminals at 4 and refreshes LRU order on reselect", async () => {
+    const user = userEvent.setup();
+    listProjectTerminalsMock.mockResolvedValue({ terminals: [] });
+    const sessionTerminals = Array.from({ length: 6 }, (_, idx) => ({
+      projectId: 1,
+      terminalSessionId: 500 + idx,
+      label: `Session-${idx + 1}`,
+      workingDir: `/tmp/redwhisk/wt-${idx + 1}`,
+    }));
+
+    function SessionLruHarness() {
+      const [state, setState] = useState(
+        getDefaultProjectTerminalsActivityState,
+      );
+      return (
+        <ProjectTerminalsActivity
+          projectId={1}
+          projectName="RedWhisk"
+          projectPath="/tmp/redwhisk"
+          sessionTerminals={sessionTerminals}
+          state={state}
+          onStateChange={setState}
+        />
+      );
+    }
+
+    render(<SessionLruHarness />);
+    await waitFor(() => {
+      expect(listProjectTerminalsMock).toHaveBeenCalledWith({ projectId: 1 });
+    });
+
+    for (let idx = 0; idx < 6; idx += 1) {
+      await user.click(
+        screen.getByRole("button", { name: new RegExp(`Session-${idx + 1}`) }),
+      );
+    }
+
+    expect(screen.getAllByTestId(/^project-terminal:1:50/)).toHaveLength(4);
+    expect(screen.queryByTestId("project-terminal:1:500")).toBeNull();
+    expect(screen.queryByTestId("project-terminal:1:501")).toBeNull();
+    expect(screen.getByTestId("project-terminal:1:505")).toBeInTheDocument();
+
+    // 重新点击已挂载的 502（最旧项），刷新其 LRU 顺序后再切回 500，应淘汰 503 而保留 502。
+    await user.click(screen.getByRole("button", { name: /Session-3/ }));
+    await user.click(screen.getByRole("button", { name: /Session-1/ }));
+
+    expect(screen.getAllByTestId(/^project-terminal:1:50/)).toHaveLength(4);
+    expect(screen.getByTestId("project-terminal:1:502")).toBeInTheDocument();
+    expect(screen.getByTestId("project-terminal:1:500")).toBeInTheDocument();
+    expect(screen.queryByTestId("project-terminal:1:503")).toBeNull();
+  });
 });

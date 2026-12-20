@@ -43,6 +43,7 @@ pub mod session_event;
 pub mod session_workspace;
 pub mod studio_agent;
 pub mod user_profile;
+pub mod webview_recovery;
 pub mod workflow;
 pub mod workflow_directive;
 pub mod workflow_eval;

@@ -259,4 +259,45 @@ describe("useSessionPaneCache", () => {
     rerender(301);
     expect(result.current.cachedSessionIds).toEqual([302, 303, 301]);
   });
+
+  it("配置 hardMaxCached 时即使全为 open 也不超过硬上限，且后台会话变为非 open 后主动回收", () => {
+    const { result, rerender } = renderHook(
+      ({
+        currentSessionId,
+        openSnapshot,
+      }: {
+        currentSessionId: number | null;
+        openSnapshot: ReadonlySet<number>;
+      }) =>
+        useSessionPaneCache({
+          currentSessionId,
+          maxCached: 2,
+          hardMaxCached: 4,
+          isOpenSession: (id) => openSnapshot.has(id),
+        }),
+      {
+        initialProps: {
+          currentSessionId: 301,
+          openSnapshot: new Set([301, 302, 303, 304, 305]),
+        },
+      },
+    );
+
+    const initialOpen = new Set([301, 302, 303, 304, 305]);
+    rerender({ currentSessionId: 302, openSnapshot: initialOpen });
+    rerender({ currentSessionId: 303, openSnapshot: initialOpen });
+    rerender({ currentSessionId: 304, openSnapshot: initialOpen });
+    expect(result.current.cachedSessionIds).toEqual([301, 302, 303, 304]);
+
+    // 超出硬上限 4，最旧的 open 会话 301 被淘汰。
+    rerender({ currentSessionId: 305, openSnapshot: initialOpen });
+    expect(result.current.cachedSessionIds).toEqual([302, 303, 304, 305]);
+
+    // 302/303 结束后传新回调引用，无需切换会话即回收至软上限 2。
+    rerender({
+      currentSessionId: 305,
+      openSnapshot: new Set([304, 305]),
+    });
+    expect(result.current.cachedSessionIds).toEqual([304, 305]);
+  });
 });

@@ -1,6 +1,7 @@
 import { memo, Suspense, type ComponentType, type ReactNode } from "react";
 
 import type { MultiDiffViewState } from "../../../shared/workspace/multi-diff-types";
+import { WorkspaceTabVisibilityProvider } from "./workspace-tab-visibility-provider";
 import type {
   SessionWorkspaceChangeTab,
   SessionWorkspaceFileTab,
@@ -29,11 +30,27 @@ export const PrimarySessionTabPane = StaticTabPane;
 export const MemberTabPane = StaticTabPane;
 /** 子智能体会话的保活槽位。 */
 export const SubagentTabPane = StaticTabPane;
-/** 终端与浏览器工具的保活槽位。 */
-export const ToolTabPane = StaticTabPane;
+/** 终端与浏览器工具的保活槽位（透传宿主与自身可见态以释放 WebGL/iframe）。 */
+export const ToolTabPane = memo(function ToolTabPane({
+  selected,
+  isHostVisible = true,
+  content,
+}: StaticTabPaneProps & { isHostVisible?: boolean }) {
+  return (
+    <div className="session-workspace-tabs__pane" hidden={!selected}>
+      <WorkspaceTabVisibilityProvider
+        isHostVisible={isHostVisible}
+        isTabVisible={isHostVisible && selected}
+      >
+        {content}
+      </WorkspaceTabVisibilityProvider>
+    </div>
+  );
+});
 
 interface FileViewerTabPaneProps {
   selected: boolean;
+  isHostVisible?: boolean;
   projectId: number;
   sessionId: number;
   fileTab: SessionWorkspaceFileTab;
@@ -46,15 +63,22 @@ interface FileViewerTabPaneProps {
   }>;
 }
 
-/** 文件查看器标签页的保活槽位（保持惰性加载与常驻隐藏挂载）。 */
+/**
+ * 文件查看器标签页的槽位：当前会话内切 Tab 保持隐藏挂载；
+ * 宿主会话切到后台时卸载 Monaco 查看器释放内存与 GPU 资源，阅读位置由外部缓存保留。
+ */
 export const FileViewerTabPane = memo(function FileViewerTabPane({
   selected,
+  isHostVisible = true,
   projectId,
   sessionId,
   fileTab,
   workspacePath,
   Viewer,
 }: FileViewerTabPaneProps) {
+  if (!isHostVisible) {
+    return <div className="session-workspace-tabs__pane" hidden />;
+  }
   return (
     <div className="session-workspace-tabs__pane" hidden={!selected}>
       <Suspense fallback={null}>
@@ -71,6 +95,7 @@ export const FileViewerTabPane = memo(function FileViewerTabPane({
 
 interface ChangeDiffTabPaneProps {
   selected: boolean;
+  isHostVisible?: boolean;
   projectId: number;
   sessionId: number;
   changeTab: SessionWorkspaceChangeTab;
@@ -84,9 +109,13 @@ interface ChangeDiffTabPaneProps {
   }>;
 }
 
-/** 变更 Diff 查看器标签页的保活槽位（保持惰性加载与常驻隐藏挂载）。 */
+/**
+ * 变更 Diff 查看器标签页的槽位：当前会话内切 Tab 保持隐藏挂载；
+ * 宿主会话切到后台时卸载 Monaco Diff / MultiDiff 查看器释放内存与 GPU 资源。
+ */
 export const ChangeDiffTabPane = memo(function ChangeDiffTabPane({
   selected,
+  isHostVisible = true,
   projectId,
   sessionId,
   changeTab,
@@ -94,6 +123,9 @@ export const ChangeDiffTabPane = memo(function ChangeDiffTabPane({
   MultiViewer,
   SingleViewer,
 }: ChangeDiffTabPaneProps) {
+  if (!isHostVisible) {
+    return <div className="session-workspace-tabs__pane" hidden />;
+  }
   return (
     <div className="session-workspace-tabs__pane" hidden={!selected}>
       <Suspense fallback={null}>

@@ -2270,9 +2270,27 @@
         "projectId": "required"
       }
     },
+    "ReloadMainWindowInput": {
+      "fields": {
+        "mode": "required"
+      }
+    },
+    "ReloadMainWindowResponse": {
+      "fields": {
+        "action": "required"
+      }
+    },
     "RemoveProjectFromListInput": {
       "fields": {
         "projectId": "required"
+      }
+    },
+    "ReportFrontendErrorInput": {
+      "fields": {
+        "componentStack": "required",
+        "message": "required",
+        "stack": "required",
+        "surface": "required"
       }
     },
     "ResetProjectTerminalsInput": {
@@ -4145,6 +4163,13 @@
         "keep_local",
         "unlink",
         "retry"
+      ]
+    },
+    "ReloadMainWindowMode": {
+      "rename": "snake_case",
+      "variants": [
+        "reload",
+        "recreate"
       ]
     },
     "RetroDimensionKey": {

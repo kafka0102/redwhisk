@@ -4,6 +4,9 @@ import { getProjectIconColor } from "../../shared/project/project-icon-color";
 import type { ProjectSummary } from "../app";
 import { sortActiveTerminalProjectsByMru } from "./use-single-window-project-mru";
 
+/** 单窗口终端宿主最多同时挂载的项目实例数（仅回收 React/xterm，不终止后端 PTY）。 */
+const MAX_MOUNTED_TERMINAL_PROJECTS = 4;
+
 export function buildAllProjectsTerminalsGroups({
   projects,
   mruProjectIds,
@@ -136,7 +139,11 @@ export function buildRenderedTerminalProjects({
   singleScopeProject,
   openedTerminalProjectIds,
   pendingCreateProjectId,
+  activeVisibleProjectId = null,
+  actionTargetProjectId = null,
+  projectTerminalsStateByProjectId,
   projectById,
+  maxMountedProjects = MAX_MOUNTED_TERMINAL_PROJECTS,
 }: {
   visitedProjectIds: readonly number[];
   isTerminalsView: boolean;
@@ -144,36 +151,73 @@ export function buildRenderedTerminalProjects({
   singleScopeProject: ProjectSummary | null;
   openedTerminalProjectIds: readonly number[];
   pendingCreateProjectId: number | null;
+  activeVisibleProjectId?: number | null;
+  actionTargetProjectId?: number | null;
+  projectTerminalsStateByProjectId?: Readonly<
+    Record<number, ProjectTerminalsActivityState>
+  >;
   projectById: ReadonlyMap<number, ProjectSummary>;
+  maxMountedProjects?: number;
 }): ProjectSummary[] {
-  const result: ProjectSummary[] = [];
-  const seen = new Set<number>();
-
-  const pushProjectById = (projectId: number | null) => {
-    if (projectId === null || seen.has(projectId)) {
+  const orderedIds: number[] = [];
+  const touchId = (projectId: number | null) => {
+    if (projectId === null || !projectById.has(projectId)) {
       return;
     }
-    const project = projectById.get(projectId);
-    if (project) {
-      seen.add(projectId);
-      result.push(project);
+    const existingIndex = orderedIds.indexOf(projectId);
+    if (existingIndex !== -1) {
+      orderedIds.splice(existingIndex, 1);
     }
+    orderedIds.push(projectId);
   };
 
   for (const id of visitedProjectIds) {
-    pushProjectById(id);
+    touchId(id);
   }
 
   if (isTerminalsView) {
     if (singleScopeProject !== null) {
-      pushProjectById(singleScopeProject.id);
+      touchId(singleScopeProject.id);
     } else if (isAllScope) {
       for (const id of openedTerminalProjectIds) {
-        pushProjectById(id);
+        const project = projectById.get(id);
+        if (!project || project.hiddenInAll) {
+          continue;
+        }
+        const terminalsState = projectTerminalsStateByProjectId?.[id];
+        const hydratedAndEmpty =
+          terminalsState?.hasHydrated === true &&
+          !terminalsState.terminalCards.some((card) => card.sessionId !== 0);
+        if (hydratedAndEmpty && id !== pendingCreateProjectId) {
+          continue;
+        }
+        touchId(id);
       }
-      pushProjectById(pendingCreateProjectId);
+      touchId(pendingCreateProjectId);
     }
   }
 
-  return result;
+  touchId(actionTargetProjectId);
+  touchId(activeVisibleProjectId);
+
+  const protectedIds = new Set<number>();
+  if (activeVisibleProjectId !== null) {
+    protectedIds.add(activeVisibleProjectId);
+  }
+  if (pendingCreateProjectId !== null) {
+    protectedIds.add(pendingCreateProjectId);
+  }
+  if (actionTargetProjectId !== null) {
+    protectedIds.add(actionTargetProjectId);
+  }
+
+  while (orderedIds.length > maxMountedProjects) {
+    const evictIndex = orderedIds.findIndex((id) => !protectedIds.has(id));
+    if (evictIndex === -1) {
+      break;
+    }
+    orderedIds.splice(evictIndex, 1);
+  }
+
+  return orderedIds.map((id) => projectById.get(id)!);
 }

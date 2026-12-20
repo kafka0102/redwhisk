@@ -18,6 +18,7 @@ use crate::secret_store::InMemorySecretStore;
 #[cfg(not(test))]
 use crate::secret_store::KeyringSecretStore;
 use crate::secret_store::SecretStore;
+use crate::webview_recovery::MainWindowRecoveryState;
 
 pub struct AppState {
     pub agent_skills: AgentSkillIndex,
@@ -38,6 +39,8 @@ pub struct AppState {
     tui_hook_channel_available: AtomicBool,
     /// 本进程实际绑定的 `tui-hook.sock` 身份；仅 owner 在退出时允许删除磁盘路径。
     tui_hook_socket_identity: Mutex<Option<TuiHookSocketIdentity>>,
+    /// 主窗口重建与 WebView 崩溃熔断状态。
+    pub webview_recovery: MainWindowRecoveryState,
 }
 
 impl AppState {
@@ -68,6 +71,7 @@ impl AppState {
             secret_store,
             tui_hook_channel_available: AtomicBool::new(false),
             tui_hook_socket_identity: Mutex::new(None),
+            webview_recovery: MainWindowRecoveryState::new(),
         }
     }
 
@@ -94,9 +98,20 @@ impl AppState {
             .and_then(|guard| *guard)
     }
 
-    /// 主窗口（`"main"`）销毁时清理全部项目的运行态，非主窗口（如 `"session-monitor"`）返回空集合。
+    /// 仅在主窗口真正关闭（非重建恢复保护期内）时才清理运行态。
+    pub fn should_cleanup_runtimes_on_window_destroyed(&self, window_label: &str) -> bool {
+        window_label == "main" && !self.webview_recovery.is_recreating_main_window()
+    }
+
+    /// 主窗口重建销毁瞬间拦截 Tauri 的隐式无退出码 ExitRequested，避免进程提前退出。
+    pub fn should_prevent_exit_on_exit_requested(&self, code: Option<i32>) -> bool {
+        code.is_none() && self.webview_recovery.is_recreating_main_window()
+    }
+
+    /// 主窗口（`"main"`）销毁时清理全部项目的运行态，非主窗口（如 `"session-monitor"`）
+    /// 或处于重建保护期内的主窗口返回空集合。
     pub fn cleanup_runtimes_on_window_destroyed(&self, window_label: &str) -> Vec<(i64, usize)> {
-        if window_label != "main" {
+        if !self.should_cleanup_runtimes_on_window_destroyed(window_label) {
             return Vec::new();
         }
         self.workflow_runtime.cancel_all_scripts();

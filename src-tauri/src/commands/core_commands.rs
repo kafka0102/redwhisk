@@ -3,9 +3,16 @@ use std::sync::{Arc, Mutex};
 
 use crate::app_state::AppState;
 use crate::local_data_service::{initialize_shared_local_data, LocalDataService};
+use crate::logging;
 use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
 use crate::types::local_data::LocalDataStatus;
+use crate::types::webview_recovery::{
+    ReloadMainWindowInput, ReloadMainWindowMode, ReloadMainWindowResponse, ReportFrontendErrorInput,
+};
+use crate::webview_recovery;
 use tauri_plugin_clipboard_manager::ClipboardExt;
+
+const MAX_FRONTEND_ERROR_FIELD_CHARS: usize = 4_000;
 
 fn local_data_init_error(message: impl Into<String>) -> CommandError {
     CommandError::new(
@@ -92,6 +99,81 @@ fn clipboard_command_error(message: &str) -> CommandError {
     .with_detail(ErrorDetail::new("Cause").with_value("message", message.to_string()))
 }
 
+fn frontend_error_message_empty_error() -> CommandError {
+    CommandError::new(
+        CommandErrorCode::UnknownCommandError,
+        "Frontend error message cannot be empty.",
+    )
+    .with_reason("frontendErrorMessageEmpty")
+}
+
+fn truncate_utf8_chars(value: &str, max_chars: usize) -> String {
+    let mut chars = value.chars();
+    let truncated: String = chars.by_ref().take(max_chars).collect();
+    if chars.next().is_some() {
+        format!("{truncated}...[truncated]")
+    } else {
+        truncated
+    }
+}
+
+pub(crate) fn record_frontend_error_input(
+    input: ReportFrontendErrorInput,
+) -> Result<(), CommandError> {
+    let message = input.message.trim();
+    if message.is_empty() {
+        return Err(frontend_error_message_empty_error());
+    }
+    let surface = truncate_utf8_chars(input.surface.trim(), 128);
+    let truncated_message = truncate_utf8_chars(message, MAX_FRONTEND_ERROR_FIELD_CHARS);
+    let stack = input
+        .stack
+        .as_deref()
+        .map(|s| truncate_utf8_chars(s.trim(), MAX_FRONTEND_ERROR_FIELD_CHARS))
+        .filter(|s| !s.is_empty());
+    let component_stack = input
+        .component_stack
+        .as_deref()
+        .map(|s| truncate_utf8_chars(s.trim(), MAX_FRONTEND_ERROR_FIELD_CHARS))
+        .filter(|s| !s.is_empty());
+
+    let mut fields: Vec<(&str, &str)> = vec![("surface", &surface)];
+    if let Some(ref stack_text) = stack {
+        fields.push(("stack", stack_text));
+    }
+    if let Some(ref component_stack_text) = component_stack {
+        fields.push(("componentStack", component_stack_text));
+    }
+    logging::error_kv("frontend_render_error", &truncated_message, &fields);
+    Ok(())
+}
+
+/// 触发主窗口前端重载或兜底重建（保留后台 Agent 会话与项目终端）。
+#[tauri::command]
+pub async fn reload_main_window(
+    app: tauri::AppHandle,
+    input: ReloadMainWindowInput,
+) -> Result<ReloadMainWindowResponse, CommandError> {
+    match input.mode {
+        ReloadMainWindowMode::Reload => {
+            let action = webview_recovery::reload_main_window(&app, "frontend_command")?;
+            Ok(ReloadMainWindowResponse { action })
+        }
+        ReloadMainWindowMode::Recreate => {
+            webview_recovery::request_main_window_recreate(&app, "frontend_command")?;
+            Ok(ReloadMainWindowResponse {
+                action: ReloadMainWindowMode::Recreate,
+            })
+        }
+    }
+}
+
+/// 记录前端顶层 ErrorBoundary 捕获的渲染错误上下文到后端错误日志。
+#[tauri::command]
+pub async fn report_frontend_error(input: ReportFrontendErrorInput) -> Result<(), CommandError> {
+    record_frontend_error_input(input)
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::{Arc, Mutex};
@@ -147,5 +229,43 @@ mod tests {
         assert_eq!(error.code, CommandErrorCode::UnknownCommandError);
         assert_eq!(error.reason.as_deref(), Some("clipboardWriteFailed"));
         assert_eq!(error.message, "Clipboard write failed.");
+    }
+
+    #[test]
+    fn reload_main_window_error_maps_to_expected_reason() {
+        let result: Result<(), CommandError> =
+            Err(super::webview_recovery::reload_main_window_error(
+                "Failed to reload main window.",
+                "io",
+            ));
+        let error = result.expect_err("reload_main_window");
+        assert_eq!(error.code, CommandErrorCode::UnknownCommandError);
+        assert_eq!(error.reason.as_deref(), Some("mainWindowReloadFailed"));
+    }
+
+    #[test]
+    fn report_frontend_error_rejects_empty_message_and_truncates_utf8_safely() {
+        let empty = super::record_frontend_error_input(super::ReportFrontendErrorInput {
+            surface: "main".to_string(),
+            message: "   ".to_string(),
+            stack: None,
+            component_stack: None,
+        })
+        .expect_err("report_frontend_error");
+        assert_eq!(empty.code, CommandErrorCode::UnknownCommandError);
+        assert_eq!(empty.reason.as_deref(), Some("frontendErrorMessageEmpty"));
+
+        let long_utf8 = "x".repeat(4_500);
+        let truncated = super::truncate_utf8_chars(&long_utf8, 4_000);
+        assert!(truncated.ends_with("...[truncated]"));
+        assert_eq!(truncated.chars().count(), 4_000 + "...[truncated]".len());
+
+        super::record_frontend_error_input(super::ReportFrontendErrorInput {
+            surface: "main".to_string(),
+            message: "render failed".to_string(),
+            stack: Some("Error: boom".to_string()),
+            component_stack: Some("at App".to_string()),
+        })
+        .expect("valid frontend error should be accepted");
     }
 }

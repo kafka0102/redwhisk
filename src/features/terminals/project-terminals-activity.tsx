@@ -58,6 +58,7 @@ interface ProjectTerminalsActivityProps {
 }
 
 const PROJECT_TERMINALS_SIDEBAR_MAX_WIDTH = 420;
+const MAX_MOUNTED_SESSION_TERMINALS = 4;
 const EMPTY_SESSION_TERMINALS: ReadonlyArray<ProjectSessionTerminalEntry> = [];
 
 export function ProjectTerminalsActivity({
@@ -117,11 +118,16 @@ export function ProjectTerminalsActivity({
       sessionTerminals.map((entry) => entry.terminalSessionId),
     );
     const nextIds = mountedSessionTerminalIds.filter((id) => validIds.has(id));
-    if (
-      activeSessionTerminal &&
-      !nextIds.includes(activeSessionTerminal.terminalSessionId)
-    ) {
-      nextIds.push(activeSessionTerminal.terminalSessionId);
+    const activeId = activeSessionTerminal?.terminalSessionId ?? null;
+    if (activeId !== null) {
+      const existingIndex = nextIds.indexOf(activeId);
+      if (existingIndex !== -1) {
+        nextIds.splice(existingIndex, 1);
+      }
+      nextIds.push(activeId);
+    }
+    if (nextIds.length > MAX_MOUNTED_SESSION_TERMINALS) {
+      nextIds.splice(0, nextIds.length - MAX_MOUNTED_SESSION_TERMINALS);
     }
     return nextIds;
   }, [activeSessionTerminal, mountedSessionTerminalIds, sessionTerminals]);
@@ -161,11 +167,6 @@ export function ProjectTerminalsActivity({
 
   const selectSessionTerminal = useCallback(
     (terminalSessionId: number) => {
-      setMountedSessionTerminalIds((currentIds) =>
-        currentIds.includes(terminalSessionId)
-          ? currentIds
-          : [...currentIds, terminalSessionId],
-      );
       onStateChange((currentState) => ({
         ...currentState,
         selectedSessionTerminalId: terminalSessionId,

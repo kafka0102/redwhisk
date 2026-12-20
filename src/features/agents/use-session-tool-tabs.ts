@@ -31,6 +31,7 @@ type Translate = ReturnType<typeof useI18n>["t"];
 type WorkspaceCache = ReturnType<typeof useSessionWorkspaceCache>;
 
 const MAX_SESSION_TERMINAL_TABS = 10;
+const MAX_SESSION_BROWSER_TABS = 5;
 
 export interface SessionBrowserToolTab {
   id: number;
@@ -288,18 +289,31 @@ export function useSessionToolTabs({
   );
 
   function handleCreateBrowserTabForSession(sessionId: number) {
+    if (
+      (browserTabsBySessionIdStore[sessionId]?.length ?? 0) >=
+      MAX_SESSION_BROWSER_TABS
+    ) {
+      toast.error(
+        t("agentsFeature.sessionBrowserLimit", {
+          max: MAX_SESSION_BROWSER_TABS,
+        }),
+      );
+      return;
+    }
     const browserTab: SessionBrowserToolTab = {
       id: nextBrowserTabId,
     };
     nextBrowserTabId += 1;
-    setBrowserTabsBySessionId((currentTabsBySessionId) => {
-      const nextTabsBySessionId = {
-        ...currentTabsBySessionId,
-        [sessionId]: [...(currentTabsBySessionId[sessionId] ?? []), browserTab],
-      };
-      browserTabsBySessionIdStore = nextTabsBySessionId;
-      return nextTabsBySessionId;
-    });
+    // 同步推进模块级 store，避免同帧连续调用时 React 尚未执行 updater 闭包导致突破上限。
+    const nextTabsBySessionId = {
+      ...browserTabsBySessionIdStore,
+      [sessionId]: [
+        ...(browserTabsBySessionIdStore[sessionId] ?? []),
+        browserTab,
+      ],
+    };
+    browserTabsBySessionIdStore = nextTabsBySessionId;
+    setBrowserTabsBySessionId(nextTabsBySessionId);
     workspaceCache.selectWorkspaceTabForSession(
       sessionId,
       `browser:${browserTab.id}`,
@@ -380,25 +394,23 @@ export function useSessionToolTabs({
 
     if (isBrowserToolTab(tab)) {
       const browserTabId = Number(tab.slice("browser:".length));
+      const remainingTabs = (
+        browserTabsBySessionIdStore[sessionId] ?? []
+      ).filter((browserTab) => browserTab.id !== browserTabId);
 
-      setBrowserTabsBySessionId((currentTabsBySessionId) => {
-        const remainingTabs = (currentTabsBySessionId[sessionId] ?? []).filter(
-          (browserTab) => browserTab.id !== browserTabId,
-        );
-        if (remainingTabs.length === 0) {
-          const { [sessionId]: _removed, ...remaining } =
-            currentTabsBySessionId;
-          browserTabsBySessionIdStore = remaining;
-          return remaining;
-        }
-
+      if (remainingTabs.length === 0) {
+        const { [sessionId]: _removed, ...remaining } =
+          browserTabsBySessionIdStore;
+        browserTabsBySessionIdStore = remaining;
+        setBrowserTabsBySessionId(remaining);
+      } else {
         const nextTabsBySessionId = {
-          ...currentTabsBySessionId,
+          ...browserTabsBySessionIdStore,
           [sessionId]: remainingTabs,
         };
         browserTabsBySessionIdStore = nextTabsBySessionId;
-        return nextTabsBySessionId;
-      });
+        setBrowserTabsBySessionId(nextTabsBySessionId);
+      }
       const tabState = workspaceCache.getWorkspaceTabState(sessionId);
       if (tabState.activeWorkspaceTab === tab) {
         workspaceCache.selectWorkspaceTabForSession(sessionId, "session");
@@ -446,12 +458,10 @@ export function useSessionToolTabs({
       },
     );
     setTerminalPanelStateBySessionId(nextTerminalStateBySessionId);
-    setBrowserTabsBySessionId(
-      ({ [sessionId]: _removedState, ...remainingState }) => {
-        browserTabsBySessionIdStore = remainingState;
-        return remainingState;
-      },
-    );
+    const { [sessionId]: _removedState, ...remainingBrowserState } =
+      browserTabsBySessionIdStore;
+    browserTabsBySessionIdStore = remainingBrowserState;
+    setBrowserTabsBySessionId(remainingBrowserState);
   }
 
   return {

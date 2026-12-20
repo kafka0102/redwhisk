@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ProjectTerminal } from "./project-terminal";
 
 const terminalMocks = vi.hoisted(() => ({
+  capturedIsActive: undefined as boolean | undefined,
   capturedTransport: null as {
     subscribeOutput: (
       handler: (event: { sequence: number; data: string }) => void,
@@ -42,14 +43,17 @@ vi.mock("@tauri-apps/api/event", () => ({
 
 vi.mock("./terminal-surface", () => ({
   TerminalSurface: ({
+    isActive,
     transport,
   }: {
+    isActive?: boolean;
     transport: {
       subscribeOutput: (
         handler: (event: { sequence: number; data: string }) => void,
       ) => Promise<() => void>;
     };
   }) => {
+    terminalMocks.capturedIsActive = isActive;
     terminalMocks.capturedTransport = transport;
     return <div data-testid="mock-terminal-surface" />;
   },
@@ -61,9 +65,20 @@ vi.mock("./project-terminal-status-bar", () => ({
 
 describe("ProjectTerminal subscribeOutput 路由", () => {
   beforeEach(() => {
+    terminalMocks.capturedIsActive = undefined;
     terminalMocks.capturedTransport = null;
     terminalMocks.listener = null;
     terminalMocks.listenMock.mockClear();
+  });
+
+  it("将 isActive 透传给 TerminalSurface", () => {
+    const { rerender } = render(
+      <ProjectTerminal isActive={false} projectId={3} sessionId={55} />,
+    );
+    expect(terminalMocks.capturedIsActive).toBe(false);
+
+    rerender(<ProjectTerminal isActive projectId={3} sessionId={55} />);
+    expect(terminalMocks.capturedIsActive).toBe(true);
   });
 
   it("按 sessionId 订阅终端输出并过滤不匹配的 projectId / sessionId", async () => {

@@ -802,6 +802,7 @@ describe("SingleWindowSessionsPane", () => {
         projectId: 10,
         projectName: "P10",
         status: "running",
+        isTurnRunning: true,
         issueId: null,
         issueStatus: null,
         title: "Running #1",
@@ -903,46 +904,17 @@ describe("SingleWindowSessionsPane", () => {
   it("已访问 5 条 running 会话后切到 review 状态的 stopped 会话，当前会话面板保持挂载可见且不空白", async () => {
     const user = userEvent.setup();
     const sessions: AgentSessionListItem[] = [
-      makeAgentSession({
-        sessionId: 201,
-        projectId: 10,
-        projectName: "P10",
-        status: "running",
-        issueStatus: "running",
-        title: "Running #1",
-      }),
-      makeAgentSession({
-        sessionId: 202,
-        projectId: 20,
-        projectName: "P20",
-        status: "running",
-        issueStatus: "running",
-        title: "Running #2",
-      }),
-      makeAgentSession({
-        sessionId: 203,
-        projectId: 30,
-        projectName: "P30",
-        status: "running",
-        issueStatus: "running",
-        title: "Running #3",
-      }),
-      makeAgentSession({
-        sessionId: 204,
-        projectId: 40,
-        projectName: "P40",
-        status: "running",
-        issueStatus: "running",
-        title: "Running #4",
-      }),
-      makeAgentSession({
-        sessionId: 205,
-        projectId: 50,
-        projectName: "P50",
-        status: "running",
-        issueStatus: "running",
-        title: "Running #5",
-      }),
+      ...[1, 2, 3, 4, 5].map((index) =>
+        makeAgentSession({
+          sessionId: 200 + index,
+          projectId: index * 10,
+          projectName: `P${index * 10}`,
+          status: "running",
+          issueStatus: "running",
+          isTurnRunning: true,
+          title: `Running #${index}`,
+        }),
+      ),
       makeAgentSession({
         sessionId: 206,
         projectId: 29,

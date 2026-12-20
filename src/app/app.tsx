@@ -6,6 +6,7 @@ import {
   type ReactElement,
 } from "react";
 
+import { AppErrorBoundary } from "./app-error-boundary";
 import { resolveAppSurface } from "./app-surface";
 import "./app.css";
 import { installBlockEscapeDefaultAction } from "./block-escape-default-action";
@@ -62,17 +63,23 @@ export function App(): ReactElement {
 
   if (appSurface.type === "session-monitor") {
     return (
-      <Suspense fallback={null}>
-        <SessionMonitorSurface ownerWindowLabel={appSurface.ownerWindowLabel} />
-      </Suspense>
+      <AppErrorBoundary surface="session-monitor">
+        <Suspense fallback={null}>
+          <SessionMonitorSurface
+            ownerWindowLabel={appSurface.ownerWindowLabel}
+          />
+        </Suspense>
+      </AppErrorBoundary>
     );
   }
 
   return (
-    <I18nProvider initialLocale={getDefaultLocale()}>
-      <Suspense fallback={null}>
-        <SingleWindowWorkbenchApp />
-      </Suspense>
-    </I18nProvider>
+    <AppErrorBoundary surface="main">
+      <I18nProvider initialLocale={getDefaultLocale()}>
+        <Suspense fallback={null}>
+          <SingleWindowWorkbenchApp />
+        </Suspense>
+      </I18nProvider>
+    </AppErrorBoundary>
   );
 }
