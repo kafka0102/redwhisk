@@ -1,5 +1,6 @@
 import {
   lazy,
+  memo,
   useCallback,
   useEffect,
   useMemo,
@@ -50,7 +51,7 @@ export interface ProjectTerminalHostPaneProps {
 }
 
 /** 单个项目的终端活动面板包装：负责 Session 终端拼装、活跃 PTY 状态同步与外部动作透传。 */
-export function ProjectTerminalHostPane({
+export const ProjectTerminalHostPane = memo(function ProjectTerminalHostPane({
   externalTerminalAction = null,
   hasPendingCreate,
   hideSidebar,
@@ -181,4 +182,4 @@ export function ProjectTerminalHostPane({
       onSyncActiveSessionTerminalIds={handleSyncActiveSessionTerminalIds}
     />
   );
-}
+});

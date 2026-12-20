@@ -96,7 +96,14 @@ export function SingleWindowWorkbenchApp({
   const isSessionsView = workbench.activeView === "sessions";
   const isDraftActive = isSessionsView && workbench.draftProject !== null;
 
-  const { handleSelectPrimaryView, jumpToProjectView } = workbench;
+  const {
+    handleRequestAddProject,
+    handleSelectPrimaryView,
+    jumpToProjectView,
+  } = workbench;
+  const onRequestAddProject = useCallback(() => {
+    void handleRequestAddProject();
+  }, [handleRequestAddProject]);
   const loadLocalIssuesForPromote = useCallback(async (projectId: number) => {
     const response = await listIssues({ projectId });
     return response.issues.map((issue) => ({
@@ -198,9 +205,7 @@ export function SingleWindowWorkbenchApp({
         projects={workbench.projects}
         projectScope={workbench.projectScope}
         onSelectProjectScope={workbench.handleSelectProjectScope}
-        onRequestAddProject={() => {
-          void workbench.handleRequestAddProject();
-        }}
+        onRequestAddProject={onRequestAddProject}
       />
 
       <SingleWindowActivityBar
@@ -227,9 +232,7 @@ export function SingleWindowWorkbenchApp({
             onSelectActiveFilter={workbench.setExecActiveFilter}
             onSelectSession={workflowBridge.handleSelectSession}
             onRenameSession={handleRenameSession}
-            onRequestAddProject={() => {
-              void workbench.handleRequestAddProject();
-            }}
+            onRequestAddProject={onRequestAddProject}
           />
         ) : null}
 
@@ -289,9 +292,7 @@ export function SingleWindowWorkbenchApp({
                 prsOpenDetail={workbench.prsOpenDetail}
                 onPrOpenDetailConsumed={workbench.clearPrOpenDetail}
                 onAnchorProject={workbench.handleSelectProjectScope}
-                onRequestAddProject={() => {
-                  void workbench.handleRequestAddProject();
-                }}
+                onRequestAddProject={onRequestAddProject}
                 onOpenAgentSession={(sessionId) => {
                   void workflowBridge.handleOpenSessionById(sessionId);
                 }}
@@ -322,9 +323,7 @@ export function SingleWindowWorkbenchApp({
                 onBackToWorkspaceProjectList={
                   workbench.handleBackToWorkspaceProjectList
                 }
-                onRequestAddProject={() => {
-                  void workbench.handleRequestAddProject();
-                }}
+                onRequestAddProject={onRequestAddProject}
                 onOpenAgentSession={(sessionId) => {
                   void workflowBridge.handleOpenSessionById(sessionId);
                 }}
@@ -347,9 +346,7 @@ export function SingleWindowWorkbenchApp({
               onSyncTerminalProjectActiveState={
                 workbench.syncTerminalProjectActiveState
               }
-              onRequestAddProject={() => {
-                void workbench.handleRequestAddProject();
-              }}
+              onRequestAddProject={onRequestAddProject}
               onProjectTerminalsStateChange={
                 workbench.handleProjectTerminalsStateChange
               }

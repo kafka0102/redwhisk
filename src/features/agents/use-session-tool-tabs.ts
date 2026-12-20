@@ -14,6 +14,15 @@ import {
   type SessionInlineTerminalPanelState,
 } from "./session-workspace/session-inline-terminal-panel-state";
 import {
+  appendSessionBrowserTab,
+  clearSessionBrowserTabs,
+  clearSessionBrowserTabsStoreForTest,
+  getSessionBrowserTabsState,
+  MAX_SESSION_BROWSER_TABS,
+  removeSessionBrowserTab,
+  type SessionBrowserToolTab,
+} from "./session-workspace/session-browser-tabs-store";
+import {
   clearSessionTerminalPanelsStoreForTest,
   clearShellTerminalsForSession as clearShellTerminalsFromStore,
   getSessionTerminalPanelsState,
@@ -31,22 +40,15 @@ type Translate = ReturnType<typeof useI18n>["t"];
 type WorkspaceCache = ReturnType<typeof useSessionWorkspaceCache>;
 
 const MAX_SESSION_TERMINAL_TABS = 10;
-const MAX_SESSION_BROWSER_TABS = 5;
 
-export interface SessionBrowserToolTab {
-  id: number;
-}
-
-let browserTabsBySessionIdStore: Record<number, SessionBrowserToolTab[]> = {};
-let nextBrowserTabId = 1;
+export type { SessionBrowserToolTab };
 
 /**
  * 清空全部 session tool tab 状态。仅供测试隔离使用：module-level 单例会跨用例残留。
  */
 export function clearSessionToolTabsCacheForTest(): void {
   clearSessionTerminalPanelsStoreForTest();
-  browserTabsBySessionIdStore = {};
-  nextBrowserTabId = 1;
+  clearSessionBrowserTabsStoreForTest();
 }
 
 type CloseableWorkspaceTab = Exclude<SessionWorkspaceTabKind, "session">;
@@ -107,7 +109,7 @@ export function useSessionToolTabs({
   }, []);
   const [browserTabsBySessionId, setBrowserTabsBySessionId] = useState<
     Record<number, SessionBrowserToolTab[]>
-  >(() => browserTabsBySessionIdStore);
+  >(() => getSessionBrowserTabsState());
   const [
     openingOriginalSessionSessionIds,
     setOpeningOriginalSessionSessionIds,
@@ -289,10 +291,8 @@ export function useSessionToolTabs({
   );
 
   function handleCreateBrowserTabForSession(sessionId: number) {
-    if (
-      (browserTabsBySessionIdStore[sessionId]?.length ?? 0) >=
-      MAX_SESSION_BROWSER_TABS
-    ) {
+    const result = appendSessionBrowserTab(sessionId);
+    if (result === null) {
       toast.error(
         t("agentsFeature.sessionBrowserLimit", {
           max: MAX_SESSION_BROWSER_TABS,
@@ -300,23 +300,10 @@ export function useSessionToolTabs({
       );
       return;
     }
-    const browserTab: SessionBrowserToolTab = {
-      id: nextBrowserTabId,
-    };
-    nextBrowserTabId += 1;
-    // 同步推进模块级 store，避免同帧连续调用时 React 尚未执行 updater 闭包导致突破上限。
-    const nextTabsBySessionId = {
-      ...browserTabsBySessionIdStore,
-      [sessionId]: [
-        ...(browserTabsBySessionIdStore[sessionId] ?? []),
-        browserTab,
-      ],
-    };
-    browserTabsBySessionIdStore = nextTabsBySessionId;
-    setBrowserTabsBySessionId(nextTabsBySessionId);
+    setBrowserTabsBySessionId(result.nextState);
     workspaceCache.selectWorkspaceTabForSession(
       sessionId,
-      `browser:${browserTab.id}`,
+      `browser:${result.createdTab.id}`,
     );
   }
 
@@ -394,23 +381,9 @@ export function useSessionToolTabs({
 
     if (isBrowserToolTab(tab)) {
       const browserTabId = Number(tab.slice("browser:".length));
-      const remainingTabs = (
-        browserTabsBySessionIdStore[sessionId] ?? []
-      ).filter((browserTab) => browserTab.id !== browserTabId);
-
-      if (remainingTabs.length === 0) {
-        const { [sessionId]: _removed, ...remaining } =
-          browserTabsBySessionIdStore;
-        browserTabsBySessionIdStore = remaining;
-        setBrowserTabsBySessionId(remaining);
-      } else {
-        const nextTabsBySessionId = {
-          ...browserTabsBySessionIdStore,
-          [sessionId]: remainingTabs,
-        };
-        browserTabsBySessionIdStore = nextTabsBySessionId;
-        setBrowserTabsBySessionId(nextTabsBySessionId);
-      }
+      setBrowserTabsBySessionId(
+        removeSessionBrowserTab(sessionId, browserTabId),
+      );
       const tabState = workspaceCache.getWorkspaceTabState(sessionId);
       if (tabState.activeWorkspaceTab === tab) {
         workspaceCache.selectWorkspaceTabForSession(sessionId, "session");
@@ -458,20 +431,43 @@ export function useSessionToolTabs({
       },
     );
     setTerminalPanelStateBySessionId(nextTerminalStateBySessionId);
-    const { [sessionId]: _removedState, ...remainingBrowserState } =
-      browserTabsBySessionIdStore;
-    browserTabsBySessionIdStore = remainingBrowserState;
-    setBrowserTabsBySessionId(remainingBrowserState);
+    setBrowserTabsBySessionId(clearSessionBrowserTabs(sessionId));
   }
+
+  const handlersRef = useRef({
+    openTerminal: handleOpenTerminalPanelForSession,
+    createBrowser: handleCreateBrowserTabForSession,
+    closeTab: handleCloseWorkspaceTab,
+  });
+  useEffect(() => {
+    handlersRef.current = {
+      openTerminal: handleOpenTerminalPanelForSession,
+      createBrowser: handleCreateBrowserTabForSession,
+      closeTab: handleCloseWorkspaceTab,
+    };
+  });
+  const stableOpenTerminalPanelForSession = useCallback(
+    (sessionId: number) => handlersRef.current.openTerminal(sessionId),
+    [],
+  );
+  const stableCreateBrowserTabForSession = useCallback(
+    (sessionId: number) => handlersRef.current.createBrowser(sessionId),
+    [],
+  );
+  const stableCloseWorkspaceTab = useCallback(
+    (sessionId: number, tab: CloseableWorkspaceTab) =>
+      handlersRef.current.closeTab(sessionId, tab),
+    [],
+  );
 
   return {
     terminalPanelStateBySessionId,
     browserTabsBySessionId,
     openingOriginalSessionSessionIds,
-    handleOpenTerminalPanelForSession,
+    handleOpenTerminalPanelForSession: stableOpenTerminalPanelForSession,
     openOriginalSessionTab,
-    handleCreateBrowserTabForSession,
-    handleCloseWorkspaceTab,
+    handleCreateBrowserTabForSession: stableCreateBrowserTabForSession,
+    handleCloseWorkspaceTab: stableCloseWorkspaceTab,
     clearShellTerminalsForSession,
     clearToolTabsForSession,
   };

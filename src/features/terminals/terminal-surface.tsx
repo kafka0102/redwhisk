@@ -3,6 +3,7 @@ import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import {
+  memo,
   useEffect,
   useImperativeHandle,
   useRef,
@@ -86,7 +87,7 @@ interface TerminalSurfaceProps {
   showScrollNav?: boolean;
 }
 
-export function TerminalSurface({
+export const TerminalSurface = memo(function TerminalSurface({
   ariaLabel,
   disableInput = false,
   isActive = true,
@@ -490,4 +491,4 @@ export function TerminalSurface({
       ) : null}
     </div>
   );
-}
+});

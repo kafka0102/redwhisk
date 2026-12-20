@@ -1,4 +1,7 @@
 import {
+  useCallback,
+  useEffect,
+  useRef,
   useState,
   type Dispatch,
   type MutableRefObject,
@@ -176,50 +179,77 @@ export function useAgentSessionCompletionFlow({
     }
   }
 
-  async function acknowledgeSessionAttention(sessionId: number) {
-    const targetSession = allSessions.find(
-      (session) => session.sessionId === sessionId,
-    );
-    if (targetSession == null || targetSession.status !== "running") {
-      return;
-    }
+  const attentionContextRef = useRef({
+    allSessions,
+    isUpdatingAttention,
+    projectId,
+    resolveProjectIdForSession,
+    useRefreshSessionsOnAttention,
+    refreshSessions,
+    setAllSessions,
+    showCommandErrorAlert,
+  });
+  useEffect(() => {
+    attentionContextRef.current = {
+      allSessions,
+      isUpdatingAttention,
+      projectId,
+      resolveProjectIdForSession,
+      useRefreshSessionsOnAttention,
+      refreshSessions,
+      setAllSessions,
+      showCommandErrorAlert,
+    };
+  });
 
-    if (targetSession.attention === "requested") {
-      if (isUpdatingAttention) {
+  const acknowledgeSessionAttention = useCallback(
+    async (sessionId: number) => {
+      const ctx = attentionContextRef.current;
+      const targetSession = ctx.allSessions.find(
+        (session) => session.sessionId === sessionId,
+      );
+      if (targetSession == null || targetSession.status !== "running") {
         return;
       }
 
-      setIsUpdatingAttention(true);
-
-      try {
-        const targetProjectId =
-          resolveProjectIdForSession?.(sessionId) ?? projectId;
-        await setAgentSessionAttention({
-          projectId: targetProjectId,
-          sessionId,
-          attention: "none",
-        });
-        if (useRefreshSessionsOnAttention) {
-          await refreshSessions();
-        } else {
-          const response = await listAgentSessions(projectId);
-          const nextSessions = applySessionOverlays(
-            response.sessions,
-            reviewedIssueIdsRef.current,
-            completedIssueIdsRef.current,
-            closedSessionIdsRef.current,
-          );
-          setAllSessions(nextSessions);
+      if (targetSession.attention === "requested") {
+        if (ctx.isUpdatingAttention) {
+          return;
         }
-      } catch (error) {
-        showCommandErrorAlert(error);
-      } finally {
-        setIsUpdatingAttention(false);
-      }
 
-      return;
-    }
-  }
+        setIsUpdatingAttention(true);
+
+        try {
+          const targetProjectId =
+            ctx.resolveProjectIdForSession?.(sessionId) ?? ctx.projectId;
+          await setAgentSessionAttention({
+            projectId: targetProjectId,
+            sessionId,
+            attention: "none",
+          });
+          if (ctx.useRefreshSessionsOnAttention) {
+            await ctx.refreshSessions();
+          } else {
+            const response = await listAgentSessions(ctx.projectId);
+            const nextSessions = applySessionOverlays(
+              response.sessions,
+              reviewedIssueIdsRef.current,
+              completedIssueIdsRef.current,
+              closedSessionIdsRef.current,
+            );
+            ctx.setAllSessions(nextSessions);
+          }
+        } catch (error) {
+          ctx.showCommandErrorAlert(error);
+        } finally {
+          setIsUpdatingAttention(false);
+        }
+
+        return;
+      }
+    },
+    [closedSessionIdsRef, completedIssueIdsRef, reviewedIssueIdsRef],
+  );
 
   async function markLinkedIssueReview(
     issue: LinkedSessionIssue,

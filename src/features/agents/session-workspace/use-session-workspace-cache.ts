@@ -978,7 +978,7 @@ export function useSessionWorkspaceCache({
           projectId:
             scopeContextRef.current.resolveProjectIdForSession?.(
               readSessionId ?? targetSessionId,
-            ) ?? projectId,
+            ) ?? scopeContextRef.current.projectId,
           sessionId: targetSessionId,
           readSessionId,
           filePath,
@@ -996,7 +996,7 @@ export function useSessionWorkspaceCache({
           projectId:
             scopeContextRef.current.resolveProjectIdForSession?.(
               readSessionId ?? targetSessionId,
-            ) ?? projectId,
+            ) ?? scopeContextRef.current.projectId,
           sessionId: targetSessionId,
           readSessionId,
           filePath,
@@ -1005,7 +1005,7 @@ export function useSessionWorkspaceCache({
         });
       },
     }),
-    [createGuardedSessionUpdater, projectId, translateError],
+    [createGuardedSessionUpdater, translateError],
   );
 
   const {

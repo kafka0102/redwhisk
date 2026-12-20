@@ -1,5 +1,5 @@
 import { act, render } from "@testing-library/react";
-import { createElement } from "react";
+import { createElement, useSyncExternalStore } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { encodeBytesToBase64 } from "./terminal-live-pipeline";
@@ -30,17 +30,46 @@ interface MockTerminalInstance {
   buffer: { active: { baseY: number; viewportY: number } };
 }
 
-const mockState = vi.hoisted(() => ({
-  windowFocused: true,
-  dimensions: { rows: 24, cols: 80 },
-  hostWidth: 800,
-  hostHeight: 400,
-  terminals: [] as MockTerminalInstance[],
-  resizeCallbacks: [] as Array<() => void>,
-}));
+const mockState = vi.hoisted(() => {
+  let focused = true;
+  const focusListeners = new Set<() => void>();
+  return {
+    get windowFocused() {
+      return focused;
+    },
+    set windowFocused(next: boolean) {
+      if (focused === next) {
+        return;
+      }
+      focused = next;
+      for (const listener of Array.from(focusListeners)) {
+        listener();
+      }
+    },
+    subscribeFocus(listener: () => void) {
+      focusListeners.add(listener);
+      return () => {
+        focusListeners.delete(listener);
+      };
+    },
+    getFocusSnapshot() {
+      return focused;
+    },
+    dimensions: { rows: 24, cols: 80 },
+    hostWidth: 800,
+    hostHeight: 400,
+    terminals: [] as MockTerminalInstance[],
+    resizeCallbacks: [] as Array<() => void>,
+  };
+});
 
 vi.mock("../../shared/window/use-window-focus", () => ({
-  useWindowFocus: () => mockState.windowFocused,
+  useWindowFocus: () =>
+    useSyncExternalStore(
+      mockState.subscribeFocus,
+      mockState.getFocusSnapshot,
+      mockState.getFocusSnapshot,
+    ),
 }));
 
 vi.mock("./terminal-webgl-session", () => ({
@@ -548,7 +577,9 @@ describe("<TerminalSurface /> return scroll and resize dedupe", () => {
       .mocked(harness.transport.setLiveSubscription)
       .mock.calls.filter((call) => call[0] === false).length;
 
-    mockState.windowFocused = false;
+    act(() => {
+      mockState.windowFocused = false;
+    });
     rerender(renderProps(true));
     await flushAsync();
     expect(
@@ -569,7 +600,9 @@ describe("<TerminalSurface /> return scroll and resize dedupe", () => {
     });
 
     // 聚焦且回合已结束 -> 滚到底部
-    mockState.windowFocused = true;
+    act(() => {
+      mockState.windowFocused = true;
+    });
     rerender(renderProps(false));
     await flushAsync();
     expect(term.viewportY).toBe(40);
@@ -578,22 +611,30 @@ describe("<TerminalSurface /> return scroll and resize dedupe", () => {
     act(() => {
       term.emitScroll(8);
     });
-    mockState.windowFocused = false;
+    act(() => {
+      mockState.windowFocused = false;
+    });
     rerender(renderProps(false));
     await flushAsync();
     term.viewportY = 0;
 
-    mockState.windowFocused = true;
+    act(() => {
+      mockState.windowFocused = true;
+    });
     rerender(renderProps(false));
     await flushAsync();
     expect(term.scrollToLine).toHaveBeenCalledWith(8);
     expect(term.viewportY).toBe(8);
 
     // 3. 运行中：失焦后仍运行 -> 聚焦滚到底
-    mockState.windowFocused = false;
+    act(() => {
+      mockState.windowFocused = false;
+    });
     rerender(renderProps(true));
     await flushAsync();
-    mockState.windowFocused = true;
+    act(() => {
+      mockState.windowFocused = true;
+    });
     rerender(renderProps(true));
     await flushAsync();
     expect(term.viewportY).toBe(40);
@@ -604,25 +645,33 @@ describe("<TerminalSurface /> return scroll and resize dedupe", () => {
     act(() => {
       term.emitScroll(9);
     });
-    mockState.windowFocused = false;
+    act(() => {
+      mockState.windowFocused = false;
+    });
     rerender(renderProps(undefined));
     await flushAsync();
 
     // 4a. 无新输出 -> 保持 9
     term.viewportY = 2;
-    mockState.windowFocused = true;
+    act(() => {
+      mockState.windowFocused = true;
+    });
     rerender(renderProps(undefined));
     await flushAsync();
     expect(term.viewportY).toBe(9);
 
     // 4b. 有新输出 -> 滚到底 40
-    mockState.windowFocused = false;
+    act(() => {
+      mockState.windowFocused = false;
+    });
     rerender(renderProps(undefined));
     await flushAsync();
     act(() => {
       harness.emitOutput(12, "hookless-output");
     });
-    mockState.windowFocused = true;
+    act(() => {
+      mockState.windowFocused = true;
+    });
     rerender(renderProps(undefined));
     await flushAsync();
     expect(term.viewportY).toBe(40);

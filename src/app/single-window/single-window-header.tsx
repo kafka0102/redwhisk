@@ -1,4 +1,4 @@
-import { useMemo, type ReactElement } from "react";
+import { memo, useMemo, type ReactElement } from "react";
 
 import appLogo from "../../assets/images/app-logo.png";
 import { UpdatePromptBadge } from "../../features/app-update/update-prompt-badge";
@@ -16,7 +16,7 @@ export interface SingleWindowHeaderProps {
 }
 
 /** 单窗口 40px 通栏顶栏：红绿灯安全区、应用标识、无框自适应项目选择器与右侧更新徽标。 */
-export function SingleWindowHeader({
+export const SingleWindowHeader = memo(function SingleWindowHeader({
   projects,
   projectScope,
   onSelectProjectScope,
@@ -66,4 +66,4 @@ export function SingleWindowHeader({
       ) : null}
     </header>
   );
-}
+});

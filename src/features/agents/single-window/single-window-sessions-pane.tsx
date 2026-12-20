@@ -235,11 +235,13 @@ export function SingleWindowSessionsPane(
     hasTeamAgentsPanel,
   });
 
+  const { openOriginalSessionTab, handleCloseWorkspaceTab: closeTab } =
+    toolTabs;
   const handleOpenOriginalSession = useCallback(
     (session: AgentSessionListItem) => {
-      void toolTabs.openOriginalSessionTab(session);
+      void openOriginalSessionTab(session);
     },
-    [toolTabs],
+    [openOriginalSessionTab],
   );
 
   const actions = useSingleWindowSessionActions({
@@ -312,13 +314,13 @@ export function SingleWindowSessionsPane(
     });
   const handleClosePaneWorkspaceTab = useCallback(
     (sessionId: number, tab: Exclude<SessionWorkspaceTabKind, "session">) => {
-      toolTabs.handleCloseWorkspaceTab(sessionId, tab);
+      closeTab(sessionId, tab);
       const closedMemberId = parseMemberTabSessionId(tab);
       if (closedMemberId !== null) {
         onCloseMemberTab?.(sessionId, closedMemberId);
       }
     },
-    [onCloseMemberTab, toolTabs],
+    [closeTab, onCloseMemberTab],
   );
   const handleAutoSwitchMemberDisplayMode = useCallback(
     async (memberSession: AgentSessionListItem) => {

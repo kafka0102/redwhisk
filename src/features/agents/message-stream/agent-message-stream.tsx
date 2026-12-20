@@ -21,6 +21,7 @@ import { useWindowFocus } from "../../../shared/window/use-window-focus";
 import { useAgentMessageStream } from "./use-agent-message-stream";
 import { useExpandTimelineEntry } from "./use-expand-timeline-entry";
 import { AgentMessageCards } from "./agent-message-cards";
+import { MessageStreamActiveContext } from "./message-stream-active-context";
 import { installSelectionDragClamp } from "./selection-drag-clamp";
 import { hasTrailingActiveReasoning } from "./reasoning-state";
 import { useParentOutputStalled } from "./parent-output-stall";
@@ -287,20 +288,21 @@ export const AgentMessageStreamView = memo(function AgentMessageStreamView({
             {lastError}
           </p>
         ) : null}
-        <AgentMessageCards
-          entries={entries}
-          sourceEntries={sourceEntries}
-          reasoningInProgress={isTurnActive}
-          expandedEntryIds={state.expandedEntryIds}
-          entryLoadErrors={state.entryLoadErrors}
-          onEntryExpandedChange={onEntryExpandedChange}
-          sessionFileLinks={sessionFileLinks}
-          subagents={subagents}
-          agentLabel={agentLabel}
-          activeSubagentId={activeSubagentId}
-          isActive={isActive}
-          onOpenSubagentTab={onOpenSubagentTab}
-        />
+        <MessageStreamActiveContext.Provider value={isActive}>
+          <AgentMessageCards
+            entries={entries}
+            sourceEntries={sourceEntries}
+            reasoningInProgress={isTurnActive}
+            expandedEntryIds={state.expandedEntryIds}
+            entryLoadErrors={state.entryLoadErrors}
+            onEntryExpandedChange={onEntryExpandedChange}
+            sessionFileLinks={sessionFileLinks}
+            subagents={subagents}
+            agentLabel={agentLabel}
+            activeSubagentId={activeSubagentId}
+            onOpenSubagentTab={onOpenSubagentTab}
+          />
+        </MessageStreamActiveContext.Provider>
         {turnInterrupted ? (
           <div className="agents-message__entry agents-message__entry--interrupted">
             <p className="agents-message-stream__interrupted" role="status">

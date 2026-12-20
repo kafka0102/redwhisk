@@ -70,7 +70,7 @@ export const AgentMessageCards = memo(function AgentMessageCards({
   subagents,
   agentLabel,
   activeSubagentId,
-  isActive = true,
+  isActive,
   onOpenSubagentTab,
 }: AgentMessageCardsProps) {
   const blocks = useMemo(() => groupMessageStreamBlocks(entries), [entries]);

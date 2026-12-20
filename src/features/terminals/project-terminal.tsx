@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { memo, useCallback, useMemo, useRef } from "react";
 
 import { subscribeAgentSessionTerminalOutput } from "../agents/agent-terminal-events";
 import {
@@ -22,12 +22,51 @@ interface ProjectTerminalProps {
   isActive?: boolean;
 }
 
-export function ProjectTerminal({
+export const ProjectTerminal = memo(function ProjectTerminal({
   projectId,
   sessionId,
   isActive = true,
 }: ProjectTerminalProps) {
   const terminalSurfaceRef = useRef<TerminalSurfaceHandle | null>(null);
+  const transport = useMemo(
+    () => ({
+      readSnapshot: (maxBytes: number) =>
+        readProjectTerminal({ projectId, sessionId, maxBytes }),
+      resize: (rows: number, cols: number) =>
+        resizeProjectTerminal({ projectId, sessionId, rows, cols }),
+      restore: (sinceSequence?: number) =>
+        restoreProjectTerminal({
+          projectId,
+          sessionId,
+          ...(sinceSequence !== undefined ? { sinceSequence } : {}),
+        }),
+      setLiveSubscription: (active: boolean) =>
+        active
+          ? subscribeProjectTerminalOutput({ projectId, sessionId })
+          : unsubscribeProjectTerminalOutput({ projectId, sessionId }),
+      subscribeOutput: (
+        handler: (event: { sequence: number; data: string }) => void,
+      ) =>
+        subscribeAgentSessionTerminalOutput(
+          (event) => {
+            if (
+              event.projectId !== projectId ||
+              event.sessionId !== sessionId
+            ) {
+              return;
+            }
+            handler({ sequence: event.sequence, data: event.data });
+          },
+          { sessionId },
+        ),
+      write: (data: string) =>
+        writeProjectTerminal({ projectId, sessionId, data }),
+    }),
+    [projectId, sessionId],
+  );
+  const focusTerminal = useCallback(() => {
+    terminalSurfaceRef.current?.focus();
+  }, []);
 
   return (
     <div className="project-terminal-shell">
@@ -35,50 +74,15 @@ export function ProjectTerminal({
         ref={terminalSurfaceRef}
         ariaLabel="Project terminal"
         isActive={isActive}
-        transport={{
-          readSnapshot: (maxBytes) =>
-            readProjectTerminal({ projectId, sessionId, maxBytes }),
-          resize: (rows, cols) =>
-            resizeProjectTerminal({ projectId, sessionId, rows, cols }),
-          restore: (sinceSequence?: number) =>
-            restoreProjectTerminal({
-              projectId,
-              sessionId,
-              ...(sinceSequence !== undefined ? { sinceSequence } : {}),
-            }),
-          setLiveSubscription: (active) =>
-            active
-              ? subscribeProjectTerminalOutput({ projectId, sessionId })
-              : unsubscribeProjectTerminalOutput({ projectId, sessionId }),
-          subscribeOutput: (handler) =>
-            subscribeAgentSessionTerminalOutput(
-              (event) => {
-                if (
-                  event.projectId !== projectId ||
-                  event.sessionId !== sessionId
-                ) {
-                  return;
-                }
-
-                handler({
-                  sequence: event.sequence,
-                  data: event.data,
-                });
-              },
-              { sessionId },
-            ),
-          write: (data) => writeProjectTerminal({ projectId, sessionId, data }),
-        }}
+        transport={transport}
         transportKey={`project:${projectId}:${sessionId}`}
       />
       <ProjectTerminalStatusBar
         isActive={isActive}
         projectId={projectId}
         sessionId={sessionId}
-        focusTerminal={() => {
-          terminalSurfaceRef.current?.focus();
-        }}
+        focusTerminal={focusTerminal}
       />
     </div>
   );
-}
+});

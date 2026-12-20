@@ -8,7 +8,7 @@ import {
   Terminal,
   type LucideIcon,
 } from "lucide-react";
-import type { ReactElement } from "react";
+import { memo, type ReactElement } from "react";
 
 import { useI18n } from "../../shared/i18n/i18n";
 import type { SingleWindowPrimaryView } from "./single-window-types";
@@ -33,7 +33,7 @@ const PRIMARY_ITEMS: ReadonlyArray<{
 ];
 
 /** 单窗口最左 48px 竖向主导航栏：6 大功能图标 + 弹性空白 + 分割线 + 沉底设置按钮。 */
-export function SingleWindowActivityBar({
+export const SingleWindowActivityBar = memo(function SingleWindowActivityBar({
   activeView,
   onSelectPrimaryView,
   executionAttentionCount = 0,
@@ -90,4 +90,4 @@ export function SingleWindowActivityBar({
       </div>
     </nav>
   );
-}
+});

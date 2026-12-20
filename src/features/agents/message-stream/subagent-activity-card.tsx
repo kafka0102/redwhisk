@@ -9,6 +9,7 @@ import { memo, useCallback, useMemo, useState } from "react";
 import { useI18n } from "../../../shared/i18n/i18n";
 import { useWindowFocus } from "../../../shared/window/use-window-focus";
 import { useConditionalPolling } from "../../../shared/workspace/use-conditional-polling";
+import { useMessageStreamActive } from "./message-stream-active-context";
 import type { MessageStreamEntry } from "./message-stream-types";
 import { buildSubagentActivityRows } from "./subagent-activity-rows";
 import {
@@ -54,7 +55,7 @@ function areSubagentGroupPropsEqual(
   return (
     (prev.agentLabel ?? null) === (next.agentLabel ?? null) &&
     (prev.activeSubagentId ?? null) === (next.activeSubagentId ?? null) &&
-    (prev.isActive ?? true) === (next.isActive ?? true) &&
+    prev.isActive === next.isActive &&
     prev.onOpenSubagentTab === next.onOpenSubagentTab &&
     areArrayItemsSameRef(prev.entries, next.entries) &&
     areArrayItemsSameRef(
@@ -71,11 +72,13 @@ export const SubagentActivityGroupCard = memo(
     subagents = EMPTY_SUBAGENTS,
     agentLabel = null,
     activeSubagentId = null,
-    isActive = true,
+    isActive,
     onOpenSubagentTab,
   }: SubagentActivityGroupCardProps) {
     const { t } = useI18n();
     const isWindowFocused = useWindowFocus();
+    const contextIsActive = useMessageStreamActive();
+    const resolvedIsActive = isActive ?? contextIsActive;
     const rows = useMemo(
       () => buildSubagentActivityRows(entries, subagents),
       [entries, subagents],
@@ -91,7 +94,7 @@ export const SubagentActivityGroupCard = memo(
     useConditionalPolling({
       refresh: refreshNow,
       intervalMs: 1_000,
-      isActive: hasRunningTimer && isActive && isWindowFocused,
+      isActive: hasRunningTimer && resolvedIsActive && isWindowFocused,
     });
 
     if (rows.length === 0) return null;

@@ -2,6 +2,7 @@ import {
   type CSSProperties,
   type Dispatch,
   type SetStateAction,
+  memo,
   useCallback,
   useEffect,
   useMemo,
@@ -61,7 +62,7 @@ const PROJECT_TERMINALS_SIDEBAR_MAX_WIDTH = 420;
 const MAX_MOUNTED_SESSION_TERMINALS = 4;
 const EMPTY_SESSION_TERMINALS: ReadonlyArray<ProjectSessionTerminalEntry> = [];
 
-export function ProjectTerminalsActivity({
+export const ProjectTerminalsActivity = memo(function ProjectTerminalsActivity({
   externalTerminalAction = null,
   hideSidebar = false,
   isVisible = true,
@@ -652,7 +653,7 @@ export function ProjectTerminalsActivity({
       {confirmationDialog}
     </>
   );
-}
+});
 
 function clampProjectTerminalsSidebarWidth(width: number) {
   return Math.min(

@@ -1,5 +1,6 @@
 import { Settings, TerminalSquare } from "lucide-react";
 import {
+  memo,
   useCallback,
   useEffect,
   useRef,
@@ -50,7 +51,7 @@ interface ProjectTerminalStatusBarProps {
   focusTerminal?: () => void;
 }
 
-export function ProjectTerminalStatusBar({
+export const ProjectTerminalStatusBar = memo(function ProjectTerminalStatusBar({
   projectId,
   sessionId,
   isActive = true,
@@ -316,4 +317,4 @@ export function ProjectTerminalStatusBar({
       ) : null}
     </div>
   );
-}
+});

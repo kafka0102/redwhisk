@@ -164,6 +164,55 @@ describe("useAgentSessionCompletionFlow 跨项目路由与 attention 刷新默�
     expect(setAllSessions).toHaveBeenCalledWith([refreshedFromList]);
   });
 
+  it("acknowledgeSessionAttention 在更新在途期间保持回调稳定并忽略重复调用", async () => {
+    const targetSession = makeAgentSession({
+      sessionId: 202,
+      projectId: 88,
+      status: "running",
+      attention: "requested",
+    });
+    let resolveAttention!: () => void;
+    setAgentSessionAttentionMock.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveAttention = () =>
+            resolve({ sessionId: 202, attention: "none" });
+        }),
+    );
+
+    const { result } = renderCompletionFlow({
+      projectId: 1,
+      allSessions: [targetSession],
+      selectedSession: targetSession,
+      linkedIssue: null,
+      setAllSessions: vi.fn(),
+      refreshSessions: vi.fn().mockResolvedValue([]),
+      useRefreshSessionsOnAttention: true,
+    });
+    const firstCallbackRef = result.current.acknowledgeSessionAttention;
+
+    await act(async () => {
+      await result.current.acknowledgeSessionAttention(999);
+    });
+    expect(setAgentSessionAttentionMock).not.toHaveBeenCalled();
+
+    let firstPromise!: Promise<void>;
+    await act(async () => {
+      firstPromise = result.current.acknowledgeSessionAttention(202);
+    });
+    expect(result.current.acknowledgeSessionAttention).toBe(firstCallbackRef);
+
+    await act(async () => {
+      await result.current.acknowledgeSessionAttention(202);
+    });
+    expect(setAgentSessionAttentionMock).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      resolveAttention();
+      await firstPromise;
+    });
+  });
+
   it("传入 useRefreshSessionsOnAttention=true 时，acknowledgeSessionAttention 调用 refreshSessions 且不直接调用 listAgentSessions", async () => {
     const targetSession = makeAgentSession({
       sessionId: 202,
