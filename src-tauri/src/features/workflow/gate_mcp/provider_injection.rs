@@ -230,7 +230,8 @@ fn inject_codex_mcp(
             fs::create_dir_all(&dir)
                 .map_err(|err| format!("failed to create isolated codex-home: {err}"))?;
             if let Some(base_dir) = base_codex_home.filter(|p| p.is_dir()) {
-                copy_codex_base_if_missing(base_dir, &dir)?;
+                crate::agent_skill::materialization::copy_codex_home_config(base_dir, &dir, true)
+                    .map_err(|err| format!("failed to copy base codex config: {err}"))?;
             }
             dir
         }
@@ -246,34 +247,6 @@ fn inject_codex_mcp(
     fs::write(&config_path, next_toml)
         .map_err(|err| format!("failed to write isolated codex config.toml: {err}"))?;
     overrides.upsert_env("CODEX_HOME", codex_home.to_string_lossy().into_owned());
-    Ok(())
-}
-
-fn copy_codex_base_if_missing(source: &Path, dest: &Path) -> Result<(), String> {
-    let entries =
-        fs::read_dir(source).map_err(|err| format!("failed to read base codex home: {err}"))?;
-    for entry in entries {
-        let entry = entry.map_err(|err| format!("failed to iterate base codex home: {err}"))?;
-        let name = entry.file_name();
-        if name == ".git" || name == "skills" {
-            continue;
-        }
-        let src_path = entry.path();
-        let meta = fs::symlink_metadata(&src_path)
-            .map_err(|err| format!("failed to inspect base codex file: {err}"))?;
-        if meta.file_type().is_symlink() {
-            continue;
-        }
-        let dst_path = dest.join(&name);
-        if meta.file_type().is_dir() {
-            fs::create_dir_all(&dst_path)
-                .map_err(|err| format!("failed to create codex subdir: {err}"))?;
-            copy_codex_base_if_missing(&src_path, &dst_path)?;
-        } else if meta.file_type().is_file() && !dst_path.exists() {
-            fs::copy(&src_path, &dst_path)
-                .map_err(|err| format!("failed to copy base codex file: {err}"))?;
-        }
-    }
     Ok(())
 }
 

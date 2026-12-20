@@ -165,10 +165,18 @@ fn codex_base_copy_filters_git_skills_symlinks_and_preserves_existing_files() {
     fs::create_dir_all(base_home.join(".git")).expect("git dir");
     fs::create_dir_all(base_home.join("skills/s1")).expect("skills dir");
     fs::create_dir_all(base_home.join("prompts")).expect("prompts dir");
+    fs::create_dir_all(base_home.join("sessions/2026/12/19")).expect("sessions dir");
+    fs::create_dir_all(base_home.join("profiles/asxs")).expect("profiles dir");
     fs::write(base_home.join(".git/config"), "git-cfg").expect("git cfg");
     fs::write(base_home.join("skills/s1/SKILL.md"), "base-skill").expect("skill");
     fs::write(base_home.join("prompts/p.md"), "prompt-body").expect("prompt");
     fs::write(base_home.join("auth.json"), "host-auth").expect("auth");
+    fs::write(base_home.join("sessions/2026/12/19/rollout.jsonl"), "big").expect("rollout");
+    fs::write(base_home.join("profiles/asxs/huge.bin"), "profile").expect("profile");
+    fs::write(base_home.join("thread_history_1.sqlite"), "history-db").expect("history db");
+    fs::write(base_home.join("logs_2.sqlite"), "logs-db").expect("logs db");
+    fs::write(base_home.join("state_5.sqlite"), "state-db").expect("state db");
+    fs::write(base_home.join("history.jsonl"), "history").expect("history");
 
     #[cfg(unix)]
     {
@@ -201,6 +209,12 @@ fn codex_base_copy_filters_git_skills_symlinks_and_preserves_existing_files() {
     );
     assert!(!dest_home.join(".git").exists());
     assert!(!dest_home.join("skills").exists());
+    assert!(!dest_home.join("sessions").exists());
+    assert!(!dest_home.join("profiles").exists());
+    assert!(!dest_home.join("thread_history_1.sqlite").exists());
+    assert!(!dest_home.join("logs_2.sqlite").exists());
+    assert!(!dest_home.join("state_5.sqlite").exists());
+    assert!(!dest_home.join("history.jsonl").exists());
     #[cfg(unix)]
     assert!(fs::symlink_metadata(dest_home.join("link.txt")).is_err());
     assert_eq!(

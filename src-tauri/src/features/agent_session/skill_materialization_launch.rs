@@ -96,6 +96,7 @@ impl AgentSessionService<'_> {
         ) {
             Ok(mat) => mat,
             Err(error) => {
+                agent_registry.unmark_starting(session_id);
                 let _ = self.rollback_failed_structured_issue_session(
                     input.project_id,
                     input.issue_id,
@@ -142,6 +143,7 @@ impl AgentSessionService<'_> {
             ) {
                 Ok(injected) => injected,
                 Err(message) => {
+                    agent_registry.unmark_starting(session_id);
                     let _ = self.rollback_failed_structured_issue_session(
                         input.project_id,
                         input.issue_id,

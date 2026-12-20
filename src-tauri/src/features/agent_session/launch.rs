@@ -105,6 +105,14 @@ impl AgentSessionService<'_> {
             match load_issue_message_attachments(self.issue_repository.connection(), issue_id) {
                 Ok(attachments) => attachments,
                 Err(error) => {
+                    agent_registry.unmark_starting(session_id);
+                    handle.shutdown();
+                    let _ = self.rollback_failed_structured_issue_session(
+                        project_id,
+                        issue_id,
+                        session_id,
+                        previous_issue_status,
+                    );
                     if let Some(cb) = on_session_rolled_back {
                         cb.call(session_id);
                     }

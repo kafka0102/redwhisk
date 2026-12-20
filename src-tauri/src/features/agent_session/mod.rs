@@ -236,6 +236,8 @@ mod start_progress_tests;
 #[cfg(test)]
 mod storage_prune_throttle_tests;
 #[cfg(test)]
+mod structured_starting_race_tests;
+#[cfg(test)]
 mod timeline_cursor_tests;
 #[cfg(test)]
 mod timeline_replay_subagent_tests;

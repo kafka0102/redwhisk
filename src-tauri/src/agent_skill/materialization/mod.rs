@@ -17,6 +17,7 @@ mod reconcile_guard;
 pub(crate) use git_excludes::{
     hydrate_active_worktree_materializations, lookup_active_worktree_excludes,
 };
+pub(crate) use planner::copy_codex_home_config;
 pub use reconcile_guard::{prepare_worktree_fallback_reconcile, WorktreeFallbackReconcileGuard};
 
 #[derive(Debug, Clone, PartialEq, Eq)]

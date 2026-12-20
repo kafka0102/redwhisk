@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 
 use serde_json::json;
@@ -83,6 +84,84 @@ fn materialize_claude_pointer(
     })
 }
 
+const CODEX_HOME_CONFIG_FILES: &[&str] = &[
+    "config.toml",
+    "config.shared.toml",
+    "auth.json",
+    "models.json",
+    "models_cache.json",
+    "hooks.json",
+    "version.json",
+    "installation_id",
+    "MODEL_PROFILES.md",
+];
+
+const CODEX_HOME_CONFIG_DIRS: &[&str] = &["prompts", "rules", "agents", ".hook-trust"];
+
+/// 仅复制隔离 `CODEX_HOME` 所需的配置/认证/定制项，排除运行态历史与缓存大目录。
+pub(crate) fn copy_codex_home_config(
+    source: &Path,
+    dest: &Path,
+    preserve_existing: bool,
+) -> io::Result<()> {
+    for file_name in CODEX_HOME_CONFIG_FILES {
+        let src_path = source.join(file_name);
+        let meta = match fs::symlink_metadata(&src_path) {
+            Ok(meta) => meta,
+            Err(err) if err.kind() == io::ErrorKind::NotFound => continue,
+            Err(err) => return Err(err),
+        };
+        if !meta.file_type().is_file() {
+            continue;
+        }
+        let dst_path = dest.join(file_name);
+        if preserve_existing && dst_path.exists() {
+            continue;
+        }
+        fs::copy(&src_path, &dst_path)?;
+    }
+
+    for dir_name in CODEX_HOME_CONFIG_DIRS {
+        let src_path = source.join(dir_name);
+        let meta = match fs::symlink_metadata(&src_path) {
+            Ok(meta) => meta,
+            Err(err) if err.kind() == io::ErrorKind::NotFound => continue,
+            Err(err) => return Err(err),
+        };
+        if !meta.file_type().is_dir() {
+            continue;
+        }
+        let dst_path = dest.join(dir_name);
+        fs::create_dir_all(&dst_path)?;
+        copy_codex_config_dir(&src_path, &dst_path, preserve_existing)?;
+    }
+
+    Ok(())
+}
+
+fn copy_codex_config_dir(source: &Path, dest: &Path, preserve_existing: bool) -> io::Result<()> {
+    for entry in fs::read_dir(source)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        if name == ".git" {
+            continue;
+        }
+        let src_path = entry.path();
+        let meta = fs::symlink_metadata(&src_path)?;
+        if meta.file_type().is_symlink() {
+            continue;
+        }
+        let dst_path = dest.join(&name);
+        if meta.file_type().is_dir() {
+            fs::create_dir_all(&dst_path)?;
+            copy_codex_config_dir(&src_path, &dst_path, preserve_existing)?;
+        } else if meta.file_type().is_file() && !(preserve_existing && dst_path.exists()) {
+            fs::copy(&src_path, &dst_path)?;
+        }
+    }
+    Ok(())
+}
+
 fn materialize_codex_home(
     data_dir: &Path,
     control_dir: &Path,
@@ -102,7 +181,8 @@ fn materialize_codex_home(
     };
 
     if let Some(base_dir) = resolved_base.as_deref().filter(|dir| dir.is_dir()) {
-        copy_tree_excluding_root_dirs(base_dir, &codex_home, &["skills"], false)?;
+        copy_codex_home_config(base_dir, &codex_home, false)
+            .map_err(|err| start_io_error("Failed to copy base CODEX_HOME config.", err))?;
     }
 
     let skills_root = codex_home.join("skills");

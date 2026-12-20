@@ -175,22 +175,26 @@ impl AgentSessionService<'_> {
             "tui",
             false,
             None,
+            agent_registry,
         )?;
-        let tui_plan = self.prepare_standalone_tui_spawn(
-            data_dir,
-            session.id,
-            launch,
-            initial_prompt,
-            input.initial_attachments.as_deref(),
-        )?;
-        let (spawn_cmd, extra_env) = self.prepare_standalone_tui_launch_with_skills(
-            data_dir,
-            session.id,
-            &launch,
-            &input,
-            tui_plan.spawn_command,
-        )?;
-        agent_registry.mark_starting(session.id);
+        let tui_plan = self
+            .prepare_standalone_tui_spawn(
+                data_dir,
+                session.id,
+                launch,
+                initial_prompt,
+                input.initial_attachments.as_deref(),
+            )
+            .inspect_err(|_| agent_registry.unmark_starting(session.id))?;
+        let (spawn_cmd, extra_env) = self
+            .prepare_standalone_tui_launch_with_skills(
+                data_dir,
+                session.id,
+                &launch,
+                &input,
+                tui_plan.spawn_command,
+            )
+            .inspect_err(|_| agent_registry.unmark_starting(session.id))?;
 
         let pending_pty = match pty_sessions.spawn_pending(&PtySpawnRequest {
             mode: PtyCommandMode::ExecReplace,
@@ -294,16 +298,18 @@ impl AgentSessionService<'_> {
             "json",
             true,
             Some(spawn_params),
+            agent_registry,
         )?;
 
-        let start_request = self.build_standalone_structured_start_request(
-            data_dir,
-            session.id,
-            &launch,
-            &input,
-            broadcaster,
-        )?;
-        agent_registry.mark_starting(session.id);
+        let start_request = self
+            .build_standalone_structured_start_request(
+                data_dir,
+                session.id,
+                &launch,
+                &input,
+                broadcaster,
+            )
+            .inspect_err(|_| agent_registry.unmark_starting(session.id))?;
         let started = match start_provider_session(factory, start_request) {
             Ok(started) => started,
             Err(error) => {
@@ -342,12 +348,14 @@ impl AgentSessionService<'_> {
         display_mode: &str,
         structured_stream: bool,
         spawn_params: Option<SessionSpawnParams<'_>>,
+        agent_registry: &AgentSessionRegistry,
     ) -> Result<AgentSessionRecord, CommandError> {
         let initial_log_path = if structured_stream {
             build_pending_structured_log_path(data_dir, project_id, launch.started_at)?
         } else {
             launch.log_path.clone()
         };
+        let mut marked_starting_id = None;
         let transaction = self
             .issue_repository
             .connection()
@@ -418,10 +426,17 @@ impl AgentSessionService<'_> {
                 &session,
                 launch.started_at,
             )?;
+            agent_registry.mark_starting(session.id);
+            marked_starting_id = Some(session.id);
             transaction.commit()?;
             Ok(session)
         })()
-        .map_err(agent_session_database_error)?;
+        .map_err(|error| {
+            if let Some(session_id) = marked_starting_id {
+                agent_registry.unmark_starting(session_id);
+            }
+            agent_session_database_error(error)
+        })?;
         Ok(session)
     }
 

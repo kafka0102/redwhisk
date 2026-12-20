@@ -815,6 +815,7 @@ impl<'connection> AgentSessionService<'connection> {
             &launch.profile.command,
             input.model.as_deref(),
         );
+        let mut marked_starting_session_id: Option<i64> = None;
         let transaction = self
             .issue_repository
             .connection()
@@ -854,6 +855,8 @@ impl<'connection> AgentSessionService<'connection> {
                 &session,
                 launch.started_at,
             )?;
+            agent_registry.mark_starting(session.id);
+            marked_starting_session_id = Some(session.id);
             AgentSessionRepository::set_startup_model_in_transaction(
                 &transaction,
                 session.id,
@@ -931,17 +934,19 @@ impl<'connection> AgentSessionService<'connection> {
         })();
 
         let result = transaction_result.map_err(|error| {
+            if let Some(session_id) = marked_starting_session_id {
+                agent_registry.unmark_starting(session_id);
+            }
             agent_session_transaction_error_for_issue(
                 self.issue_repository.connection(),
                 error,
                 input.issue_id,
             )
         })?;
-        // DB 事务已 commit（session 为 running），但后续 handle 启动 + send_message
-        // 仍耗时。在此窗口内并发的 reconcile（轮询 list_agent_sessions 触发）会
-        // 把"running 但不在 registry"的 session 误判为重启遗留并标记 stopped。
-        // mark_starting 让 contains 返回 true，reconcile 据此跳过；register 真实
-        // handle 时自动清除该标记，失败路径需显式 unmark。
+        // `mark_starting` 已在 DB commit 前落位，覆盖后续 skill materialization、
+        // gate MCP 注入、provider 启动与首条 prompt 派发窗口，避免并发 reconcile
+        // 将刚创建的 session 误判为重启遗留并标成 stopped。register 真实 handle 时
+        // 自动清除该标记，失败路径需显式 unmark。
         self.finish_issue_structured_with_skills_and_extras(
             data_dir,
             &input,
