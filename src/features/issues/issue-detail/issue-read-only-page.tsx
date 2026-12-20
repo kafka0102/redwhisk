@@ -50,10 +50,7 @@ import {
 import { IssueDeleteConfirmDialog } from "./sync-delete-host-confirm";
 import { readOnlyDetailLabels } from "./issue-readonly-labels";
 import { useIssueLabelCatalog } from "../use-issue-label-catalog";
-import {
-  IssueDetailSideCards,
-  IssueReadOnlyLabelRow,
-} from "./issue-detail-side-cards";
+import { IssueDetailSideCards } from "./issue-detail-side-cards";
 
 interface IssueReadOnlyPageProps {
   form: IssueFormState;
@@ -121,18 +118,6 @@ export function IssueReadOnlyPage({
       isMountedRef.current = false;
     };
   }, []);
-  let titleParts: ReturnType<typeof issueDetailTitleParts> | null = null;
-  let sourceMirror: ReturnType<typeof readIssueMirror> | undefined;
-  let issueProperties: IssuePropertiesCardData | null = null;
-  if (selectedIssue != null) {
-    titleParts = issueDetailTitleParts(selectedIssue);
-    sourceMirror = readIssueMirror(toBoardRecord(selectedIssue));
-    issueProperties = {
-      createdAt: selectedIssue.createdAt,
-      statusChangedAt: selectedIssue.statusChangedAt,
-      sourceLabel: t(issueForgeBadgeKey(sourceMirror)),
-    };
-  }
   const showProminentEditButton = isPreExecutionIssueStage(
     selectedIssue?.status,
   );
@@ -158,6 +143,19 @@ export function IssueReadOnlyPage({
     hostLabels: activeDetail?.projection?.labels ?? [],
     catalog: availableLabels,
   });
+  let titleParts: ReturnType<typeof issueDetailTitleParts> | null = null;
+  let sourceMirror: ReturnType<typeof readIssueMirror> | undefined;
+  let issueProperties: IssuePropertiesCardData | null = null;
+  if (selectedIssue != null) {
+    titleParts = issueDetailTitleParts(selectedIssue);
+    sourceMirror = readIssueMirror(toBoardRecord(selectedIssue));
+    issueProperties = {
+      createdAt: selectedIssue.createdAt,
+      statusChangedAt: selectedIssue.statusChangedAt,
+      sourceLabel: t(issueForgeBadgeKey(sourceMirror)),
+      labels: readonlyLabels,
+    };
+  }
   const unavailableBanner = activeDetail?.unavailableBanner ?? null;
 
   function runRecovery(action: RecoveryAction): void {
@@ -327,7 +325,6 @@ export function IssueReadOnlyPage({
             attachments={form.attachments}
             description={rawDescription}
             issueId={selectedIssue?.id ?? null}
-            labels={readonlyLabels}
             projectId={selectedIssue?.projectId ?? null}
             onDownloadAttachment={onDownloadAttachment}
             onPreviewAttachment={onPreviewAttachment}
@@ -414,7 +411,6 @@ function IssueReadOnlyDetails({
   attachments,
   description,
   issueId,
-  labels,
   projectId,
   onDownloadAttachment,
   onPreviewAttachment,
@@ -422,7 +418,6 @@ function IssueReadOnlyDetails({
   attachments: Array<IssueAttachmentRecord | IssueAttachmentDraft>;
   description: string;
   issueId: number | null;
-  labels: ReturnType<typeof readOnlyDetailLabels>;
   projectId: number | null;
   onPreviewAttachment: (
     attachment: IssueAttachmentRecord | IssueAttachmentDraft,
@@ -433,7 +428,6 @@ function IssueReadOnlyDetails({
 }) {
   return (
     <article className="issue-dialog__editor issue-dialog__editor--readonly issue-page__main issue-page__main--fullscreen issue-page__main--readonly">
-      <IssueReadOnlyLabelRow labels={labels} />
       <div className="issue-detail__description">
         <IssueDescriptionMarkdown
           description={description}

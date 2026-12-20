@@ -128,7 +128,12 @@ function ReadonlyHarness() {
   const [issue, setIssue] = useState(() => ({
     id: 101, number: 18, projectId: 1, title: "详情页真实排版、超长代码块与评论验证",
     description: "### 复现说明\\n\\n\`\`\`ts\\n" + LONG_CODE + "\\n\`\`\`",
-    attachments: [], labels: [], status: "backlog",
+    attachments: [],
+    labels: [
+      { id: 1, name: "bug", scope: "project", projectId: 1, color: "#2563EB", workflowSkill: null, workflowIds: [], skillIds: [] },
+      { id: 2, name: "ui", scope: "project", projectId: 1, color: "#16A34A", workflowSkill: null, workflowIds: [], skillIds: [] },
+    ],
+    status: "backlog",
     linkedSessionId: null, linkedSessionStatus: null, linkedSessionAttention: null,
     linkedSessionLogPath: null, linkedSessionLatestOutput: null,
     linkedSessionAgentProfileId: null, linkedSessionDisplayMode: null,
@@ -241,8 +246,32 @@ async function runReadonlyDetail(root) {
   press(submitBtn);
   await waitFor(() => page.querySelectorAll(".issue-timeline__entry").length === 4, "4 timeline entries after comment");
 
-  // 6. 右侧边栏「执行状态」唯一按钮 & 「项目与关联」+ 关联远端 Portal 弹窗
+  // 6. 右侧边栏「执行状态」唯一按钮、「Issue 属性」标签行及「项目与关联」+ 关联远端 Portal 弹窗
   const side = page.querySelector(".issue-page__side--readonly");
+  if (page.querySelector(".issue-page__main--readonly .issue-detail__readonly-labels")) {
+    failures.push("labels should not render inside main description area");
+  }
+  const propsCard = side.querySelector('[aria-label="Issue 属性"]');
+  if (!propsCard) {
+    failures.push("missing Issue 属性 card in side panel");
+  } else {
+    const dtTexts = [...propsCard.querySelectorAll(".session-issue-panel__meta-row dt")].map((n) => n.textContent);
+    if (dtTexts.join("|") !== "创建时间|阶段进入|来源|标签") {
+      failures.push("unexpected Issue 属性 dt order: " + dtTexts.join("|"));
+    }
+    const labelGroup = propsCard.querySelector(".issue-detail__readonly-labels");
+    if (!labelGroup) {
+      failures.push("missing labels group in Issue 属性");
+    } else {
+      checkNoOverflow(labelGroup, "Issue 属性 labels", failures, propsCard.getBoundingClientRect());
+      for (const chip of labelGroup.querySelectorAll(".issue-detail__readonly-label--colored")) {
+        const color = window.getComputedStyle(chip).color;
+        if (color !== "rgb(255, 255, 255)") {
+          failures.push("colored label text color expected rgb(255, 255, 255), got " + color);
+        }
+      }
+    }
+  }
   const launchBtns = [...side.querySelectorAll("button")].filter((b) => b.textContent.includes("启动执行"));
   if (launchBtns.length !== 1) failures.push("expected 1 启动执行 button in side panel, got " + launchBtns.length);
   const linkRemoteBtn = [...side.querySelectorAll("button")].find((b) => b.textContent.includes("关联远端"));

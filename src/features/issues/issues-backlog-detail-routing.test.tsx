@@ -6,7 +6,15 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import "../../shared/styles/issue-detail.css";
 
@@ -141,6 +149,12 @@ function buildStatusTotals(items: readonly IssueRecord[]) {
 
 describe("IssuesActivity backlog/planning 统一详情路由与精简编辑页", () => {
   let currentIssues: IssueBoardRecord[];
+
+  beforeAll(async () => {
+    // IssueEditablePage / IssueReadOnlyPage 为 React.lazy 动态 chunk；首次冷加载易突破 findBy/waitFor 默认 1s 超时，预热模块缓存消除抖动。
+    await import("./issue-detail/issue-editable-page");
+    await import("./issue-detail/issue-read-only-page");
+  });
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -706,6 +720,11 @@ describe("IssuesActivity backlog/planning 统一详情路由与精简编辑页",
     const labelGroup = await within(detailRegion).findByRole("group", {
       name: "标签",
     });
+    expect(
+      within(detailRegion)
+        .getByRole("region", { name: "Issue 属性" })
+        .contains(labelGroup),
+    ).toBe(true);
 
     await waitFor(() => {
       const chip = within(labelGroup).getByText("perf");

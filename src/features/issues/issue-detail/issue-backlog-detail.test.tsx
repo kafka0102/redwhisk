@@ -37,6 +37,7 @@ const SAMPLE_PROPERTIES: IssuePropertiesCardData = {
   createdAt: 1_700_000_000_000,
   statusChangedAt: 1_700_003_600_000,
   sourceLabel: "本地",
+  labels: [],
 };
 
 function renderSideCards(
@@ -282,6 +283,52 @@ describe("IssueReadOnlyPage Scheme A edit button and properties card", () => {
       ).toBeTruthy();
     },
   );
+
+  it("renders selectedIssue labels inside Issue 属性 below 来源 and keeps main description free of tags", () => {
+    renderReadOnlyPage({
+      selectedIssue: makeIssueBoardRecord({
+        status: "backlog",
+        labels: [
+          {
+            id: 1,
+            name: "bug",
+            scope: "project",
+            projectId: 1,
+            color: "#E11D48",
+            workflowSkill: null,
+            workflowIds: [],
+            skillIds: [],
+          },
+          {
+            id: 2,
+            name: "ui",
+            scope: "project",
+            projectId: 1,
+            color: "#2563EB",
+            workflowSkill: null,
+            workflowIds: [],
+            skillIds: [],
+          },
+        ],
+      }),
+    });
+
+    const propertiesCard = screen.getByRole("region", { name: "Issue 属性" });
+    const dts = Array.from(propertiesCard.querySelectorAll("dt")).map(
+      (node) => node.textContent,
+    );
+    expect(dts).toEqual(["创建时间", "阶段进入", "来源", "标签"]);
+    const labelGroup = within(propertiesCard).getByRole("group", {
+      name: "标签",
+    });
+    expect(within(labelGroup).getByText("bug")).toBeTruthy();
+    expect(within(labelGroup).getByText("ui")).toBeTruthy();
+    expect(
+      document.querySelector(
+        ".issue-page__main--readonly .issue-detail__readonly-labels",
+      ),
+    ).toBeNull();
+  });
 
   it("disables prominent edit button while saving", () => {
     renderReadOnlyPage({

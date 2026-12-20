@@ -8,10 +8,7 @@ import { I18nProvider } from "../../../shared/i18n/i18n";
 import "../../../shared/styles/issue-detail.css";
 import "../../../shared/styles/session-side-panel.css";
 import { makeAgentSession } from "../../../test/agent-session-fixture";
-import {
-  IssueDetailSideCards,
-  IssueReadOnlyLabelRow,
-} from "./issue-detail-side-cards";
+import { IssueDetailSideCards } from "./issue-detail-side-cards";
 import type {
   IssueDetailProjection,
   LinkedChangeRequestSummary,
@@ -125,14 +122,34 @@ describe("Issue 详情标签与远程侧栏", () => {
   it("彩色标签文字与看板芯片一样是白色", () => {
     render(
       <I18nProvider fixedLocale="zh">
-        <IssueReadOnlyLabelRow
-          labels={[{ name: "think-feature", color: "#2563EB" }]}
+        <IssueDetailSideCards
+          canOpenSession={false}
+          issueProperties={{
+            createdAt: 1_700_000_000_000,
+            statusChangedAt: 1_700_003_600_000,
+            sourceLabel: "GitHub",
+            labels: [{ name: "think-feature", color: "#2563EB" }],
+          }}
+          issueStatus="todo"
+          linkedChangeRequests={[]}
+          linkedSessionId={null}
+          projectId={1}
+          projection={projection()}
+          writebackError={null}
+          writebackPending={false}
+          onOpenSession={vi.fn()}
+          onRetryWriteback={vi.fn()}
         />
       </I18nProvider>,
     );
 
+    const propertiesCard = screen.getByRole("region", { name: "Issue 属性" });
+    const labelGroup = within(propertiesCard).getByRole("group", {
+      name: "标签",
+    });
     expect(
-      window.getComputedStyle(screen.getByText("think-feature")).color,
+      window.getComputedStyle(within(labelGroup).getByText("think-feature"))
+        .color,
     ).toBe("rgb(255, 255, 255)");
   });
 

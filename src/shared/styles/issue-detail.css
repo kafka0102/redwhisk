@@ -123,18 +123,22 @@
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  margin-bottom: 12px;
 }
 
-.issue-detail__readonly-label {
+/* 高于后加载的 .session-issue-panel__meta-row span (0,1,1)，防止侧栏元信息行样式覆盖标签文字色 */
+.issue-detail__readonly-labels .issue-detail__readonly-label {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
   border-radius: 999px;
   background: var(--color-muted);
   color: var(--color-muted-foreground);
   padding: 2px 8px;
   font-size: 12px;
+  line-height: 1.35;
 }
 
-.issue-detail__readonly-label--colored {
+.issue-detail__readonly-labels .issue-detail__readonly-label--colored {
   color: #ffffff;
 }
 

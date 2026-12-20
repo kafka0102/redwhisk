@@ -17,42 +17,7 @@ import {
   IssuePropertiesCard,
   type IssuePropertiesCardData,
 } from "./issue-properties-card";
-import type { ReadOnlyDetailLabel } from "./issue-readonly-labels";
 import { IssueReadonlySessionPanel } from "./issue-readonly-session-panel";
-
-export function IssueReadOnlyLabelRow({
-  labels,
-}: {
-  labels: readonly ReadOnlyDetailLabel[];
-}): JSX.Element | null {
-  const { messages } = useI18n();
-  if (labels.length === 0) {
-    return null;
-  }
-  return (
-    <div
-      aria-label={messages.issues.labels}
-      className="issue-detail__readonly-labels"
-      role="group"
-    >
-      {labels.map((label) => (
-        <span
-          className={
-            label.color == null
-              ? "issue-detail__readonly-label"
-              : "issue-detail__readonly-label issue-detail__readonly-label--colored"
-          }
-          key={label.name.toLowerCase()}
-          style={
-            label.color == null ? undefined : { backgroundColor: label.color }
-          }
-        >
-          {label.name}
-        </span>
-      ))}
-    </div>
-  );
-}
 
 export function IssueDetailSideCards({
   projection,

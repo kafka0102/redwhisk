@@ -1005,7 +1005,17 @@ describe("Issue 详情按状态与来源", () => {
     );
   });
 
-  it("只读标签在正文上方，零个标签没有标签行", async () => {
+  const assertLabelsInProps = (root: HTMLElement, group: HTMLElement) => {
+    const props = within(root).getByRole("region", { name: "Issue 属性" });
+    const dts = [...props.querySelectorAll("dt")].map((n) => n.textContent);
+    expect(props).toContainElement(group);
+    expect(dts).toEqual(["创建时间", "阶段进入", "来源", "标签"]);
+    expect(within(root).getByText("正文还在")).toBeInTheDocument();
+    const main = root.querySelector(".issue-page__main--readonly");
+    expect(main).not.toContainElement(group);
+  };
+
+  it("只读标签在右侧 Issue 属性卡片「来源」下方，零个标签没有标签行", async () => {
     const empty = boardIssue({
       id: 51,
       status: "running",
@@ -1017,17 +1027,17 @@ describe("Issue 详情按状态与来源", () => {
       projection: hostProjection({ labels: [] }),
       linkedChangeRequests: [],
     });
+    const emptyProps = emptyRoot.querySelector('[aria-label="Issue 属性"]');
+    expect(emptyProps?.textContent ?? "").not.toContain("标签");
     expect(within(emptyRoot).queryByRole("group", { name: "标签" })).toBeNull();
     cleanupRenderedBoard();
 
-    const issue = boardIssue({
+    const issue = {
+      ...empty,
       id: 52,
-      status: "running",
-      source: "remote",
-      provider: "github",
       externalNumber: 52,
       description: "正文还在",
-    });
+    };
     const root = await openFromBoard(issue, {
       projection: hostProjection({ labels: ["enhancement", "sync"] }),
       linkedChangeRequests: [],
@@ -1035,10 +1045,7 @@ describe("Issue 详情按状态与来源", () => {
     const labels = await within(root).findByRole("group", { name: "标签" });
     expect(within(labels).getByText("enhancement")).toBeInTheDocument();
     expect(within(labels).getByText("sync")).toBeInTheDocument();
-    const body = within(root).getByText("正文还在");
-    expect(
-      labels.compareDocumentPosition(body) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
+    assertLabelsInProps(root, labels);
     expect(labels.querySelector("[style*='background']")).toBeNull();
   });
 
@@ -1078,11 +1085,7 @@ describe("Issue 详情按状态与来源", () => {
       expect(chips[1]).toHaveStyle({ backgroundColor: "#2563EB" });
       expect(chips[2]?.getAttribute("style") ?? "").not.toMatch(/background/i);
     });
-    const body = within(root).getByText("正文还在");
-    expect(
-      labelGroup.compareDocumentPosition(body) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
+    assertLabelsInProps(root, labelGroup);
   });
 
   it("目录加载失败时保留 Issue 彩色标签，对不上的宿主标签没有行内背景", async () => {
