@@ -3,6 +3,7 @@
 // 供 Draft 态（跨 Agent + Model 选择）与已有会话态（当前 Agent 切模型、
 // 其余 Agent 锁定待跨 Agent Handoff）共用。
 
+import { getAgentModelDisplayLabel } from "../../../shared/agent-models/agent-model-label";
 import type { AgentType } from "../../../shared/agents/agent-type";
 import { formatAgentTypeLabel } from "../agent-visuals";
 import type { ModelCostTier } from "../agent-stream-types";
@@ -51,23 +52,15 @@ export function sortPickerAgents(
   });
 }
 
-/** 遵循 ADR-0042：优先展示发给 LLM 的 wireModel 原文，缺省回退 modelId。 */
+/** 遵循 ADR-0076：优先展示 displayName，其次 wireModel，缺省回退 modelId。 */
 export function getPickerModelLabel(
   model:
-    | Pick<AgentModelPickerModelOption, "modelId" | "wireModel">
+    | Pick<AgentModelPickerModelOption, "modelId" | "wireModel" | "displayName">
     | null
     | undefined,
   fallbackId?: string | null,
 ): string {
-  const wire = model?.wireModel?.trim();
-  if (wire) {
-    return wire;
-  }
-  const modelId = model?.modelId?.trim();
-  if (modelId) {
-    return modelId;
-  }
-  return fallbackId?.trim() ?? "";
+  return getAgentModelDisplayLabel(model, fallbackId);
 }
 
 /** 判断当前模型目录是否存在 costTier 字段，决定是否渲染 全部/免费/收费 筛选胶囊。 */
@@ -122,7 +115,10 @@ export function resolveCustomModelCandidate(
     const wireMatch =
       typeof model.wireModel === "string" &&
       model.wireModel.trim().toLowerCase() === lower;
-    return idMatch || wireMatch;
+    const displayMatch =
+      typeof model.displayName === "string" &&
+      model.displayName.trim().toLowerCase() === lower;
+    return idMatch || wireMatch || displayMatch;
   });
   return hasExactMatch ? null : trimmed;
 }

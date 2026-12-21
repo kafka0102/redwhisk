@@ -94,6 +94,22 @@ function runParameterValue(label: string): string {
   return row?.querySelector("dd")?.textContent ?? "";
 }
 
+function runParameterCell(label: string): HTMLElement {
+  const heading = screen.getByRole("heading", { name: "运行参数" });
+  const card = heading.closest("section");
+  if (!card) {
+    throw new Error("运行参数卡片不存在");
+  }
+  const row = Array.from(card.querySelectorAll("div")).find(
+    (item) => item.querySelector("dt")?.textContent === label,
+  );
+  const cell = row?.querySelector("dd");
+  if (!cell) {
+    throw new Error(`运行参数行不存在: ${label}`);
+  }
+  return cell;
+}
+
 describe("IssueReadonlySessionPanel 运行参数模型", () => {
   it("shows startup model under agent", async () => {
     renderPanel(makeAgentSession());
@@ -102,15 +118,42 @@ describe("IssueReadonlySessionPanel 运行参数模型", () => {
     });
     const labels = runParameterLabels();
     expect(labels.indexOf("模型")).toBe(labels.indexOf("智能体") + 1);
-    expect(runParameterValue("模型")).toBe("gpt-5.5");
+    const cell = runParameterCell("模型");
+    expect(cell.textContent).toBe("gpt-5.5");
+    expect(cell).not.toHaveAttribute("title");
+  });
+
+  it("D6: prefers startupModelDisplayName in execution card and runtime parameters with title tooltip", async () => {
+    renderPanel(
+      makeAgentSession({
+        agentType: "antigravity",
+        startupModel: "gemini-pro-orchestrator-neon",
+        startupModelDisplayName: "Orchestrator (Neon)",
+      }),
+    );
+    const execCard = await screen.findByRole("region", { name: "执行状态" });
+    const summaryCell = within(execCard).getByText(
+      "Antigravity · Orchestrator (Neon)",
+    );
+    expect(summaryCell).toHaveAttribute(
+      "title",
+      "gemini-pro-orchestrator-neon",
+    );
+    const modelCell = runParameterCell("模型");
+    expect(modelCell.textContent).toBe("Orchestrator (Neon)");
+    expect(modelCell).toHaveAttribute("title", "gemini-pro-orchestrator-neon");
   });
 
   it("shows a dash when startup model is empty", async () => {
-    renderPanel(makeAgentSession({ startupModel: null }));
+    renderPanel(
+      makeAgentSession({ startupModel: null, startupModelDisplayName: null }),
+    );
     await waitFor(() => {
       expect(screen.getByText("Codex")).toBeInTheDocument();
     });
-    expect(runParameterValue("模型")).toBe("-");
+    const cell = runParameterCell("模型");
+    expect(cell.textContent).toBe("-");
+    expect(cell).not.toHaveAttribute("title");
   });
 });
 

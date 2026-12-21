@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { getAgentModelDisplayLabel } from "../../../shared/agent-models/agent-model-label";
 import { getLastUsedAgentLaunch } from "../../../shared/commands/agent-launch-preference-commands";
 import { getCommandErrorMessage } from "../../../shared/commands/command-error";
 import { useI18n } from "../../../shared/i18n/i18n";
@@ -282,6 +283,13 @@ export function useSingleWindowDraft({
     if (!selectedProfile) {
       return;
     }
+    const selectedModel = browsingModelsEntry.models.find(
+      (model) => model.modelId === selectedModelId,
+    );
+    const startModelLabel = getAgentModelDisplayLabel(
+      selectedModel,
+      selectedModelId,
+    );
     const startContext = buildStandaloneSessionStartContext({
       workspaceMode,
       targetBranch: effectiveTargetBranch,
@@ -289,7 +297,7 @@ export function useSingleWindowDraft({
       worktreeSetupCommand: project.worktreeSetupCommand,
       displayMode: selectedProfile.displayMode,
       agentName: selectedProfile.name,
-      modelId: selectedModelId,
+      modelId: startModelLabel,
       initialMessage: trimmed,
     });
     const requestId = beginStart(startContext);
@@ -340,6 +348,7 @@ export function useSingleWindowDraft({
   }, [
     beginStart,
     branchState.hasWorktreeInclude,
+    browsingModelsEntry.models,
     draftAttachments.initialAttachments,
     draftText,
     effectiveTargetBranch,

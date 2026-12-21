@@ -1167,8 +1167,9 @@ describe("SingleWindowDraftView", () => {
     expect(submitInput).not.toHaveProperty("model");
   });
 
-  it("AC-2: 切换 Agent 点选带 wireModel 的模型关闭后，触发器展示 wireModel 而非原始 modelId", async () => {
+  it("AC-2/D4/D5: 展示 displayName 且弹窗显示名、提交仍传实际 modelId", async () => {
     const user = userEvent.setup();
+    let resolveStart: ((value: { sessionId: number }) => void) | undefined;
     listModelsMock.mockImplementation(async ({ agentProfileId }) => {
       if (agentProfileId === OPENCODE_TUI_PROFILE.id) {
         return makeModelsResult([
@@ -1176,6 +1177,7 @@ describe("SingleWindowDraftView", () => {
           {
             modelId: "opencode/alias-grok",
             wireModel: "grok-4.7-wire",
+            displayName: "Grok Display",
             isDefault: false,
             costTier: "paid",
           },
@@ -1186,6 +1188,12 @@ describe("SingleWindowDraftView", () => {
         { modelId: "gpt-5.2-codex", isDefault: false },
       ]);
     });
+    startStandaloneMock.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveStart = resolve;
+        }),
+    );
 
     render(
       <I18nProvider fixedLocale="en">
@@ -1206,15 +1214,58 @@ describe("SingleWindowDraftView", () => {
 
     await user.click(trigger);
     await user.click(screen.getByRole("button", { name: "OpenCode" }));
-    const wireOption = await screen.findByRole("option", {
-      name: /grok-4\.7-wire/,
+    const displayOption = await screen.findByRole("option", {
+      name: /Grok Display/,
     });
-    await user.click(wireOption);
+    expect(displayOption).toHaveAttribute("title", "opencode/alias-grok");
+    await user.click(displayOption);
 
     expect(trigger).toHaveAttribute("aria-expanded", "false");
     expect(trigger).toHaveTextContent("OpenCode");
-    expect(trigger).toHaveTextContent("grok-4.7-wire");
+    expect(trigger).toHaveTextContent("Grok Display");
+    expect(trigger).toHaveAttribute("title", "opencode/alias-grok");
     expect(trigger).not.toHaveTextContent("opencode/alias-grok");
+
+    await user.type(
+      screen.getByRole("textbox", { name: "Message input" }),
+      "check display label",
+    );
+    await user.click(screen.getByRole("button", { name: "Send" }));
+
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent("Grok Display");
+    expect(dialog).not.toHaveTextContent("opencode/alias-grok");
+    expect(startStandaloneMock).toHaveBeenCalledWith(
+      expect.objectContaining({ model: "opencode/alias-grok" }),
+    );
+    await act(async () => {
+      resolveStart?.({ sessionId: 596 });
+      await Promise.resolve();
+    });
+  });
+
+  it("D5 边界: 模型目录为空（selectedModelId 为 null）时仍可提交且不传 model", async () => {
+    const user = userEvent.setup();
+    listModelsMock.mockResolvedValue(makeModelsResult([]));
+    startStandaloneMock.mockResolvedValueOnce({ sessionId: 597 });
+    render(
+      <I18nProvider fixedLocale="en">
+        <SingleWindowDraftView
+          project={DEMO_PROJECT}
+          onSessionCreated={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+    await screen.findByRole("combobox", { name: "Select model" });
+    await user.type(
+      screen.getByRole("textbox", { name: "Message input" }),
+      "empty catalog submit",
+    );
+    await user.click(screen.getByRole("button", { name: "Send" }));
+    await waitFor(() => {
+      expect(startStandaloneMock).toHaveBeenCalledTimes(1);
+    });
+    expect(startStandaloneMock.mock.calls[0]?.[0]).not.toHaveProperty("model");
   });
 
   it("AC-3: 草稿态打开模型选择器弹窗不渲染底部提示区域", async () => {

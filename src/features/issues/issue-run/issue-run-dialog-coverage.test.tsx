@@ -658,6 +658,7 @@ describe("IssueRunDialog edge & keyboard coverage", () => {
         {
           modelId: "m-one",
           wireModel: "wire-one",
+          displayName: "Display One",
           isDefault: true,
           supportedReasoningEfforts: [],
         },
@@ -692,11 +693,16 @@ describe("IssueRunDialog edge & keyboard coverage", () => {
       name: /高级配置 · 分阶段智能体与模型/,
     });
     await user.click(wireAdv);
-    await waitFor(() =>
-      expect(
-        screen.getByRole("combobox", { name: "Step One 模型" }),
-      ).toHaveTextContent("wire-one"),
-    );
+    const modelCombo = await screen.findByRole("combobox", {
+      name: "Step One 模型",
+    });
+    await waitFor(() => expect(modelCombo).toHaveTextContent("Display One"));
+    expect(modelCombo).toHaveAttribute("title", "m-one");
+    await user.click(modelCombo);
+    const displayOption = await screen.findByRole("option", {
+      name: "Display One",
+    });
+    expect(displayOption).toHaveAttribute("title", "m-one");
     wireMount.unmount();
 
     // Unmount while advanced model fetch is pending, resolve + reject late

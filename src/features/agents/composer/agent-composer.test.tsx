@@ -606,14 +606,14 @@ describe("AgentComposer", () => {
     expect(screen.queryByText("ultra")).not.toBeInTheDocument();
   });
 
-  it("模型选中值展示模型 id 原文", async () => {
+  it("模型选中值优先展示 displayName 并悬停提示实际 modelId", async () => {
     await renderComposer({ currentModelId: "gpt-5" });
-    expect(
-      screen.getByRole("combobox", { name: "Select model" }),
-    ).toHaveTextContent("gpt-5");
+    const trigger = screen.getByRole("combobox", { name: "Select model" });
+    expect(trigger).toHaveTextContent("GPT-5");
+    expect(trigger).toHaveAttribute("title", "gpt-5");
   });
 
-  it("模型选中值展示发给 LLM 的模型参数而不是配置名", async () => {
+  it("模型选中值无 displayName 时展示发给 LLM 的 wireModel 并悬停提示配置名", async () => {
     listAgentModelsMock.mockResolvedValueOnce({
       capabilities: {
         modelTypeLabel: "Grok",
@@ -635,13 +635,13 @@ describe("AgentComposer", () => {
 
     await renderComposer({ currentModelId: "my-model" });
 
-    expect(
-      screen.getByRole("combobox", { name: "Select model" }),
-    ).toHaveTextContent("grok-4.7");
+    const trigger = screen.getByRole("combobox", { name: "Select model" });
+    expect(trigger).toHaveTextContent("grok-4.7");
+    expect(trigger).toHaveAttribute("title", "my-model");
     expect(screen.queryByText("my-model")).not.toBeInTheDocument();
   });
 
-  it("只读模型标签展示真实模型名原文（第三方网关）", async () => {
+  it("只读模型标签优先展示 displayName 并悬停提示真实模型名（第三方网关）", async () => {
     listAgentModelsMock.mockResolvedValueOnce({
       isReadOnly: true,
       capabilities: {
@@ -664,9 +664,9 @@ describe("AgentComposer", () => {
 
     await renderComposer();
 
-    expect(screen.getByLabelText("Current model type")).toHaveTextContent(
-      "claude-opus-4-1-20250805",
-    );
+    const label = screen.getByLabelText("Current model type");
+    expect(label).toHaveTextContent("Opus 4.1");
+    expect(label).toHaveAttribute("title", "claude-opus-4-1-20250805");
   });
 
   it("当前模型未知时优先显示列表里的默认模型", async () => {
@@ -701,7 +701,7 @@ describe("AgentComposer", () => {
 
     expect(
       screen.getByRole("combobox", { name: "Select model" }),
-    ).toHaveTextContent("gpt-5.5");
+    ).toHaveTextContent("GPT-5.5");
   });
 
   it("Claude 也请求模型列表并展示模型选择器（Think 仍不展示）", async () => {
@@ -816,19 +816,15 @@ describe("AgentComposer", () => {
 
     await renderComposer({ currentModelId: null });
 
-    const modelTrigger = screen.getByRole("combobox", {
-      name: "Select model",
-    });
-    expect(modelTrigger).toHaveTextContent("opencode/big-pickle");
-    await user.click(modelTrigger);
-
-    const paidOption = await screen.findByRole("option", {
-      name: /openai\/gpt-5/,
-    });
+    const btn = screen.getByRole("combobox", { name: "Select model" });
+    expect(btn).toHaveTextContent("Big Pickle");
+    expect(btn).toHaveAttribute("title", "opencode/big-pickle");
+    await user.click(btn);
+    const paidOption = await screen.findByRole("option", { name: /GPT-5/ });
     expect(paidOption).toHaveTextContent("Paid");
-    expect(
-      screen.getByRole("option", { name: /opencode\/big-pickle/ }),
-    ).toHaveTextContent("Free");
+    expect(paidOption).toHaveAttribute("title", "openai/gpt-5");
+    const freeOption = screen.getByRole("option", { name: /Big Pickle/ });
+    expect(freeOption).toHaveTextContent("Free");
 
     await user.click(paidOption);
     await waitFor(() => {
@@ -868,7 +864,8 @@ describe("AgentComposer", () => {
       name: "Select model",
     });
     expect(trigger).toHaveTextContent("Codex Main");
-    expect(trigger).toHaveTextContent("gpt-5");
+    expect(trigger).toHaveTextContent("GPT-5");
+    expect(trigger).toHaveAttribute("title", "gpt-5");
 
     await user.click(trigger);
     expect(profileMocks.listVisibleEnabledAgentProfiles).not.toHaveBeenCalled();
@@ -884,7 +881,9 @@ describe("AgentComposer", () => {
 
     const search = screen.getByRole("searchbox", { name: "Search models" });
     await user.type(search, "gpt-4o");
-    await user.click(screen.getByRole("option", { name: "gpt-4o" }));
+    const gpt4oOption = screen.getByRole("option", { name: "GPT-4o" });
+    expect(gpt4oOption).toHaveAttribute("title", "gpt-4o");
+    await user.click(gpt4oOption);
     await waitFor(() => {
       expect(setAgentModelMock).toHaveBeenCalledWith({
         projectId: 1,
@@ -1241,9 +1240,9 @@ describe("AgentComposer", () => {
     expect(
       screen.queryByRole("combobox", { name: "Select model" }),
     ).not.toBeInTheDocument();
-    expect(screen.getByLabelText("Current model type")).toHaveTextContent(
-      "claude-sonnet-4-5",
-    );
+    const el = screen.getByLabelText("Current model type");
+    expect(el).toHaveTextContent("Claude Sonnet 4.5");
+    expect(el).toHaveAttribute("title", "claude-sonnet-4-5");
   });
 
   it("门控隔离：isModelReadOnly === true 时即使支持切换也仅展示只读标签", async () => {
@@ -1271,9 +1270,9 @@ describe("AgentComposer", () => {
     expect(
       screen.queryByRole("combobox", { name: "Select model" }),
     ).not.toBeInTheDocument();
-    expect(screen.getByLabelText("Current model type")).toHaveTextContent(
-      "claude-opus-4-1",
-    );
+    const el = screen.getByLabelText("Current model type");
+    expect(el).toHaveTextContent("Opus 4.1");
+    expect(el).toHaveAttribute("title", "claude-opus-4-1");
   });
 
   it("门控隔离：isReadOnly === true 时模型触发器处于禁用状态", async () => {

@@ -23,6 +23,7 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
+import { getAgentModelIdTooltip } from "../../../shared/agent-models/agent-model-label";
 import { useI18n } from "../../../shared/i18n/i18n";
 import { getAgentLogoSrc } from "../agent-visuals";
 import {
@@ -195,6 +196,7 @@ export function AgentModelPicker({
         role="combobox"
         aria-expanded={open}
         aria-label={effectiveAriaLabel}
+        title={getAgentModelIdTooltip(selectedModel, selectedModelId)}
         disabled={disabled}
         className={cn("agent-model-picker__trigger", className)}
       >
@@ -402,6 +404,7 @@ export function AgentModelPicker({
                         type="button"
                         role="option"
                         aria-selected={isSelected}
+                        title={getAgentModelIdTooltip(model, model.modelId)}
                         disabled={isReadOnly || disabled}
                         onClick={() => handlePickModel(model.modelId)}
                         className={cn(

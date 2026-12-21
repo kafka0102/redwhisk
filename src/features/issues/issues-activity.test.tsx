@@ -7362,10 +7362,10 @@ describe("Run Dialog 启动期模型选择", () => {
     const modelSelect = await within(dialog).findByRole("combobox", {
       name: "Select model",
     });
-    // 标签展示模型 id 原文，不做任何大小写改写。
-    expect(modelSelect).toHaveTextContent("gpt-5.5");
-
-    await selectShadcnOption(user, within(dialog), "Select model", "gpt-5.2");
+    // 遵循 ADR-0076：优先展示 displayName，提交仍传递实际 modelId。
+    expect(modelSelect).toHaveTextContent("GPT-5.5");
+    expect(modelSelect).toHaveAttribute("title", "gpt-5.5");
+    await selectShadcnOption(user, within(dialog), "Select model", "GPT-5.2");
     const startButton = within(dialog).getByRole("button", { name: "Start" });
     await waitFor(() => expect(startButton).toBeEnabled());
     await user.click(startButton);
@@ -7474,12 +7474,12 @@ describe("Run Dialog 启动期模型选择", () => {
     const modelSelect = await within(dialog).findByRole("combobox", {
       name: "Select model",
     });
-    expect(modelSelect).toHaveTextContent("gpt-5.5");
-    await selectShadcnOption(user, within(dialog), "Select model", "gpt-5.2");
+    expect(modelSelect).toHaveTextContent("GPT-5.5");
+    await selectShadcnOption(user, within(dialog), "Select model", "GPT-5.2");
     await waitFor(() =>
       expect(
         within(dialog).getByRole("combobox", { name: "Select model" }),
-      ).toHaveTextContent("gpt-5.2"),
+      ).toHaveTextContent("GPT-5.2"),
     );
 
     await selectShadcnOption(
@@ -7501,7 +7501,7 @@ describe("Run Dialog 启动期模型选择", () => {
     await waitFor(() =>
       expect(
         within(dialog).getByRole("combobox", { name: "Select model" }),
-      ).toHaveTextContent("gpt-6-astra"),
+      ).toHaveTextContent("GPT-6-Astra"),
     );
 
     // 切换后未再改动：启动请求不带模型。
