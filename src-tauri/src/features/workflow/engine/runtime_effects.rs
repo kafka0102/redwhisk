@@ -1,4 +1,4 @@
-use rusqlite::Connection;
+use rusqlite::{params, Connection};
 
 use crate::db::event_repository::EventRepository;
 use crate::db::issue_repository::IssueRepository;
@@ -144,6 +144,51 @@ impl WorkflowEngineService<'_> {
         }
     }
 
+    pub(super) fn apply_issue_status_effects(
+        &self,
+        conn: &Connection,
+        run: &WorkflowRunRecord,
+        effects: Vec<EngineEffect>,
+    ) -> Result<Vec<EngineEffect>, CommandError> {
+        let mut remaining = Vec::with_capacity(effects.len());
+        for effect in effects {
+            let target = match effect {
+                EngineEffect::AdvanceIssueToReview { issue_id, .. } => {
+                    Some((issue_id, IssueStatus::Review))
+                }
+                EngineEffect::ReopenIssueToRunning { issue_id, .. } => {
+                    Some((issue_id, IssueStatus::Running))
+                }
+                other => {
+                    remaining.push(other);
+                    None
+                }
+            };
+            if let Some((issue_id, target_status)) = target {
+                let issue_svc =
+                    IssueService::new(IssueRepository::new(conn), ProjectRepository::new(conn));
+                let _ = issue_svc.advance_issue_status(AdvanceIssueStatusInput {
+                    project_id: run.project_id,
+                    issue_id,
+                    target_status,
+                })?;
+                emit_workflow_project_list_changed(
+                    self.runtime.app_handle(),
+                    run.project_id,
+                    "issue_activity",
+                );
+                emit_workflow_session_list_changed(
+                    self.runtime.app_handle(),
+                    Some(self.runtime),
+                    run.project_id,
+                    run.anchor_session_id,
+                    "issue_status_changed",
+                );
+            }
+        }
+        Ok(remaining)
+    }
+
     pub(super) fn execute_post_commit_effects(
         &self,
         conn: &Connection,
@@ -154,37 +199,11 @@ impl WorkflowEngineService<'_> {
         let mut deferred_actions = Vec::new();
         for effect in effects {
             match effect {
-                EngineEffect::CloseNodeSession { .. } => {}
+                EngineEffect::CloseNodeSession { .. }
+                | EngineEffect::AdvanceIssueToReview { .. }
+                | EngineEffect::ReopenIssueToRunning { .. } => {}
                 EngineEffect::CancelActiveWork { run_id, .. } => {
                     self.runtime.cancel_run_scripts(run_id);
-                }
-                EngineEffect::AdvanceIssueToReview { issue_id, .. } => {
-                    let issue_svc =
-                        IssueService::new(IssueRepository::new(conn), ProjectRepository::new(conn));
-                    let _ = issue_svc.advance_issue_status(AdvanceIssueStatusInput {
-                        project_id: run.project_id,
-                        issue_id,
-                        target_status: IssueStatus::Review,
-                    })?;
-                    emit_workflow_project_list_changed(
-                        self.runtime.app_handle(),
-                        run.project_id,
-                        "issue_activity",
-                    );
-                }
-                EngineEffect::ReopenIssueToRunning { issue_id, .. } => {
-                    let issue_svc =
-                        IssueService::new(IssueRepository::new(conn), ProjectRepository::new(conn));
-                    let _ = issue_svc.advance_issue_status(AdvanceIssueStatusInput {
-                        project_id: run.project_id,
-                        issue_id,
-                        target_status: IssueStatus::Running,
-                    })?;
-                    emit_workflow_project_list_changed(
-                        self.runtime.app_handle(),
-                        run.project_id,
-                        "issue_activity",
-                    );
                 }
                 EngineEffect::LaunchNodeSession {
                     run_id,
@@ -305,3 +324,32 @@ impl WorkflowEngineService<'_> {
         Ok(detail)
     }
 }
+
+pub(super) fn rollback_failed_run_start(
+    conn: &Connection,
+    created_run_id: i64,
+    project_id: i64,
+    issue_id: i64,
+    status_changed_on_start: bool,
+    prev_issue_status: IssueStatus,
+) {
+    let _ = conn.execute(
+        "DELETE FROM workflow_runs WHERE id = ?1",
+        params![created_run_id],
+    );
+    if status_changed_on_start {
+        if let Ok(tx) = conn.unchecked_transaction() {
+            let _ = IssueRepository::update_status_in_transaction(
+                &tx,
+                project_id,
+                issue_id,
+                prev_issue_status,
+            );
+            let _ = tx.commit();
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "runtime_completion_sync_tests.rs"]
+mod runtime_completion_sync_tests;

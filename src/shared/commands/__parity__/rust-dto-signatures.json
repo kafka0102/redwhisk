@@ -3272,6 +3272,7 @@
     },
     "WorkflowRunDetail": {
       "fields": {
+        "initialPrompt": "optional",
         "nodes": "required",
         "run": "required"
       }

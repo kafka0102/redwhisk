@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use rusqlite::{params, Connection};
+use rusqlite::Connection;
 
 use crate::agent::agent_event_broadcaster::AgentEventBroadcaster;
 use crate::agent::pty_session_manager::PtySessionManager;
@@ -19,6 +19,7 @@ use crate::types::workflow_run::{
 use super::effects::{
     EngineError, EngineErrorKind, EngineState, EngineTransition, HumanGateAction,
 };
+use super::runtime_effects::rollback_failed_run_start;
 use super::runtime_events::{emit_transition_events, emit_workflow_project_list_changed};
 use super::runtime_manager::WorkflowRuntimeManager;
 use super::runtime_support::{
@@ -233,12 +234,11 @@ impl<'a> WorkflowEngineService<'a> {
             let _run_guard = run_lock.lock().unwrap_or_else(|p| p.into_inner());
             let detail = load_run_detail(&db.connection, created_run_id)?;
             let rewritten_effects = rewrite_effects_run_id(transition.effects, created_run_id);
-            match self.execute_post_commit_effects(
-                &db.connection,
-                &detail.run,
-                rewritten_effects,
-                false,
-            ) {
+            match self
+                .apply_issue_status_effects(&db.connection, &detail.run, rewritten_effects)
+                .and_then(|remaining| {
+                    self.execute_post_commit_effects(&db.connection, &detail.run, remaining, false)
+                }) {
                 Ok(actions) => actions,
                 Err(err) => {
                     rollback_failed_run_start(
@@ -433,6 +433,11 @@ impl<'a> WorkflowEngineService<'a> {
                 &transition,
                 now_ms,
             );
+            let issue_status_res = self.apply_issue_status_effects(
+                &db.connection,
+                &transition.state.run,
+                transition.effects,
+            );
             self.shutdown_closed_sessions(&transition.state.run, &sessions_to_close);
             self.post_comments_for_transition(
                 &db.connection,
@@ -448,12 +453,15 @@ impl<'a> WorkflowEngineService<'a> {
                 &transition.state.nodes,
                 &persisted_events,
             );
-            self.execute_post_commit_effects(
-                &db.connection,
-                &transition.state.run,
-                transition.effects,
-                true,
-            )
+            match issue_status_res {
+                Ok(remaining_effects) => self.execute_post_commit_effects(
+                    &db.connection,
+                    &transition.state.run,
+                    remaining_effects,
+                    true,
+                ),
+                Err(err) => Err(err),
+            }
         };
         let deferred_actions = match effect_res {
             Ok(actions) => actions,
@@ -469,30 +477,5 @@ impl<'a> WorkflowEngineService<'a> {
         }
         self.finalize_terminal_run_hooks(&db.connection, run_id)
             .map_err(|e| (None, e))
-    }
-}
-
-fn rollback_failed_run_start(
-    conn: &Connection,
-    created_run_id: i64,
-    project_id: i64,
-    issue_id: i64,
-    status_changed_on_start: bool,
-    prev_issue_status: IssueStatus,
-) {
-    let _ = conn.execute(
-        "DELETE FROM workflow_runs WHERE id = ?1",
-        params![created_run_id],
-    );
-    if status_changed_on_start {
-        if let Ok(tx) = conn.unchecked_transaction() {
-            let _ = IssueRepository::update_status_in_transaction(
-                &tx,
-                project_id,
-                issue_id,
-                prev_issue_status,
-            );
-            let _ = tx.commit();
-        }
     }
 }
