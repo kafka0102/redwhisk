@@ -1330,5 +1330,143 @@ describe("execution-attention", () => {
       expect(step2.nextSnapshot.get(956)?.category).toBe("confirm");
       expect(step2.nextUnreadSessionIds.has(956)).toBe(false);
     });
+
+    it("externalSoftConfirmTriggerSessionIds 独立触发软待确认与扫光（省略时不触发）", () => {
+      const reviewIdle = makeAgentSession({
+        sessionId: 961,
+        issueStatus: "review",
+        status: "running",
+        isTurnRunning: false,
+        attention: "none",
+      });
+      const prevMap = new Map<number, ExecutionSessionSnapshotState>([
+        [
+          961,
+          {
+            category: "running",
+            attention: "none",
+            externalWaiting: false,
+            pendingPermission: false,
+            isTurnActivelyRunning: false,
+            issueStatus: "review",
+          },
+        ],
+      ]);
+
+      const withoutExternal = reconcileAttentionSnapshot({
+        sessions: [reviewIdle],
+        previousSnapshot: prevMap,
+        currentUnreadSessionIds: new Set(),
+        currentUnreadSoftConfirmSessionIds: new Set(),
+        pendingPermissionSessionIds: new Set(),
+        focusedSessionId: null,
+      });
+      expect(withoutExternal.nextSnapshot.get(961)?.category).toBe("running");
+      expect(withoutExternal.nextUnreadSoftConfirmSessionIds.has(961)).toBe(
+        false,
+      );
+      expect(withoutExternal.nextUnreadSessionIds.has(961)).toBe(false);
+
+      const withExternal = reconcileAttentionSnapshot({
+        sessions: [reviewIdle],
+        previousSnapshot: prevMap,
+        currentUnreadSessionIds: new Set(),
+        currentUnreadSoftConfirmSessionIds: new Set(),
+        pendingPermissionSessionIds: new Set(),
+        externalSoftConfirmTriggerSessionIds: new Set([961]),
+        focusedSessionId: null,
+      });
+      expect(withExternal.nextSnapshot.get(961)?.category).toBe("confirm");
+      expect(withExternal.nextUnreadSoftConfirmSessionIds.has(961)).toBe(true);
+      expect(withExternal.nextUnreadSessionIds.has(961)).toBe(true);
+    });
+
+    it("isWindowFocused 默认 true 抑制聚焦卡，失焦触发后窗口重新 focus 不清除未读，切走切回才清零", () => {
+      const running = makeAgentSession({
+        sessionId: 962,
+        issueStatus: "running",
+        status: "running",
+        isTurnRunning: true,
+        attention: "none",
+      });
+      const reviewIdle = {
+        ...running,
+        issueStatus: "review" as const,
+        isTurnRunning: false,
+      };
+      const prevRunning = new Map<number, ExecutionSessionSnapshotState>([
+        [
+          962,
+          {
+            category: "running",
+            attention: "none",
+            externalWaiting: false,
+            pendingPermission: false,
+            isTurnActivelyRunning: true,
+            issueStatus: "running",
+          },
+        ],
+      ]);
+
+      // 默认 isWindowFocused=true：已聚焦不触发新未读
+      const defaultFocused = reconcileAttentionSnapshot({
+        sessions: [reviewIdle],
+        previousSnapshot: prevRunning,
+        currentUnreadSessionIds: new Set(),
+        currentUnreadSoftConfirmSessionIds: new Set(),
+        pendingPermissionSessionIds: new Set(),
+        focusedSessionId: 962,
+      });
+      expect(defaultFocused.nextUnreadSoftConfirmSessionIds.has(962)).toBe(
+        false,
+      );
+      expect(defaultFocused.nextUnreadSessionIds.has(962)).toBe(false);
+
+      // isWindowFocused=false：即使已选中仍触发软待确认与扫光
+      const blurred = reconcileAttentionSnapshot({
+        sessions: [reviewIdle],
+        previousSnapshot: prevRunning,
+        currentUnreadSessionIds: new Set(),
+        currentUnreadSoftConfirmSessionIds: new Set(),
+        pendingPermissionSessionIds: new Set(),
+        focusedSessionId: 962,
+        previousFocusedSessionId: 962,
+        isWindowFocused: false,
+      });
+      expect(blurred.nextUnreadSoftConfirmSessionIds.has(962)).toBe(true);
+      expect(blurred.nextUnreadSessionIds.has(962)).toBe(true);
+
+      // 窗口重新 focus 但 previousFocusedSessionId === 962（未切卡/未点击）：保留软未读与扫光
+      const refocusedSameCard = reconcileAttentionSnapshot({
+        sessions: [reviewIdle],
+        previousSnapshot: blurred.nextSnapshot,
+        currentUnreadSessionIds: blurred.nextUnreadSessionIds,
+        currentUnreadSoftConfirmSessionIds:
+          blurred.nextUnreadSoftConfirmSessionIds,
+        pendingPermissionSessionIds: new Set(),
+        focusedSessionId: 962,
+        previousFocusedSessionId: 962,
+        isWindowFocused: true,
+      });
+      expect(refocusedSameCard.nextUnreadSoftConfirmSessionIds.has(962)).toBe(
+        true,
+      );
+      expect(refocusedSameCard.nextUnreadSessionIds.has(962)).toBe(true);
+
+      // 切走再切回（previousFocusedSessionId !== 962）：清零软未读与扫光
+      const switchedBack = reconcileAttentionSnapshot({
+        sessions: [reviewIdle],
+        previousSnapshot: refocusedSameCard.nextSnapshot,
+        currentUnreadSessionIds: refocusedSameCard.nextUnreadSessionIds,
+        currentUnreadSoftConfirmSessionIds:
+          refocusedSameCard.nextUnreadSoftConfirmSessionIds,
+        pendingPermissionSessionIds: new Set(),
+        focusedSessionId: 962,
+        previousFocusedSessionId: 999,
+        isWindowFocused: true,
+      });
+      expect(switchedBack.nextUnreadSoftConfirmSessionIds.has(962)).toBe(false);
+      expect(switchedBack.nextUnreadSessionIds.has(962)).toBe(false);
+    });
   });
 });

@@ -29,6 +29,7 @@ import {
   type SingleWindowProjectScope,
 } from "../../features/agents/single-window/single-window-session-grouping";
 import { useTauriEvent } from "../../shared/tauri-event/use-tauri-event";
+import { useDocumentFocus } from "../../shared/window/use-document-focus";
 import type { SingleWindowPrimaryView } from "./single-window-types";
 
 export interface UseExecutionAttentionArgs {
@@ -39,6 +40,7 @@ export interface UseExecutionAttentionArgs {
   projectScope: SingleWindowProjectScope;
   hiddenProjectIds?: ReadonlySet<number>;
   externalWaitingConfirmSessionIds?: ReadonlySet<number>;
+  externalSoftConfirmTriggerSessionIds?: ReadonlySet<number>;
   hiddenSessionIds?: ReadonlySet<number>;
   onClearRequestedAttention?: (session: AgentSessionListItem) => void;
 }
@@ -120,9 +122,11 @@ export function useExecutionAttention({
   projectScope,
   hiddenProjectIds,
   externalWaitingConfirmSessionIds,
+  externalSoftConfirmTriggerSessionIds,
   hiddenSessionIds,
   onClearRequestedAttention,
 }: UseExecutionAttentionArgs): UseExecutionAttentionResult {
+  const isWindowFocused = useDocumentFocus();
   const [pendingPermissionSessionIds, setPendingPermissionSessionIds] =
     useState<Set<number>>(() => new Set());
   const [unreadState, setUnreadState] = useState<UnreadAttentionState>(() => ({
@@ -146,8 +150,10 @@ export function useExecutionAttention({
   const focusedSessionId =
     activeView === "sessions" && !isDraftActive ? selectedSessionId : null;
   const focusedSessionIdRef = useRef<number | null>(focusedSessionId);
+  const previousFocusedSessionIdRef = useRef<number | null>(focusedSessionId);
   const hiddenSessionIdsRef = useRef(hiddenSessionIds);
   const onClearRequestedAttentionRef = useRef(onClearRequestedAttention);
+
   useEffect(() => {
     focusedSessionIdRef.current = focusedSessionId;
     hiddenSessionIdsRef.current = hiddenSessionIds;
@@ -270,9 +276,13 @@ export function useExecutionAttention({
       currentUnreadSoftConfirmSessionIds: currentUnread.softConfirmSessionIds,
       pendingPermissionSessionIds,
       externalWaitingConfirmSessionIds,
+      externalSoftConfirmTriggerSessionIds,
       hiddenSessionIds,
       focusedSessionId,
+      previousFocusedSessionId: previousFocusedSessionIdRef.current,
+      isWindowFocused,
     });
+    previousFocusedSessionIdRef.current = focusedSessionId;
     previousSnapshotRef.current = nextSnapshot;
     if (
       areSetsEqual(currentUnread.shimmerSessionIds, nextUnreadSessionIds) &&
@@ -290,9 +300,11 @@ export function useExecutionAttention({
     unreadStateRef.current = nextState;
     setUnreadState(nextState);
   }, [
+    externalSoftConfirmTriggerSessionIds,
     externalWaitingConfirmSessionIds,
     focusedSessionId,
     hiddenSessionIds,
+    isWindowFocused,
     pendingPermissionSessionIds,
     sessions,
   ]);

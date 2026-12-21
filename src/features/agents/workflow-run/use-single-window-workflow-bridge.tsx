@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 
 import type { AgentSessionListItem } from "../agent-session-commands";
+import type { ExecutionAttentionContext } from "../single-window/execution-attention";
 import type { ExecutionDisplayMeta } from "../single-window/execution-card-model";
 import {
   isSessionInProjectScope,
@@ -8,6 +9,7 @@ import {
 } from "../single-window/single-window-session-grouping";
 import type { PromoteTargetIssueOption } from "./promote-to-workflow-dialog";
 import { useWorkflowBridgeActions } from "./use-workflow-bridge-actions";
+import { useWorkflowCompletionAttention } from "./use-workflow-completion-attention";
 import { useWorkflowRunsWorkbench } from "./use-workflow-runs-workbench";
 import { isSyntheticWorkflowSessionId } from "./workflow-run-projection";
 
@@ -20,6 +22,7 @@ export interface UseSingleWindowWorkflowBridgeOptions {
   projectScope: SingleWindowProjectScope;
   unreadAttentionSessionIds: ReadonlySet<number>;
   attentionBadgeCount: number;
+  attentionContext?: ExecutionAttentionContext;
   pendingPermissionSessionIds?: ReadonlySet<number>;
   externalExecutionMetaBySessionId?: Readonly<
     Record<number, ExecutionDisplayMeta>
@@ -47,6 +50,7 @@ export function useSingleWindowWorkflowBridge({
   projectScope,
   unreadAttentionSessionIds,
   attentionBadgeCount,
+  attentionContext,
   pendingPermissionSessionIds,
   externalExecutionMetaBySessionId,
   setSelectedSessionId,
@@ -104,12 +108,23 @@ export function useSingleWindowWorkflowBridge({
     refreshRuns,
     resolveDisplaySessionId,
   } = wf;
-  const focusedSyntheticId =
-    activeView === "sessions" &&
-    !isDraftActive &&
-    isSyntheticWorkflowSessionId(effectiveSelectedSessionId)
+  const focusedSessionId =
+    activeView === "sessions" && !isDraftActive
       ? effectiveSelectedSessionId
       : null;
+  const focusedSyntheticId = isSyntheticWorkflowSessionId(focusedSessionId)
+    ? focusedSessionId
+    : null;
+  const completionAttention = useWorkflowCompletionAttention({
+    runsByDisplaySessionId,
+    projectedSessions,
+    focusedSessionId,
+  });
+  const {
+    completedSoftTriggerSessionIds,
+    softUnreadSyntheticIds,
+    acknowledgeCompleted,
+  } = completionAttention;
 
   const [syncKey, setSyncKey] = useState({
     waiting: externalWaitingConfirmSessionIds,
@@ -163,28 +178,64 @@ export function useSingleWindowWorkflowBridge({
   );
 
   const mergedUnreadAttentionSessionIds = useMemo(() => {
-    if (unreadSyntheticSessions.length === 0) return unreadAttentionSessionIds;
+    if (
+      unreadSyntheticSessions.length === 0 &&
+      softUnreadSyntheticIds.size === 0
+    ) {
+      return unreadAttentionSessionIds;
+    }
     return new Set([
       ...unreadAttentionSessionIds,
       ...unreadSyntheticSessions.map((s) => s.sessionId),
+      ...softUnreadSyntheticIds,
     ]);
-  }, [unreadAttentionSessionIds, unreadSyntheticSessions]);
+  }, [
+    softUnreadSyntheticIds,
+    unreadAttentionSessionIds,
+    unreadSyntheticSessions,
+  ]);
 
-  const mergedAttentionBadgeCount = useMemo(
-    () =>
-      attentionBadgeCount +
-      waitingSyntheticSessions.filter(
-        (s) =>
-          isSessionInProjectScope(s, projectScope) &&
-          !(projectScope === "all" && hiddenProjectIds.has(s.projectId)),
-      ).length,
-    [
-      attentionBadgeCount,
-      hiddenProjectIds,
-      projectScope,
-      waitingSyntheticSessions,
-    ],
-  );
+  const mergedAttentionContext = useMemo<
+    ExecutionAttentionContext | undefined
+  >(() => {
+    if (!attentionContext || softUnreadSyntheticIds.size === 0) {
+      return attentionContext;
+    }
+    return {
+      ...attentionContext,
+      unreadSoftConfirmSessionIds: new Set([
+        ...(attentionContext.unreadSoftConfirmSessionIds ?? []),
+        ...softUnreadSyntheticIds,
+      ]),
+    };
+  }, [attentionContext, softUnreadSyntheticIds]);
+
+  const mergedAttentionBadgeCount = useMemo(() => {
+    const scopedSyntheticIds = new Set<number>();
+    for (const session of projectedSessions) {
+      if (!isSyntheticWorkflowSessionId(session.sessionId)) {
+        continue;
+      }
+      const isBadgeTarget =
+        externalWaitingConfirmSessionIds.has(session.sessionId) ||
+        softUnreadSyntheticIds.has(session.sessionId);
+      if (
+        isBadgeTarget &&
+        isSessionInProjectScope(session, projectScope) &&
+        !(projectScope === "all" && hiddenProjectIds.has(session.projectId))
+      ) {
+        scopedSyntheticIds.add(session.sessionId);
+      }
+    }
+    return attentionBadgeCount + scopedSyntheticIds.size;
+  }, [
+    attentionBadgeCount,
+    externalWaitingConfirmSessionIds,
+    hiddenProjectIds,
+    projectScope,
+    projectedSessions,
+    softUnreadSyntheticIds,
+  ]);
 
   const executionMetaBySessionId = useMemo(
     () => ({
@@ -241,6 +292,7 @@ export function useSingleWindowWorkflowBridge({
 
   const handleSelectSession = useCallback(
     (session: AgentSessionListItem) => {
+      acknowledgeCompleted(session.sessionId);
       if (!isSyntheticWorkflowSessionId(session.sessionId)) {
         setSyntheticSelectedId(null);
         onSelectRealSession(session);
@@ -253,6 +305,7 @@ export function useSingleWindowWorkflowBridge({
       onActivateSessionsView();
     },
     [
+      acknowledgeCompleted,
       onActivateSessionsView,
       onSelectRealSession,
       onTouchProjectMru,
@@ -264,6 +317,7 @@ export function useSingleWindowWorkflowBridge({
     async (targetSessionId: number) => {
       const { displaySessionId, runId, memberSessionIdToOpen } =
         resolveDisplaySessionId(targetSessionId);
+      acknowledgeCompleted(displaySessionId);
       if (runId !== null && memberSessionIdToOpen !== null) {
         openMemberTab(runId, memberSessionIdToOpen);
         requestActivateMemberTab(displaySessionId, memberSessionIdToOpen);
@@ -279,6 +333,7 @@ export function useSingleWindowWorkflowBridge({
       await onOpenRealSessionById(displaySessionId);
     },
     [
+      acknowledgeCompleted,
       onActivateSessionsView,
       onOpenRealSessionById,
       openMemberTab,
@@ -315,6 +370,8 @@ export function useSingleWindowWorkflowBridge({
     hiddenSessionIds,
     executionMetaBySessionId,
     externalWaitingConfirmSessionIds,
+    completedSoftTriggerSessionIds,
+    attentionContext: mergedAttentionContext,
     unreadAttentionSessionIds: mergedUnreadAttentionSessionIds,
     attentionBadgeCount: mergedAttentionBadgeCount,
     effectiveSelectedSessionId,

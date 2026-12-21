@@ -127,7 +127,7 @@ function formatStartedAt(ms: number | null): string | null {
 }
 
 function syntheticIssueStatus(status: WorkflowRunStatus): IssueStatus {
-  if (status === "completed") return "completed";
+  if (status === "completed") return "review";
   return status === "cancelled" ? "cancelled" : "running";
 }
 

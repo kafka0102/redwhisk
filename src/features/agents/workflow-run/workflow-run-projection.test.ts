@@ -263,7 +263,7 @@ describe("workflow-run-projection", () => {
       durationLabel: expect.any(String),
     });
     expect(byId(-16)).toMatchObject({
-      issueStatus: "completed",
+      issueStatus: "review",
       status: "closed",
       isTurnRunning: false,
     });
@@ -277,6 +277,27 @@ describe("workflow-run-projection", () => {
       activeNodeStatus: "cancelled",
     });
     expect(res.executionMetaBySessionId[-18]?.stageLabel).toBe("待办");
+    const activeStatusRes = projectWorkflowRuns({
+      sessions: [],
+      runs: [
+        mkRun({ id: 21, projectId: 8, issueId: 81, status: "running" }, []),
+        mkRun(
+          { id: 22, projectId: 8, issueId: 82, status: "waiting_approval" },
+          [],
+        ),
+        mkRun({ id: 23, projectId: 8, issueId: 83, status: "failed" }, []),
+      ],
+    });
+    expect(
+      activeStatusRes.projectedSessions.map((item) => [
+        item.sessionId,
+        item.issueStatus,
+      ]),
+    ).toEqual([
+      [-21, "running"],
+      [-22, "running"],
+      [-23, "running"],
+    ]);
   });
 
   it("waiting_approval / failed / 节点权限等待纳入 externalWaitingConfirmSessionIds；其余不纳入", () => {
