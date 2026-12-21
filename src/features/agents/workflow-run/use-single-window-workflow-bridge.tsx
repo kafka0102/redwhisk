@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import type { AgentSessionListItem } from "../agent-session-commands";
 import type { ExecutionDisplayMeta } from "../single-window/execution-card-model";
@@ -104,6 +104,10 @@ export function useSingleWindowWorkflowBridge({
     refreshRuns,
     resolveDisplaySessionId,
   } = wf;
+  const runsByDisplaySessionIdRef = useRef(runsByDisplaySessionId);
+  useLayoutEffect(() => {
+    runsByDisplaySessionIdRef.current = runsByDisplaySessionId;
+  }, [runsByDisplaySessionId]);
   const focusedSyntheticId =
     activeView === "sessions" &&
     !isDraftActive &&
@@ -223,20 +227,20 @@ export function useSingleWindowWorkflowBridge({
 
   const handleOpenMemberTab = useCallback(
     (displaySessionId: number, memberSessionId: number) => {
-      const detail = runsByDisplaySessionId[displaySessionId];
+      const detail = runsByDisplaySessionIdRef.current[displaySessionId];
       if (!detail) return;
       openMemberTab(detail.run.id, memberSessionId);
       requestActivateMemberTab(displaySessionId, memberSessionId);
     },
-    [openMemberTab, requestActivateMemberTab, runsByDisplaySessionId],
+    [openMemberTab, requestActivateMemberTab],
   );
 
   const handleCloseMemberTab = useCallback(
     (displaySessionId: number, memberSessionId: number) => {
-      const detail = runsByDisplaySessionId[displaySessionId];
+      const detail = runsByDisplaySessionIdRef.current[displaySessionId];
       if (detail) closeMemberTab(detail.run.id, memberSessionId);
     },
-    [closeMemberTab, runsByDisplaySessionId],
+    [closeMemberTab],
   );
 
   const handleSelectSession = useCallback(

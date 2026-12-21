@@ -37,6 +37,7 @@ import {
 import { getCommandErrorMessage } from "../../shared/commands/command-error";
 import { useI18n } from "../../shared/i18n/i18n";
 import { subscribeTauriEvent } from "../../shared/tauri-event/use-tauri-event";
+import { mergeSessionsWithStructuralSharing } from "./session-list-structural-sharing";
 import type {
   SingleWindowDraftSession,
   SingleWindowPrimaryView,
@@ -115,14 +116,23 @@ export function useSingleWindowSessionLifecycle({
 
   useEffect(() => {
     let isMounted = true;
+    const applySessions = (nextSessions: AgentSessionListItem[]) => {
+      const merged = mergeSessionsWithStructuralSharing(
+        allSessionsRef.current,
+        nextSessions,
+      );
+      allSessionsRef.current = merged;
+      setAllSessions((prev) =>
+        mergeSessionsWithStructuralSharing(prev, merged),
+      );
+    };
     const refreshScheduler = createSessionListRefreshScheduler({
       debounceMs: SESSION_LIST_REFRESH_DEBOUNCE_MS,
       onRefresh: async () => {
         try {
           const response = await listAgentSessions(null);
           if (isMounted) {
-            setAllSessions(response.sessions);
-            allSessionsRef.current = response.sessions;
+            applySessions(response.sessions);
           }
         } catch (error: unknown) {
           if (isMounted) {
@@ -160,8 +170,7 @@ export function useSingleWindowSessionLifecycle({
       }
 
       if (sessionsResult.status === "fulfilled") {
-        setAllSessions(sessionsResult.value.sessions);
-        allSessionsRef.current = sessionsResult.value.sessions;
+        applySessions(sessionsResult.value.sessions);
       } else {
         setNoticeError(
           getCommandErrorMessage(sessionsResult.reason, tRef.current),

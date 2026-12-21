@@ -1,10 +1,27 @@
-import { Profiler, type ReactNode } from "react";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { Profiler, memo, type ReactNode } from "react";
+import {
+  act,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import {
+  WORKFLOW_RUN_UPDATED_EVENT,
+  listWorkflowRuns,
+  type WorkflowRunDetail,
+  type WorkflowRunNodeRecord,
+} from "../../../shared/commands/workflow-run-commands";
 import { I18nProvider } from "../../../shared/i18n/i18n";
 import { makeAgentSession } from "../../../test/agent-session-fixture";
+import {
+  useSingleWindowWorkflowBridge,
+  type UseSingleWindowWorkflowBridgeOptions,
+} from "../workflow-run/use-single-window-workflow-bridge";
 import type { SessionWorkspaceMemberTab } from "../session-workspace/session-workspace-tabs";
 import { makeMemberWorkspaceTab } from "../session-workspace/session-workspace-types";
 import { clearSessionWorkspaceCacheForTest } from "../session-workspace/use-session-workspace-cache";
@@ -15,9 +32,53 @@ import {
   type MemberTabRenderContext,
 } from "./single-window-sessions-pane-props";
 
-vi.mock("@tauri-apps/api/event", () => ({
-  listen: vi.fn(() => Promise.resolve(() => undefined)),
+const workflowTestState = vi.hoisted(() => ({
+  listeners: [] as Array<{
+    eventName: string;
+    cb: (e: { payload: unknown }) => void;
+  }>,
+  workspacePaneRenderSpy: vi.fn(),
 }));
+
+vi.mock("@tauri-apps/api/event", () => ({
+  listen: vi.fn((eventName: string, cb: (e: { payload: unknown }) => void) => {
+    const entry = { eventName, cb };
+    workflowTestState.listeners.push(entry);
+    return Promise.resolve(() => {
+      const idx = workflowTestState.listeners.indexOf(entry);
+      if (idx >= 0) workflowTestState.listeners.splice(idx, 1);
+    });
+  }),
+}));
+vi.mock("../../../shared/commands/workflow-run-commands", async (original) => ({
+  ...(await original<
+    typeof import("../../../shared/commands/workflow-run-commands")
+  >()),
+  listWorkflowRuns: vi.fn(),
+}));
+vi.mock("../../../shared/commands/workflow-commands", () => ({
+  listWorkflowDefinitions: vi.fn().mockResolvedValue({ workflows: [] }),
+}));
+vi.mock("../../../shared/commands/agent-team-commands", () => ({
+  listAgentTeams: vi.fn().mockResolvedValue({ teams: [] }),
+}));
+vi.mock("../session-pane/session-workspace-pane", async (original) => {
+  const actual =
+    await original<typeof import("../session-pane/session-workspace-pane")>();
+  type PaneProps = Parameters<typeof actual.SessionWorkspacePane>[0];
+  return {
+    ...actual,
+    SessionWorkspacePane: memo(function SpySessionWorkspacePane(
+      props: PaneProps,
+    ) {
+      workflowTestState.workspacePaneRenderSpy(
+        props.workspace.sessionId,
+        props.isCurrent,
+      );
+      return <actual.SessionWorkspacePane {...props} />;
+    }),
+  };
+});
 vi.mock("@tauri-apps/api/window", () => ({
   getCurrentWindow: () => ({
     isFocused: vi.fn().mockResolvedValue(true),
@@ -466,5 +527,329 @@ describe("resolveMemberTabsForPane 与 SingleWindowSessionsPane 渲染隔离", (
       503,
       expect.anything(),
     );
+  });
+});
+
+function makeWorkflowNode(
+  runId: number,
+  nodeId: string,
+  status: WorkflowRunNodeRecord["status"],
+  sessionId: number | null,
+): WorkflowRunNodeRecord {
+  return {
+    id: runId * 10 + (sessionId ?? 0),
+    runId,
+    nodeId,
+    nodeOrder: 0,
+    name: `节点-${nodeId}`,
+    nodeType: "agent",
+    status,
+    attempt: 1,
+    reworkCount: 0,
+    maxReworks: 1,
+    memberNameSnapshot: `成员-${nodeId}`,
+    agentTypeSnapshot: "claude",
+    sessionId,
+    waitingReason: null,
+    startedAt: 1000,
+    finishedAt: null,
+    updatedAt: 2000,
+  } as unknown as WorkflowRunNodeRecord;
+}
+
+function makeWorkflowRun(
+  id: number,
+  anchorSessionId: number,
+  nodes: WorkflowRunNodeRecord[],
+): WorkflowRunDetail {
+  return {
+    run: {
+      id,
+      projectId: 1,
+      issueId: 40,
+      workflowNameSnapshot: "交付流",
+      teamNameSnapshot: "小队",
+      snapshot: {
+        execution: { workflow: {}, team: {}, members: [] },
+        overrides: [],
+        skippedNodeIds: [],
+        workspaceMode: "worktree",
+        targetBranch: "main",
+      },
+      status: "running",
+      revision: 1,
+      activeNodeId: nodes[0]?.nodeId ?? "n0",
+      anchorSessionId,
+      workspaceMode: "worktree",
+      workspacePath: "/tmp/wt",
+      targetBranch: "main",
+      startedAt: 1000,
+      updatedAt: 2000,
+    },
+    nodes,
+  } as unknown as WorkflowRunDetail;
+}
+
+function emitWorkflowRunUpdated(runId: number) {
+  for (const entry of workflowTestState.listeners) {
+    if (entry.eventName === WORKFLOW_RUN_UPDATED_EVENT) {
+      entry.cb({ payload: { projectId: 1, issueId: 40, runId } });
+    }
+  }
+}
+
+describe("useSingleWindowWorkflowBridge 成员 Tab 回调稳定性与后台 SessionWorkspacePane 隔离", () => {
+  const listWorkflowRunsMock = vi.mocked(listWorkflowRuns);
+
+  beforeEach(() => {
+    clearSessionWorkspaceCacheForTest();
+    clearSessionToolTabsCacheForTest();
+    workflowTestState.listeners.length = 0;
+    workflowTestState.workspacePaneRenderSpy.mockClear();
+    listWorkflowRunsMock.mockReset().mockResolvedValue({ runs: [] });
+  });
+
+  it("runsByDisplaySessionId 变更后 handleOpenMemberTab 与 handleCloseMemberTab 引用稳定并读取最新 detail.run.id", async () => {
+    const anchor = makeAgentSession({
+      sessionId: 100,
+      projectId: 1,
+      issueId: 40,
+      status: "running",
+      workflowRunNodeId: "run:30:node:n0:attempt:1",
+    });
+    const member501 = makeAgentSession({
+      sessionId: 501,
+      projectId: 1,
+      issueId: 40,
+      status: "running",
+      title: "成员-501",
+      workflowRunNodeId: "run:30:node:n1:attempt:1",
+    });
+    const member502 = makeAgentSession({
+      sessionId: 502,
+      projectId: 1,
+      issueId: 40,
+      status: "running",
+      title: "成员-502",
+      workflowRunNodeId: "run:31:node:n1:attempt:1",
+    });
+    const run30 = makeWorkflowRun(30, 100, [
+      makeWorkflowNode(30, "n0", "running", 100),
+      makeWorkflowNode(30, "n1", "running", 501),
+    ]);
+    const run31 = makeWorkflowRun(31, 100, [
+      makeWorkflowNode(31, "n0", "running", 100),
+      makeWorkflowNode(31, "n1", "running", 502),
+    ]);
+    listWorkflowRunsMock.mockResolvedValue({ runs: [run30] });
+
+    const options: UseSingleWindowWorkflowBridgeOptions = {
+      projects: [{ id: 1, hiddenInAll: false }],
+      allSessions: [anchor, member501, member502],
+      selectedSessionId: 100,
+      activeView: "sessions",
+      isDraftActive: false,
+      projectScope: "all",
+      unreadAttentionSessionIds: new Set(),
+      attentionBadgeCount: 0,
+      setSelectedSessionId: vi.fn(),
+      onSelectRealSession: vi.fn(),
+      onOpenRealSessionById: vi.fn().mockResolvedValue(undefined),
+      onActivateSessionsView: vi.fn(),
+      onTouchProjectMru: vi.fn(),
+      refreshSessions: vi.fn().mockResolvedValue([]),
+      loadLocalIssues: vi.fn().mockResolvedValue([]),
+      onNoticeError: vi.fn(),
+    };
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <I18nProvider fixedLocale="zh">{children}</I18nProvider>
+    );
+
+    const { result } = renderHook(
+      (props: UseSingleWindowWorkflowBridgeOptions) =>
+        useSingleWindowWorkflowBridge(props),
+      { initialProps: options, wrapper },
+    );
+
+    await waitFor(() =>
+      expect(result.current.hiddenSessionIds.has(501)).toBe(true),
+    );
+    const initialOpen = result.current.sessionsPaneProps.onOpenMemberTab;
+    const initialClose = result.current.sessionsPaneProps.onCloseMemberTab;
+
+    act(() => {
+      initialOpen(100, 501);
+    });
+    expect(
+      result.current.sessionsPaneProps.memberTabsBySessionId[100]?.map(
+        (tab) => tab.sessionId,
+      ),
+    ).toEqual([501]);
+
+    // 切换 runsByDisplaySessionId[100] 指向新 Run 31，校验回调引用严格相等且读写最新 detail.run.id
+    listWorkflowRunsMock.mockResolvedValue({ runs: [run31] });
+    act(() => {
+      emitWorkflowRunUpdated(31);
+    });
+    await waitFor(() =>
+      expect(result.current.sessionsPaneProps.memberTabsBySessionId[100]).toBe(
+        undefined,
+      ),
+    );
+    expect(result.current.sessionsPaneProps.onOpenMemberTab).toBe(initialOpen);
+    expect(result.current.sessionsPaneProps.onCloseMemberTab).toBe(
+      initialClose,
+    );
+
+    act(() => {
+      initialOpen(100, 502);
+    });
+    expect(
+      result.current.sessionsPaneProps.memberTabsBySessionId[100]?.map(
+        (tab) => tab.sessionId,
+      ),
+    ).toEqual([502]);
+
+    act(() => {
+      initialClose(9999, 502);
+      initialClose(100, 502);
+    });
+    expect(result.current.sessionsPaneProps.memberTabsBySessionId[100]).toBe(
+      undefined,
+    );
+  });
+
+  it("runsByDisplaySessionId 更新且仅变更当前会话时，后台保活 SessionWorkspacePane 零额外重渲染", async () => {
+    const bgSession = makeAgentSession({
+      sessionId: 201,
+      projectId: 1,
+      issueId: 41,
+      status: "running",
+      title: "后台会话",
+    });
+    const activeSession = makeAgentSession({
+      sessionId: 202,
+      projectId: 1,
+      issueId: 40,
+      status: "running",
+      title: "当前会话",
+      workflowRunNodeId: "run:40:node:n0:attempt:1",
+    });
+    const run40Member = makeAgentSession({
+      sessionId: 502,
+      projectId: 1,
+      issueId: 40,
+      status: "running",
+      workflowRunNodeId: "run:40:node:n1:attempt:1",
+    });
+    const run41Member = makeAgentSession({
+      sessionId: 503,
+      projectId: 1,
+      issueId: 40,
+      status: "running",
+      workflowRunNodeId: "run:41:node:n1:attempt:1",
+    });
+    const run40 = makeWorkflowRun(40, 202, [
+      makeWorkflowNode(40, "n0", "running", 202),
+      makeWorkflowNode(40, "n1", "running", 502),
+    ]);
+    const run41 = makeWorkflowRun(41, 202, [
+      makeWorkflowNode(41, "n0", "running", 202),
+      makeWorkflowNode(41, "n1", "running", 503),
+    ]);
+    listWorkflowRunsMock.mockResolvedValue({ runs: [run40] });
+
+    const refreshSessions = vi.fn().mockResolvedValue([]);
+    const setAllSessions = vi.fn();
+    const setSelectedSessionId = vi.fn();
+    const onSelectRealSession = vi.fn();
+    const onOpenRealSessionById = vi.fn().mockResolvedValue(undefined);
+    const onActivateSessionsView = vi.fn();
+    const onTouchProjectMru = vi.fn();
+    const loadLocalIssues = vi.fn().mockResolvedValue([]);
+    const onNoticeError = vi.fn();
+    const projects = [{ id: 1, hiddenInAll: false }];
+    const unreadAttentionSessionIds = new Set<number>();
+
+    function Harness({
+      allSessions,
+      selectedSessionId,
+    }: {
+      allSessions: ReturnType<typeof makeAgentSession>[];
+      selectedSessionId: number;
+    }) {
+      const bridge = useSingleWindowWorkflowBridge({
+        projects,
+        allSessions,
+        selectedSessionId,
+        activeView: "sessions",
+        isDraftActive: false,
+        projectScope: "all",
+        unreadAttentionSessionIds,
+        attentionBadgeCount: 0,
+        setSelectedSessionId,
+        onSelectRealSession,
+        onOpenRealSessionById,
+        onActivateSessionsView,
+        onTouchProjectMru,
+        refreshSessions,
+        loadLocalIssues,
+        onNoticeError,
+      });
+      return (
+        <I18nProvider fixedLocale="zh">
+          <div data-testid="run40-settled">
+            {String(bridge.hiddenSessionIds.has(502))}
+          </div>
+          <div data-testid="run41-settled">
+            {String(bridge.hiddenSessionIds.has(503))}
+          </div>
+          <SingleWindowSessionsPane
+            {...bridge.sessionsPaneProps}
+            refreshSessions={refreshSessions}
+            setAllSessions={setAllSessions}
+          />
+        </I18nProvider>
+      );
+    }
+
+    const initialSessions = [
+      bgSession,
+      activeSession,
+      run40Member,
+      run41Member,
+    ];
+    const { rerender } = render(
+      <Harness allSessions={initialSessions} selectedSessionId={201} />,
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId("run40-settled")).toHaveTextContent("true"),
+    );
+
+    // 切到 202，使 201 转为后台保活（isCurrent=false）
+    rerender(<Harness allSessions={initialSessions} selectedSessionId={202} />);
+    workflowTestState.workspacePaneRenderSpy.mockClear();
+
+    // 触发工作流运行态变更（runsByDisplaySessionId 换新对象）并仅更新 202
+    const nextSessions = [
+      bgSession,
+      { ...activeSession, latestOutput: "新流式输出" },
+      run40Member,
+      run41Member,
+    ];
+    listWorkflowRunsMock.mockResolvedValue({ runs: [run41] });
+    act(() => {
+      emitWorkflowRunUpdated(41);
+    });
+    rerender(<Harness allSessions={nextSessions} selectedSessionId={202} />);
+    await waitFor(() =>
+      expect(screen.getByTestId("run41-settled")).toHaveTextContent("true"),
+    );
+
+    expect(
+      workflowTestState.workspacePaneRenderSpy.mock.calls.filter(
+        ([sessionId]) => sessionId === 201,
+      ),
+    ).toHaveLength(0);
   });
 });
