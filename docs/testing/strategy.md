@@ -27,15 +27,16 @@
 ## 验收重点
 
 - 每个新 command 至少覆盖一个成功和一个失败路径。失败路径用 `scripts/check-rust-command-failure-tests.sh` 检查：新增命令要有一个 `#[test]`，函数体里同时出现命令名和 `expect_err`。
-- 新增可选 prop 的默认值与每个独立布尔门控（不得仅在与另一同时为真的门控重叠的路径下顺带覆盖），均须有单独的省略或隔离反例测试（改默认值或删单个子条件即红）。本规则及下列复合门控/回退边界隔离要求**同时适用于前端 TypeScript 与后端 Rust**；交卷前须逐项核对本次 `git diff` 新增的每个默认值、每个 `&&` / `||` 子条件、回退/安全边界分支与新增导出符号，确认各自都有一条省略或反例测试：
-  - **单门控真源（零叠层门控）**：同一布尔门控只在唯一真源处拦截，禁止在上下游或同组件内多层重复叠写同一条件（即使 V8 分支覆盖报 `0` 条未覆盖，叠层也会让单删其中一层测试仍全绿）；
-  - **复合 `&&` / `||` 门控与分支覆盖**：禁止只用同时满足两边的夹具（如同时聚焦目标元素测 `isInside(target) || isInside(activeElement)`），必须固定一边为假、另一边为真分别构造反例；无修饰键的快捷键也须有纯按键反例锁定修饰键条件。前端 `bash scripts/check-frontend-gates.sh` 会在全量 `pnpm test` 之前前置校验改动前端生产文件的分支覆盖率与未覆盖行，且前后端统一由 `node scripts/check-diff-gate-checklist.mjs --fail-on-stacking`（`check-frontend-gates.sh`、`check-rust-gates.sh` 与 `pre-commit` 自动调用，支持 `--scope <all|frontend|rust>`，也可随时单独跑 `pnpm test:coverage-changed`）输出 diff 中新增可选属性/默认值（`optional-prop` / `optional-default`）、复合 `&&`/`||` 门控、空集合微优化守卫预警（`redundant-size-guard`）、TS 多级 `??` 与 Rust 回退链及同作用域叠层重复门控逐行核对清单，交审前须逐项补全删掉即红的反例测试，并对清单中新增的可选透传、碰撞反例与副作用门控做一次轻量变异自证（临时注释或反转目标条件 → 跑对应聚焦单测确认变红 → 还原，且核对测试入参未将目标回调误传为 `undefined` 掩盖去重/回调逻辑）；此外，V8 分支覆盖率对 `false || rhs` 不会强制验证左操作数为真（例如已向 `useSyncExternalStore` 传入 `getServerSnapshot` 时，客户端 `getSnapshot` 中多余的 `typeof document === "undefined" || ...` 仍会报 0 未覆盖分支），交审前须清理不可达或不可测红的防御子条件；
-  - **宿主外部存储与空父路径隔离**：涉及 `src-tauri/src/local_data_path.rs` 的 `user_home_from_data_dir`、`$HOME` 或 `$XDG_DATA_HOME` 的测试，须先设置伪环境变量证明存储可命中，再分别覆盖 `None` 与空父目录 `Some("")` 均不泄漏宿主目录；且测试不得在工作区遗留 `.redwhisk` 或 `src-tauri/.redwhisk`（`run-cargo-filter.sh` 与 `check-rust-gates.sh` 会自动拦截失败）；
-  - **静态资源与同值 i18n 键锁定**：锁定静态资源绑定（如 `<img>` `src`）时断言具体文件名（`expect(img).toHaveAttribute("src", expect.stringContaining("<filename>"))`），不用 `toBeTruthy()`；锁定单值或中英同值 i18n 键（如 `globalSettings.productName`）时，在 `try/finally` 内用 `i18n.addResource(...)` 临时覆写该键并断言渲染随覆写变化，确保源码退回硬编码即红；
-  - **多级排序比较器**：每一级排序键的测试夹具必须让下一级键刻意反向（如次级比较 `created_at` 更大者故意取更大的 `project_id`），确保删掉当前级键后排序必然翻转。
-  - **多级优先级匹配 / 回退链**（前后端通用）：每一级匹配夹具须让低优先级候选指向**不同结果**（构造同名/同键碰撞），且上级未命中或出错后的回落测试须携带本应走上级的入参（验证不会提前 `return`），确保删掉任一级或对调相邻两级即红。
-  - **多入口共享状态写入**：多个入口共用同一状态更新 helper 时，每个入口的隔离测试须从**与目标值不同的前置状态**触发（避免上一步已写入同值掩盖该调用点），确保删掉任一入口调用即红。
-  - **前置守卫遮蔽**：测试后置早退守卫（如 `Path::is_dir()`）时，前置守卫的入参必须显式置为通过态（如 `Some("main")`），防止因前置早退提前返回掩盖目标守卫造成假绿。
+- **缺省值与门控隔离**（适用于前端 TypeScript 与后端 Rust；审查判据见 [审查必读 · 缺省值与门控隔离](../agents/review-standards.md#缺省值与门控隔离)）：
+  - **单门控真源**：同一布尔门控只在唯一真源处拦截，禁止在上下游或同组件内叠写重复条件（同作用域叠层由 `node scripts/check-diff-gate-checklist.mjs --fail-on-stacking` 拦截）。
+  - **复合 `&&` / `||` 与分支覆盖**：每个独立子条件须固定一边为假、另一边为真构造反例；无修饰键快捷键须有纯按键反例。`bash scripts/check-frontend-gates.sh` 在全量 `pnpm test` 前置跑改动分支覆盖率（也可单独跑 `pnpm test:coverage-changed`），并自动运行 `check-diff-gate-checklist.mjs --fail-on-stacking` 输出新增 `optional-prop` / `optional-default`、复合门控、空集合守卫预警（`redundant-size-guard`）、TS 多级 `??` 与 Rust 回退链核对清单。交审前补全删掉即红测试并做轻量变异自证（临时注释或反转目标条件 → 聚焦单测变红 → 还原，核对测试入参未把目标回调误传 `undefined`），同时清理 V8 不会强迫覆盖左支的不可达防御子条件（如已传 `getServerSnapshot` 时多余的 `typeof document === "undefined" || ...`）。
+  - **挂载期已触发 spy 的刷新断言**：断言「动作触发刷新/重载」的 spy 若在挂载期已被调用，须先 `mockClear()` 或断言精确刷新参数/增量次数，禁用裸 `toHaveBeenCalled()`。
+  - **宿主外部存储与空父路径隔离**：涉及 `src-tauri/src/local_data_path.rs` 的 `user_home_from_data_dir`、`$HOME` 或 `$XDG_DATA_HOME` 的测试，须先设伪环境变量证明命中，再分别覆盖 `None` 与空父目录 `Some("")` 均不泄漏宿主目录；测试不得遗留 `.redwhisk` 或 `src-tauri/.redwhisk`（`run-cargo-filter.sh` 与 `check-rust-gates.sh` 自动拦截）。
+  - **静态资源与同值 i18n 键锁定**：锁定 `<img>` `src` 时断言具体文件名（`expect.stringContaining("<filename>")`），不用 `toBeTruthy()`；锁定单值或中英同值 i18n 键时在 `try/finally` 内用 `i18n.addResource(...)` 临时覆写并断言渲染随覆写变化。
+  - **多级排序比较器**：每一级排序键的夹具须让下一级键刻意反向，确保删掉当前级键后排序必然翻转。
+  - **多级优先级匹配 / 回退链**：每一级夹具须让低优先级候选指向不同结果（同名/同键碰撞），上级未命中或出错后的回落测试须携带本应走上级的入参。
+  - **多入口共享状态写入**：每个入口的隔离测试须从与目标值不同的前置状态触发，确保删掉任一入口调用即红。
+  - **前置守卫遮蔽**：测试后置早退守卫（如 `Path::is_dir()`）时，前置守卫入参须显式置为通过态（如 `Some("main")`），防止掩盖目标守卫。
 - **同帧 `ref` 闭包与自动记忆态分离**：使用 `ref` 防止同帧旧闭包覆盖状态的回调，须补充 `renderHook` 在单个 `act` 帧内连续调用的隔离测试（多步 UI 点击之间 React 会提前提交 state，无法锁定同帧旧闭包）；自动记忆/回填产生的初始值须与用户手选 `touched` 状态分离，并配对覆盖列表刷新后「仍存在保持 / 已移除回退」双分支。
 - **上下文 key 切换复位与异步测量队列**：按 `contextKey` / `listKey` 复位本地状态（如 dismiss / highlight）或主从详情切换时，隔离测试须覆盖 **`A -> B -> A` 回切路径**与 **`A -> B(pending) -> A` 异步代际竞态**（按递增 `epoch` 判定命中而非仅比对 `id`，并在卸载清理中失效挂起请求），同时覆盖**同 ID 原地覆盖/更新后重拉最新正文并递增版本**，验证状态真正清除而非回显旧态或回魂；涉及 `requestAnimationFrame` 延迟测量与前置同步隐藏的测试，须用手动回调队列收集 `rAF`——在挂载或切换后先断言隐藏态，再写入元素尺寸并 flush 队列，避免同步立即执行 `rAF` mock 掩盖尺寸未就绪或前置隐藏失效。
 - 新共享 seam 至少有一个测试使用下游调用方的真实输入形状（例如代码 Activity 的 `workspacePath`、Session 的 `sessionId`），不能只测先接入的一边。
@@ -46,7 +47,7 @@
 - event 测试覆盖乱序/重复、`epoch` 变化或 provider 不支持语义的安全降级。
 - migration 测试不能只验证空库；涉及变更/回填时必须验证历史数据。
 - **超长测试文件拆分落位**：前端测试文件由 `scripts/check-frontend-file-size.sh` 按 **1,500 行**上限执行（存量超限见 `scripts/frontend-test-file-size-allowlist.txt` 棘轮，只缩不涨）；目标测试文件行数已超上限 92%（如 `> 1380/1500`）或属于超限存量文件时，新增特性或独立场景测试应直接新建同目录按场景命名的 `*.test.ts(x)` 文件，禁止继续向既有超长测试文件追加。
-- 编写测试时的跨 feature mock、共享夹具字典、Rust `git merge --no-edit` 守卫、真实浏览器测量夹具规则、文件树右键菜单测试入口与基线复现脚本见 [测试夹具与基线排查](./test-helpers.md)。
+- 编写测试时的跨 feature mock、共享夹具字典、Rust `git merge --no-edit` 守卫、真实浏览器测量夹具规则、工作区路径与 Tab 右键菜单测试入口与基线复现脚本见 [测试夹具与基线排查](./test-helpers.md)。
 
 ## 正式构建与测试构建
 
