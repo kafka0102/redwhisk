@@ -516,7 +516,7 @@ describe("AgentSessionView", () => {
     await waitFor(() => {
       expect(
         screen.getByRole("combobox", { name: "Select model" }),
-      ).toHaveTextContent("gpt-5.2");
+      ).toHaveTextContent("GPT-5.2");
     });
   });
 
@@ -2191,7 +2191,7 @@ describe("AgentSessionView", () => {
     await user.click(
       await screen.findByRole("combobox", { name: "Select model" }),
     );
-    await user.click(await screen.findByRole("option", { name: "gpt-4o" }));
+    await user.click(await screen.findByRole("option", { name: "GPT-4o" }));
 
     await waitFor(() => {
       expect(resumeAgentSessionMock).toHaveBeenCalledWith({
@@ -2935,7 +2935,7 @@ describe("AgentSessionView 运行中 Turn 插入门控与回落", () => {
       name: "Select model",
     });
     expect(trigger).toHaveTextContent("Codex Enterprise");
-    expect(trigger).toHaveTextContent("gpt-5.5");
+    expect(trigger).toHaveTextContent("GPT-5.5");
 
     await user.click(trigger);
     await user.click(screen.getByRole("button", { name: "Refresh models" }));
@@ -2948,7 +2948,7 @@ describe("AgentSessionView 运行中 Turn 插入门控与回落", () => {
       });
     });
     await waitFor(() => {
-      expect(trigger).toHaveTextContent("gpt-5.6");
+      expect(trigger).toHaveTextContent("GPT-5.6");
     });
   });
 

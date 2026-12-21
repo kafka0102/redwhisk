@@ -543,7 +543,8 @@ describe("TeamCollabComposer — AC-10 Leader 统一中转与模型/Effort 选�
     const modelTrigger = await screen.findByRole("combobox", {
       name: "选择模型",
     });
-    expect(modelTrigger).toHaveTextContent("gpt-5.4");
+    expect(modelTrigger).toHaveTextContent("GPT 5.4");
+    expect(modelTrigger).toHaveAttribute("title", "gpt-5.4");
     const effortTrigger = await screen.findByRole("combobox", {
       name: "思考模式",
     });
@@ -573,9 +574,9 @@ describe("TeamCollabComposer — AC-10 Leader 统一中转与模型/Effort 选�
     // 切换模型与 Effort，并通过 @ 菜单选中成员，仍路由至 Leader 且保留 @成员 原文
     await user.click(modelTrigger);
     await user.click(
-      await screen.findByRole("option", { name: /gpt-5\.4-mini/ }),
+      await screen.findByRole("option", { name: /GPT 5\.4 Mini/ }),
     );
-    await waitFor(() => expect(modelTrigger).toHaveTextContent("gpt-5.4-mini"));
+    await waitFor(() => expect(modelTrigger).toHaveTextContent("GPT 5.4 Mini"));
 
     await user.click(effortTrigger);
     await user.click(await screen.findByRole("option", { name: /极高/ }));
@@ -795,14 +796,14 @@ describe("TeamCollabComposer — AC-10 Leader 统一中转与模型/Effort 选�
       );
       await Promise.resolve();
     });
-    expect(modelTrigger).toHaveTextContent("gpt-5.4");
+    expect(modelTrigger).toHaveTextContent("GPT 5.4");
 
     // 切换模型后手动刷新传 forceRefresh 且报错不崩
     await user.click(modelTrigger);
     await user.click(
-      await screen.findByRole("option", { name: /gpt-5\.4-mini/ }),
+      await screen.findByRole("option", { name: /GPT 5\.4 Mini/ }),
     );
-    expect(modelTrigger).toHaveTextContent("gpt-5.4-mini");
+    expect(modelTrigger).toHaveTextContent("GPT 5.4 Mini");
 
     await user.click(modelTrigger);
     await user.click(screen.getByRole("button", { name: "刷新模型" }));
@@ -817,11 +818,11 @@ describe("TeamCollabComposer — AC-10 Leader 统一中转与模型/Effort 选�
 
     // 再次刷新返回只读目录，渲染只读模型标签
     await user.click(screen.getByRole("button", { name: "刷新模型" }));
-    await waitFor(() =>
-      expect(screen.getByLabelText("当前模型类型")).toHaveTextContent(
-        "gpt-5.4-mini",
-      ),
-    );
+    await waitFor(() => {
+      const readonlyModel = screen.getByLabelText("当前模型类型");
+      expect(readonlyModel).toHaveTextContent("GPT 5.4 Mini");
+      expect(readonlyModel).toHaveAttribute("title", "gpt-5.4-mini");
+    });
   });
 
   it("空模型列表且无 modelTypeLabel 时占位回退 modelPlaceholder，未知推理强度原样展示", async () => {

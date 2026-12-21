@@ -462,17 +462,17 @@ cpu_fallback="$(
 )"
 [[ "${cpu_fallback}" == "4" ]] || fail "无任何探测工具时应默认返回 4，实际 ${cpu_fallback}"
 
-echo "==> gate_resolve_max_concurrency 显式覆盖、非法回退与自适应 min(3, max(2, ncpu / 4))"
+echo "==> gate_resolve_max_concurrency 显式覆盖、非法回退与自适应 min(3, max(1, ncpu / 8))"
 [[ "$(REDWHISK_GATE_MAX_CONCURRENCY=1 REDWHISK_GATE_CPU_COUNT=16 gate_resolve_max_concurrency)" == "1" ]] ||
   fail "REDWHISK_GATE_MAX_CONCURRENCY=1 应返回 1"
 [[ "$(REDWHISK_GATE_MAX_CONCURRENCY=4 REDWHISK_GATE_CPU_COUNT=4 gate_resolve_max_concurrency)" == "4" ]] ||
   fail "REDWHISK_GATE_MAX_CONCURRENCY=4 应返回 4"
-[[ "$(REDWHISK_GATE_MAX_CONCURRENCY=0 REDWHISK_GATE_CPU_COUNT=12 gate_resolve_max_concurrency)" == "3" ]] ||
-  fail "REDWHISK_GATE_MAX_CONCURRENCY=0 应忽略并按 ncpu=12 返回 3"
-[[ "$(REDWHISK_GATE_MAX_CONCURRENCY=abc REDWHISK_GATE_CPU_COUNT=10 gate_resolve_max_concurrency)" == "2" ]] ||
-  fail "REDWHISK_GATE_MAX_CONCURRENCY=abc 应忽略并按 ncpu=10 返回 2"
+[[ "$(REDWHISK_GATE_MAX_CONCURRENCY=0 REDWHISK_GATE_CPU_COUNT=16 gate_resolve_max_concurrency)" == "2" ]] ||
+  fail "REDWHISK_GATE_MAX_CONCURRENCY=0 应忽略并按 ncpu=16 返回 2"
+[[ "$(REDWHISK_GATE_MAX_CONCURRENCY=abc REDWHISK_GATE_CPU_COUNT=10 gate_resolve_max_concurrency)" == "1" ]] ||
+  fail "REDWHISK_GATE_MAX_CONCURRENCY=abc 应忽略并按 ncpu=10 返回 1"
 
-for spec in "1:2" "2:2" "4:2" "8:2" "10:2" "12:3" "16:3" "32:3"; do
+for spec in "1:1" "4:1" "8:1" "10:1" "12:1" "15:1" "16:2" "23:2" "24:3" "32:3"; do
   c_in="${spec%%:*}"
   c_exp="${spec##*:}"
   c_got="$(env -u REDWHISK_GATE_MAX_CONCURRENCY REDWHISK_GATE_CPU_COUNT="${c_in}" /bin/bash -c 'source "$1"; gate_resolve_max_concurrency' _ "${runtime_sh}")"
@@ -901,10 +901,18 @@ status_idle="$(
     REDWHISK_GATE_LOCK_FILE="${tmp_dir}/status.lock" \
     bash "${runtime_sh}" --status "${main_repo}" 2>&1
 )" || fail "空闲态 --status 应退出 0：${status_idle}"
-[[ "${status_idle}" == *"槽位上限：2"* && "${status_idle}" == *"槽位 1：空闲"* && "${status_idle}" == *"槽位 2：空闲"* ]] ||
-  fail "空闲态 --status 输出不符合预期：${status_idle}"
+[[ "${status_idle}" == *"槽位上限：1"* && "${status_idle}" == *"槽位 1：空闲"* ]] ||
+  fail "10 核空闲态 --status 输出不符合预期：${status_idle}"
 [[ "${status_idle}" == *"load average"* && "${status_idle}" == *"CARGO_BUILD_JOBS"* ]] ||
   fail "空闲态 --status 缺少负载或 CARGO_BUILD_JOBS 信息：${status_idle}"
+
+status_idle_16="$(
+  REDWHISK_GATE_CPU_COUNT=16 \
+    REDWHISK_GATE_LOCK_FILE="${tmp_dir}/status.lock" \
+    bash "${runtime_sh}" --status "${main_repo}" 2>&1
+)" || fail "16 核空闲态 --status 应退出 0：${status_idle_16}"
+[[ "${status_idle_16}" == *"槽位上限：2"* && "${status_idle_16}" == *"槽位 1：空闲"* && "${status_idle_16}" == *"槽位 2：空闲"* ]] ||
+  fail "16 核空闲态 --status 输出不符合预期：${status_idle_16}"
 
 st_ready="${tmp_dir}/st.ready"
 st_stop="${tmp_dir}/st.stop"
@@ -1284,5 +1292,64 @@ wait "${vfe_pid}" "${vrust_pid}"
   fail "检测到跨工作区多域并发>=2槽时应注入 VITEST_MAX_WORKERS=2，实际 '${multi_slot_workers}'"
 [[ "${preserved_workers}" == "3" ]] ||
   fail "已有 VITEST_MAX_WORKERS=3 时 run_with_vitest_gate_priority 不应覆盖，实际 '${preserved_workers}'"
+
+echo "==> gate_resolve_cargo_test_threads 显式覆盖、CI、负载与双域活跃槽位自适应降档"
+[[ "$(REDWHISK_CARGO_TEST_THREADS=6 REDWHISK_GATE_LOAD_1M=99 REDWHISK_GATE_CPU_COUNT=10 gate_resolve_cargo_test_threads "${main_repo}")" == "6" ]] ||
+  fail "REDWHISK_CARGO_TEST_THREADS=6 应直接返回 6"
+[[ "$(env -u REDWHISK_CARGO_TEST_THREADS GITHUB_ACTIONS=true REDWHISK_GATE_LOAD_1M=99 REDWHISK_GATE_CPU_COUNT=10 /bin/bash -c 'source "$1"; gate_resolve_cargo_test_threads "$2"' _ "${runtime_sh}" "${main_repo}")" == "4" ]] ||
+  fail "GITHUB_ACTIONS=true 时应返回 4"
+[[ "$(env -u REDWHISK_CARGO_TEST_THREADS -u GITHUB_ACTIONS REDWHISK_GATE_CPU_COUNT=10 REDWHISK_GATE_LOAD_1M=2.0 REDWHISK_GATE_ACTIVE_SLOTS=1 /bin/bash -c 'source "$1"; gate_resolve_cargo_test_threads "$2"' _ "${runtime_sh}" "${main_repo}")" == "4" ]] ||
+  fail "10 核低负载单域应返回 4"
+[[ "$(env -u REDWHISK_CARGO_TEST_THREADS -u GITHUB_ACTIONS REDWHISK_GATE_CPU_COUNT=10 REDWHISK_GATE_LOAD_1M=11.0 REDWHISK_GATE_ACTIVE_SLOTS=0 /bin/bash -c 'source "$1"; gate_resolve_cargo_test_threads "$2"' _ "${runtime_sh}" "${main_repo}")" == "2" ]] ||
+  fail "10 核高负载应降档返回 2"
+[[ "$(env -u REDWHISK_CARGO_TEST_THREADS -u GITHUB_ACTIONS REDWHISK_GATE_CPU_COUNT=10 REDWHISK_GATE_LOAD_1M=21.0 REDWHISK_GATE_ACTIVE_SLOTS=0 /bin/bash -c 'source "$1"; gate_resolve_cargo_test_threads "$2"' _ "${runtime_sh}" "${main_repo}")" == "1" ]] ||
+  fail "10 核极端负载应降档返回 1"
+[[ "$(env -u REDWHISK_CARGO_TEST_THREADS -u GITHUB_ACTIONS REDWHISK_GATE_CPU_COUNT=4 REDWHISK_GATE_LOAD_1M=1.0 REDWHISK_GATE_ACTIVE_SLOTS=0 /bin/bash -c 'source "$1"; gate_resolve_cargo_test_threads "$2"' _ "${runtime_sh}" "${main_repo}")" == "2" ]] ||
+  fail "4 核低负载应返回 2"
+[[ "$(env -u REDWHISK_CARGO_TEST_THREADS -u GITHUB_ACTIONS REDWHISK_GATE_CPU_COUNT=4 REDWHISK_GATE_LOAD_1M=5.0 REDWHISK_GATE_ACTIVE_SLOTS=0 /bin/bash -c 'source "$1"; gate_resolve_cargo_test_threads "$2"' _ "${runtime_sh}" "${main_repo}")" == "1" ]] ||
+  fail "4 核高负载应降档返回 1"
+
+cfe_ready="${tmp_dir}/cfe.ready"
+crust_ready="${tmp_dir}/crust.ready"
+chold_stop="${tmp_dir}/chold.stop"
+REDWHISK_GATE_CPU_COUNT=10 \
+  /bin/bash -c '
+    set -euo pipefail
+    source "$1"
+    acquire_heavy_gate_lock "$2" "cfe-hold" "frontend"
+    : >"$3"
+    for _ in $(seq 1 2400); do [[ -f "$4" ]] && break; sleep 0.05; done
+    release_heavy_gate_lock
+  ' _ "${runtime_sh}" "${main_repo}" "${cfe_ready}" "${chold_stop}" &
+cfe_pid=$!
+extra_bg_pids+=("${cfe_pid}")
+
+REDWHISK_GATE_CPU_COUNT=10 \
+  /bin/bash -c '
+    set -euo pipefail
+    source "$1"
+    acquire_heavy_gate_lock "$2" "crust-hold" "rust"
+    : >"$3"
+    for _ in $(seq 1 2400); do [[ -f "$4" ]] && break; sleep 0.05; done
+    release_heavy_gate_lock
+  ' _ "${runtime_sh}" "${wt_b}" "${crust_ready}" "${chold_stop}" &
+crust_pid=$!
+extra_bg_pids+=("${crust_pid}")
+
+for _ in $(seq 1 300); do
+  [[ -f "${cfe_ready}" && -f "${crust_ready}" ]] && break
+  sleep 0.05
+done
+[[ -f "${cfe_ready}" && -f "${crust_ready}" ]] || fail "cargo 线程数双域并发测试辅助进程未就绪"
+
+cargo_multi_slot_threads="$(
+  env -u REDWHISK_CARGO_TEST_THREADS -u GITHUB_ACTIONS -u REDWHISK_GATE_ACTIVE_SLOTS \
+    REDWHISK_GATE_CPU_COUNT=10 REDWHISK_GATE_LOAD_1M=1.0 \
+    /bin/bash -c 'source "$1"; gate_resolve_cargo_test_threads "$2"' _ "${runtime_sh}" "${main_repo}"
+)"
+: >"${chold_stop}"
+wait "${cfe_pid}" "${crust_pid}"
+[[ "${cargo_multi_slot_threads}" == "2" ]] ||
+  fail "检测到跨工作区双域并发时应降档 CARGO_TEST_THREADS=2，实际 '${cargo_multi_slot_threads}'"
 
 echo "PASS: 跨 worktree 重型门禁运行时测试全部通过"

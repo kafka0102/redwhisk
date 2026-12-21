@@ -17,7 +17,7 @@ function resolveDefaultMaxWorkers(): number {
   if (process.env.GITHUB_ACTIONS === "true") {
     return hostParallelism;
   }
-  return Math.max(1, Math.min(4, Math.floor(hostParallelism / 2)));
+  return Math.max(1, Math.min(2, Math.floor(hostParallelism / 2)));
 }
 
 export default defineConfig({
@@ -38,10 +38,11 @@ export default defineConfig({
     },
     environment: "jsdom",
     // 真实浏览器测量测试须经 vitest.browser.config.ts（forks + 串行）执行；
-    // 默认 jsdom vmThreads 排除 *.browser.test.tsx，避免 vitest related / 裸 vitest run 误入导致多渲染器竞态。
+    // 默认 jsdom 套件排除 *.browser.test.tsx，避免 vitest related / 裸 vitest run 误入导致多渲染器竞态。
     exclude: [...configDefaults.exclude, "**/*.browser.test.tsx"],
     maxWorkers: resolveDefaultMaxWorkers(),
-    pool: "vmThreads",
+    // 禁止切回 vmThreads：Vitest 4.1.8 vmThreads 在全量 jsdom 套件下存在跨文件 DOM/定时器上下文泄漏与高负载静默早退退出 0 缺陷。
+    pool: "forks",
     reporters: [!process.stdout.isTTY || process.env.CI ? "dot" : "default"],
     setupFiles: "./src/test/setup.ts",
     // 全量 280+ jsdom 测试文件满核并发时，多步 userEvent 回归用例易触及默认 5000ms 超时阈值。

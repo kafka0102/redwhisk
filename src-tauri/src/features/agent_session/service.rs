@@ -512,7 +512,7 @@ impl<'connection> AgentSessionService<'connection> {
         // 注意：不得在 register（启动 master reader）之前向 pending PTY write_input。
         // 仅 StdinSubmit 回退路径会在 register 后写 stdin；若子进程已大量写 stdout
         // 却无人 drain，再写 stdin 会因 PTY 双向缓冲回压死锁。
-        let startup_model = super::startup_model::resolve_startup_model(
+        let startup_snapshot = super::startup_model_display::resolve_startup_model_snapshot(
             &launch.profile.agent_type,
             super::startup_model::user_home_for_startup_model(data_dir.as_ref()),
             &launch.profile.command,
@@ -566,10 +566,11 @@ impl<'connection> AgentSessionService<'connection> {
                     marked_starting_session_id = Some(session.id);
                 }
             }
-            AgentSessionRepository::set_startup_model_in_transaction(
+            AgentSessionRepository::set_startup_model_snapshot_in_transaction(
                 &transaction,
                 session.id,
-                startup_model.as_deref(),
+                startup_snapshot.model.as_deref(),
+                startup_snapshot.display_name.as_deref(),
             )?;
 
             let updated_issue = IssueRepository::update_status_in_transaction(
@@ -809,7 +810,7 @@ impl<'connection> AgentSessionService<'connection> {
             self.previous_issue_archive_log_path(data_dir, input.issue_id)?;
         let pending_log_path =
             build_pending_structured_log_path(data_dir, input.project_id, launch.started_at)?;
-        let startup_model = super::startup_model::resolve_startup_model(
+        let startup_snapshot = super::startup_model_display::resolve_startup_model_snapshot(
             &launch.profile.agent_type,
             super::startup_model::user_home_for_startup_model(data_dir),
             &launch.profile.command,
@@ -857,10 +858,11 @@ impl<'connection> AgentSessionService<'connection> {
             )?;
             agent_registry.mark_starting(session.id);
             marked_starting_session_id = Some(session.id);
-            AgentSessionRepository::set_startup_model_in_transaction(
+            AgentSessionRepository::set_startup_model_snapshot_in_transaction(
                 &transaction,
                 session.id,
-                startup_model.as_deref(),
+                startup_snapshot.model.as_deref(),
+                startup_snapshot.display_name.as_deref(),
             )?;
             let structured_log_path = build_issue_runtime_structured_log_path(
                 data_dir,
@@ -6070,6 +6072,21 @@ mod tests {
         assert_eq!(listed.sessions.len(), 1);
         assert_eq!(listed.sessions[0].session_id, result.session_id);
         assert_eq!(listed.sessions[0].startup_model.as_deref(), Some("gpt-5.5"));
+        assert_eq!(
+            listed.sessions[0].startup_model_display_name.as_deref(),
+            Some("GPT-5.5")
+        );
+        let stored_snapshot: (Option<String>, Option<String>) = connection
+            .query_row(
+                "SELECT startup_model, startup_model_display_name FROM agent_sessions WHERE id = ?1",
+                rusqlite::params![result.session_id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .expect("read stored snapshot");
+        assert_eq!(
+            stored_snapshot,
+            (Some("gpt-5.5".to_string()), Some("GPT-5.5".to_string()))
+        );
 
         let listed_again = test_agent_session_service(&connection)
             .list_agent_sessions(1)
@@ -6077,6 +6094,12 @@ mod tests {
         assert_eq!(
             listed_again.sessions[0].startup_model.as_deref(),
             Some("gpt-5.5")
+        );
+        assert_eq!(
+            listed_again.sessions[0]
+                .startup_model_display_name
+                .as_deref(),
+            Some("GPT-5.5")
         );
     }
 

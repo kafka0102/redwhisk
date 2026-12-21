@@ -1,5 +1,5 @@
 // Run Dialog 的启动期模型下拉（独立单元，避免继续撑大 Run Dialog 主文件）。
-// 展示发给 LLM 的模型参数（wireModel）；没有单独参数时回退模型 id。
+// 遵循 ADR-0076：优先展示 displayName，其次 wireModel，再其次 modelId；悬停提示实际 modelId。
 // 展示规则（ADR-0036 第 9 条）：候选 >=2 条且列表非只读才渲染下拉；1 条 / 0 条 /
 // 只读整块不渲染；加载中显示占位；加载失败显示错误文案但不阻断启动。
 import { Label } from "@/components/ui/label";

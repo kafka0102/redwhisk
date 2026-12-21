@@ -98,9 +98,9 @@ gate_resolve_max_concurrency() {
 
   local ncpu
   ncpu="$(gate_resolve_cpu_count)"
-  local slots=$(( ncpu / 4 ))
-  if (( slots < 2 )); then
-    slots=2
+  local slots=$(( ncpu / 8 ))
+  if (( slots < 1 )); then
+    slots=1
   elif (( slots > 3 )); then
     slots=3
   fi
@@ -559,18 +559,9 @@ run_with_cargo_gate_priority() {
   fi
 }
 
-gate_resolve_vitest_max_workers() {
+_gate_resolve_pressure_limit() {
   local repo_root="${1:-$(pwd)}"
-  if [[ -n "${VITEST_MAX_WORKERS:-}" || -n "${REDWHISK_VITEST_MAX_WORKERS:-}" ]]; then
-    return 0
-  fi
-  if [[ "${GITHUB_ACTIONS:-}" == "true" ]]; then
-    return 0
-  fi
-  if ! command -v python3 >/dev/null 2>&1; then
-    return 0
-  fi
-
+  local kind="$2"
   local ncpu max_slots single_lock="" fe_lock="" rust_lock=""
   ncpu="$(gate_resolve_cpu_count)"
   max_slots="$(gate_resolve_max_concurrency)"
@@ -581,18 +572,20 @@ gate_resolve_vitest_max_workers() {
     rust_lock="$(gate_resolve_lock_file "${repo_root}" "rust")"
   fi
 
-  GATE_VITEST_NCPU="${ncpu}" \
-    GATE_VITEST_MAX_SLOTS="${max_slots}" \
-    GATE_VITEST_SINGLE_LOCK="${single_lock}" \
-    GATE_VITEST_FE_LOCK="${fe_lock}" \
-    GATE_VITEST_RUST_LOCK="${rust_lock}" \
+  GATE_PRESSURE_KIND="${kind}" \
+    GATE_PRESSURE_NCPU="${ncpu}" \
+    GATE_PRESSURE_MAX_SLOTS="${max_slots}" \
+    GATE_PRESSURE_SINGLE_LOCK="${single_lock}" \
+    GATE_PRESSURE_FE_LOCK="${fe_lock}" \
+    GATE_PRESSURE_RUST_LOCK="${rust_lock}" \
     python3 - <<'PY'
 import errno
 import fcntl
 import os
 
-ncpu = int(os.environ.get("GATE_VITEST_NCPU", "4"))
-max_slots = int(os.environ.get("GATE_VITEST_MAX_SLOTS", "2"))
+kind = os.environ.get("GATE_PRESSURE_KIND", "vitest")
+ncpu = int(os.environ.get("GATE_PRESSURE_NCPU", "4"))
+max_slots = int(os.environ.get("GATE_PRESSURE_MAX_SLOTS", "1"))
 
 raw_load = os.environ.get("REDWHISK_GATE_LOAD_1M", "").strip()
 if raw_load:
@@ -616,9 +609,9 @@ else:
     bases = [
         p
         for p in (
-            os.environ.get("GATE_VITEST_SINGLE_LOCK", ""),
-            os.environ.get("GATE_VITEST_FE_LOCK", ""),
-            os.environ.get("GATE_VITEST_RUST_LOCK", ""),
+            os.environ.get("GATE_PRESSURE_SINGLE_LOCK", ""),
+            os.environ.get("GATE_PRESSURE_FE_LOCK", ""),
+            os.environ.get("GATE_PRESSURE_RUST_LOCK", ""),
         )
         if p
     ]
@@ -650,7 +643,49 @@ if load_1m >= ncpu * 2:
     print("1")
 elif load_1m >= ncpu or active_slots >= 2:
     print("1" if ncpu <= 4 else "2")
+elif kind == "cargo":
+    print("2" if ncpu <= 4 else "4")
 PY
+}
+
+gate_resolve_vitest_max_workers() {
+  local repo_root="${1:-$(pwd)}"
+  if [[ -n "${VITEST_MAX_WORKERS:-}" || -n "${REDWHISK_VITEST_MAX_WORKERS:-}" ]]; then
+    return 0
+  fi
+  if [[ "${GITHUB_ACTIONS:-}" == "true" ]]; then
+    return 0
+  fi
+  if ! command -v python3 >/dev/null 2>&1; then
+    return 0
+  fi
+
+  _gate_resolve_pressure_limit "${repo_root}" "vitest"
+}
+
+gate_resolve_cargo_test_threads() {
+  local repo_root="${1:-$(pwd)}"
+  local raw="${REDWHISK_CARGO_TEST_THREADS:-}"
+  if [[ "${raw}" =~ ^[1-9][0-9]*$ ]]; then
+    printf '%s\n' "${raw}"
+    return 0
+  fi
+  if [[ "${GITHUB_ACTIONS:-}" == "true" ]]; then
+    printf '4\n'
+    return 0
+  fi
+  if ! command -v python3 >/dev/null 2>&1; then
+    printf '4\n'
+    return 0
+  fi
+
+  local resolved
+  resolved="$(_gate_resolve_pressure_limit "${repo_root}" "cargo")"
+  if [[ "${resolved}" =~ ^[1-9][0-9]*$ ]]; then
+    printf '%s\n' "${resolved}"
+  else
+    printf '4\n'
+  fi
 }
 
 run_with_vitest_gate_priority() {

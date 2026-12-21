@@ -81,16 +81,6 @@ pub(super) fn build_session_models_result(
 /// 认定运行参数模型：启动期模型选择 → 该 Agent 启动时刻的当前模型（模型目录默认项）→ 空。
 ///
 /// 存的是发给 LLM 的模型参数：目录条目有 `wire_model` 时用它，否则用模型 id。
-pub(super) fn resolve_startup_model(
-    agent_type: &AgentType,
-    home_dir: &Path,
-    command: &str,
-    requested_model: Option<&str>,
-) -> Option<String> {
-    let models = descriptor_for(agent_type).list_models(home_dir, command);
-    resolve_startup_model_from_catalog(&models, requested_model)
-}
-
 pub(super) fn resolve_startup_model_from_catalog(
     models: &[crate::types::agent_session_stream::AgentModel],
     requested_model: Option<&str>,

@@ -318,5 +318,63 @@ MD
 if DOC_LINKS_ROOT="${sample}" node "${gate}" >/dev/null 2>&1; then
   fail "未定义 app_preferences.bogus_stage_key 应被拦截"
 fi
+rm -f "${sample}/docs/domain/data-model.md"
+
+echo "==> 改动/新增 Markdown EOF 换行符检查"
+printf '# Missing NL' >"${sample}/docs/no-nl.md"
+if DOC_LINKS_ROOT="${sample}" node "${gate}" >/dev/null 2>&1; then
+  fail "默认模式新增缺少 EOF 换行符的 md 应失败"
+fi
+if DOC_LINKS_ROOT="${sample}" node "${gate}" --files docs/no-nl.md >/dev/null 2>&1; then
+  fail "--files 模式缺少 EOF 换行符的 md 应失败"
+fi
+git -C "${sample}" add docs/no-nl.md
+if DOC_LINKS_ROOT="${sample}" node "${gate}" --cached >/dev/null 2>&1; then
+  fail "--cached 模式缺少 EOF 换行符的 md 应失败"
+fi
+git -C "${sample}" commit -q -m "add md without trailing newline"
+if DOC_LINKS_ROOT="${sample}" node "${gate}" --from HEAD~1 >/dev/null 2>&1; then
+  fail "--from 模式应拦截新增缺少 EOF 换行符的 md"
+fi
+printf '# Fixed NL\n' >"${sample}/docs/no-nl.md"
+git -C "${sample}" add docs/no-nl.md
+git -C "${sample}" commit -q -m "fix md trailing newline"
+DOC_LINKS_ROOT="${sample}" node "${gate}" --from HEAD~1 >/dev/null ||
+  fail "补齐 EOF 换行符后 --from 应通过"
+
+echo "==> 新增 ADR 纳入现行文档路径与符号校验，历史 ADR 不误报"
+mkdir -p "${sample}/docs/adr"
+cat >"${sample}/docs/adr/0001-legacy.md" <<'MD'
+历史归档引用 `src/app/removed-legacy.tsx` 与 `src/app/demo.tsx` 的 `oldDeletedSymbol`。
+MD
+git -C "${sample}" add docs/adr/0001-legacy.md
+git -C "${sample}" commit -q -m "add legacy adr baseline"
+DOC_LINKS_ROOT="${sample}" node "${gate}" >/dev/null ||
+  fail "基线已提交历史 ADR 不应触发路径/符号校验"
+DOC_LINKS_ROOT="${sample}" node "${gate}" --from HEAD >/dev/null ||
+  fail "--from HEAD 不应误报基线历史 ADR"
+
+cat >"${sample}/docs/adr/0099-new.md" <<'MD'
+新增 ADR 错误路径 `src/app/not-exist-adr.tsx` 与错误符号 `src/app/demo.tsx` 的 `doesNotExist`。
+MD
+if DOC_LINKS_ROOT="${sample}" node "${gate}" >/dev/null 2>&1; then
+  fail "默认模式新增 ADR 含失效路径/符号应失败"
+fi
+git -C "${sample}" add docs/adr/0099-new.md
+if DOC_LINKS_ROOT="${sample}" node "${gate}" --cached >/dev/null 2>&1; then
+  fail "--cached 模式新增 ADR 含失效路径/符号应失败"
+fi
+git -C "${sample}" commit -q -m "add bad new adr"
+if DOC_LINKS_ROOT="${sample}" node "${gate}" --from HEAD~1 >/dev/null 2>&1; then
+  fail "--from 模式应拦截新增 ADR 失效路径/符号"
+fi
+
+cat >"${sample}/docs/adr/0099-new.md" <<'MD'
+新增 ADR 正确引用 `src/app/demo.tsx` 的 `demo`。
+MD
+git -C "${sample}" add docs/adr/0099-new.md
+git -C "${sample}" commit -q -m "fix new adr"
+DOC_LINKS_ROOT="${sample}" node "${gate}" --from HEAD~2 >/dev/null ||
+  fail "新增 ADR 修正为真实路径与导出符号后 --from 应通过"
 
 echo "PASS: doc links gate"

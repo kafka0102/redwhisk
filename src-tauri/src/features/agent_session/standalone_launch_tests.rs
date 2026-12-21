@@ -257,6 +257,25 @@ fn standalone_session_json_and_worktree_lifecycle() {
     assert!(!item.is_turn_running);
     assert_eq!(item.startup_model.as_deref(), Some("gpt-6-astra"));
     assert_eq!(
+        item.startup_model_display_name.as_deref(),
+        Some("GPT-6-Astra")
+    );
+    let stored_snapshot: (Option<String>, Option<String>) = database
+        .connection
+        .query_row(
+            "SELECT startup_model, startup_model_display_name FROM agent_sessions WHERE id = ?1",
+            params![started.session_id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .expect("read stored standalone json snapshot");
+    assert_eq!(
+        stored_snapshot,
+        (
+            Some("gpt-6-astra".to_string()),
+            Some("GPT-6-Astra".to_string())
+        )
+    );
+    assert_eq!(
         fs::read_to_string(&codex_cfg).expect("read config"),
         "model = \"gpt-5.2\"\n"
     );

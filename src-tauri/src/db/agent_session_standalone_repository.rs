@@ -24,6 +24,7 @@ pub struct StandaloneSessionInsert<'a> {
     pub log_path: &'a str,
     pub display_mode: &'a str,
     pub startup_model: Option<&'a str>,
+    pub startup_model_display_name: Option<&'a str>,
     pub started_at: i64,
 }
 
@@ -78,13 +79,14 @@ impl<'connection> AgentSessionStandaloneRepository<'connection> {
                display_mode,
                session_kind,
                startup_model,
+               startup_model_display_name,
                is_turn_running,
                list_inserted_at,
                last_active_at,
                started_at
              ) VALUES (
                ?1, ?2, NULL, ?3, ?4, ?5, 'running', 'none', ?6, ?7, ?8, ?9,
-               ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, 'standalone', ?19, 0, ?20, ?20, ?20
+               ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, 'standalone', ?19, ?20, 0, ?21, ?21, ?21
              )",
             params![
                 input.project_id,
@@ -106,6 +108,7 @@ impl<'connection> AgentSessionStandaloneRepository<'connection> {
                 input.log_path,
                 input.display_mode,
                 input.startup_model,
+                input.startup_model_display_name,
                 input.started_at,
             ],
         )?;
@@ -324,6 +327,7 @@ mod tests {
                 log_path: "/tmp/s1.jsonl",
                 display_mode: "json",
                 startup_model: Some("gpt-5.5"),
+                startup_model_display_name: Some("GPT-5.5"),
                 started_at: 100,
             },
         )
@@ -349,6 +353,7 @@ mod tests {
                 log_path: "/tmp/s2.jsonl",
                 display_mode: "json",
                 startup_model: Some("gpt-5.5"),
+                startup_model_display_name: Some("GPT-5.5"),
                 started_at: 200,
             },
         )
@@ -399,6 +404,7 @@ mod tests {
                 log_path: "/tmp/s1.jsonl",
                 display_mode: "json",
                 startup_model: None,
+                startup_model_display_name: None,
                 started_at: 100,
             },
         )
@@ -463,6 +469,7 @@ mod tests {
                 log_path: "/tmp/s1.jsonl",
                 display_mode: "json",
                 startup_model: None,
+                startup_model_display_name: None,
                 started_at: 100,
             },
         )

@@ -9,8 +9,11 @@ import {
 } from "@/components/ui";
 import type { DispatchWorkflowDirectiveResponse } from "../../../../shared/commands/workflow-directive-commands";
 import type { WorkflowRunEventRecord } from "../../../../shared/commands/workflow-run-commands";
+import {
+  getAgentModelDisplayLabel,
+  getAgentModelIdTooltip,
+} from "../../../../shared/agent-models/agent-model-label";
 import { useI18n } from "../../../../shared/i18n/i18n";
-import { modelWireLabel } from "../../agent-model-utils";
 import { AgentModelPicker } from "../../composer/agent-model-picker";
 import type { ComposerTriggerMenuProps } from "../../composer/composer-trigger-menu";
 import { EffortSignalIcon } from "../../composer/effort-level-icon";
@@ -161,8 +164,9 @@ export function TeamCollabComposer({
   const showThinkSelect =
     vm.canDirective && capabilities.supportsReasoningEffort;
   const modelLabel =
-    modelWireLabel(currentModel, selectedModelId) ??
+    getAgentModelDisplayLabel(currentModel, selectedModelId) ||
     capabilities.modelTypeLabel;
+  const modelTitle = getAgentModelIdTooltip(currentModel, selectedModelId);
   const modelPlaceholder =
     modelPicker.modelsError ??
     (modelPicker.isLoadingModels
@@ -247,6 +251,7 @@ export function TeamCollabComposer({
                   <span
                     className="agents-composer__model-label"
                     aria-label={messages.agentsFeature.currentModelType}
+                    title={modelTitle}
                   >
                     {modelLabel}
                   </span>

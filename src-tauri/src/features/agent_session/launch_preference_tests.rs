@@ -4,6 +4,7 @@ use std::path::Path;
 use rusqlite::params;
 use tempfile::tempdir;
 
+use super::super::startup_model_display::StartupModelSnapshot;
 use super::{
     pick_remembered_model_from_catalog, read_last_used_agent_launch_from_connection,
     record_last_used_agent_launch_best_effort, resolve_remembered_model_id,
@@ -193,7 +194,13 @@ fn resolve_remembered_model_id_follows_explicit_default_first_and_empty_priority
     .expect("write grok config");
     assert_eq!(
         resolve_startup_and_remembered_models(&AgentType::Grok, temp.path(), "grok", None),
-        (Some("grok-4.7".to_string()), Some("my-model".to_string()))
+        (
+            StartupModelSnapshot {
+                model: Some("grok-4.7".to_string()),
+                display_name: None,
+            },
+            Some("my-model".to_string()),
+        )
     );
 }
 

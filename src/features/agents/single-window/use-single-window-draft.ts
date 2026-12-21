@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { getAgentModelDisplayLabel } from "../../../shared/agent-models/agent-model-label";
 import { getLastUsedAgentLaunch } from "../../../shared/commands/agent-launch-preference-commands";
 import { getCommandErrorMessage } from "../../../shared/commands/command-error";
 import { useI18n } from "../../../shared/i18n/i18n";
@@ -36,6 +37,7 @@ export interface SingleWindowDraftProject {
 interface UseSingleWindowDraftArgs {
   project: SingleWindowDraftProject;
   initialProfiles?: LaunchAgentProfile[];
+  isVisible?: boolean;
   onSessionCreated: (
     sessionId: number,
     projectId: number,
@@ -50,6 +52,7 @@ interface UseSingleWindowDraftArgs {
 export function useSingleWindowDraft({
   project,
   initialProfiles,
+  isVisible = true,
   onSessionCreated,
   onSubmitError,
 }: UseSingleWindowDraftArgs) {
@@ -100,6 +103,11 @@ export function useSingleWindowDraft({
 
   const isMountedRef = useRef(true);
   const onSubmitErrorRef = useRef(onSubmitError);
+  const prevVisibleRef = useRef(isVisible);
+  const isReloadingRef = useRef(false);
+  const isLoadingProfilesRef = useRef(isLoadingProfiles);
+  const profilesLengthRef = useRef(profiles.length);
+  const branchStateRef = useRef(branchState);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -113,10 +121,17 @@ export function useSingleWindowDraft({
   }, [onSubmitError]);
 
   useEffect(() => {
+    isLoadingProfilesRef.current = isLoadingProfiles;
+    profilesLengthRef.current = profiles.length;
+    branchStateRef.current = branchState;
+  }, [branchState, isLoadingProfiles, profiles.length]);
+
+  useEffect(() => {
     let cancelled = false;
     const remembered = getStandaloneCreatePreferences(project.id);
 
     async function loadDraftContext() {
+      isReloadingRef.current = false;
       resetForProject();
       setLoadError(null);
       setSubmitError(null);
@@ -167,6 +182,71 @@ export function useSingleWindowDraft({
     };
   }, [applyInitialProfile, initialProfiles, project.id, resetForProject, t]);
 
+  useEffect(() => {
+    const wasVisible = prevVisibleRef.current;
+    prevVisibleRef.current = isVisible;
+    if (!isVisible) {
+      return;
+    }
+    if (
+      wasVisible ||
+      initialProfiles != null ||
+      isLoadingProfilesRef.current ||
+      profilesLengthRef.current > 0
+    ) {
+      return;
+    }
+
+    let cancelled = false;
+    isReloadingRef.current = true;
+    const remembered = getStandaloneCreatePreferences(project.id);
+
+    async function reloadEmptyProfiles() {
+      setIsLoadingProfiles(true);
+      try {
+        const [resolvedProfiles, globalLaunchPreference] = await Promise.all([
+          listVisibleEnabledAgentProfiles(project.id),
+          getLastUsedAgentLaunch().catch(() => null),
+        ]);
+        if (cancelled) {
+          return;
+        }
+        const initialContext = resolveStandaloneDraftInitialContext({
+          profiles: resolvedProfiles,
+          branches: branchStateRef.current,
+          rememberedAgentProfileId: globalLaunchPreference?.agentProfileId,
+          projectPreference: remembered,
+        });
+        setProfiles(resolvedProfiles);
+        applyInitialProfile(
+          initialContext.initialProfileId,
+          globalLaunchPreference,
+        );
+        setLoadError(null);
+      } catch (error) {
+        if (!cancelled) {
+          setLoadError(getCommandErrorMessage(error, t));
+        }
+      } finally {
+        if (!cancelled) {
+          isReloadingRef.current = false;
+          setIsLoadingProfiles(false);
+        }
+      }
+    }
+
+    void reloadEmptyProfiles();
+    return () => {
+      cancelled = true;
+      if (isReloadingRef.current) {
+        isReloadingRef.current = false;
+        if (isMountedRef.current) {
+          setIsLoadingProfiles(false);
+        }
+      }
+    };
+  }, [applyInitialProfile, initialProfiles, isVisible, project.id, t]);
+
   const pickerAgents = useMemo<AgentModelPickerAgentOption[]>(
     () =>
       profiles.map((profile) => ({
@@ -203,6 +283,13 @@ export function useSingleWindowDraft({
     if (!selectedProfile) {
       return;
     }
+    const selectedModel = browsingModelsEntry.models.find(
+      (model) => model.modelId === selectedModelId,
+    );
+    const startModelLabel = getAgentModelDisplayLabel(
+      selectedModel,
+      selectedModelId,
+    );
     const startContext = buildStandaloneSessionStartContext({
       workspaceMode,
       targetBranch: effectiveTargetBranch,
@@ -210,7 +297,7 @@ export function useSingleWindowDraft({
       worktreeSetupCommand: project.worktreeSetupCommand,
       displayMode: selectedProfile.displayMode,
       agentName: selectedProfile.name,
-      modelId: selectedModelId,
+      modelId: startModelLabel,
       initialMessage: trimmed,
     });
     const requestId = beginStart(startContext);
@@ -261,6 +348,7 @@ export function useSingleWindowDraft({
   }, [
     beginStart,
     branchState.hasWorktreeInclude,
+    browsingModelsEntry.models,
     draftAttachments.initialAttachments,
     draftText,
     effectiveTargetBranch,

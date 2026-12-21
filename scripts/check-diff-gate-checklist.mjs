@@ -3,7 +3,7 @@
 //   1) 可选 prop / 参数默认值与新增可选属性（optional-default / optional-prop）及 JSX 调用点透传预警（optional-prop-wiring）
 //   2) >= 2 个子条件的复合 && / || 门控链（compound-gate）、空集合微优化守卫预警（redundant-size-guard）与 React 19 不可测红卸载 setState 守卫预警（untestable-unmount-setstate）
 //   3) TS 多级 `??`（>= 3 操作数）与 Rust unwrap_or* / or_else 回退链（fallback-chain）
-//   4) 同函数作用域内嵌套重复的冗余子条件（stacked-gate）
+//   4) 同函数作用域内嵌套重复的冗余子条件（stacked-gate）与跨调用透传的重复可选默认值（duplicate-prop-default）
 // 辅助开发者与审查者在交审前逐项核对「删掉即红」正反例隔离测试。
 //
 // 用法:
@@ -12,7 +12,7 @@
 //   node scripts/check-diff-gate-checklist.mjs --from <ref>    检查 <ref>..HEAD 改动（支持 --base 别名）
 //   node scripts/check-diff-gate-checklist.mjs --files f1 ...  显式指定相对路径列表
 //   node scripts/check-diff-gate-checklist.mjs --scope <all|frontend|rust> 限制检查范围（默认 all）
-//   node scripts/check-diff-gate-checklist.mjs --fail-on-stacking 发现 stacked-gate 时返回非 0
+//   node scripts/check-diff-gate-checklist.mjs --fail-on-stacking 发现 stacked-gate 或 duplicate-prop-default 时返回非 0
 
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -38,7 +38,7 @@ function printHelp() {
       "  --files f1 ...     扫描指定文件的全部目标语法",
       "",
       "说明:",
-      "  扫描 diff 新增/改动行中的可选默认值/属性（含 JSX 调用点透传 optional-prop-wiring）、复合 &&/|| 门控、空集合守卫预警、React 19 仅守卫 setState 的不可测红卸载守卫（untestable-unmount-setstate）、TS 多级 ?? 与 Rust 回退链及同作用域叠层重复门控，输出逐行核对清单。",
+      "  扫描 diff 新增/改动行中的可选默认值/属性（含 JSX 调用点透传 optional-prop-wiring 与跨调用透传重复默认值 duplicate-prop-default）、复合 &&/|| 门控、空集合守卫预警、React 19 仅守卫 setState 的不可测红卸载守卫（untestable-unmount-setstate）、TS 多级 ?? 与 Rust 回退链及同作用域叠层重复门控，输出逐行核对清单。",
     ].join("\n"),
   );
 }
@@ -1211,6 +1211,259 @@ function inspectJsxOptionalPropWiring(
   return findings;
 }
 
+function collectNamedFunctionDefaults(relPath, sourceFile, changedLines) {
+  const fns = [];
+
+  function extractObjectBindingDefaults(fnNode) {
+    const defaults = [];
+    for (const param of fnNode.parameters) {
+      if (!ts.isObjectBindingPattern(param.name)) continue;
+      for (const el of param.name.elements) {
+        if (el.initializer === undefined || !ts.isIdentifier(el.name)) continue;
+        const localName = el.name.text;
+        let propName = localName;
+        if (el.propertyName) {
+          if (
+            ts.isIdentifier(el.propertyName) ||
+            ts.isStringLiteral(el.propertyName)
+          ) {
+            propName = el.propertyName.text;
+          } else {
+            continue;
+          }
+        }
+        const line =
+          sourceFile.getLineAndCharacterOfPosition(el.getStart(sourceFile))
+            .line + 1;
+        defaults.push({
+          relPath,
+          line,
+          propName,
+          localName,
+          defaultText: compactSnippet(el.initializer.getText(sourceFile), 48),
+          touched: isLineTouched(changedLines, line, line),
+        });
+      }
+    }
+    return defaults;
+  }
+
+  function recordFn(fnName, fnNode) {
+    if (!fnName || !fnNode.body) return;
+    const defaults = extractObjectBindingDefaults(fnNode);
+    fns.push({ relPath, fnName, fnNode, sourceFile, changedLines, defaults });
+  }
+
+  function visit(node) {
+    if (ts.isFunctionDeclaration(node) && node.name && node.body) {
+      recordFn(node.name.text, node);
+    } else if (
+      ts.isVariableDeclaration(node) &&
+      ts.isIdentifier(node.name) &&
+      node.initializer &&
+      (ts.isArrowFunction(node.initializer) ||
+        ts.isFunctionExpression(node.initializer))
+    ) {
+      recordFn(node.name.text, node.initializer);
+    }
+    ts.forEachChild(node, visit);
+  }
+
+  visit(sourceFile);
+  return fns;
+}
+
+function isLocalVarReassigned(fnBody, targetName) {
+  let reassigned = false;
+  function hasShadowBinding(node) {
+    if (ts.isParameter(node) || ts.isVariableDeclaration(node)) {
+      if (ts.isIdentifier(node.name) && node.name.text === targetName) {
+        return true;
+      }
+      if (ts.isObjectBindingPattern(node.name)) {
+        return node.name.elements.some(
+          (el) => ts.isIdentifier(el.name) && el.name.text === targetName,
+        );
+      }
+    }
+    return false;
+  }
+
+  function visit(node) {
+    if (reassigned) return;
+    if (ts.isFunctionLike(node)) {
+      if (node.parameters.some((p) => hasShadowBinding(p))) {
+        return;
+      }
+    }
+    if (
+      ts.isBinaryExpression(node) &&
+      ASSIGNMENT_OPERATOR_KINDS.has(node.operatorToken.kind) &&
+      ts.isIdentifier(node.left) &&
+      node.left.text === targetName
+    ) {
+      reassigned = true;
+      return;
+    }
+    if (
+      (ts.isPrefixUnaryExpression(node) &&
+        (node.operator === ts.SyntaxKind.PlusPlusToken ||
+          node.operator === ts.SyntaxKind.MinusMinusToken) &&
+        ts.isIdentifier(node.operand) &&
+        node.operand.text === targetName) ||
+      (ts.isPostfixUnaryExpression(node) &&
+        ts.isIdentifier(node.operand) &&
+        node.operand.text === targetName)
+    ) {
+      reassigned = true;
+      return;
+    }
+    ts.forEachChild(node, visit);
+  }
+
+  visit(fnBody);
+  return reassigned;
+}
+
+function inspectDuplicatePropDefaults(frontendEntries) {
+  const defaultsByFnName = new Map();
+  for (const entry of frontendEntries) {
+    if (entry.defaults.length === 0) continue;
+    const list = defaultsByFnName.get(entry.fnName) ?? [];
+    list.push(...entry.defaults);
+    defaultsByFnName.set(entry.fnName, list);
+  }
+  if (defaultsByFnName.size === 0) {
+    return new Map();
+  }
+
+  const findingsByPath = new Map();
+  const seenKeys = new Set();
+
+  function addDupFinding(caller, outerDefault, calleeName, calleeDefault, passLine) {
+    if (
+      calleeDefault.relPath === outerDefault.relPath &&
+      calleeDefault.line === outerDefault.line
+    ) {
+      return;
+    }
+    if (
+      !outerDefault.touched &&
+      !calleeDefault.touched &&
+      !isLineTouched(caller.changedLines, passLine, passLine)
+    ) {
+      return;
+    }
+    const dedupeKey = `${caller.relPath}:${outerDefault.line}:${calleeName}:${calleeDefault.propName}:${calleeDefault.relPath}:${calleeDefault.line}`;
+    if (seenKeys.has(dedupeKey)) return;
+    seenKeys.add(dedupeKey);
+    const list = findingsByPath.get(caller.relPath) ?? [];
+    list.push({
+      kind: "duplicate-prop-default",
+      line: outerDefault.line,
+      snippet: `透传参数 "${outerDefault.propName}" 在 ${caller.fnName}（= ${outerDefault.defaultText}）与被调方 ${calleeName}（${calleeDefault.relPath}:${calleeDefault.line}，= ${calleeDefault.defaultText}）重复声明默认值，请收口为单一默认值真源`,
+      subClauses: null,
+    });
+    findingsByPath.set(caller.relPath, list);
+  }
+
+  for (const caller of frontendEntries) {
+    if (caller.defaults.length === 0 || !caller.fnNode.body) continue;
+    const cleanOuterByLocal = new Map();
+    for (const def of caller.defaults) {
+      if (!isLocalVarReassigned(caller.fnNode.body, def.localName)) {
+        cleanOuterByLocal.set(def.localName, def);
+      }
+    }
+    if (cleanOuterByLocal.size === 0) continue;
+
+    const sf = caller.sourceFile;
+    function visit(node) {
+      if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)) {
+        const calleeName = node.expression.text;
+        const calleeDefaults = defaultsByFnName.get(calleeName);
+        if (calleeDefaults) {
+          for (const arg of node.arguments) {
+            if (!ts.isObjectLiteralExpression(arg)) continue;
+            for (const prop of arg.properties) {
+              let propName = null;
+              let passedVar = null;
+              if (ts.isShorthandPropertyAssignment(prop)) {
+                propName = prop.name.text;
+                passedVar = prop.name.text;
+              } else if (
+                ts.isPropertyAssignment(prop) &&
+                ts.isIdentifier(prop.initializer) &&
+                (ts.isIdentifier(prop.name) || ts.isStringLiteral(prop.name))
+              ) {
+                propName = prop.name.text;
+                passedVar = prop.initializer.text;
+              }
+              if (!propName || !passedVar) continue;
+              const outerDefault = cleanOuterByLocal.get(passedVar);
+              if (!outerDefault || outerDefault.propName !== propName) continue;
+              const passLine =
+                sf.getLineAndCharacterOfPosition(prop.getStart(sf)).line + 1;
+              for (const calleeDefault of calleeDefaults) {
+                if (calleeDefault.propName === propName) {
+                  addDupFinding(
+                    caller,
+                    outerDefault,
+                    calleeName,
+                    calleeDefault,
+                    passLine,
+                  );
+                }
+              }
+            }
+          }
+        }
+      } else if (
+        ts.isJsxOpeningElement(node) ||
+        ts.isJsxSelfClosingElement(node)
+      ) {
+        const calleeName = node.tagName.getText(sf);
+        const calleeDefaults = defaultsByFnName.get(calleeName);
+        if (calleeDefaults) {
+          for (const attr of node.attributes.properties) {
+            if (!ts.isJsxAttribute(attr)) continue;
+            const propName = attr.name.getText(sf);
+            if (
+              !attr.initializer ||
+              !ts.isJsxExpression(attr.initializer) ||
+              !attr.initializer.expression ||
+              !ts.isIdentifier(attr.initializer.expression)
+            ) {
+              continue;
+            }
+            const passedVar = attr.initializer.expression.text;
+            const outerDefault = cleanOuterByLocal.get(passedVar);
+            if (!outerDefault || outerDefault.propName !== propName) continue;
+            const passLine =
+              sf.getLineAndCharacterOfPosition(attr.getStart(sf)).line + 1;
+            for (const calleeDefault of calleeDefaults) {
+              if (calleeDefault.propName === propName) {
+                addDupFinding(
+                  caller,
+                  outerDefault,
+                  calleeName,
+                  calleeDefault,
+                  passLine,
+                );
+              }
+            }
+          }
+        }
+      }
+      ts.forEachChild(node, visit);
+    }
+
+    visit(caller.fnNode.body);
+  }
+
+  return findingsByPath;
+}
+
 function inspectFile(relPath, changedLines, declaredOptionalPropNames = null) {
   const fullPath = path.join(REPO_ROOT, relPath);
   const content = fs.readFileSync(fullPath, "utf8");
@@ -2151,13 +2404,32 @@ function main() {
 
   let totalFindings = 0;
   let stackedCount = 0;
+  let duplicateDefaultCount = 0;
   const grouped = [];
   const groupedByPath = new Map();
   const diffOptionalPropNames = new Set();
+  const frontendFnEntries = [];
 
   for (const [relPath, target] of [...targets.entries()].sort((a, b) =>
     a[0].localeCompare(b[0]),
   )) {
+    if (target.kind === "frontend") {
+      const fullPath = path.join(REPO_ROOT, relPath);
+      const content = fs.readFileSync(fullPath, "utf8");
+      const scriptKind = relPath.endsWith(".tsx")
+        ? ts.ScriptKind.TSX
+        : ts.ScriptKind.TS;
+      const sf = ts.createSourceFile(
+        relPath,
+        content,
+        ts.ScriptTarget.Latest,
+        true,
+        scriptKind,
+      );
+      frontendFnEntries.push(
+        ...collectNamedFunctionDefaults(relPath, sf, target.changedLines),
+      );
+    }
     const findings =
       target.kind === "rust"
         ? inspectRustFile(relPath, target.changedLines)
@@ -2170,6 +2442,25 @@ function main() {
     const entry = { relPath, findings };
     grouped.push(entry);
     groupedByPath.set(relPath, entry);
+  }
+
+  if (frontendFnEntries.length > 0) {
+    const dupFindingsByPath = inspectDuplicatePropDefaults(frontendFnEntries);
+    for (const [relPath, dupFindings] of dupFindingsByPath.entries()) {
+      if (dupFindings.length === 0) continue;
+      totalFindings += dupFindings.length;
+      duplicateDefaultCount += dupFindings.length;
+      const existing = groupedByPath.get(relPath);
+      if (existing) {
+        existing.findings.push(...dupFindings);
+        existing.findings.sort((a, b) => a.line - b.line);
+      } else {
+        const entry = { relPath, findings: dupFindings };
+        grouped.push(entry);
+        groupedByPath.set(relPath, entry);
+      }
+    }
+    grouped.sort((a, b) => a.relPath.localeCompare(b.relPath));
   }
 
   if (diffOptionalPropNames.size > 0) {
@@ -2217,14 +2508,24 @@ function main() {
     }
   }
 
-  if (stackedCount > 0) {
+  if (stackedCount > 0 || duplicateDefaultCount > 0) {
     const prefix = opts.failOnStacking ? "错误" : "警告";
-    const msg = `${prefix}：检测到 ${stackedCount} 处同作用域嵌套叠层重复门控（stacked-gate），请收口为单一真源或确认独立作用域必要性。`;
+    const msgs = [];
+    if (stackedCount > 0) {
+      msgs.push(
+        `${prefix}：检测到 ${stackedCount} 处同作用域嵌套叠层重复门控（stacked-gate），请收口为单一真源或确认独立作用域必要性。`,
+      );
+    }
+    if (duplicateDefaultCount > 0) {
+      msgs.push(
+        `${prefix}：检测到 ${duplicateDefaultCount} 处跨调用透传重复可选默认值（duplicate-prop-default），请收口为单一默认值真源。`,
+      );
+    }
     if (opts.failOnStacking) {
-      console.error(msg);
+      for (const msg of msgs) console.error(msg);
       process.exit(1);
     }
-    console.warn(msg);
+    for (const msg of msgs) console.warn(msg);
   }
   console.log(
     `提示：以上共 ${totalFindings} 项待锁门控，交审前请逐条映射到隔离测试表（删掉即红）。`,

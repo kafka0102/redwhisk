@@ -523,8 +523,8 @@ _Avoid_: 仅刷新内存索引不对账 DB、让 `reconcile` 覆盖托管技能�
 - **OpenCode**：读取 `~/.config/opencode/opencode.json` 当前 `model` 结合本机 `opencode models`（带进程内 120s TTL 缓存，支持 `forceRefresh` 穿透刷新）与 `~/.cache/opencode/models.json` 费用元数据（标注 `costTier`: `free` / `paid`，`-free` 后缀亦标 `free`）；CLI 不可用或超时时静默降级至已配置默认项或空列表；
 - **Grok**：优先读取 `~/.grok/config.toml` 的 `[model.<别名>]` 表与 `[models].default`；无别名表时调用本机 `grok models`（进程内 120s TTL 缓存 + `forceRefresh`），默认项按 `[models].default` → CLI `(default)` → 首项确定；活跃结构化会话优先返回 `session/new` 协商得到的实时模型目录；
 - **Antigravity**：读取 `~/.gemini/antigravity-cli/settings.json` 与内置目录回退，活跃结构化会话优先返回 ACP 实时模型目录。
-下拉与运行参数展示发给 LLM 的模型参数：配置别名表里另有 `wireModel` 时展示该值，否则展示模型 id 原文（目录条目 `slug` / 配置别名 / 真实模型名，含内置模型回退条目 id）。不使用目录条目的 `display_name`，也不做大小写或格式改写（见 [ADR-0042 模型选项标签展示模型 id 原文](docs/adr/0042-model-option-label-shows-raw-model-id.md)）。共享模型选择器（`AgentModelCombobox`）支持关键词搜索、按 `costTier` 筛选（全部 / 仅免费 / 收费）、手动刷新（`forceRefresh: true`）与手动输入任意模型 ID。
-_Avoid_: 在线远端拉模型时阻塞启动、忽略本机配置覆盖、用 `display_name` 当展示名
+下拉与运行参数优先展示 `displayName`（`trim()` 非空），缺省依次回退 `wireModel` 与模型 id 原文（目录条目 `slug` / 配置别名 / 真实模型名，含内置模型回退条目 id）；仅当实际 ID 非空且与展示名不同时，悬停 `title` 提示实际 ID。执行、切换模型、记忆偏好与会话续接仍严格传递实际 `modelId` / `startup_model`（见 [ADR-0076 模型展示标签优先 displayName](docs/adr/0076-model-label-prefers-display-name.md)，取代 [ADR-0042](docs/adr/0042-model-option-label-shows-raw-model-id.md)）。共享模型选择器（`AgentModelCombobox`）支持关键词搜索（匹配 `displayName` / `wireModel` / `modelId`）、按 `costTier` 筛选（全部 / 仅免费 / 收费）、手动刷新（`forceRefresh: true`）与手动输入任意模型 ID。
+_Avoid_: 在线远端拉模型时阻塞启动、忽略本机配置覆盖、把显示名当作执行参数传递
 
 **内置模型回退列表**：
 仅当某 Agent 本机不存在模型目录文件时，RedWhisk 自带的候选模型集合；当前只有 Codex 与 Antigravity 有内置模型回退目录，其余 Agent（Claude 缺 `settings.json`、OpenCode/Grok 本机配置与 CLI 探测均空时）不虚构通用默认模型列表。
@@ -535,8 +535,8 @@ _Avoid_: 为所有 Agent 硬编码通用默认模型列表、在探测失败时�
 _Avoid_: 会话内切换模型、Profile 默认模型、把启动期选择写回全局配置
 
 **运行参数模型**：
-展示在运行参数「智能体」下方、发给 LLM 的模型参数；在 Issue Session 或独立 Agent Session 启动时一次性认定：有启动期模型选择则用它对应的模型参数（若命中目录则取 `wireModel` / 模型 id，手动输入则直接取输入值），否则用该 Agent 启动时刻的当前模型参数，都没有则显示横线。配置名与模型参数不同时只展示模型参数。认定后不随会话内切换模型或本机配置变化而改写。
-_Avoid_: 会话内当前模型、每次打开再解析、Profile 默认模型
+展示在运行参数「智能体」下方的启动模型快照，在 Issue Session 或独立 Agent Session 启动时一次性落库 `startup_model` 与 `startup_model_display_name`：实际参数优先取启动期模型选择对应的 `wireModel` / 模型 id（手动输入直接取输入值），否则取该 Agent 启动时刻的当前模型参数；展示层优先呈现 `startupModelDisplayName`（缺省回退 `startupModel`，均空显示横线），历史 `NULL` 行仅经 `src-tauri/src/agent/session_handle.rs::AgentSessionHandle` 的 `cached_models()` 纯内存读取活跃句柄缓存（未实现内存缓存的句柄默认返回 `None`）与纯内存静态表（Antigravity / Claude / Codex）零子进程回退，两者均非空且不同时悬停 `title` 显示 `startupModel`（见 [ADR-0076](docs/adr/0076-model-label-prefers-display-name.md)）。认定后不随会话内切换模型或本机配置变化而改写。
+_Avoid_: 会话内当前模型、每次打开再解析、Profile 默认模型、在列表查询热路径派生子进程反查显示名
 
 **Session Token 消耗**：
 某一 Agent Session 累计处理过的 token，在会话信息中分项展示为总计、输入、输出、缓存与缓存命中率。输入是未命中缓存的 input（缓存写入计入输入）；输出含 reasoning；缓存是 cache 读取；总计是三者之和；命中率是缓存/(输入+缓存)。json 会话由结构化用量事件写入，Codex 的 tui 会话由本机 provider session log 的线程累计快照写入。尚未收到用量时五项均为横线；已有用量后即使缓存为零也展示零，命中率为零。这是累计消耗，不是当前上下文窗口占用。

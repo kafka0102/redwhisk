@@ -450,11 +450,11 @@ describe("useTeamCollabModelPicker — 跨 Profile 清空、scopeKey、effort �
     };
 
     const { rerender } = renderComposer(baseState, 10);
-    await waitFor(() =>
-      expect(screen.getByLabelText("当前模型类型")).toHaveTextContent(
-        "gpt-5.4",
-      ),
-    );
+    await waitFor(() => {
+      const readonlyModel = screen.getByLabelText("当前模型类型");
+      expect(readonlyModel).toHaveTextContent("GPT 5.4");
+      expect(readonlyModel).toHaveAttribute("title", "gpt-5.4");
+    });
 
     // 切换至 Profile 12（无 defaultModel）且请求挂起中
     rerender(
@@ -965,11 +965,11 @@ describe("TeamCollabComposer — UI 显隐隔离与 directive_leader 禁用附�
         />
       </I18nProvider>,
     );
-    await waitFor(() =>
-      expect(screen.getByLabelText("当前模型类型")).toHaveTextContent(
-        "gpt-5.4",
-      ),
-    );
+    await waitFor(() => {
+      const readonlyModel = screen.getByLabelText("当前模型类型");
+      expect(readonlyModel).toHaveTextContent("GPT 5.4");
+      expect(readonlyModel).toHaveAttribute("title", "gpt-5.4");
+    });
     expect(screen.queryByRole("combobox", { name: "选择模型" })).toBeNull();
     expect(screen.queryByRole("combobox", { name: "思考模式" })).toBeNull();
 

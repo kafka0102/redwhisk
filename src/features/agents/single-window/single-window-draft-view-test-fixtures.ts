@@ -59,6 +59,7 @@ export const PENDING_SLASH_COMMANDS_RESULT: ListAgentSlashCommandsResponse = {
 interface DraftModelSeed {
   modelId: string;
   wireModel?: string;
+  displayName?: string;
   isDefault?: boolean;
   costTier?: "free" | "paid";
 }
@@ -79,6 +80,9 @@ export function makeModelsResult(models: DraftModelSeed[]): {
     models: models.map((item) => ({
       modelId: item.modelId,
       ...(item.wireModel !== undefined ? { wireModel: item.wireModel } : {}),
+      ...(item.displayName !== undefined
+        ? { displayName: item.displayName }
+        : {}),
       isDefault: item.isDefault ?? false,
       costTier: item.costTier,
       supportedReasoningEfforts: [],

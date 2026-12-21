@@ -110,6 +110,8 @@ export interface AgentSessionListItem {
   lastOutputAt: number | null;
   /** 运行参数模型：启动时认定并冻结的快照；历史 Session 为 null。 */
   startupModel: string | null;
+  /** 运行参数模型展示名快照；历史 Session 且无法反查时省略。 */
+  startupModelDisplayName?: string | null;
   /** Session Token 消耗累计输入；尚未收到用量为 null，已收到 0 为 0。 */
   tokenInput: number | null;
   /** Session Token 消耗累计输出；尚未收到用量为 null，已收到 0 为 0。 */

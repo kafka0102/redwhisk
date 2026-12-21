@@ -151,6 +151,7 @@ fn agent_session_migration_creates_agent_sessions_and_session_events_schema() {
             "session_kind",
             "parent_session_id",
             "workflow_run_node_id",
+            "startup_model_display_name",
         ]
     );
 

@@ -161,6 +161,7 @@
         "sessionKind": "required",
         "startedAt": "required",
         "startupModel": "required",
+        "startupModelDisplayName": "optional",
         "status": "required",
         "targetBranch": "required",
         "title": "required",

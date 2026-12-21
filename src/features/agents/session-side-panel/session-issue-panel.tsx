@@ -315,7 +315,7 @@ export function SessionIssuePanel({
           {runtimeParameters.map((item) => (
             <div className="session-issue-panel__meta-row" key={item.label}>
               <dt>{item.label}</dt>
-              <dd>{item.value}</dd>
+              <dd title={item.title}>{item.value}</dd>
             </div>
           ))}
         </dl>
