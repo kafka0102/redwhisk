@@ -9,7 +9,7 @@ use serde_json::Value;
 use super::event_mapper::{content_text, AntigravityStreamMapper, METHOD_SESSION_UPDATE};
 use super::session::AntigravitySessionConfig;
 use super::session_runtime::SessionState;
-use super::subagent_discovery::{is_conversation_tree_running, DiscoveredSubagent};
+use super::subagent_discovery::DiscoveredSubagent;
 use super::subagent_watcher::{SubagentWatcher, WatcherControl};
 use super::transcript_usage::AntigravityTreeUsageTracker;
 use super::transient_retry::{detect_retryable_transient_error, RetryCoordinator};
@@ -221,6 +221,7 @@ pub(super) fn maybe_settle_detached_continuation(
     cli_dir: &Path,
     root_session_id: &str,
     descendants: &[DiscoveredSubagent],
+    tree_running: Option<bool>,
     state: &Arc<Mutex<SessionState>>,
     emitter: &AcpSessionEmitter<SessionState>,
     config: &AntigravitySessionConfig,
@@ -249,7 +250,6 @@ pub(super) fn maybe_settle_detached_continuation(
         return;
     }
 
-    let tree_running = is_conversation_tree_running(cli_dir, root_session_id);
     let should_settle = {
         let Ok(mut guard) = state.lock() else {
             return;

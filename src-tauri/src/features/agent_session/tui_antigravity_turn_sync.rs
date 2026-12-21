@@ -6,20 +6,23 @@
 //! - 整棵树连续空闲且过 hook 保护窗时清 0（兜底漏 Stop）。
 
 use std::collections::HashMap;
-use std::path::Path;
-use std::time::Duration;
+use std::path::{Path, PathBuf};
 
-use rusqlite::types::ValueRef;
-use rusqlite::{params, Connection, OpenFlags};
+use rusqlite::{params, Connection};
 
-use super::tui_antigravity_question::{detect_pending_ask_question, PendingAskQuestionKey};
+use super::tui_antigravity_question::{
+    detect_pending_ask_question, transcript_path_prefer_compact, PendingAskQuestionKey,
+};
 use super::tui_hook_turn::{
     forget_tui_hook_turn_clock, note_tui_hook_turn_started, tui_hook_turn_last_marked_at,
+};
+use crate::agent::antigravity_streaming::summaries_db_cache::{
+    evaluate_summary_is_running, value_ref_to_bool, value_ref_to_trimmed_string, FileSignature,
+    SummariesDbCache,
 };
 use crate::db::agent_session_repository::AgentSessionRepository;
 
 const MAX_TREE_DEPTH: i64 = 16;
-const SQLITE_BUSY_TIMEOUT_MS: u64 = 200;
 const CONSECUTIVE_IDLE_TICKS_TO_CLEAR: u8 = 2;
 const RECENT_HOOK_RUNNING_GUARD_MS: i64 = 5_000;
 
@@ -72,22 +75,23 @@ pub(super) fn is_conversation_tree_running(db_path: &Path, root_session_id: &str
     conversation_tree_run_state(db_path, root_session_id).map(|state| state != TreeRunState::Idle)
 }
 
-/// 只读检查对话树运行态；缺库/缺根记录返回 `None`。
+#[cfg(test)]
 pub(super) fn conversation_tree_run_state(
     db_path: &Path,
     root_session_id: &str,
 ) -> Option<TreeRunState> {
     let root_id = root_session_id.trim();
-    if root_id.is_empty() || !db_path.is_file() {
+    if root_id.is_empty() {
         return None;
     }
-    let conn = Connection::open_with_flags(
-        db_path,
-        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-    )
-    .ok()?;
-    let _ = conn.busy_timeout(Duration::from_millis(SQLITE_BUSY_TIMEOUT_MS));
+    let conn =
+        crate::agent::antigravity_streaming::summaries_db_cache::open_summaries_db_readonly_path(
+            db_path,
+        )?;
+    query_conversation_tree_run_state(&conn, root_id)
+}
 
+fn query_conversation_tree_run_state(conn: &Connection, root_id: &str) -> Option<TreeRunState> {
     let mut stmt = conn.prepare(CONVERSATION_TREE_STATUS_QUERY).ok()?;
     let rows = stmt
         .query_map(params![root_id, MAX_TREE_DEPTH], |row| {
@@ -107,7 +111,7 @@ pub(super) fn conversation_tree_run_state(
             continue;
         };
         saw_row = true;
-        if evaluate_node_running(status.as_deref(), not_fully_idle, killed) {
+        if evaluate_summary_is_running(status.as_deref(), not_fully_idle, killed) {
             if depth > 0 {
                 return Some(TreeRunState::DescendantsRunning);
             }
@@ -121,48 +125,58 @@ pub(super) fn conversation_tree_run_state(
     })
 }
 
-fn evaluate_node_running(status: Option<&str>, not_fully_idle: bool, killed: bool) -> bool {
-    if killed {
-        return false;
-    }
-    let status_running = status
-        .map(str::trim)
-        .is_some_and(|value| value.eq_ignore_ascii_case("CASCADE_RUN_STATUS_RUNNING"));
-    status_running || not_fully_idle
+fn transcript_file_signature(
+    cli_root: &Path,
+    provider_session_id: &str,
+) -> Option<(PathBuf, FileSignature)> {
+    let path = transcript_path_prefer_compact(cli_root, provider_session_id)?;
+    let signature = FileSignature::from_path(&path);
+    signature.exists.then_some((path, signature))
 }
 
-fn value_ref_to_bool(value: ValueRef<'_>) -> bool {
-    match value {
-        ValueRef::Null | ValueRef::Blob(_) => false,
-        ValueRef::Integer(num) => num != 0,
-        ValueRef::Real(num) => num != 0.0 && !num.is_nan(),
-        ValueRef::Text(bytes) => std::str::from_utf8(bytes)
-            .ok()
-            .map(str::trim)
-            .is_some_and(|text| text.eq_ignore_ascii_case("true") || text == "1"),
-    }
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct CachedTranscriptQuestion {
+    path: PathBuf,
+    signature: FileSignature,
+    pending: Option<PendingAskQuestionKey>,
 }
 
-fn value_ref_to_trimmed_string(value: ValueRef<'_>) -> Option<String> {
-    let text = match value {
-        ValueRef::Text(bytes) => String::from_utf8_lossy(bytes).trim().to_string(),
-        ValueRef::Integer(num) => num.to_string(),
-        ValueRef::Real(num) => num.to_string(),
-        ValueRef::Null | ValueRef::Blob(_) => String::new(),
-    };
-    (!text.is_empty()).then_some(text)
-}
-
-/// 跨心跳 tick 维护每个会话的连续空闲计数与已通知提问去重键，防抖消除子→父唤醒间隙。
+/// 跨心跳 tick 维护每个会话的连续空闲计数、只读 DB 连接缓存与 transcript 提问缓存。
 #[derive(Default)]
 pub(crate) struct AntigravityTuiTurnSync {
     consecutive_idle_ticks: HashMap<i64, u8>,
     notified_ask_questions: HashMap<i64, PendingAskQuestionKey>,
+    db_cache: SummariesDbCache<TreeRunState>,
+    transcript_question_cache: HashMap<i64, CachedTranscriptQuestion>,
+    #[cfg(test)]
+    transcript_parse_count: u64,
 }
 
 impl AntigravityTuiTurnSync {
     pub(crate) fn new() -> Self {
         Self::default()
+    }
+
+    #[cfg(test)]
+    pub(super) fn db_stats(
+        &self,
+    ) -> crate::agent::antigravity_streaming::summaries_db_cache::SummariesDbCacheStats {
+        self.db_cache.stats()
+    }
+
+    #[cfg(test)]
+    pub(super) fn db_cache_len(&self) -> usize {
+        self.db_cache.snapshot_count()
+    }
+
+    #[cfg(test)]
+    pub(super) fn transcript_cache_len(&self) -> usize {
+        self.transcript_question_cache.len()
+    }
+
+    #[cfg(test)]
+    pub(super) fn transcript_parse_count(&self) -> u64 {
+        self.transcript_parse_count
     }
 
     /// 对所有运行中且已捕获 `provider_session_id` 的 Antigravity TUI 会话执行一轮对账。
@@ -184,11 +198,25 @@ impl AntigravityTuiTurnSync {
             .retain(|session_id, _| sessions.iter().any(|s| s.session_id == *session_id));
         self.notified_ask_questions
             .retain(|session_id, _| sessions.iter().any(|s| s.session_id == *session_id));
+        self.transcript_question_cache
+            .retain(|session_id, _| sessions.iter().any(|s| s.session_id == *session_id));
+        self.db_cache
+            .retain_keys(|key| sessions.iter().any(|s| s.provider_session_id.trim() == key));
 
         let cli_root = db_path.parent();
         let mut changed = Vec::new();
         for session in sessions {
-            match conversation_tree_run_state(db_path, &session.provider_session_id) {
+            let root_id = session.provider_session_id.trim();
+            let tree_state = if root_id.is_empty() {
+                None
+            } else {
+                self.db_cache
+                    .query_by_db_path(db_path, root_id, |conn| {
+                        query_conversation_tree_run_state(conn, root_id)
+                    })
+                    .0
+            };
+            match tree_state {
                 Some(state @ (TreeRunState::RootOnly | TreeRunState::DescendantsRunning)) => {
                     self.consecutive_idle_ticks.remove(&session.session_id);
                     note_tui_hook_turn_started(session.session_id, now_ms);
@@ -288,8 +316,38 @@ impl AntigravityTuiTurnSync {
         provider_session_id: &str,
         attention_requested: bool,
     ) -> bool {
-        let pending =
-            cli_root.and_then(|root| detect_pending_ask_question(root, provider_session_id));
+        let pending = match cli_root.and_then(|root| {
+            transcript_file_signature(root, provider_session_id).map(|sig| (root, sig))
+        }) {
+            Some((root, (path, signature))) => {
+                if let Some(cached) = self
+                    .transcript_question_cache
+                    .get(&session_id)
+                    .filter(|entry| entry.path == path && entry.signature == signature)
+                {
+                    cached.pending.clone()
+                } else {
+                    #[cfg(test)]
+                    {
+                        self.transcript_parse_count = self.transcript_parse_count.saturating_add(1);
+                    }
+                    let detected = detect_pending_ask_question(root, provider_session_id);
+                    self.transcript_question_cache.insert(
+                        session_id,
+                        CachedTranscriptQuestion {
+                            path,
+                            signature,
+                            pending: detected.clone(),
+                        },
+                    );
+                    detected
+                }
+            }
+            None => {
+                self.transcript_question_cache.remove(&session_id);
+                None
+            }
+        };
         match pending {
             Some(key) => {
                 if self.notified_ask_questions.get(&session_id) == Some(&key) {
@@ -310,3 +368,7 @@ impl AntigravityTuiTurnSync {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "tui_antigravity_turn_sync_cache_tests.rs"]
+mod cache_tests;

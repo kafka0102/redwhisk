@@ -7,18 +7,19 @@ use std::ffi::OsStr;
 use std::fs::File;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
-use rusqlite::types::ValueRef;
-use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{Deserializer, Value};
+
+use super::summaries_db_cache::{
+    evaluate_summary_is_running, open_summaries_db_readonly_path, value_ref_to_bool,
+    value_ref_to_string, value_ref_to_trimmed_string, SummariesDbCache, CONVERSATION_SUMMARIES_DB,
+};
 
 const ANTIGRAVITY_GEMINI_DIR: &str = ".gemini";
 const ANTIGRAVITY_CLI_DIR: &str = "antigravity-cli";
-const CONVERSATION_SUMMARIES_DB: &str = "conversation_summaries.db";
 const SUBAGENT_CREATED_MARKER: &str = "Created the following subagent:";
 const MAX_DESCENDANT_DEPTH: i64 = 16;
-const SQLITE_BUSY_TIMEOUT_MS: u64 = 200;
 
 const DESCENDANTS_QUERY: &str = "\
 WITH RECURSIVE descendants(
@@ -126,18 +127,66 @@ fn non_empty_os_path(value: Option<&OsStr>) -> Option<PathBuf> {
     value.filter(|raw| !raw.is_empty()).map(PathBuf::from)
 }
 
-fn open_summaries_db_readonly(cli_dir: &Path) -> Option<Connection> {
-    let db_path = cli_dir.join(CONVERSATION_SUMMARIES_DB);
-    if !db_path.is_file() {
-        return None;
+/// 单次查询获得的根会话运行态与后代列表快照（供 watcher 与 detached 收口同 tick 共享）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct ConversationTreeSnapshot {
+    pub(super) root_running: Option<bool>,
+    pub(super) descendants: Vec<DiscoveredSubagent>,
+}
+
+impl ConversationTreeSnapshot {
+    pub(super) fn is_tree_running(&self) -> Option<bool> {
+        let root_running = self.root_running?;
+        Some(root_running || self.descendants.iter().any(|child| child.is_running))
     }
-    let conn = Connection::open_with_flags(
-        &db_path,
-        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-    )
-    .ok()?;
-    let _ = conn.busy_timeout(Duration::from_millis(SQLITE_BUSY_TIMEOUT_MS));
-    Some(conn)
+}
+
+fn open_summaries_db_readonly(cli_dir: &Path) -> Option<Connection> {
+    open_summaries_db_readonly_path(&cli_dir.join(CONVERSATION_SUMMARIES_DB))
+}
+
+fn query_root_running_on_conn(conn: &Connection, root_id: &str) -> Option<bool> {
+    conn.query_row(ROOT_RUN_STATUS_QUERY, params![root_id], |row| {
+        let status = value_ref_to_trimmed_string(row.get_ref(0)?);
+        let not_fully_idle = value_ref_to_bool(row.get_ref(1)?);
+        let killed = value_ref_to_bool(row.get_ref(2)?);
+        Ok(evaluate_summary_is_running(
+            status.as_deref(),
+            not_fully_idle,
+            killed,
+        ))
+    })
+    .optional()
+    .ok()
+    .flatten()
+}
+
+pub(super) fn query_tree_snapshot_on_conn(
+    conn: &Connection,
+    root_id: &str,
+) -> Option<ConversationTreeSnapshot> {
+    let root_running = query_root_running_on_conn(conn, root_id);
+    let descendants = query_descendants_on_conn(conn, root_id)?;
+    Some(ConversationTreeSnapshot {
+        root_running,
+        descendants,
+    })
+}
+
+/// 经只读连接复用缓存查询会话树快照；返回 `(snapshot, refreshed)`。
+pub(super) fn query_cached_tree_snapshot(
+    cache: &mut SummariesDbCache<ConversationTreeSnapshot>,
+    cli_dir: &Path,
+    root_session_id: &str,
+) -> (Option<ConversationTreeSnapshot>, bool) {
+    let root_id = root_session_id.trim();
+    if root_id.is_empty() {
+        return (None, false);
+    }
+    let db_path = cli_dir.join(CONVERSATION_SUMMARIES_DB);
+    cache.query_by_db_path(&db_path, root_id, |conn| {
+        query_tree_snapshot_on_conn(conn, root_id)
+    })
 }
 
 fn query_descendants_on_conn(conn: &Connection, root_id: &str) -> Option<Vec<DiscoveredSubagent>> {
@@ -182,19 +231,7 @@ pub fn is_conversation_tree_running(cli_dir: &Path, root_session_id: &str) -> Op
         return None;
     }
     let conn = open_summaries_db_readonly(cli_dir)?;
-    let root_running = conn
-        .query_row(ROOT_RUN_STATUS_QUERY, params![root_id], |row| {
-            let status = value_ref_to_trimmed_string(row.get_ref(0)?);
-            let not_fully_idle = value_ref_to_bool(row.get_ref(1)?);
-            let killed = value_ref_to_bool(row.get_ref(2)?);
-            Ok(evaluate_is_running(
-                status.as_deref(),
-                not_fully_idle,
-                killed,
-            ))
-        })
-        .optional()
-        .ok()??;
+    let root_running = query_root_running_on_conn(&conn, root_id)?;
     if root_running {
         return Some(true);
     }
@@ -213,7 +250,7 @@ fn raw_row_to_subagent(row: &rusqlite::Row<'_>) -> Option<DiscoveredSubagent> {
     let killed = value_ref_to_bool(row.get_ref(7).ok()?);
     let last_modified_time = value_ref_to_string(row.get_ref(8).ok()?);
 
-    let is_running = evaluate_is_running(status.as_deref(), not_fully_idle, killed);
+    let is_running = evaluate_summary_is_running(status.as_deref(), not_fully_idle, killed);
     Some(DiscoveredSubagent {
         conversation_id,
         parent_conversation_id,
@@ -223,42 +260,6 @@ fn raw_row_to_subagent(row: &rusqlite::Row<'_>) -> Option<DiscoveredSubagent> {
         is_running,
         last_modified_time,
     })
-}
-
-fn evaluate_is_running(status: Option<&str>, not_fully_idle: bool, killed: bool) -> bool {
-    if killed {
-        return false;
-    }
-    let status_running = status
-        .map(str::trim)
-        .is_some_and(|value| value.eq_ignore_ascii_case("CASCADE_RUN_STATUS_RUNNING"));
-    status_running || not_fully_idle
-}
-
-fn value_ref_to_bool(value: ValueRef<'_>) -> bool {
-    match value {
-        ValueRef::Null | ValueRef::Blob(_) => false,
-        ValueRef::Integer(num) => num != 0,
-        ValueRef::Real(num) => num != 0.0 && !num.is_nan(),
-        ValueRef::Text(bytes) => std::str::from_utf8(bytes)
-            .ok()
-            .map(str::trim)
-            .is_some_and(|text| text.eq_ignore_ascii_case("true") || text == "1"),
-    }
-}
-
-fn value_ref_to_string(value: ValueRef<'_>) -> String {
-    match value {
-        ValueRef::Text(bytes) => String::from_utf8_lossy(bytes).trim().to_string(),
-        ValueRef::Integer(num) => num.to_string(),
-        ValueRef::Real(num) => num.to_string(),
-        ValueRef::Null | ValueRef::Blob(_) => String::new(),
-    }
-}
-
-fn value_ref_to_trimmed_string(value: ValueRef<'_>) -> Option<String> {
-    let text = value_ref_to_string(value);
-    (!text.is_empty()).then_some(text)
 }
 
 /// 解析 `<cli_dir>/brain/<parent_id>/.system_generated/logs/transcript.jsonl`，

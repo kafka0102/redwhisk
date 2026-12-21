@@ -11,6 +11,8 @@
 //! - `pending_question`：主会话 `ask_question` 待答跟踪；带图片发送前先撤销该问题
 //! - `transient_retry`：主会话瞬时错误识别、可中断退避协调与单轮内自动续跑
 //! - `detached_continuation`：无在途 RPC 续跑与退避自恢复交接的状态跟踪与整树收口
+//! - `subagent_discovery`：子智能体发现与名称解析
+//! - `summaries_db_cache`：`conversation_summaries.db` 只读连接复用与文件签名缓存
 //! - `session_permission`：ACP 权限请求挂起与决策写回
 //! - `session`：长驻 `agy acp` 会话句柄与 `AgentSessionHandle` 实现
 
@@ -27,6 +29,7 @@ mod session_permission;
 mod session_runtime;
 pub mod subagent_discovery;
 mod subagent_watcher;
+pub(crate) mod summaries_db_cache;
 pub mod tool_detail;
 mod transcript_usage;
 mod transient_retry;

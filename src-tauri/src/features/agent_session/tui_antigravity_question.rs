@@ -27,11 +27,7 @@ pub(super) fn detect_pending_ask_question(
     cli_root: &Path,
     root_session_id: &str,
 ) -> Option<PendingAskQuestionKey> {
-    let session_id = root_session_id.trim();
-    if !is_safe_provider_session_id(session_id) {
-        return None;
-    }
-    let path = transcript_path_prefer_compact(cli_root, session_id)?;
+    let path = transcript_path_prefer_compact(cli_root, root_session_id)?;
     let (tail_text, file_len) = read_tail_text(&path)?;
     let last_line = tail_text
         .lines()
@@ -54,7 +50,14 @@ pub(super) fn detect_pending_ask_question(
     })
 }
 
-fn transcript_path_prefer_compact(cli_root: &Path, session_id: &str) -> Option<PathBuf> {
+pub(super) fn transcript_path_prefer_compact(
+    cli_root: &Path,
+    root_session_id: &str,
+) -> Option<PathBuf> {
+    let session_id = root_session_id.trim();
+    if !is_safe_provider_session_id(session_id) {
+        return None;
+    }
     let logs_dir = cli_root
         .join(BRAIN_DIR)
         .join(session_id)
