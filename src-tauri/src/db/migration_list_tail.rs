@@ -81,6 +81,10 @@ pub(super) const RUN_TELEMETRY_EVAL_AND_RETRO_MIGRATION_SQL: &str =
 pub(super) const HOT_PATH_QUERY_INDEXES_MIGRATION_VERSION: &str = "0084_hot_path_query_indexes";
 pub(super) const HOT_PATH_QUERY_INDEXES_MIGRATION_SQL: &str =
     include_str!("../../migrations/0084_hot_path_query_indexes.sql");
+pub(super) const OUTBOX_PENDING_SENDING_INDEX_MIGRATION_VERSION: &str =
+    "0085_outbox_pending_sending_index";
+pub(super) const OUTBOX_PENDING_SENDING_INDEX_MIGRATION_SQL: &str =
+    include_str!("../../migrations/0085_outbox_pending_sending_index.sql");
 
 pub(super) fn should_skip_tail_migration(
     connection: &rusqlite::Connection,
@@ -99,6 +103,11 @@ pub(super) fn should_skip_tail_migration(
     }
     if version == HOT_PATH_QUERY_INDEXES_MIGRATION_VERSION
         && !table_has_column(connection, "issues", "status_changed_at")?
+    {
+        return Ok(true);
+    }
+    if version == OUTBOX_PENDING_SENDING_INDEX_MIGRATION_VERSION
+        && !table_has_column(connection, "issue_sync_outbox", "status")?
     {
         return Ok(true);
     }
@@ -210,6 +219,10 @@ pub(super) fn migrations() -> Vec<Migration> {
         Migration {
             version: HOT_PATH_QUERY_INDEXES_MIGRATION_VERSION,
             sql: HOT_PATH_QUERY_INDEXES_MIGRATION_SQL,
+        },
+        Migration {
+            version: OUTBOX_PENDING_SENDING_INDEX_MIGRATION_VERSION,
+            sql: OUTBOX_PENDING_SENDING_INDEX_MIGRATION_SQL,
         },
     ]
 }

@@ -104,6 +104,19 @@ impl<'connection> IssueOutboxRepository<'connection> {
     }
 
     pub fn requeue_stale_sending(&self, stale_before: i64, now: i64) -> rusqlite::Result<usize> {
+        let has_stale: Option<i64> = self
+            .connection
+            .query_row(
+                "SELECT 1 FROM issue_sync_outbox
+                 WHERE status = 'sending' AND updated_at <= ?1
+                 LIMIT 1",
+                params![stale_before],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if has_stale.is_none() {
+            return Ok(0);
+        }
         self.connection.execute(
             "UPDATE issue_sync_outbox
              SET status = 'pending', next_attempt_at = ?2, updated_at = ?2

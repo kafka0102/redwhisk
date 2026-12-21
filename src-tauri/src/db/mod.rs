@@ -25,6 +25,8 @@ mod issue_remote_comments_migration;
 pub mod issue_repository;
 pub mod issue_session_query;
 pub mod issue_stage_repository;
+#[cfg(test)]
+mod migration_0085_tests;
 mod migration_list_tail;
 pub mod migrations;
 pub mod project_issue_source_multi_repository;

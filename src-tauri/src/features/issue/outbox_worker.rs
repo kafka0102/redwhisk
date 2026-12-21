@@ -8,7 +8,7 @@ use std::time::Duration;
 use rusqlite::Connection;
 use tauri::{AppHandle, Emitter};
 
-use crate::db::connection::DatabaseConfig;
+use crate::db::connection::{open_initialized, DatabaseConfig};
 use crate::db::issue_link_repository::IssueLinkRecord;
 use crate::db::issue_outbox_repository::IssueOutboxRepository;
 use crate::secret_store::SecretStore;
@@ -108,6 +108,14 @@ pub(super) fn emit_issue_detail_changed(app_handle: &AppHandle, issue_id: i64) {
     );
 }
 
+pub(super) fn requeue_sending_on_startup(data_dir: &Path, now_ms: i64) {
+    if let Ok(db) =
+        DatabaseConfig::new(data_dir).open_or_migrate_with(CommandError::from, issue_database_error)
+    {
+        let _ = IssueOutboxRepository::new(&db.connection).requeue_all_sending_on_startup(now_ms);
+    }
+}
+
 fn worker_loop(
     state: Arc<WorkerState>,
     app_handle: AppHandle,
@@ -115,10 +123,7 @@ fn worker_loop(
     secret_store: Arc<dyn SecretStore>,
 ) {
     if let Ok(now_ms) = current_epoch_millis() {
-        if let Ok(db) = DatabaseConfig::new(&data_dir).open() {
-            let _ =
-                IssueOutboxRepository::new(&db.connection).requeue_all_sending_on_startup(now_ms);
-        }
+        requeue_sending_on_startup(&data_dir, now_ms);
     }
     let mut seen_seq = 0u64;
     while !state.shutdown.load(Ordering::Acquire) {
@@ -229,8 +234,7 @@ where
     P: TrackerPort,
 {
     let db = DatabaseConfig::new(data_dir)
-        .open()
-        .map_err(CommandError::from)?;
+        .open_or_migrate_with(CommandError::from, issue_database_error)?;
     let _ = recover_stale_sending(&db.connection, now_ms)?;
     let link_ids = list_due_link_ids(&db.connection, now_ms)?;
     drop(db);
@@ -254,7 +258,7 @@ where
             let first_err = Arc::clone(&first_err);
             let resolve_ref = &resolve_port;
             scope.spawn(move || {
-                let Ok(worker_db) = DatabaseConfig::new(data_dir).open() else {
+                let Ok(worker_db) = open_initialized(&DatabaseConfig::new(data_dir)) else {
                     return;
                 };
                 while let Some(link_id) = queue.lock().ok().and_then(|mut q| q.pop_front()) {
