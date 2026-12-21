@@ -22,6 +22,7 @@ import {
 } from "../issues/issue-completion/completion-flow-client";
 import { useCloseoutPrompt } from "../issues/issue-completion/use-closeout-prompt";
 import { buildWorktreeMergeConflictPrompt } from "../issues/issue-completion/issue-completion-helpers";
+import { tryDispatchWorkflowMergeConflictDirective } from "../../shared/issues/workflow-merge-conflict-handoff";
 import {
   type DirtyWorkspaceDecisionResolver,
   type DirtyWorkspaceDialogState,
@@ -55,6 +56,7 @@ interface UseAgentSessionCompletionResolutionOptions {
   closedSessionIdsRef: MutableRefObject<Set<number>>;
   resolveProjectIdForSession?: (sessionId: number) => number | undefined;
   onSessionCompleted?: (sessionId: number) => void;
+  onWorkflowMergeConflictDispatched?: (displaySessionId: number) => void;
 }
 
 /**
@@ -65,6 +67,7 @@ export function useAgentSessionCompletionResolution({
   projectId,
   locale,
   messages,
+  t,
   confirm,
   setAllSessions,
   refreshSessions,
@@ -76,6 +79,7 @@ export function useAgentSessionCompletionResolution({
   closedSessionIdsRef,
   resolveProjectIdForSession,
   onSessionCompleted,
+  onWorkflowMergeConflictDispatched,
 }: UseAgentSessionCompletionResolutionOptions) {
   const [isCompletingClean, setIsCompletingClean] = useState(false);
   const [
@@ -90,6 +94,9 @@ export function useAgentSessionCompletionResolution({
   const [mergePromptSessionId, setMergePromptSessionId] = useState<
     number | null
   >(null);
+  const [mergePromptWorkflowRunId, setMergePromptWorkflowRunId] = useState<
+    number | null
+  >(null);
   const [mergePromptProjectId, setMergePromptProjectId] = useState<
     number | null
   >(null);
@@ -98,6 +105,13 @@ export function useAgentSessionCompletionResolution({
   );
   const { closeoutDialog, requestCloseoutDecision, resolveCloseoutDecision } =
     useCloseoutPrompt();
+
+  function clearMergePromptState() {
+    setMergePromptSessionId(null);
+    setMergePromptWorkflowRunId(null);
+    setMergePromptProjectId(null);
+    setMergePromptContent(null);
+  }
 
   function showIssueMarkedDoneToast() {
     toast.success(messages.toast.issueMarkedDone);
@@ -136,6 +150,45 @@ export function useAgentSessionCompletionResolution({
     );
   }
 
+  function openMergePrompt(
+    detail: {
+      sessionId?: number | null;
+      workflowRunId?: number | null;
+      message: string;
+      targetBranch?: string | null;
+      workspaceBranch?: string | null;
+      workspacePath?: string | null;
+    },
+    fallbackSessionId: number,
+  ): boolean {
+    const workflowRunId = detail.workflowRunId ?? null;
+    const sessionId = detail.sessionId ?? fallbackSessionId;
+    if (sessionId == null && workflowRunId == null) {
+      showAlert({ message: detail.message, type: "error" });
+      return true;
+    }
+
+    setMergePromptSessionId(sessionId);
+    setMergePromptWorkflowRunId(workflowRunId);
+    setMergePromptProjectId(
+      (sessionId != null
+        ? resolveProjectIdForSession?.(sessionId)
+        : undefined) ?? projectId,
+    );
+    setMergePromptContent(
+      buildWorktreeMergeConflictPrompt(
+        {
+          message: detail.message,
+          targetBranch: detail.targetBranch,
+          workspaceBranch: detail.workspaceBranch,
+          workspacePath: detail.workspacePath,
+        },
+        locale,
+      ),
+    );
+    return true;
+  }
+
   function openMergePromptFromResult(
     result: CompleteIssueFlowResult,
     fallbackSessionId: number,
@@ -146,59 +199,20 @@ export function useAgentSessionCompletionResolution({
     if (!isMergeHandoff) {
       return false;
     }
-
-    const sessionId = result.sessionId ?? fallbackSessionId;
-    if (sessionId == null) {
-      showAlert({ message: result.message, type: "error" });
-      return true;
-    }
-
-    setMergePromptSessionId(sessionId);
-    setMergePromptProjectId(
-      resolveProjectIdForSession?.(sessionId) ?? projectId,
-    );
-    setMergePromptContent(
-      buildWorktreeMergeConflictPrompt(
-        {
-          message: result.message,
-          targetBranch: result.targetBranch,
-          workspaceBranch: result.workspaceBranch,
-          workspacePath: result.workspacePath,
-        },
-        locale,
-      ),
-    );
-    return true;
+    return openMergePrompt(result, fallbackSessionId);
   }
 
   function openMergePromptFromConflict(
     error: WorktreeMergeConflictError,
     fallbackSessionId: number,
   ): boolean {
-    const sessionId = error.detail.sessionId ?? fallbackSessionId;
-    if (sessionId == null) {
-      showAlert({
+    return openMergePrompt(
+      {
+        ...error.detail,
         message: error.detail.message ?? error.message,
-        type: "error",
-      });
-      return true;
-    }
-    setMergePromptSessionId(sessionId);
-    setMergePromptProjectId(
-      resolveProjectIdForSession?.(sessionId) ?? projectId,
+      },
+      fallbackSessionId,
     );
-    setMergePromptContent(
-      buildWorktreeMergeConflictPrompt(
-        {
-          message: error.detail.message,
-          targetBranch: error.detail.targetBranch,
-          workspaceBranch: error.detail.workspaceBranch,
-          workspacePath: error.detail.workspacePath,
-        },
-        locale,
-      ),
-    );
-    return true;
   }
 
   function requestDirtyWorkspaceDecision(
@@ -342,9 +356,20 @@ export function useAgentSessionCompletionResolution({
   }
 
   async function handleConfirmMergePrompt() {
+    const target =
+      mergePromptWorkflowRunId != null
+        ? {
+            kind: "workflow" as const,
+            runId: mergePromptWorkflowRunId,
+            sessionId: mergePromptSessionId,
+          }
+        : mergePromptSessionId != null
+          ? { kind: "session" as const, sessionId: mergePromptSessionId }
+          : null;
     if (
       mergePromptContent == null ||
-      mergePromptSessionId == null ||
+      mergePromptProjectId == null ||
+      target == null ||
       isSubmittingMergePrompt
     ) {
       return;
@@ -353,21 +378,39 @@ export function useAgentSessionCompletionResolution({
     setIsSubmittingMergePrompt(true);
 
     try {
+      let fallbackSessionId: number;
+      if (target.kind === "workflow") {
+        const dispatched = await tryDispatchWorkflowMergeConflictDirective({
+          runId: target.runId,
+          prompt: mergePromptContent,
+        });
+        if (dispatched.handled) {
+          clearMergePromptState();
+          onWorkflowMergeConflictDispatched?.(dispatched.displaySessionId);
+          return;
+        }
+        if (target.sessionId == null || target.sessionId <= 0) {
+          showAlert({
+            message: t("issues.mergeConflictNoSessionHandoff"),
+            type: "error",
+          });
+          clearMergePromptState();
+          return;
+        }
+        fallbackSessionId = target.sessionId;
+      } else {
+        fallbackSessionId = target.sessionId;
+      }
+
       // live session（含 Codex TUI PTY）直接注入；仅 notRunning 时 resume 再注入。
       // 避免 live TUI 因缺少 provider_session_id 被 resume 误拦。
-      const targetProjectId =
-        mergePromptProjectId ??
-        resolveProjectIdForSession?.(mergePromptSessionId) ??
-        projectId;
       await injectSessionPromptWithResume({
-        projectId: targetProjectId,
-        sessionId: mergePromptSessionId,
+        projectId: mergePromptProjectId,
+        sessionId: fallbackSessionId,
         prompt: mergePromptContent,
         kind: "follow_up",
       });
-      setMergePromptSessionId(null);
-      setMergePromptProjectId(null);
-      setMergePromptContent(null);
+      clearMergePromptState();
     } catch (error) {
       showCommandErrorAlert(error);
     } finally {
@@ -379,9 +422,7 @@ export function useAgentSessionCompletionResolution({
     if (isSubmittingMergePrompt) {
       return;
     }
-    setMergePromptSessionId(null);
-    setMergePromptProjectId(null);
-    setMergePromptContent(null);
+    clearMergePromptState();
   }
 
   return {
@@ -391,6 +432,8 @@ export function useAgentSessionCompletionResolution({
     dirtyWorkspaceDialog,
     closeoutDialog,
     mergePromptSessionId,
+    isMergePromptOpen:
+      mergePromptSessionId !== null || mergePromptWorkflowRunId !== null,
     mergePromptContent,
     completeLinkedIssueClean,
     resolveDirtyWorkspaceDecision,

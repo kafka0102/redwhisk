@@ -88,6 +88,7 @@ function toMergeConflictError(
 ): WorktreeMergeConflictError {
   return new WorktreeMergeConflictError({
     sessionId: result.sessionId,
+    workflowRunId: result.workflowRunId ?? undefined,
     targetBranch: result.targetBranch ?? undefined,
     workspaceBranch: result.workspaceBranch ?? undefined,
     workspacePath: result.workspacePath ?? undefined,

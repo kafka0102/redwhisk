@@ -56,6 +56,7 @@ interface UseAgentSessionCompletionFlowOptions {
   /** 可选：跨项目场景确认 attention 后通过 refreshSessions 刷新全量列表，避免单项目覆盖。 */
   useRefreshSessionsOnAttention?: boolean;
   onSessionCompleted?: (sessionId: number) => void;
+  onWorkflowMergeConflictDispatched?: (displaySessionId: number) => void;
   /** 可选：将关联 Issue 退回待办的异步处理函数。 */
   onReturnToBacklog?: () => Promise<void>;
   /** 可选：退回待办流程进行中标记，并入 isTransitionPending。 */
@@ -89,6 +90,7 @@ export function useAgentSessionCompletionFlow({
   resolveProjectIdForSession,
   useRefreshSessionsOnAttention = false,
   onSessionCompleted,
+  onWorkflowMergeConflictDispatched,
   onReturnToBacklog,
   isReturningToBacklog = false,
 }: UseAgentSessionCompletionFlowOptions) {
@@ -106,6 +108,7 @@ export function useAgentSessionCompletionFlow({
     dirtyWorkspaceDialog,
     closeoutDialog,
     mergePromptSessionId,
+    isMergePromptOpen,
     mergePromptContent,
     completeLinkedIssueClean,
     resolveDirtyWorkspaceDecision,
@@ -130,6 +133,7 @@ export function useAgentSessionCompletionFlow({
     closedSessionIdsRef,
     resolveProjectIdForSession,
     onSessionCompleted,
+    onWorkflowMergeConflictDispatched,
   });
 
   const sessionTransitionPhase = getSessionTransitionPhase(selectedSession);
@@ -393,6 +397,7 @@ export function useAgentSessionCompletionFlow({
     dirtyWorkspaceDialog,
     closeoutDialog,
     mergePromptSessionId,
+    isMergePromptOpen,
     mergePromptContent,
     isSubmittingMergePrompt,
     sessionTransitionPhase,

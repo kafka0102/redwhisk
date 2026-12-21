@@ -217,7 +217,8 @@ export function projectWorkflowRuns({
     return { detail, owned };
   });
   for (const s of sessions) {
-    if (s.sessionKind !== "workflow_node") continue;
+    if (s.sessionKind !== "workflow_node" && s.sessionKind !== "subagent")
+      continue;
     const rid = parseRunId(s.workflowRunNodeId);
     if (rid != null) ownedByRun.get(rid)?.add(s.sessionId);
   }

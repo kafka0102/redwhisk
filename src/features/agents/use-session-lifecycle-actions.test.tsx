@@ -20,6 +20,7 @@ import {
   getIssueWorktreeStatus,
   returnIssueToBacklog,
 } from "../../shared/issues/issue-backlog-commands";
+import { tryDispatchWorkflowMergeConflictDirective } from "../../shared/issues/workflow-merge-conflict-handoff";
 import { makeAgentSession } from "../../test/agent-session-fixture";
 import {
   listAgentSessions,
@@ -92,6 +93,10 @@ vi.mock(
   },
 );
 
+vi.mock("../../shared/issues/workflow-merge-conflict-handoff", () => ({
+  tryDispatchWorkflowMergeConflictDirective: vi.fn(),
+}));
+
 vi.mock("../../shared/toast", () => ({
   toast: {
     error: vi.fn(),
@@ -115,6 +120,9 @@ const deleteIssueMock = vi.mocked(deleteIssue);
 const getWorktreeStatusMock = vi.mocked(getIssueWorktreeStatus);
 const returnIssueToBacklogMock = vi.mocked(returnIssueToBacklog);
 const deleteIssueWorktreeMock = vi.mocked(deleteIssueWorktree);
+const dispatchWorkflowHandoffMock = vi.mocked(
+  tryDispatchWorkflowMergeConflictDirective,
+);
 
 function wrapper({ children }: { children: ReactNode }) {
   return <I18nProvider fixedLocale="zh">{children}</I18nProvider>;
@@ -134,6 +142,7 @@ interface LifecycleHookProps {
     issueId: number,
     errorMessage?: string | null,
   ) => void;
+  onWorkflowMergeConflictDispatched?: (displaySessionId: number) => void;
 }
 
 function renderLifecycleHook(initialProps: LifecycleHookProps) {
@@ -196,6 +205,12 @@ function renderLifecycleHook(initialProps: LifecycleHookProps) {
                 props.onLinkedIssueReturnedToBacklog,
             }
           : {}),
+        ...(props.onWorkflowMergeConflictDispatched !== undefined
+          ? {
+              onWorkflowMergeConflictDispatched:
+                props.onWorkflowMergeConflictDispatched,
+            }
+          : {}),
       });
     },
     { wrapper, initialProps },
@@ -223,6 +238,7 @@ describe("useSessionLifecycleActions", () => {
     getWorktreeStatusMock.mockReset();
     returnIssueToBacklogMock.mockReset();
     deleteIssueWorktreeMock.mockReset();
+    dispatchWorkflowHandoffMock.mockReset();
 
     getWorktreeStatusMock.mockResolvedValue({
       exists: false,
@@ -947,5 +963,66 @@ describe("useSessionLifecycleActions", () => {
       issueId: 8,
     });
     expect(onLinkedIssueReturnedToBacklog).toHaveBeenCalledWith(3, 8, null);
+  });
+
+  it("issueCompletion 仅 workflowRunId 非空（mergePromptSessionId 为 null）时仍打开冲突弹窗并正常派发 Directive", async () => {
+    const nullIdSession = makeAgentSession({
+      sessionId: null as unknown as number,
+      projectId: 1,
+      issueId: 58,
+      issueNumber: 58,
+      issueTitle: "Workflow Only Conflict",
+      issueStatus: "review",
+      status: "running",
+    });
+    const linkedIssue: LinkedSessionIssue = {
+      issueId: 58,
+      issueNumber: 58,
+      issueTitle: "Workflow Only Conflict",
+      issueStatus: "review",
+    };
+    const onWorkflowMergeConflictDispatched = vi.fn();
+
+    runCompletionFlowMock.mockRejectedValueOnce(
+      new WorktreeMergeConflictError({
+        sessionId: null,
+        workflowRunId: 88,
+        message: "workflow conflict without session",
+      }),
+    );
+    dispatchWorkflowHandoffMock.mockResolvedValueOnce({
+      handled: true,
+      runId: 88,
+      displaySessionId: -88,
+      directiveSessionId: 908,
+    });
+
+    const { result } = renderLifecycleHook({
+      initialSessions: [nullIdSession],
+      selectedSession: nullIdSession,
+      linkedIssue,
+      currentSessionId: null,
+      onWorkflowMergeConflictDispatched,
+    });
+
+    await act(async () => {
+      await result.current.handleTransitionAction("done");
+    });
+
+    expect(result.current.dialogProps.isMergePromptOpen).toBe(true);
+
+    await act(async () => {
+      result.current.dialogProps.onConfirmMergePrompt();
+    });
+
+    await waitFor(() => {
+      expect(dispatchWorkflowHandoffMock).toHaveBeenCalledWith({
+        runId: 88,
+        prompt: expect.any(String),
+      });
+    });
+    expect(injectPromptMock).not.toHaveBeenCalled();
+    expect(onWorkflowMergeConflictDispatched).toHaveBeenCalledWith(-88);
+    expect(result.current.dialogProps.isMergePromptOpen).toBe(false);
   });
 });

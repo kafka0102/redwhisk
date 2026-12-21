@@ -16,6 +16,7 @@ import {
   type DirtyWorkspaceDialogState,
   type WorktreeMergeConflictSessionDetail,
 } from "../../shared/issues/completion-flow-shared";
+import { tryDispatchWorkflowMergeConflictDirective } from "../../shared/issues/workflow-merge-conflict-handoff";
 import { runCompletionFlow } from "./issue-completion/completion-flow-client";
 import { useCloseoutPrompt } from "./issue-completion/use-closeout-prompt";
 import { buildWorktreeMergeConflictPrompt } from "./issue-completion/issue-completion-helpers";
@@ -153,18 +154,55 @@ export function useIssueCompletionResolution({
     );
   }
 
+  function finishMergeConflictHandoff(
+    requestProjectId: number,
+    targetSessionId: number,
+  ) {
+    if (activeProjectIdRef.current !== requestProjectId) {
+      return;
+    }
+
+    setDialogErrorMessage(null);
+    setTitleError(null);
+    setDialogMode(null);
+    setIsReadOnlyEditRequested(false);
+    setForm(EMPTY_FORM);
+    clearIssuePageStateCache(requestProjectId);
+    onOpenAgentsActivity?.(targetSessionId);
+  }
+
   async function handOffWorktreeMergeConflict(
     requestProjectId: number,
     issue: IssueRecord,
     detail: WorktreeMergeConflictSessionDetail,
   ) {
+    const prompt = buildWorktreeMergeConflictPrompt(detail, locale);
+    if (detail.workflowRunId != null) {
+      let dispatched;
+      try {
+        dispatched = await tryDispatchWorkflowMergeConflictDirective({
+          runId: detail.workflowRunId,
+          prompt,
+        });
+      } catch (error) {
+        setDialogErrorMessage(getCommandErrorMessage(error, t));
+        return;
+      }
+      if (dispatched.handled) {
+        finishMergeConflictHandoff(
+          requestProjectId,
+          dispatched.displaySessionId,
+        );
+        return;
+      }
+    }
+
     const sessionId = detail.sessionId ?? issue.linkedSessionId;
     if (sessionId == null) {
       setDialogErrorMessage(t("issues.mergeConflictNoSessionHandoff"));
       return;
     }
 
-    const prompt = buildWorktreeMergeConflictPrompt(detail, locale);
     // worktree session 关闭后 handle / PTY 会移除，直接注入会报 notRunning。
     // injectSessionPromptWithResume：live session（含 Codex TUI PTY）直接注入；
     // 仅 notRunning 时再 resume 重建。resume 失败时在对话框展示具体错误，避免
@@ -181,17 +219,7 @@ export function useIssueCompletionResolution({
       return;
     }
 
-    if (activeProjectIdRef.current !== requestProjectId) {
-      return;
-    }
-
-    setDialogErrorMessage(null);
-    setTitleError(null);
-    setDialogMode(null);
-    setIsReadOnlyEditRequested(false);
-    setForm(EMPTY_FORM);
-    clearIssuePageStateCache(requestProjectId);
-    onOpenAgentsActivity?.(sessionId);
+    finishMergeConflictHandoff(requestProjectId, sessionId);
   }
 
   return {

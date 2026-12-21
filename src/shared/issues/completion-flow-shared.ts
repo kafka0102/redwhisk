@@ -24,6 +24,7 @@ export interface WorktreeMergeDetail {
 
 export interface WorktreeMergeConflictSessionDetail extends WorktreeMergeDetail {
   sessionId?: number | null;
+  workflowRunId?: number | null;
 }
 
 export interface CompletionFlowBlockedResult {
@@ -34,6 +35,7 @@ export interface CompletionFlowBlockedResult {
   workspaceBranch: string | null;
   workspacePath: string | null;
   sessionId: number | null;
+  workflowRunId?: number | null;
 }
 
 export class CompletionCancelledError extends Error {

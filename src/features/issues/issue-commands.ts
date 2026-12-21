@@ -345,6 +345,8 @@ export interface CompleteIssueFlowResult {
   /** 实际路径与启动快照不同（运行中漂移到新 worktree）。 */
   drifted: boolean;
   sessionId: number | null;
+  /** 阻塞时命中的主工作流 Run ID（无非取消 Run 或非阻塞态时省略）。 */
+  workflowRunId?: number | null;
 }
 
 export interface IssueSummaryCompletionInfo {

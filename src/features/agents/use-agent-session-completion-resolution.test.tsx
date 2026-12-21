@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { I18nProvider, useI18n } from "../../shared/i18n/i18n";
+import { tryDispatchWorkflowMergeConflictDirective } from "../../shared/issues/workflow-merge-conflict-handoff";
 import { makeAgentSession } from "../../test/agent-session-fixture";
 import type { AgentSessionListItem } from "./agent-session-commands";
 import { injectSessionPromptWithResume } from "./inject-session-prompt-with-resume";
@@ -21,6 +22,7 @@ const completionFlowMocks = vi.hoisted(() => {
     constructor(
       readonly detail: {
         sessionId?: number | null;
+        workflowRunId?: number | null;
         message?: string;
         targetBranch?: string;
         workspaceBranch?: string;
@@ -38,6 +40,7 @@ const completionFlowMocks = vi.hoisted(() => {
         action: string;
         message: string;
         sessionId?: number | null;
+        workflowRunId?: number | null;
         mergeBlockReason?: string | null;
         targetBranch?: string | null;
         workspaceBranch?: string | null;
@@ -66,6 +69,10 @@ vi.mock("./inject-session-prompt-with-resume", () => ({
   injectSessionPromptWithResume: vi.fn(),
 }));
 
+vi.mock("../../shared/issues/workflow-merge-conflict-handoff", () => ({
+  tryDispatchWorkflowMergeConflictDirective: vi.fn(),
+}));
+
 vi.mock("../../shared/toast", () => ({
   toast: {
     error: vi.fn(),
@@ -80,6 +87,9 @@ vi.mock("../../shared/toast", () => ({
 }));
 
 const injectPromptMock = vi.mocked(injectSessionPromptWithResume);
+const dispatchWorkflowHandoffMock = vi.mocked(
+  tryDispatchWorkflowMergeConflictDirective,
+);
 
 function wrapper({ children }: { children: ReactNode }) {
   return <I18nProvider fixedLocale="zh">{children}</I18nProvider>;
@@ -90,6 +100,7 @@ interface ResolutionHookProps {
   selectedSession: AgentSessionListItem | null;
   linkedIssue: LinkedSessionIssue | null;
   resolveProjectIdForSession?: (sessionId: number) => number | undefined;
+  onWorkflowMergeConflictDispatched?: (displaySessionId: number) => void;
 }
 
 function renderResolutionHook(initialProps: ResolutionHookProps) {
@@ -97,6 +108,8 @@ function renderResolutionHook(initialProps: ResolutionHookProps) {
   const completedIssueIdsRef = { current: new Set<number>() };
   const closedSessionIdsRef = { current: new Set<number>() };
   const refreshSessions = vi.fn().mockResolvedValue([]);
+  const showAlert = vi.fn();
+  const showCommandErrorAlert = vi.fn();
 
   const rendered = renderHook(
     (props: ResolutionHookProps) => {
@@ -111,24 +124,27 @@ function renderResolutionHook(initialProps: ResolutionHookProps) {
         refreshSessions,
         selectedSession: props.selectedSession,
         linkedIssue: props.linkedIssue,
-        showAlert: vi.fn(),
-        showCommandErrorAlert: vi.fn(),
+        showAlert,
+        showCommandErrorAlert,
         setIsTransitionMenuOpen: vi.fn(),
         reviewedIssueIdsRef,
         completedIssueIdsRef,
         closedSessionIdsRef,
         resolveProjectIdForSession: props.resolveProjectIdForSession,
+        onWorkflowMergeConflictDispatched:
+          props.onWorkflowMergeConflictDispatched,
       });
     },
     { wrapper, initialProps },
   );
 
-  return { ...rendered, refreshSessions };
+  return { ...rendered, refreshSessions, showAlert, showCommandErrorAlert };
 }
 
 describe("useAgentSessionCompletionResolution 跨项目路由与 mergePromptProjectId 捕获", () => {
   beforeEach(() => {
     completionFlowMocks.runCompletionFlow.mockReset();
+    dispatchWorkflowHandoffMock.mockReset();
     injectPromptMock.mockReset();
     injectPromptMock.mockResolvedValue({
       sessionId: 202,
@@ -346,5 +362,364 @@ describe("useAgentSessionCompletionResolution 跨项目路由与 mergePromptProj
         kind: "follow_up",
       }),
     );
+  });
+
+  it("WorktreeMergeConflictError 与 CompletionFlowBlockedError(target_worktree_dirty) 带 workflowRunId 确认走 Directive 并触发回调", async () => {
+    const onDispatched = vi.fn();
+    const session = makeAgentSession({
+      sessionId: 301,
+      projectId: 7,
+      issueId: 80,
+      issueNumber: 80,
+      issueTitle: "Team Conflict",
+      issueStatus: "review",
+      status: "running",
+    });
+    const linkedIssue: LinkedSessionIssue = {
+      issueId: 80,
+      issueNumber: 80,
+      issueTitle: "Team Conflict",
+      issueStatus: "review",
+    };
+
+    dispatchWorkflowHandoffMock.mockResolvedValue({
+      handled: true,
+      runId: 77,
+      displaySessionId: 301,
+      directiveSessionId: 901,
+    });
+    completionFlowMocks.runCompletionFlow.mockRejectedValueOnce(
+      new completionFlowMocks.WorktreeMergeConflictError({
+        sessionId: 301,
+        workflowRunId: 77,
+        message: "conflict",
+      }),
+    );
+
+    const { result } = renderResolutionHook({
+      projectId: 7,
+      selectedSession: session,
+      linkedIssue,
+      onWorkflowMergeConflictDispatched: onDispatched,
+    });
+    await act(async () => {
+      await result.current.completeLinkedIssueClean(linkedIssue, session);
+    });
+    expect(result.current.isMergePromptOpen).toBe(true);
+
+    await act(async () => {
+      await result.current.handleConfirmMergePrompt();
+    });
+    expect(dispatchWorkflowHandoffMock).toHaveBeenCalledWith({
+      runId: 77,
+      prompt: expect.any(String),
+    });
+    expect(injectPromptMock).not.toHaveBeenCalled();
+    expect(onDispatched).toHaveBeenCalledWith(301);
+    expect(result.current.isMergePromptOpen).toBe(false);
+
+    completionFlowMocks.runCompletionFlow.mockRejectedValueOnce(
+      new completionFlowMocks.CompletionFlowBlockedError({
+        action: "blocked",
+        message: "dirty target",
+        sessionId: 301,
+        workflowRunId: 78,
+        mergeBlockReason: "target_worktree_dirty",
+      }),
+    );
+    await act(async () => {
+      await result.current.completeLinkedIssueClean(linkedIssue, session);
+    });
+    await act(async () => {
+      await result.current.handleConfirmMergePrompt();
+    });
+    expect(dispatchWorkflowHandoffMock).toHaveBeenLastCalledWith({
+      runId: 78,
+      prompt: expect.any(String),
+    });
+    expect(injectPromptMock).not.toHaveBeenCalled();
+  });
+
+  it("sessionId 为 null 但 workflowRunId 存在时仍打开弹窗并派发；皆空时弹 alert", async () => {
+    const nullIdSession = makeAgentSession({
+      sessionId: null as unknown as number,
+      projectId: 7,
+      issueId: 81,
+      issueNumber: 81,
+      issueTitle: "No Session Id",
+      issueStatus: "review",
+      status: "running",
+    });
+    const linkedIssue: LinkedSessionIssue = {
+      issueId: 81,
+      issueNumber: 81,
+      issueTitle: "No Session Id",
+      issueStatus: "review",
+    };
+
+    completionFlowMocks.runCompletionFlow.mockRejectedValueOnce(
+      new completionFlowMocks.WorktreeMergeConflictError({
+        sessionId: null,
+        workflowRunId: 88,
+        message: "conflict",
+      }),
+    );
+    dispatchWorkflowHandoffMock.mockResolvedValueOnce({
+      handled: true,
+      runId: 88,
+      displaySessionId: -88,
+      directiveSessionId: 902,
+    });
+    const onDispatched = vi.fn();
+    const { result, showAlert } = renderResolutionHook({
+      projectId: 7,
+      selectedSession: nullIdSession,
+      linkedIssue,
+      onWorkflowMergeConflictDispatched: onDispatched,
+    });
+    await act(async () => {
+      await result.current.completeLinkedIssueClean(linkedIssue, nullIdSession);
+    });
+    expect(result.current.mergePromptSessionId).toBeNull();
+    expect(result.current.isMergePromptOpen).toBe(true);
+
+    await act(async () => {
+      await result.current.handleConfirmMergePrompt();
+    });
+    expect(onDispatched).toHaveBeenCalledWith(-88);
+    expect(showAlert).not.toHaveBeenCalled();
+
+    completionFlowMocks.runCompletionFlow.mockRejectedValueOnce(
+      new completionFlowMocks.CompletionFlowBlockedError({
+        action: "blocked",
+        message: "no session and no run",
+        sessionId: null,
+        workflowRunId: null,
+        mergeBlockReason: "merge_conflict",
+      }),
+    );
+    await act(async () => {
+      await result.current.completeLinkedIssueClean(linkedIssue, nullIdSession);
+    });
+    expect(showAlert).toHaveBeenCalledWith({
+      message: "no session and no run",
+      type: "error",
+    });
+    expect(result.current.isMergePromptOpen).toBe(false);
+  });
+
+  it("Directive 返回 handled: false 时按 sessionId > 0 回退注入，无有效 sessionId 时弹告警并清弹窗", async () => {
+    const validSession = makeAgentSession({
+      sessionId: 305,
+      projectId: 7,
+      issueId: 82,
+      issueNumber: 82,
+      issueTitle: "Fallback",
+      issueStatus: "review",
+      status: "running",
+    });
+    const linkedIssue: LinkedSessionIssue = {
+      issueId: 82,
+      issueNumber: 82,
+      issueTitle: "Fallback",
+      issueStatus: "review",
+    };
+
+    completionFlowMocks.runCompletionFlow.mockRejectedValueOnce(
+      new completionFlowMocks.WorktreeMergeConflictError({
+        sessionId: 305,
+        workflowRunId: 91,
+        message: "conflict",
+      }),
+    );
+    dispatchWorkflowHandoffMock.mockResolvedValueOnce({ handled: false });
+    const { result, showAlert } = renderResolutionHook({
+      projectId: 7,
+      selectedSession: validSession,
+      linkedIssue,
+    });
+    await act(async () => {
+      await result.current.completeLinkedIssueClean(linkedIssue, validSession);
+    });
+    await act(async () => {
+      await result.current.handleConfirmMergePrompt();
+    });
+    expect(injectPromptMock).toHaveBeenCalledWith(
+      expect.objectContaining({ sessionId: 305, projectId: 7 }),
+    );
+    expect(showAlert).not.toHaveBeenCalled();
+
+    injectPromptMock.mockReset();
+    const syntheticSession = makeAgentSession({
+      sessionId: -92,
+      projectId: 7,
+      issueId: 82,
+      issueNumber: 82,
+      issueTitle: "Synthetic",
+      issueStatus: "review",
+      status: "running",
+    });
+    completionFlowMocks.runCompletionFlow.mockRejectedValueOnce(
+      new completionFlowMocks.WorktreeMergeConflictError({
+        sessionId: -92,
+        workflowRunId: 92,
+        message: "conflict",
+      }),
+    );
+    dispatchWorkflowHandoffMock.mockResolvedValueOnce({ handled: false });
+    await act(async () => {
+      await result.current.completeLinkedIssueClean(
+        linkedIssue,
+        syntheticSession,
+      );
+    });
+    await act(async () => {
+      await result.current.handleConfirmMergePrompt();
+    });
+    expect(injectPromptMock).not.toHaveBeenCalled();
+    expect(showAlert).toHaveBeenCalledWith({
+      message: "代码合并存在冲突，但未找到可接管的智能体会话。",
+      type: "error",
+    });
+    expect(result.current.isMergePromptOpen).toBe(false);
+  });
+
+  it("Directive 派发抛错走 showCommandErrorAlert 且保留弹窗；关闭弹窗同步清空 workflowRunId", async () => {
+    const session = makeAgentSession({
+      sessionId: -93,
+      projectId: 7,
+      issueId: 83,
+      issueNumber: 83,
+      issueTitle: "Error",
+      issueStatus: "review",
+      status: "running",
+    });
+    const linkedIssue: LinkedSessionIssue = {
+      issueId: 83,
+      issueNumber: 83,
+      issueTitle: "Error",
+      issueStatus: "review",
+    };
+
+    completionFlowMocks.runCompletionFlow.mockRejectedValueOnce(
+      new completionFlowMocks.WorktreeMergeConflictError({
+        sessionId: -93,
+        workflowRunId: 93,
+        message: "conflict",
+      }),
+    );
+    const err = new Error("directive failed");
+    dispatchWorkflowHandoffMock.mockRejectedValueOnce(err);
+    const { result, showCommandErrorAlert } = renderResolutionHook({
+      projectId: 7,
+      selectedSession: session,
+      linkedIssue,
+    });
+    await act(async () => {
+      await result.current.completeLinkedIssueClean(linkedIssue, session);
+    });
+    await act(async () => {
+      await result.current.handleConfirmMergePrompt();
+    });
+    expect(showCommandErrorAlert).toHaveBeenCalledWith(err);
+    expect(result.current.isMergePromptOpen).toBe(true);
+
+    act(() => {
+      result.current.handleCloseMergePrompt();
+    });
+    expect(result.current.isMergePromptOpen).toBe(false);
+    expect(result.current.mergePromptSessionId).toBeNull();
+    expect(result.current.mergePromptContent).toBeNull();
+    // 关闭后再次确认不会误派发旧 workflowRunId。
+    await act(async () => {
+      await result.current.handleConfirmMergePrompt();
+    });
+    expect(dispatchWorkflowHandoffMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("CompletionFlowBlockedError 非合并原因（git_operation）不打开弹窗并走 showCommandErrorAlert", async () => {
+    const session = makeAgentSession({
+      sessionId: 310,
+      projectId: 7,
+      issueId: 84,
+      issueNumber: 84,
+      issueTitle: "Git Operation Blocked",
+      issueStatus: "review",
+      status: "running",
+    });
+    const linkedIssue: LinkedSessionIssue = {
+      issueId: 84,
+      issueNumber: 84,
+      issueTitle: "Git Operation Blocked",
+      issueStatus: "review",
+    };
+    const blockedError = new completionFlowMocks.CompletionFlowBlockedError({
+      action: "blocked",
+      message: "rebase in progress",
+      sessionId: 310,
+      workflowRunId: 94,
+      mergeBlockReason: "git_operation",
+    });
+    completionFlowMocks.runCompletionFlow.mockRejectedValueOnce(blockedError);
+
+    const { result, showCommandErrorAlert } = renderResolutionHook({
+      projectId: 7,
+      selectedSession: session,
+      linkedIssue,
+    });
+    await act(async () => {
+      await result.current.completeLinkedIssueClean(linkedIssue, session);
+    });
+
+    expect(result.current.isMergePromptOpen).toBe(false);
+    expect(showCommandErrorAlert).toHaveBeenCalledWith(blockedError);
+  });
+
+  it("Directive 返回 handled: false 且 sessionId 为 null 时弹无会话告警、不注入且关闭弹窗", async () => {
+    const nullIdSession = makeAgentSession({
+      sessionId: null as unknown as number,
+      projectId: 7,
+      issueId: 85,
+      issueNumber: 85,
+      issueTitle: "No Session Fallback",
+      issueStatus: "review",
+      status: "running",
+    });
+    const linkedIssue: LinkedSessionIssue = {
+      issueId: 85,
+      issueNumber: 85,
+      issueTitle: "No Session Fallback",
+      issueStatus: "review",
+    };
+
+    completionFlowMocks.runCompletionFlow.mockRejectedValueOnce(
+      new completionFlowMocks.WorktreeMergeConflictError({
+        sessionId: null,
+        workflowRunId: 89,
+        message: "conflict",
+      }),
+    );
+    dispatchWorkflowHandoffMock.mockResolvedValueOnce({ handled: false });
+
+    const { result, showAlert } = renderResolutionHook({
+      projectId: 7,
+      selectedSession: nullIdSession,
+      linkedIssue,
+    });
+    await act(async () => {
+      await result.current.completeLinkedIssueClean(linkedIssue, nullIdSession);
+    });
+    expect(result.current.isMergePromptOpen).toBe(true);
+
+    await act(async () => {
+      await result.current.handleConfirmMergePrompt();
+    });
+
+    expect(injectPromptMock).not.toHaveBeenCalled();
+    expect(showAlert).toHaveBeenCalledWith({
+      message: "代码合并存在冲突，但未找到可接管的智能体会话。",
+      type: "error",
+    });
+    expect(result.current.isMergePromptOpen).toBe(false);
   });
 });

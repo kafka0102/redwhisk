@@ -172,4 +172,7 @@ pub struct CompleteIssueFlowResult {
     /// 实际路径与启动快照不同（运行中漂移到新 worktree）。
     pub drifted: bool,
     pub session_id: Option<i64>,
+    /// 仅在 `action == Blocked` 且该 Issue 存在非 `cancelled` 工作流 Run 时返回主 Run ID。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workflow_run_id: Option<i64>,
 }
