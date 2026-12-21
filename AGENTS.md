@@ -26,9 +26,9 @@
 
 | 场景 | 命令（选项、`REDWHISK_GATE_*` / `VITEST_*` / `REDWHISK_CARGO_*` 环境变量见各脚本 `--help` 与 `docs/testing/strategy.md`） |
 | --- | --- |
-| 前端总门禁 | `bash scripts/check-frontend-gates.sh`（常用：`--static-only` / `--changed-tests-only` / `--skip-browser` / `--with-browser` / `--from <ref>`；第 5–6 项经 `scripts/gate-runtime.sh` 使用 `frontend` / `rust` 分域多槽并发信号量（默认每域 `min(3, max(1, ncpu/8))` 槽、等锁上限 180s）并降权执行，第 5 项校验 Vitest JSON 报告防早退假绿，设 `REDWHISK_GATE_LOCK_SCOPE=shared` 可合并） |
-| 聚焦单测 / 单文件覆盖率 | `pnpm exec vitest run <file>`（不用 `pnpm test -- <file>`，避免 pnpm 传递 `--` 误跑全量）/ `pnpm exec vitest related --run <prod>`（快速校验生产文件传递受影响单测）/ `bash scripts/check-changed-branch-coverage.sh --files <prod> --tests <test>` / `pnpm test:browser <file>` / `pnpm build` |
-| Rust 门禁与测试 | `bash scripts/check-rust-gates.sh`（第 1–14 项静态门禁并行，第 15–17 项不入跨 worktree 重型队列）/ `bash scripts/run-cargo-filter.sh --changed`（或 `--lib <f1> [f2 ...]` 空格多 filter / `--lib-all`，使用 `frontend` / `rust` 分域多槽并发信号量并与前后端互不阻塞，受 `CARGO_BUILD_JOBS` 与负载自适应 `--test-threads` 限流） |
+| 前端总门禁 | `bash scripts/check-frontend-gates.sh`（常用：`--static-only` / `--changed-tests-only` / `--skip-browser` / `--with-browser` / `--from <ref>`；含 Vitest JSON 防早退假绿校验，选项与并发参数见 `--help`） |
+| 聚焦单测 / 单文件覆盖率 | `pnpm exec vitest run <file>`（不用 `pnpm test -- <file>`，避免 pnpm 传递 `--` 误跑全量）/ `pnpm exec vitest related --run <prod>` / `bash scripts/check-changed-branch-coverage.sh --files <prod> --tests <test>` / `pnpm test:browser <file>` / `pnpm build` |
+| Rust 门禁与测试 | `bash scripts/check-rust-gates.sh` / `bash scripts/run-cargo-filter.sh --changed`（或 `--lib <f1> [f2 ...]` 空格多 filter / `--lib-all`；负载自适应 `--test-threads` 与选项见 `--help`） |
 | 脚本测试与信号量状态 | `pnpm test:scripts --changed`（或 `--all`，不加 `--`；调用 `scripts/run-script-tests.sh` 并行执行）/ `bash scripts/check-shell-scripts.sh`（`pre-commit` 已启用）/ `bash scripts/gate-runtime.sh --status` |
 | 纯文档检查 | `node scripts/check-doc-links.mjs`（校验相对链接、现行文档代码路径、显式路径+符号归属及新增裸文件名/未导出符号；提交后复查加 `--from <ref>`） |
 | 审查 diff 索引 | `bash scripts/export-review-diff.sh --base <ref> --index-only`（只读审查获取大 diff 索引与直接调用方位置） |

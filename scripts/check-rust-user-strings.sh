@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 新增的 Rust 源码字符串不得含中文。
 # 用户可见错误走英文 code，由前端 i18n 翻译。
-# 只检查 src-tauri/src 生产源码本次 diff 的新增行；注释与纯测试文件（*_tests.rs / *_test.rs / *_test_support.rs / tests*.rs / test_support.rs / tests 目录及 src-tauri/tests）不查。
+# 只检查 src-tauri/src 生产源码本次 diff 的新增行；注释、生产文件内嵌 #[cfg(test)] 块与纯测试文件（*_tests.rs / *_test.rs / *_test_support.rs / tests*.rs / test_support.rs / tests 目录及 src-tauri/tests）不查。
 # 存量中文不追溯。
 set -euo pipefail
 
@@ -115,9 +115,70 @@ def is_comment(line):
         or stripped.startswith("/*")
     )
 
+def read_source(rel_path: str):
+    if from_ref:
+        try:
+            return subprocess.check_output(
+                ["git", "show", f"HEAD:{rel_path}"],
+                text=True,
+                errors="replace",
+                stderr=subprocess.DEVNULL,
+            )
+        except subprocess.CalledProcessError:
+            return None
+    full = os.path.join(root, rel_path)
+    if not os.path.isfile(full):
+        return None
+    with open(full, encoding="utf-8", errors="replace") as handle:
+        return handle.read()
+
+def find_cfg_test_lines(lines):
+    test_lines = set()
+    pending_cfg_test = False
+    in_test_block = False
+    depth = 0
+    for idx, raw in enumerate(lines, start=1):
+        stripped = raw.strip()
+        if not in_test_block:
+            if re.search(r"#\[\s*cfg\s*\(\s*test\s*\)\s*\]", stripped):
+                pending_cfg_test = True
+                test_lines.add(idx)
+                continue
+            if pending_cfg_test:
+                test_lines.add(idx)
+                opens = raw.count("{")
+                closes = raw.count("}")
+                if opens > 0:
+                    in_test_block = True
+                    depth = opens - closes
+                    pending_cfg_test = False
+                    if depth <= 0:
+                        in_test_block = False
+                        depth = 0
+                elif stripped.endswith(";"):
+                    pending_cfg_test = False
+        else:
+            test_lines.add(idx)
+            depth += raw.count("{") - raw.count("}")
+            if depth <= 0:
+                in_test_block = False
+                depth = 0
+    return test_lines
+
+cfg_test_lines_cache = {}
+def get_cfg_test_lines(rel_path: str):
+    if rel_path not in cfg_test_lines_cache:
+        src = read_source(rel_path)
+        cfg_test_lines_cache[rel_path] = (
+            find_cfg_test_lines(src.splitlines()) if src is not None else set()
+        )
+    return cfg_test_lines_cache[rel_path]
+
 violations = []
 for path, number, line in added_lines():
     if is_test_file(path) or is_comment(line):
+        continue
+    if number in get_cfg_test_lines(path):
         continue
     for literal in quoted.findall(line):
         if cjk.search(literal):

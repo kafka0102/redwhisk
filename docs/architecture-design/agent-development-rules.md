@@ -122,6 +122,7 @@ SQLite 是核心业务状态的事实来源，React 不直接读写 SQLite。
 - SQLite 内部 payload 字段使用 JSON 字符串列，例如 `payload_json`、`changed_files_json`。
 - 新增状态变更时，必须同步写入对应审计记录：`IssueAction`、`SessionEvent` 或 `CompletionAttempt`。
 - 给 `agent_sessions` 增加列时，补一条往返测试：写入只可能出现在该列的值，再经 `list_by_project_id` 与 `find_by_id` 读回同一值。`SELECT` 把新列放在语句末尾，与 `row.get` 下标对齐。
+- SQLite 多状态部分索引（partial index）谓词使用 `col = 'a' OR col = 'b'` 而非 `col IN ('a', 'b')`，并用 `EXPLAIN QUERY PLAN` 逐状态验证索引命中（SQLite 3.51.0 下 `IN` 列表可能退化为全表扫描）。
 
 禁止：
 

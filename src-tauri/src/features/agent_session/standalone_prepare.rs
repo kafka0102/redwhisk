@@ -1,3 +1,6 @@
+//! 独立会话启动准备阶段。
+//! 注意：完整回滚边界止于 `standalone_launch.rs` 的首条输入写入之后，删源草稿等不可逆清理必须在那里之后执行。
+
 use std::path::{Path, PathBuf};
 
 use crate::agent::descriptor_for;

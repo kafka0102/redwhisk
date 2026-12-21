@@ -76,4 +76,54 @@ if output="$(run_gate "${sample}" --from "${base_sha}")"; then
 fi
 [[ "${output}" == *"latest_output_writer.rs:"* ]] || fail "--from 失败应点名 latest_output_writer.rs：${output}"
 
+echo "==> 生产文件内嵌 #[cfg(test)] 块新增中文字符串豁免，块外与分号声明后仍拦截"
+cfg_sample="${tmp_dir}/cfg-repo"
+init_repo "${cfg_sample}"
+cat >>"${cfg_sample}/src-tauri/src/latest_output_writer.rs" <<'EOF'
+
+#[cfg(test)]
+mod inline_tests {
+    #[test]
+    fn cjk_assertion() {
+        let _s = "内嵌测试中文断言";
+    }
+}
+EOF
+output="$(run_gate "${cfg_sample}")" || fail "工作区模式生产文件内嵌 #[cfg(test)] 中文断言应通过：${output}"
+git -C "${cfg_sample}" add src-tauri/src/latest_output_writer.rs
+git -C "${cfg_sample}" commit -q -m "inline cfg test cjk"
+output="$(run_gate "${cfg_sample}" --from HEAD~1)" || fail "--from 模式生产文件内嵌 #[cfg(test)] 中文断言应通过：${output}"
+
+cat >>"${cfg_sample}/src-tauri/src/latest_output_writer.rs" <<'EOF'
+
+pub fn after_cfg_test() -> &'static str {
+    "块外生产中文"
+}
+EOF
+if output="$(run_gate "${cfg_sample}")"; then
+  fail "内嵌 #[cfg(test)] 块闭合后的生产中文字符串应被拦截：${output}"
+fi
+[[ "${output}" == *"latest_output_writer.rs:"* ]] || fail "块外失败应定位到 latest_output_writer.rs：${output}"
+git -C "${cfg_sample}" checkout -q -- src-tauri/src/latest_output_writer.rs
+
+cat >>"${cfg_sample}/src-tauri/src/latest_output_writer.rs" <<'EOF'
+
+#[cfg(test)]
+mod external_tests;
+pub fn after_semicolon_decl() -> &'static str {
+    "分号声明后生产中文"
+}
+EOF
+if output="$(run_gate "${cfg_sample}")"; then
+  fail "#[cfg(test)] 分号声明后的生产中文字符串应被拦截：${output}"
+fi
+[[ "${output}" == *"latest_output_writer.rs:"* ]] || fail "分号声明后失败应定位到 latest_output_writer.rs：${output}"
+
+git -C "${cfg_sample}" add src-tauri/src/latest_output_writer.rs
+git -C "${cfg_sample}" commit -q -m "after decl prod cjk"
+if output="$(run_gate "${cfg_sample}" --from HEAD~1)"; then
+  fail "--from 模式分号声明后的生产中文字符串应被拦截：${output}"
+fi
+[[ "${output}" == *"latest_output_writer.rs:"* ]] || fail "--from 分号声明后失败应定位到 latest_output_writer.rs：${output}"
+
 echo "PASS: rust-user-strings-gate"

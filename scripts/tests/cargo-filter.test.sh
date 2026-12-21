@@ -1666,4 +1666,31 @@ printf '%s\n' \
 diff -u "${expected_bin_calls}" "${bin_calls_file}" ||
   fail "已包含父前缀 features::agent_session:: 时不应重复列出子切片 pre_committed_tests::"
 
+echo "==> 多线程失败打印高负载复跑提示，单线程失败不打印"
+fail_hint_cargo="${tmp_dir}/failing-cargo"
+cat >"${fail_hint_cargo}" <<'SH'
+#!/usr/bin/env bash
+exit 101
+SH
+chmod +x "${fail_hint_cargo}"
+hint_err="${tmp_dir}/hint.err"
+if env -u GITHUB_ACTIONS \
+  REDWHISK_CARGO_TEST_THREADS=2 \
+  CARGO_BIN="${fail_hint_cargo}" \
+  bash "${runner}" --lib-all >/dev/null 2>"${hint_err}"; then
+  fail "多线程 --lib-all 失败应退出非 0"
+fi
+grep -Fq -- 'REDWHISK_CARGO_TEST_THREADS=1' "${hint_err}" ||
+  fail "多线程 --lib-all 失败应打印 REDWHISK_CARGO_TEST_THREADS=1 复跑提示：$(cat "${hint_err}")"
+
+if env -u GITHUB_ACTIONS \
+  REDWHISK_CARGO_TEST_THREADS=1 \
+  CARGO_BIN="${fail_hint_cargo}" \
+  bash "${runner}" --lib-all >/dev/null 2>"${hint_err}"; then
+  fail "单线程 --lib-all 失败应退出非 0"
+fi
+if grep -Fq -- 'REDWHISK_CARGO_TEST_THREADS=1' "${hint_err}"; then
+  fail "单线程 --lib-all 失败不应打印复跑提示：$(cat "${hint_err}")"
+fi
+
 echo "PASS: Rust 测试包装器（单次编译直调二进制、多目标合并与并发信号量）全部通过"

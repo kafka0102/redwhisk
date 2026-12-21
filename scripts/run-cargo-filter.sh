@@ -469,16 +469,56 @@ derive_narrowed_targets_from_test_files() {
   done <<< "$(printf '%s' "${raw_test}" | sed '/^$/d' | LC_ALL=C sort -u)"
 }
 
+extract_test_threads_value() {
+  local prev_flag=0
+  local arg
+  for arg in "$@"; do
+    if (( prev_flag )); then
+      printf '%s\n' "${arg}"
+      return 0
+    fi
+    case "${arg}" in
+      --test-threads)
+        prev_flag=1
+        ;;
+      --test-threads=*)
+        printf '%s\n' "${arg#--test-threads=}"
+        return 0
+        ;;
+    esac
+  done
+  return 0
+}
+
+maybe_print_high_load_rerun_hint() {
+  local threads="$1"
+  if [[ "${threads}" =~ ^[0-9]+$ ]] && (( threads > 1 )); then
+    printf '提示：若为高负载 PTY/SQLite 并发抖动，可用 REDWHISK_CARGO_TEST_THREADS=1 定向复跑核实。\n' >&2
+  fi
+}
+
 run_lib_all() {
   acquire_heavy_gate_lock "${REPO_ROOT}" "cargo-lib-all" "rust"
   local all_args=(test --lib "$@")
   local has_test_threads=0
   local has_double_dash=0
+  local effective_threads=""
+  local prev_test_threads=0
   local arg
   for arg in "$@"; do
+    if (( prev_test_threads )); then
+      effective_threads="${arg}"
+      prev_test_threads=0
+      continue
+    fi
     case "${arg}" in
-      --test-threads | --test-threads=*)
+      --test-threads)
         has_test_threads=1
+        prev_test_threads=1
+        ;;
+      --test-threads=*)
+        has_test_threads=1
+        effective_threads="${arg#--test-threads=}"
         ;;
       --)
         has_double_dash=1
@@ -488,6 +528,7 @@ run_lib_all() {
   if (( ! has_test_threads )); then
     local default_threads
     default_threads="$(gate_resolve_cargo_test_threads "${REPO_ROOT}")"
+    effective_threads="${default_threads}"
     if (( has_double_dash )); then
       all_args+=("--test-threads=${default_threads}")
     else
@@ -495,7 +536,12 @@ run_lib_all() {
     fi
   fi
   printf '==> Rust 全量库测试（已剥离宿主 REDWHISK_* 环境变量）：cargo %s\n' "${all_args[*]}"
-  run_and_verify_clean "${all_args[@]}"
+  local status=0
+  run_and_verify_clean "${all_args[@]}" || status=$?
+  if (( status != 0 )); then
+    maybe_print_high_load_rerun_hint "${effective_threads}"
+  fi
+  return "${status}"
 }
 
 _COMPILED_LIB_EXE=""
@@ -801,9 +847,13 @@ sys.stdout.write(f"{matched}\n")
   fi
 
   local auto_threshold="${REDWHISK_CARGO_AUTO_THREAD_THRESHOLD:-20}"
-  if (( ! has_test_threads && matched > auto_threshold )); then
+  local effective_threads=""
+  if (( has_test_threads )); then
+    effective_threads="$(extract_test_threads_value "${local_test_args[@]+"${local_test_args[@]}"}")"
+  elif (( matched > auto_threshold )); then
     local default_threads
     default_threads="$(gate_resolve_cargo_test_threads "${REPO_ROOT}")"
+    effective_threads="${default_threads}"
     local_test_args+=("--test-threads=${default_threads}")
   fi
 
@@ -826,11 +876,16 @@ sys.stdout.write(f"{matched}\n")
     printf '提示：本次 --changed 切片命中 %s 项；单票迭代调试建议改用 --lib <子模块> 聚焦验证。\n' "${matched}"
   fi
 
+  local status=0
   if (( ${#run_args[@]} > 0 )); then
-    run_binary_and_verify_clean "${executable}" "${run_args[@]}"
+    run_binary_and_verify_clean "${executable}" "${run_args[@]}" || status=$?
   else
-    run_binary_and_verify_clean "${executable}"
+    run_binary_and_verify_clean "${executable}" || status=$?
   fi
+  if (( status != 0 )); then
+    maybe_print_high_load_rerun_hint "${effective_threads}"
+  fi
+  return "${status}"
 }
 
 resolve_rust_diff_context() {
