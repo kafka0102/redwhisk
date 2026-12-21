@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::{self, JoinHandle};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 use crate::agent::broadcaster_persistence::BroadcasterDbPool;
 use crate::agent::pty_session_manager::PtyOutputEvent;
@@ -349,25 +349,17 @@ fn flush_updates(data_dir: &Path, db_pool: &BroadcasterDbPool, updates: Vec<Pend
         return;
     }
 
-    let updated_at = current_epoch_millis();
     let _ = db_pool.with_connection(data_dir, |conn| {
         let tx = conn.unchecked_transaction()?;
         {
             let repository = AgentSessionRepository::new(&tx);
             for update in &updates {
-                repository.update_latest_output(update.session_id, &update.text, updated_at)?;
+                repository.update_latest_output(update.session_id, &update.text)?;
             }
         }
         tx.commit()?;
         Ok(())
     });
-}
-
-fn current_epoch_millis() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|duration| duration.as_millis() as i64)
-        .unwrap_or(0)
 }
 
 fn terminal_text_fragment(data: &[u8]) -> String {

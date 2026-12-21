@@ -793,22 +793,24 @@ impl<'connection> AgentSessionRepository<'connection> {
         find_by_id_on_connection(transaction, session_id)
     }
 
+    pub fn set_provider_session_id_if_empty(
+        &self,
+        session_id: i64,
+        provider_session_id: &str,
+    ) -> rusqlite::Result<usize> {
+        self.connection.execute(
+            "UPDATE agent_sessions SET provider_session_id = ?1
+             WHERE id = ?2 AND COALESCE(TRIM(provider_session_id), '') = '' AND del = 0",
+            params![provider_session_id, session_id],
+        )
+    }
+
     pub fn update_provider_session_id(
         &self,
         session_id: i64,
         provider_session_id: &str,
     ) -> rusqlite::Result<Option<AgentSessionRecord>> {
-        let changed = self.connection.execute(
-            "UPDATE agent_sessions
-             SET provider_session_id = ?1
-             WHERE id = ?2 AND COALESCE(TRIM(provider_session_id), '') = '' AND del = 0",
-            params![provider_session_id, session_id],
-        )?;
-
-        if changed == 0 {
-            return self.find_by_id(session_id);
-        }
-
+        self.set_provider_session_id_if_empty(session_id, provider_session_id)?;
         self.find_by_id(session_id)
     }
 
@@ -916,14 +918,10 @@ impl<'connection> AgentSessionRepository<'connection> {
         &self,
         session_id: i64,
         latest_output: &str,
-        updated_at: i64,
     ) -> rusqlite::Result<usize> {
         self.connection.execute(
-            "UPDATE agent_sessions
-             SET latest_output = ?1,
-                 last_active_at = MAX(last_active_at + 1, ?2)
-             WHERE id = ?3 AND status = 'running' AND del = 0",
-            params![latest_output, updated_at, session_id],
+            "UPDATE agent_sessions SET latest_output = ?1 WHERE id = ?2 AND status = 'running' AND del = 0",
+            params![latest_output, session_id],
         )
     }
 

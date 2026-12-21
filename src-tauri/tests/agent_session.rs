@@ -2312,7 +2312,6 @@ fn list_agent_sessions_groups_and_sorts_sessions_for_the_current_project() {
         .update_latest_output(
             newer_session_id,
             "Running pnpm test -- --run agents-activity.test.tsx",
-            1_780_628_000_500,
         )
         .expect("update latest output");
     insert_agent_session_row(

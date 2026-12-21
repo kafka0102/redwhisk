@@ -213,78 +213,85 @@ pub(super) fn persist_stream_event_to_db(
     let (resumed_turn_running, title_updated, usage_updated, turn_source, next_accumulator) =
         db_pool
             .with_connection(data_dir, |conn| {
-                let repository = AgentSessionRepository::new(conn);
-                let mut accumulator = input.token_accumulator;
-                if let Some(latest_output) = input.latest_output {
-                    repository.update_latest_output(
-                        input.session_id,
-                        latest_output,
-                        input.updated_at,
-                    )?;
-                }
-                let mut resumed = false;
-                let mut turn_source = None;
-                match &decision {
-                    TurnRunningDecision::Running => {
-                        repository.update_turn_running(input.session_id, true, input.updated_at)?;
-                        repository.clear_turn_ended_at(input.session_id)?;
-                        repository.update_turn_started_at(input.session_id, input.updated_at)?;
-                        // 写入 TurnStarted 携带的 turn_id，供 TurnCompleted 提取任务做配对校验。
-                        if let AgentStreamEvent::TurnStarted { turn_id: Some(t) } = input.event {
-                            repository.update_current_turn_id(input.session_id, t)?;
-                        }
+                let tx = conn.unchecked_transaction()?;
+                let result = {
+                    let repository = AgentSessionRepository::new(&tx);
+                    let mut accumulator = input.token_accumulator;
+                    if let Some(latest_output) = input.latest_output {
+                        repository.update_latest_output(input.session_id, latest_output)?;
                     }
-                    TurnRunningDecision::EndedWithGrace => {
-                        repository.record_turn_completed(input.session_id, input.updated_at)?;
-                        if input.capture_turn_source {
-                            turn_source = repository
-                                .find_current_turn(input.session_id)
-                                .ok()
-                                .and_then(|(source, _)| source);
+                    let mut resumed = false;
+                    let mut turn_source = None;
+                    match &decision {
+                        TurnRunningDecision::Running => {
+                            repository.update_turn_running(
+                                input.session_id,
+                                true,
+                                input.updated_at,
+                            )?;
+                            repository.clear_turn_ended_at(input.session_id)?;
+                            repository
+                                .update_turn_started_at(input.session_id, input.updated_at)?;
+                            // 写入 TurnStarted 携带的 turn_id，供 TurnCompleted 提取任务做配对校验。
+                            if let AgentStreamEvent::TurnStarted { turn_id: Some(t) } = input.event
+                            {
+                                repository.update_current_turn_id(input.session_id, t)?;
+                            }
                         }
+                        TurnRunningDecision::EndedWithGrace => {
+                            repository.record_turn_completed(input.session_id, input.updated_at)?;
+                            if input.capture_turn_source {
+                                turn_source = repository
+                                    .find_current_turn(input.session_id)
+                                    .ok()
+                                    .and_then(|(source, _)| source);
+                            }
+                        }
+                        TurnRunningDecision::EndedImmediately => {
+                            repository.update_turn_running(
+                                input.session_id,
+                                false,
+                                input.updated_at,
+                            )?;
+                            repository.clear_turn_ended_at(input.session_id)?;
+                        }
+                        // 仅与 latest_output 写入（节流）同路径到达：按需把被 spurious
+                        // turn_completed 落到 idle / grace 的 turn 恢复成 running。
+                        TurnRunningDecision::ContinueRunning => {
+                            resumed = repository
+                                .ensure_turn_running(input.session_id, input.updated_at)?;
+                        }
+                        TurnRunningDecision::None => {}
                     }
-                    TurnRunningDecision::EndedImmediately => {
-                        repository.update_turn_running(
+                    if let Some(resume_id) = input.resume_session_id {
+                        repository.set_provider_session_id_if_empty(input.session_id, resume_id)?;
+                    }
+                    let usage_updated = if input.has_session_token_usage {
+                        persist_session_token_usage_with(
+                            &repository,
                             input.session_id,
-                            false,
-                            input.updated_at,
-                        )?;
-                        repository.clear_turn_ended_at(input.session_id)?;
-                    }
-                    // 仅与 latest_output 写入（节流）同路径到达：按需把被 spurious
-                    // turn_completed 落到 idle / grace 的 turn 恢复成 running。
-                    TurnRunningDecision::ContinueRunning => {
-                        resumed =
-                            repository.ensure_turn_running(input.session_id, input.updated_at)?;
-                    }
-                    TurnRunningDecision::None => {}
-                }
-                if let Some(resume_id) = input.resume_session_id {
-                    repository.update_provider_session_id(input.session_id, resume_id)?;
-                }
-                let usage_updated = if input.has_session_token_usage {
-                    persist_session_token_usage_with(
-                        &repository,
+                            input.event,
+                            &mut accumulator,
+                        )?
+                    } else {
+                        false
+                    };
+                    let title_updated = persist_sanitized_title(
+                        &tx,
                         input.session_id,
-                        input.event,
-                        &mut accumulator,
-                    )?
-                } else {
-                    false
+                        input.title_candidate,
+                        input.updated_at,
+                    );
+                    (
+                        resumed,
+                        title_updated,
+                        usage_updated,
+                        turn_source,
+                        accumulator,
+                    )
                 };
-                let title_updated = persist_sanitized_title(
-                    conn,
-                    input.session_id,
-                    input.title_candidate,
-                    input.updated_at,
-                );
-                Ok((
-                    resumed,
-                    title_updated,
-                    usage_updated,
-                    turn_source,
-                    accumulator,
-                ))
+                tx.commit()?;
+                Ok(result)
             })
             .ok()?;
 
@@ -317,3 +324,7 @@ mod tests;
 #[cfg(test)]
 #[path = "broadcaster_persistence_db_tests.rs"]
 mod db_tests;
+
+#[cfg(test)]
+#[path = "broadcaster_persistence_tx_tests.rs"]
+mod tx_tests;

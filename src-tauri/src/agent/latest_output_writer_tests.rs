@@ -379,3 +379,25 @@ fn clone_keeps_worker_alive_until_last_clone_drops_and_flushes_on_drop() {
         Some("flushed on final drop")
     );
 }
+
+#[test]
+fn flush_updates_updates_latest_output_without_advancing_last_active_at() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    seed_running_session(temp.path(), 5);
+    let writer = LatestOutputWriter::new(temp.path().to_path_buf());
+
+    writer.record_terminal_output(&output_event(5, 1, b"terminal progress line\n"));
+    writer.finish_session(5);
+
+    let db = DatabaseConfig::new(temp.path()).open().expect("open db");
+    let (latest_output, last_active_at): (Option<String>, i64) = db
+        .connection
+        .query_row(
+            "SELECT latest_output, last_active_at FROM agent_sessions WHERE id = 5",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .expect("query latest_output and last_active_at");
+    assert_eq!(latest_output.as_deref(), Some("terminal progress line"));
+    assert_eq!(last_active_at, 100);
+}
