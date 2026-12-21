@@ -4,9 +4,9 @@ import { evictLruEntries, touchLruEntry } from "../workspace/lru-map";
  * 终端视图滚动状态缓存。
  *
  * 用于在 workspace tab / Activity 切换与窗口失焦聚焦后恢复滚动位置：
- * - 隐藏、失焦或卸载时记录 viewportY、sequence 与离开时 Turn 运行状态
- * - 项目终端：sequence 未变则恢复原滚动位置；sequence 前进则滚到最新底部
- * - Agent 会话终端可另传「切回是否滚到底」，并在离开运行/返回结束时回到底部
+ * - 隐藏、失焦或卸载时记录 viewportY 与 sequence（`wasTurnRunning` 仅保留离开快照兼容，不再驱动返回滚底）
+ * - 项目终端与无 Turn Hook 的运行中 Agent TUI（未传 `scrollToBottom`）：sequence 未变则恢复原位置，前进则滚到底部
+ * - Agent 会话终端显式传 `scrollToBottom`：`true` 滚到底、`false` 保持离开前位置（忽略 sequence 与历史 `wasTurnRunning`）
  */
 export interface TerminalViewState {
   sequence: number;
@@ -104,8 +104,7 @@ export function clearTerminalViewStatesForTests(): void {
  * 切回或重新聚焦终端时的滚动策略决策：
  * - `scrollToBottom === true` → 滚到底
  * - 无历史记录 → 滚到底
- * - 离开时 Turn 仍在运行（`saved.wasTurnRunning === true`） → 滚到底
- * - `scrollToBottom === false` → 恢复离开前 viewportY，即使 sequence 已前进
+ * - `scrollToBottom === false` → 恢复离开前 viewportY，即使 sequence 已前进或离开时曾在运行
  * - 未指定时：sequence 未变恢复原 viewportY；否则滚到底
  */
 export function resolveReturnScrollDecision(
@@ -117,9 +116,6 @@ export function resolveReturnScrollDecision(
     return { kind: "bottom" };
   }
   if (saved === null) {
-    return { kind: "bottom" };
-  }
-  if (saved.wasTurnRunning === true) {
     return { kind: "bottom" };
   }
   if (options?.scrollToBottom === false) {

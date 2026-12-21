@@ -71,6 +71,7 @@ vi.mock("./agent-tui-session-view", () => {
         <div
           data-active={String(props.isActive)}
           data-agent-type={String(props.agentType)}
+          data-attention={String(props.attention)}
           data-is-turn-running={String(props.isTurnRunning)}
           data-issue-status={String(props.issueStatus)}
           data-log-path={String(props.logPath)}
@@ -194,6 +195,7 @@ describe("SessionWorkspacePane AgentTuiSessionView 懒加载隔离", () => {
           sessionId: 21,
           displayMode: "tui",
           sessionStatus: "running",
+          attention: "requested",
           issueStatus: "running",
           isTurnRunning: true,
           logPath: "/tmp/runtime/21.log",
@@ -208,6 +210,7 @@ describe("SessionWorkspacePane AgentTuiSessionView 懒加载隔离", () => {
     expect(tuiView).toHaveAttribute("data-project-id", "7");
     expect(tuiView).toHaveAttribute("data-session-id", "21");
     expect(tuiView).toHaveAttribute("data-agent-type", "codex");
+    expect(tuiView).toHaveAttribute("data-attention", "requested");
     expect(tuiView).toHaveAttribute("data-issue-status", "running");
     expect(tuiView).toHaveAttribute("data-is-turn-running", "true");
     expect(tuiView).toHaveAttribute("data-log-path", "/tmp/runtime/21.log");

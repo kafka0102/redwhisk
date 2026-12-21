@@ -119,7 +119,7 @@ describe("terminal-view-state", () => {
         wasTurnRunning: true,
         sequenceMatches: true,
         viewportY: 8,
-        expected: { kind: "bottom" },
+        expected: { kind: "viewport", viewportY: 8 },
       },
       {
         label: "false + wasRunning + seqAdvanced",
@@ -127,7 +127,7 @@ describe("terminal-view-state", () => {
         wasTurnRunning: true,
         sequenceMatches: false,
         viewportY: 8,
-        expected: { kind: "bottom" },
+        expected: { kind: "viewport", viewportY: 8 },
       },
       {
         label: "false + notRunning + seqSame",
@@ -151,7 +151,7 @@ describe("terminal-view-state", () => {
         wasTurnRunning: true,
         sequenceMatches: true,
         viewportY: 8,
-        expected: { kind: "bottom" },
+        expected: { kind: "viewport", viewportY: 8 },
       },
       {
         label: "undefined + wasRunning + seqAdvanced",

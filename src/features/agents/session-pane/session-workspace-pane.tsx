@@ -35,6 +35,7 @@ export interface SessionWorkspaceEntry {
   agentProfileId?: AgentSessionListItem["agentProfileId"];
   agentProfileName?: AgentSessionListItem["agentProfileName"];
   sessionStatus: AgentSessionListItem["status"];
+  attention?: AgentSessionListItem["attention"];
   issueStatus: NonNullable<AgentSessionListItem["issueStatus"]> | null;
   isTurnRunning: boolean;
   displayMode: AgentSessionListItem["displayMode"];
@@ -200,6 +201,7 @@ export const SessionWorkspacePane = memo(function SessionWorkspacePane({
     <Suspense fallback={null}>
       <LazyAgentTuiSessionView
         agentType={workspace.agentType}
+        attention={workspace.attention}
         isActive={isPrimarySessionTabVisible}
         issueStatus={workspace.issueStatus}
         isTurnRunning={workspace.isTurnRunning}

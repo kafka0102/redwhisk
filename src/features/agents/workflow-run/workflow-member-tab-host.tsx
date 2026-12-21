@@ -48,6 +48,7 @@ export function WorkflowMemberTabHost({
         agentProfileId={session.agentProfileId}
         agentProfileName={session.agentProfileName}
         agentType={session.agentType}
+        attention={session.attention}
         isActive={isActive}
         isCompletedSession={isClosedOrTerminal}
         issueStatus={session.issueStatus}
@@ -81,6 +82,7 @@ export function WorkflowMemberTabHost({
     <Suspense fallback={null}>
       <LazyAgentTuiSessionView
         agentType={session.agentType}
+        attention={session.attention}
         isActive={isActive}
         issueStatus={session.issueStatus}
         isTurnRunning={session.isTurnRunning}

@@ -916,7 +916,7 @@ else
   fi
   if (( ${#changed_prod_files[@]} > 0 )); then
     step "第 5 前置快检：传递受影响单元测试（vitest related，${#changed_prod_files[@]} 个改动生产文件，快失败）"
-    run_with_vitest_gate_priority "${REPO_ROOT}" env CI=true pnpm exec vitest related --run --exclude '**/*.browser.test.tsx' --passWithNoTests --reporter=dot "${changed_prod_files[@]}"
+    run_with_vitest_gate_priority "${REPO_ROOT}" env CI=true pnpm exec vitest related --run --exclude '**/*.browser.test.tsx' --exclude '.scratch/**' --passWithNoTests --reporter=dot "${changed_prod_files[@]}"
   fi
   step "第 5 项：pnpm test（全量单测）"
   run_with_vitest_gate_priority "${REPO_ROOT}" env CI=true pnpm test --reporter=dot

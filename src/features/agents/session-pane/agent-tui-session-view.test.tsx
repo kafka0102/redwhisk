@@ -602,18 +602,46 @@ describe("AgentTuiSessionView", () => {
     expect(terminalSurfaceMock.lastViewStateKey).toBe("agent-tui:7:42");
   });
 
-  it("传入无 Hook agentType 时按存活态解析 scrollToBottomOnReturn（running 透传 undefined，非存活透传 false）", () => {
+  it("分级按 Turn Hook 能力、待确认态（attention / review）与只读态解析 scrollToBottomOnReturn", () => {
     const { rerender } = render(
       <AgentTuiSessionView
         projectId={7}
         sessionId={42}
         agentType="claude"
         sessionStatus="running"
+        issueStatus="running"
         isTurnRunning={false}
       />,
     );
 
     expect(terminalSurfaceMock.lastScrollToBottomOnReturn).toBeUndefined();
+
+    rerender(
+      <AgentTuiSessionView
+        projectId={7}
+        sessionId={42}
+        agentType="claude"
+        sessionStatus="running"
+        issueStatus="review"
+        isTurnRunning={false}
+      />,
+    );
+
+    expect(terminalSurfaceMock.lastScrollToBottomOnReturn).toBe(false);
+
+    rerender(
+      <AgentTuiSessionView
+        projectId={7}
+        sessionId={42}
+        agentType="claude"
+        sessionStatus="running"
+        issueStatus="running"
+        attention="requested"
+        isTurnRunning={false}
+      />,
+    );
+
+    expect(terminalSurfaceMock.lastScrollToBottomOnReturn).toBe(false);
 
     rerender(
       <AgentTuiSessionView
@@ -638,6 +666,32 @@ describe("AgentTuiSessionView", () => {
     );
 
     expect(terminalSurfaceMock.lastScrollToBottomOnReturn).toBe(true);
+
+    rerender(
+      <AgentTuiSessionView
+        projectId={7}
+        sessionId={42}
+        agentType="codex"
+        sessionStatus="running"
+        attention="requested"
+        isTurnRunning
+      />,
+    );
+
+    expect(terminalSurfaceMock.lastScrollToBottomOnReturn).toBe(false);
+
+    rerender(
+      <AgentTuiSessionView
+        projectId={7}
+        sessionId={42}
+        agentType="codex"
+        sessionStatus="running"
+        readOnly
+        isTurnRunning
+      />,
+    );
+
+    expect(terminalSurfaceMock.lastScrollToBottomOnReturn).toBe(false);
 
     rerender(
       <AgentTuiSessionView

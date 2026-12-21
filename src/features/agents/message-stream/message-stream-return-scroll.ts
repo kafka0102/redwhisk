@@ -8,14 +8,34 @@ import {
   type RefObject,
 } from "react";
 
+import type { AgentSessionAttention } from "../agent-session-commands";
 import {
   createMessageStreamReturnStateWriter,
   readMessageStreamReturnState,
   writeMessageStreamReturnState,
-  type MessageStreamReturnState,
   type MessageStreamReturnStateWriter,
 } from "./message-stream-return-state";
+import type { TurnStatus } from "./message-stream-types";
 import { PIN_TO_BOTTOM_THRESHOLD_PX } from "./scroll-nav";
+
+export interface ShouldAutoScrollJsonSessionOnReturnInput {
+  effectiveTurnStatus: TurnStatus;
+  pendingPermissionsCount: number;
+  attention?: AgentSessionAttention;
+}
+
+/** 仅活跃运行且无待确认权限/提问时，切换或重聚焦才自动滚到底部。 */
+export function shouldAutoScrollJsonSessionOnReturn({
+  effectiveTurnStatus,
+  pendingPermissionsCount,
+  attention = "none",
+}: ShouldAutoScrollJsonSessionOnReturnInput): boolean {
+  return (
+    effectiveTurnStatus === "running" &&
+    pendingPermissionsCount === 0 &&
+    attention !== "requested"
+  );
+}
 
 type PendingReturnScroll =
   | { kind: "bottom" }
@@ -27,6 +47,7 @@ interface UseMessageStreamReturnScrollArgs {
   sessionId: number | undefined;
   isActive: boolean;
   isTurnRunning: boolean;
+  isInitialized: boolean;
   windowFocused: boolean;
   contentVersion: string;
 }
@@ -36,17 +57,26 @@ interface MessageStreamReturnScroll {
   rememberScrollPosition: (node: HTMLDivElement) => void;
 }
 
-function resolvePendingReturnScroll(
-  returnState: MessageStreamReturnState | null,
+function resolveSavedReturnOffset(
+  sessionId: number | undefined,
+): { kind: "offset"; offset: number } | null {
+  if (sessionId === undefined) {
+    return null;
+  }
+  const returnState = readMessageStreamReturnState(sessionId);
+  return returnState
+    ? { kind: "offset", offset: returnState.scrollOffset }
+    : null;
+}
+
+function resolveReturnScrollForSession(
+  sessionId: number | undefined,
   isTurnRunning: boolean,
 ): PendingReturnScroll | null {
-  if (isTurnRunning || returnState?.wasTurnRunning) {
+  if (isTurnRunning) {
     return { kind: "bottom" };
   }
-  if (returnState) {
-    return { kind: "offset", offset: returnState.scrollOffset };
-  }
-  return null;
+  return resolveSavedReturnOffset(sessionId);
 }
 
 export function useMessageStreamReturnScroll({
@@ -55,6 +85,7 @@ export function useMessageStreamReturnScroll({
   sessionId,
   isActive,
   isTurnRunning,
+  isInitialized,
   windowFocused,
   contentVersion,
 }: UseMessageStreamReturnScrollArgs): MessageStreamReturnScroll {
@@ -69,10 +100,7 @@ export function useMessageStreamReturnScroll({
     () =>
       sessionId === undefined
         ? null
-        : resolvePendingReturnScroll(
-            readMessageStreamReturnState(sessionId),
-            isTurnRunning,
-          ),
+        : resolveReturnScrollForSession(sessionId, isTurnRunning),
   );
   const pendingReturnScrollRef = useRef(initialPendingReturnScroll);
   const previousVisibilityRef = useRef({
@@ -110,36 +138,43 @@ export function useMessageStreamReturnScroll({
   const applyPendingReturnScroll = useCallback(
     (node: HTMLDivElement) => {
       const pendingScroll = pendingReturnScrollRef.current;
-      if (!pendingScroll || node.clientHeight === 0) {
+      if (!pendingScroll || !isInitialized || node.clientHeight === 0) {
         return;
       }
+      let offset: number;
       if (pendingScroll.kind === "bottom") {
-        node.scrollTop = node.scrollHeight;
-        isPinnedRef.current = true;
-        pendingReturnScrollRef.current = null;
-        return;
+        if (!isTurnRunning) {
+          const fallback = resolveSavedReturnOffset(sessionId);
+          pendingReturnScrollRef.current = fallback;
+          if (!fallback) {
+            return;
+          }
+          offset = fallback.offset;
+        } else {
+          node.scrollTop = node.scrollHeight;
+          isPinnedRef.current = true;
+          pendingReturnScrollRef.current = null;
+          return;
+        }
+      } else {
+        offset = pendingScroll.offset;
       }
-      node.scrollTop = pendingScroll.offset;
+      node.scrollTop = offset;
       isPinnedRef.current =
         node.scrollHeight - node.scrollTop - node.clientHeight <=
         PIN_TO_BOTTOM_THRESHOLD_PX;
-      if (node.scrollTop >= pendingScroll.offset) {
+      if (node.scrollTop >= offset) {
         pendingReturnScrollRef.current = null;
       }
     },
-    [isPinnedRef],
+    [isInitialized, isPinnedRef, isTurnRunning, sessionId],
   );
   const restoreReturnScroll = useCallback(
     (restoringSessionId: number | undefined) => {
-      pendingReturnScrollRef.current =
-        restoringSessionId === undefined
-          ? isTurnRunning
-            ? { kind: "bottom" }
-            : null
-          : resolvePendingReturnScroll(
-              readMessageStreamReturnState(restoringSessionId),
-              isTurnRunning,
-            );
+      pendingReturnScrollRef.current = resolveReturnScrollForSession(
+        restoringSessionId,
+        isTurnRunning,
+      );
       const node = scrollRef.current;
       if (node) {
         applyPendingReturnScroll(node);
