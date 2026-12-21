@@ -944,7 +944,7 @@ printf '%s\n' "export const x = 8;" >"${sample}/src/demo.ts"
 PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
   bash "${sample}/scripts/check-frontend-gates.sh" >/dev/null ||
   fail "改动生产文件触发 vitest related 快检应通过"
-related_line="$(grep -n -F 'pnpm exec vitest related --run --passWithNoTests --reporter=dot src/demo.ts' "${calls_file}" | cut -d: -f1)"
+related_line="$(grep -n -F 'pnpm exec vitest related --run --exclude **/*.browser.test.tsx --passWithNoTests --reporter=dot src/demo.ts' "${calls_file}" | cut -d: -f1)"
 full_after_related_line="$(grep -n -F 'pnpm test --reporter=dot' "${calls_file}" | cut -d: -f1)"
 [[ -n "${related_line}" && -n "${full_after_related_line}" && "${related_line}" -lt "${full_after_related_line}" ]] ||
   fail "改动生产文件应在全量 pnpm test 之前执行 vitest related：$(cat "${calls_file}")"

@@ -1,7 +1,7 @@
 import { availableParallelism } from "node:os";
 import { fileURLToPath, URL } from "node:url";
 import react from "@vitejs/plugin-react";
-import { defineConfig } from "vitest/config";
+import { configDefaults, defineConfig } from "vitest/config";
 
 function resolveDefaultMaxWorkers(): number {
   const rawOverride =
@@ -37,6 +37,9 @@ export default defineConfig({
       ],
     },
     environment: "jsdom",
+    // 真实浏览器测量测试须经 vitest.browser.config.ts（forks + 串行）执行；
+    // 默认 jsdom vmThreads 排除 *.browser.test.tsx，避免 vitest related / 裸 vitest run 误入导致多渲染器竞态。
+    exclude: [...configDefaults.exclude, "**/*.browser.test.tsx"],
     maxWorkers: resolveDefaultMaxWorkers(),
     pool: "vmThreads",
     reporters: [!process.stdout.isTTY || process.env.CI ? "dot" : "default"],

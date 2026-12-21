@@ -551,9 +551,20 @@ describe("chrome-measurement", () => {
   });
 
   it("浏览器测试配置文件启用串行执行，且所有 *.browser.test.tsx 统一复用 runChromeMeasurement 或 runChromeReactMeasurement", () => {
+    const unitConfig = readFileSync(
+      resolve(process.cwd(), "vitest.config.ts"),
+      "utf8",
+    );
+    expect(unitConfig).toMatch(
+      /exclude:\s*\[\s*\.\.\.configDefaults\.exclude,\s*["']\*\*\/\*\.browser\.test\.tsx["']/,
+    );
     const browserConfig = readFileSync(
       resolve(process.cwd(), "vitest.browser.config.ts"),
       "utf8",
+    );
+    expect(browserConfig).toMatch(/delete\s+baseTestWithoutExclude\.exclude/);
+    expect(browserConfig).toMatch(
+      /exclude:\s*\[\s*\.\.\.configDefaults\.exclude\s*\]/,
     );
     expect(browserConfig).toMatch(/fileParallelism:\s*false/);
     const timeoutMatch = browserConfig.match(/testTimeout:\s*([\d_]+)/);
