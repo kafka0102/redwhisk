@@ -537,7 +537,7 @@ describe("<TerminalSurface /> return scroll and resize dedupe", () => {
     });
     expect(transport.setLiveSubscription).toHaveBeenLastCalledWith(false);
 
-    // 切回后即使现在 scrollToBottomOnReturn=false，因离开时在运行仍滚到底部
+    // 切回后 scrollToBottomOnReturn=false 时保持离开前位置，即使离开时曾在运行
     rerender(
       createElement(TerminalSurface, {
         ariaLabel: "TUI",
@@ -550,7 +550,7 @@ describe("<TerminalSurface /> return scroll and resize dedupe", () => {
     );
     await flushAsync();
 
-    expect(term.viewportY).toBe(40);
+    expect(term.viewportY).toBe(5);
     expect(peekTerminalViewState("agent-tui:1:3")?.wasTurnRunning).toBe(false);
   });
 
@@ -566,7 +566,7 @@ describe("<TerminalSurface /> return scroll and resize dedupe", () => {
         scrollToBottomOnReturn,
       });
 
-    // 1. 失焦时运行中 -> 聚焦时已结束：滚到底
+    // 1. 失焦时运行中 -> 聚焦时已结束：保持离开前位置
     const { rerender } = render(renderProps(true));
     await flushAsync();
     const term = latestTerminal();
@@ -599,13 +599,13 @@ describe("<TerminalSurface /> return scroll and resize dedupe", () => {
       wasTurnRunning: true,
     });
 
-    // 聚焦且回合已结束 -> 滚到底部
+    // 失焦期间回合结束，随后聚焦 -> 保持离开前位置 6
+    rerender(renderProps(false));
     act(() => {
       mockState.windowFocused = true;
     });
-    rerender(renderProps(false));
     await flushAsync();
-    expect(term.viewportY).toBe(40);
+    expect(term.viewportY).toBe(6);
 
     // 2. 非运行态：失焦期间视口漂移 -> 聚焦后恢复到离开位置
     act(() => {

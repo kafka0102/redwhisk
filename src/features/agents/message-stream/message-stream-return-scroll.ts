@@ -8,6 +8,7 @@ import {
   type RefObject,
 } from "react";
 
+import type { AgentSessionAttention } from "../agent-session-commands";
 import {
   createMessageStreamReturnStateWriter,
   readMessageStreamReturnState,
@@ -15,7 +16,27 @@ import {
   type MessageStreamReturnState,
   type MessageStreamReturnStateWriter,
 } from "./message-stream-return-state";
+import type { TurnStatus } from "./message-stream-types";
 import { PIN_TO_BOTTOM_THRESHOLD_PX } from "./scroll-nav";
+
+export interface ShouldAutoScrollJsonSessionOnReturnInput {
+  effectiveTurnStatus: TurnStatus;
+  pendingPermissionsCount: number;
+  attention?: AgentSessionAttention;
+}
+
+/** 仅活跃运行且无待确认权限/提问时，切换或重聚焦才自动滚到底部。 */
+export function shouldAutoScrollJsonSessionOnReturn({
+  effectiveTurnStatus,
+  pendingPermissionsCount,
+  attention = "none",
+}: ShouldAutoScrollJsonSessionOnReturnInput): boolean {
+  return (
+    effectiveTurnStatus === "running" &&
+    pendingPermissionsCount === 0 &&
+    attention !== "requested"
+  );
+}
 
 type PendingReturnScroll =
   | { kind: "bottom" }
@@ -27,6 +48,7 @@ interface UseMessageStreamReturnScrollArgs {
   sessionId: number | undefined;
   isActive: boolean;
   isTurnRunning: boolean;
+  isInitialized: boolean;
   windowFocused: boolean;
   contentVersion: string;
 }
@@ -40,7 +62,7 @@ function resolvePendingReturnScroll(
   returnState: MessageStreamReturnState | null,
   isTurnRunning: boolean,
 ): PendingReturnScroll | null {
-  if (isTurnRunning || returnState?.wasTurnRunning) {
+  if (isTurnRunning) {
     return { kind: "bottom" };
   }
   if (returnState) {
@@ -55,6 +77,7 @@ export function useMessageStreamReturnScroll({
   sessionId,
   isActive,
   isTurnRunning,
+  isInitialized,
   windowFocused,
   contentVersion,
 }: UseMessageStreamReturnScrollArgs): MessageStreamReturnScroll {
@@ -110,7 +133,7 @@ export function useMessageStreamReturnScroll({
   const applyPendingReturnScroll = useCallback(
     (node: HTMLDivElement) => {
       const pendingScroll = pendingReturnScrollRef.current;
-      if (!pendingScroll || node.clientHeight === 0) {
+      if (!pendingScroll || !isInitialized || node.clientHeight === 0) {
         return;
       }
       if (pendingScroll.kind === "bottom") {
@@ -127,7 +150,7 @@ export function useMessageStreamReturnScroll({
         pendingReturnScrollRef.current = null;
       }
     },
-    [isPinnedRef],
+    [isInitialized, isPinnedRef],
   );
   const restoreReturnScroll = useCallback(
     (restoringSessionId: number | undefined) => {

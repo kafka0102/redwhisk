@@ -34,10 +34,12 @@ import { useI18n } from "../../../shared/i18n/i18n";
 import { isTerminalIssueStatus } from "../../../shared/issues/issue-stages";
 import {
   resumeAgentSession,
+  type AgentSessionAttention,
   type AgentSessionStatus,
   type AgentType,
   type IssueStatus,
 } from "../agent-session-commands";
+import { shouldAutoScrollJsonSessionOnReturn } from "../message-stream/message-stream-return-scroll";
 import type {
   MessageStreamAction,
   MessageStreamState,
@@ -60,6 +62,7 @@ interface AgentSessionViewProps {
   agentProfileId?: number | null;
   agentProfileName?: string | null;
   sessionStatus?: AgentSessionStatus;
+  attention?: AgentSessionAttention;
   issueStatus?: IssueStatus | null;
   isTurnRunning?: boolean;
   /** 本 session 是否为当前选中的 session（实例池模式下未被 hidden 遮蔽）。
@@ -137,6 +140,7 @@ function AgentSessionViewInner({
   agentProfileId,
   agentProfileName,
   sessionStatus = "running",
+  attention = "none",
   issueStatus = null,
   isTurnRunning = false,
   isActive = true,
@@ -244,6 +248,12 @@ function AgentSessionViewInner({
     [dispatch],
   );
 
+  const autoScrollOnActivate = shouldAutoScrollJsonSessionOnReturn({
+    effectiveTurnStatus,
+    pendingPermissionsCount: state.pendingPermissions.length,
+    attention,
+  });
+
   return (
     <div
       className="agents-session-view"
@@ -257,7 +267,7 @@ function AgentSessionViewInner({
         isTurnRunning={canUseExternalTurnRunning && isTurnRunning}
         agentType={agentType}
         isActive={isActive}
-        autoScrollOnActivate={effectiveTurnStatus === "running"}
+        autoScrollOnActivate={autoScrollOnActivate}
         sessionId={sessionId}
         onEntryExpandedChange={onEntryExpandedChange}
         sessionFileLinks={sessionFileLinks}

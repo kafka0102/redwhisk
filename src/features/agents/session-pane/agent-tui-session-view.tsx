@@ -9,6 +9,7 @@ import {
   subscribeAgentSessionTerminalOutput as subscribeAgentSessionTerminalOutputCommand,
   unsubscribeAgentSessionTerminalOutput,
   writeAgentSessionTerminal,
+  type AgentSessionAttention,
   type AgentSessionStatus,
   type AgentType,
   type IssueStatus,
@@ -27,6 +28,7 @@ interface AgentTuiSessionViewProps {
   sessionId: number;
   agentType?: AgentType;
   sessionStatus?: AgentSessionStatus;
+  attention?: AgentSessionAttention;
   issueStatus?: IssueStatus | null;
   /** 本 session 是否为当前选中（实例池 hidden 时为 false，不自动 resume）。 */
   isActive?: boolean;
@@ -52,8 +54,8 @@ interface AgentTuiSessionViewProps {
 export function AgentTuiSessionView({
   projectId,
   sessionId,
-  agentType,
   sessionStatus,
+  attention = "none",
   issueStatus = null,
   isActive = true,
   logPath = null,
@@ -63,13 +65,12 @@ export function AgentTuiSessionView({
   const { messages } = useI18n();
   const isArchiveReplay = isTuiArchiveLogPath(logPath);
   const isTerminalReadOnly = readOnly || isTerminalIssueStatus(issueStatus);
-  const scrollToBottomOnReturn = agentType
-    ? resolveTuiScrollToBottomOnReturn({
-        agentType,
-        sessionStatus,
-        isTurnRunning,
-      })
-    : isTurnRunning;
+  const scrollToBottomOnReturn = resolveTuiScrollToBottomOnReturn({
+    sessionStatus,
+    isTurnRunning,
+    attention,
+    isReadOnly: isTerminalReadOnly,
+  });
   const viewStateKey = agentTuiTerminalViewKey(projectId, sessionId);
   const { phase, errorMessage, canRetry, surfaceEpoch, retry } =
     useAgentTuiSessionResume({
@@ -143,6 +144,7 @@ export function AgentTuiSessionView({
     return (
       <div className="agent-tui-session-shell">
         <AgentTuiArchiveMarkdownView
+          isActive={isActive}
           projectId={projectId}
           sessionId={sessionId}
         />

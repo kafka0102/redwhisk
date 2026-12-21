@@ -179,8 +179,8 @@ export const AgentMessageStreamView = memo(function AgentMessageStreamView({
     turnInterrupted,
     subagentInterrupted,
   ].join(":");
-  // 返回目标尚未落地前抑制贴底跟随；运行中结束的 Session 回到底部，
-  // 一直非运行的 Session 恢复原阅读位置。
+  // 返回目标尚未落地前抑制贴底跟随；仅返回时仍在运行才定位到底部，
+  // 非运行态与待确认态均恢复原阅读位置。
   const { pendingReturnScrollRef, rememberScrollPosition } =
     useMessageStreamReturnScroll({
       scrollRef,
@@ -188,6 +188,7 @@ export const AgentMessageStreamView = memo(function AgentMessageStreamView({
       sessionId,
       isActive,
       isTurnRunning: autoScrollOnActivate,
+      isInitialized,
       windowFocused,
       contentVersion,
     });
@@ -214,6 +215,7 @@ export const AgentMessageStreamView = memo(function AgentMessageStreamView({
       }
       const { scrollHeight, clientHeight, scrollTop } = node;
       const shouldAutoScroll =
+        isTurnActive &&
         !pendingReturnScrollRef.current &&
         isPinnedRef.current &&
         clientHeight > 0;
@@ -232,6 +234,7 @@ export const AgentMessageStreamView = memo(function AgentMessageStreamView({
     return () => cancelAnimationFrame(id);
   }, [
     isActive,
+    isTurnActive,
     entries.length,
     lastSignature,
     turnStatus,

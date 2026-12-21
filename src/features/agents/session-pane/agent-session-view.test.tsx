@@ -841,7 +841,7 @@ describe("AgentSessionView", () => {
   });
 
   it.each(["closed", "crashed", "stopped"] as const)(
-    "运行态 session 切走期间变为 %s 后切回定位到底部",
+    "运行态 session 切走期间变为 %s 后切回保持离开前位置",
     async (nextStatus) => {
       setupTimeline([
         {
@@ -896,8 +896,8 @@ describe("AgentSessionView", () => {
         />,
       );
 
-      expect(scroll.scrollTop).toBe(400);
-      expect(scroll.scrollTop).not.toBe(200);
+      expect(scroll.scrollTop).toBe(200);
+      expect(scroll.scrollTop).not.toBe(400);
     },
   );
 
@@ -974,7 +974,7 @@ describe("AgentSessionView", () => {
     expect(scroll.scrollTop).not.toBe(400);
   });
 
-  it("运行态 Session 卸载再以非运行态挂载时定位到底部", async () => {
+  it("运行态 Session 卸载再以非运行态挂载时保持离开前位置", async () => {
     setupTimeline([
       {
         type: "assistant_message",
@@ -1035,8 +1035,8 @@ describe("AgentSessionView", () => {
       expect(screen.getByText("卸载前的运行输出")).toBeInTheDocument();
     });
 
-    expect(secondScroll.scrollTop).toBe(400);
-    expect(secondScroll.scrollTop).not.toBe(160);
+    expect(secondScroll.scrollTop).toBe(160);
+    expect(secondScroll.scrollTop).not.toBe(400);
   });
 
   it("删除清理后旧消息流卸载不回写，同一 id 新挂载仍可重新记录", async () => {
@@ -1273,7 +1273,7 @@ describe("AgentSessionView", () => {
     expect(scroll.scrollTop).not.toBe(0);
   });
 
-  it("运行态 Session 在窗口失焦期间结束后，聚焦时定位到底部", async () => {
+  it("运行态 Session 在窗口失焦期间结束后，聚焦时保持离开前位置", async () => {
     setupTimeline([
       {
         type: "assistant_message",
@@ -1330,8 +1330,8 @@ describe("AgentSessionView", () => {
       windowMocks.focusListener?.({ payload: true });
     });
 
-    expect(scroll.scrollTop).toBe(400);
-    expect(scroll.scrollTop).not.toBe(140);
+    expect(scroll.scrollTop).toBe(140);
+    expect(scroll.scrollTop).not.toBe(400);
   });
 
   it("不在运行的 Session 切到其它标签再回到日志时停在离开前的位置", async () => {
@@ -1406,7 +1406,7 @@ describe("AgentSessionView", () => {
     }
   });
 
-  it("运行态 Session 在其它标签隐藏期间结束后，回到日志时定位到底部", async () => {
+  it("运行态 Session 在其它标签隐藏期间结束后，回到日志时保持离开前位置", async () => {
     const resizeCallbacks: ResizeObserverCallback[] = [];
     const originalResizeObserver = globalThis.ResizeObserver;
     class MockResizeObserver {
@@ -1481,8 +1481,8 @@ describe("AgentSessionView", () => {
         }
       });
 
-      expect(scroll.scrollTop).toBe(400);
-      expect(scroll.scrollTop).not.toBe(160);
+      expect(scroll.scrollTop).toBe(160);
+      expect(scroll.scrollTop).not.toBe(400);
     } finally {
       globalThis.ResizeObserver = originalResizeObserver;
     }
@@ -1935,7 +1935,7 @@ describe("AgentSessionView", () => {
     expect(scroll.scrollTop).not.toBe(0);
   });
 
-  it("运行态结束返回后，异步内容继续增高时保持最终底部", async () => {
+  it("运行态结束返回后，异步内容继续增高时仍保持离开前位置", async () => {
     setupTimeline([
       {
         type: "assistant_message",
@@ -1987,7 +1987,7 @@ describe("AgentSessionView", () => {
         isActive
       />,
     );
-    expect(scroll.scrollTop).toBe(400);
+    expect(scroll.scrollTop).toBe(180);
 
     metrics.scrollHeight = 2000;
     emitEvent({
@@ -2009,9 +2009,9 @@ describe("AgentSessionView", () => {
 
     await waitFor(() => {
       expect(screen.getByText("随后补上的最终输出")).toBeInTheDocument();
-      expect(scroll.scrollTop).toBe(1900);
+      expect(scroll.scrollTop).toBe(180);
     });
-    expect(scroll.scrollTop).not.toBe(400);
+    expect(scroll.scrollTop).not.toBe(1900);
   });
 
   it("不在运行时，离开期间补上的正文不改变回来后的位置", async () => {

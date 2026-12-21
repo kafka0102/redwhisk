@@ -247,6 +247,7 @@ export function JsonSessionWorkspaceHost({
       agentProfileId={workspace.agentProfileId}
       agentProfileName={workspace.agentProfileName}
       agentType={workspace.agentType}
+      attention={workspace.attention}
       isActive={isPrimarySessionTabVisible}
       isCompletedSession={completed}
       issueStatus={workspace.issueStatus}

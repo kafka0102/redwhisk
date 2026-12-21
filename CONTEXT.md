@@ -412,12 +412,12 @@ _Avoid_: 用只读终端覆盖主区归档、注入 TUI hook 环境变量、对 
 _Avoid_: 复制前裁剪文本、全选兜底降级、以 content-visibility 估算条目高度（估算值会让滚动高度与选区端点漂移）
 
 **消息流返回位置**：
-结构化消息流按 Session 记住离开时的阅读位置，以及离开时是否正在跟随运行中的 Turn。重新显示该消息流时，当前 Turn 仍在运行则定位到底部；离开时未在运行则恢复离开前的位置；离开时在运行、返回时已不再运行则以当时的底部为返回位置，避免完成后的视图停在旧的跟随位置。
-_Avoid_: 只记录像素位置不记录运行状态、把完成态统一视为需要恢复旧位置、把非运行态之间的变化也强制回到底部
+结构化消息流按 Session 记住离开时的阅读位置，以及离开时是否正在跟随运行中的 Turn。重新显示该消息流或窗口重新聚焦时，仅当当前仍处于活跃运行态（`effectiveTurnStatus === "running"` 且无待处理权限审批、无 `attention === "requested"`）才定位到底部；待确认、完成及其他非运行态（含离开时运行、返回时已转为待确认或完成）一律保持或恢复离开前的位置。非运行态首次打开（无返回位置记录）时不自动滚底，loading 未初始化期间不提前消耗待恢复偏移。
+_Avoid_: 只记录像素位置不扣除非运行与待确认状态、把离开时在运行但返回时已结束/待确认的视图拉到底部、非运行态首屏或 loading 期间把位置覆写到底部
 
 **TUI 终端返回位置**：
-`TerminalSurface` 结合 `SingleWindowSessionsPane`（`src/features/agents/single-window/single-window-sessions-pane.tsx`）与 `SingleWindowTerminalsHost` 内嵌 `ProjectTerminalsActivity`（`src/features/terminals/project-terminals-activity.tsx`）首次访问后的 `keep-alive + hidden` 常驻挂载，在切 Activity、切 Session、切工作区 Tab 与窗口失焦→聚焦时保持 TUI 终端的阅读视口位置。有 Turn Hook 能力的智能体（Codex、Grok、Antigravity）完全对齐「消息流返回位置」：返回时 Turn 正在运行滚到底；离开时在运行（`wasTurnRunning`）、返回时已结束也滚到底；离开与返回均非运行态恢复离开前视口位置；停留在当前页期间的新输出不把视口拽到底。无 Turn Hook 能力的智能体（如 Claude Code、OpenCode）当会话处于存活运行态时，回退为离开期间 PTY 有新输出（输出序号前进）则滚到底、无新输出保持离开前位置；非存活态一律保持离开前位置。项目终端仍按输出序号是否前进决定滚到底或保持原位置。视口状态按稳定键（Agent TUI 为 `agent-tui:<projectId>:<sessionId>`，不含续接重启 `surfaceEpoch`）缓存在运行期内存中，零高度折叠态不覆写有效位置，删除 Session 时同步清理并递增写者代际防卸载复活。
-_Avoid_: 切离 Agents Activity 即卸载 xterm 实例、把 surfaceEpoch 拼进视口缓存键、把无 Turn Hook 运行中会话一律视为非运行态或永远滚到底、同尺寸切回触发多余 resize 重绘、零高度折叠态把真实位置覆写为顶部
+`TerminalSurface` 结合 `SingleWindowSessionsPane`（`src/features/agents/single-window/single-window-sessions-pane.tsx`）与 `SingleWindowTerminalsHost` 内嵌 `ProjectTerminalsActivity`（`src/features/terminals/project-terminals-activity.tsx`）首次访问后的 `keep-alive + hidden` 常驻挂载，在切 Activity、切 Session、切工作区 Tab 与窗口失焦→聚焦时保持 TUI 终端的阅读视口位置。Agent TUI 会话（不论是否具备 Turn Hook）均经 `resolveTuiScrollToBottomOnReturn` 统一对齐「消息流返回位置」：仅在非只读、无待确认提问/审批（`attention !== "requested"`）、进程未进入非 `running` 态且返回时 `isTurnRunning === true` 时定位到底部；待确认、完成、非运行态（含离开时运行、返回时已转为非运行态，以及无 Turn Hook 智能体在 `isTurnRunning === false` 期间 PTY 输出序号前进）一律保持离开前视口位置；停留在当前页期间的新输出不把视口拽到底。项目终端仍按输出序号是否前进决定滚到底或保持原位置。视口状态按稳定键（Agent TUI 为 `agent-tui:<projectId>:<sessionId>`，不含续接重启 `surfaceEpoch`）缓存在运行期内存中，零高度折叠态不覆写有效位置，删除 Session 时同步清理并递增写者代际防卸载复活。
+_Avoid_: 切离 Agents Activity 即卸载 xterm 实例、把 surfaceEpoch 拼进视口缓存键、把待确认或离开运行但返回已结束的 Agent TUI 拉到底部、让无 Turn Hook 的非运行态 Agent TUI 因 PTY 心跳/输出序号前进被拉到底部、同尺寸切回触发多余 resize 重绘、零高度折叠态把真实位置覆写为顶部
 
 **Provider 会话标识**（providerSessionId / Agent 会话 ID）：
 各 Agent provider 用于跨进程续接同一对话上下文的外部会话 id（Codex thread、Claude session、OpenCode session 等），持久化在 Agent Session 上；json 与 tui 路径共用。在 Agents 工作台右侧「会话信息」卡片全状态展示并支持复制（缺失显示 `-`）。字段名中立，不绑定某一厂商。

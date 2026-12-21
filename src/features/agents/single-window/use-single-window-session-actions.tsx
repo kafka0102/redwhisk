@@ -71,6 +71,7 @@ function isSameSessionWorkspaceEntry(
     prevEntry.agentProfileId === session.agentProfileId &&
     prevEntry.agentProfileName === session.agentProfileName &&
     prevEntry.sessionStatus === session.status &&
+    prevEntry.attention === session.attention &&
     prevEntry.issueStatus === (session.issueStatus ?? null) &&
     prevEntry.isTurnRunning === isTurnRunning &&
     prevEntry.displayMode === session.displayMode &&
@@ -228,6 +229,7 @@ export function useSingleWindowSessionActions({
             agentProfileId: session.agentProfileId,
             agentProfileName: session.agentProfileName,
             sessionStatus: session.status,
+            attention: session.attention,
             issueStatus: session.issueStatus ?? null,
             isTurnRunning:
               session.status === "running" && session.isTurnRunning === true,

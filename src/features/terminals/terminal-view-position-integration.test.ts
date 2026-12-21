@@ -469,7 +469,7 @@ describe("Session 内嵌终端跨切换位置保持", () => {
     expect(terminal.viewportY).toBe(USER_VIEWPORT_Y);
   });
 
-  it("离开时在运行、返回时已结束仍滚到底部", async () => {
+  it("离开时在运行、返回时已结束保持离开前视口", async () => {
     let isTurnRunning = true;
     let sequence = LIVE_SEQUENCE;
     const terminal = createFakeTerminal();
@@ -509,7 +509,7 @@ describe("Session 内嵌终端跨切换位置保持", () => {
     sequence = NEW_SEQUENCE;
     await pipeline.becomeVisible();
 
-    expect(terminal.viewportY).toBe(BASE_Y);
+    expect(terminal.viewportY).toBe(USER_VIEWPORT_Y);
     expect(peekTerminalViewState(VIEW_KEY)?.wasTurnRunning).toBe(false);
   });
 

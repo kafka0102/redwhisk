@@ -1,98 +1,65 @@
 import { describe, expect, it } from "vitest";
 
-import {
-  resolveTuiScrollToBottomOnReturn,
-  supportsTuiTurnRunningHook,
-  TUI_TURN_HOOK_AGENT_TYPES,
-} from "./agent-tui-return-scroll";
+import { resolveTuiScrollToBottomOnReturn } from "./agent-tui-return-scroll";
 
 describe("agent-tui-return-scroll", () => {
-  it("supportsTuiTurnRunningHook 仅对 codex / grok / antigravity 返回 true", () => {
-    expect(Array.from(TUI_TURN_HOOK_AGENT_TYPES)).toEqual([
-      "codex",
-      "grok",
-      "antigravity",
-    ]);
-
-    expect(supportsTuiTurnRunningHook("codex")).toBe(true);
-    expect(supportsTuiTurnRunningHook("grok")).toBe(true);
-    expect(supportsTuiTurnRunningHook("antigravity")).toBe(true);
-
-    expect(supportsTuiTurnRunningHook("claude")).toBe(false);
-    expect(supportsTuiTurnRunningHook("claude_code")).toBe(false);
-    expect(supportsTuiTurnRunningHook("opencode")).toBe(false);
-    expect(supportsTuiTurnRunningHook("deepseek")).toBe(false);
+  it("非只读、无待确认 attention、进程未退出且 isTurnRunning=true 时返回 true（含省略可选默认值）", () => {
+    expect(resolveTuiScrollToBottomOnReturn({ isTurnRunning: true })).toBe(
+      true,
+    );
+    expect(
+      resolveTuiScrollToBottomOnReturn({
+        sessionStatus: "running",
+        isTurnRunning: true,
+        attention: "none",
+        isReadOnly: false,
+      }),
+    ).toBe(true);
   });
 
-  it("有 Hook 智能体（codex / grok / antigravity）直接返回 isTurnRunning", () => {
-    for (const agentType of ["codex", "grok", "antigravity"] as const) {
-      expect(
-        resolveTuiScrollToBottomOnReturn({
-          agentType,
-          sessionStatus: "running",
-          isTurnRunning: true,
-        }),
-      ).toBe(true);
+  it("isTurnRunning=false 时一律返回 false（即使处于 running 且无待确认）", () => {
+    expect(
+      resolveTuiScrollToBottomOnReturn({
+        sessionStatus: "running",
+        isTurnRunning: false,
+        attention: "none",
+        isReadOnly: false,
+      }),
+    ).toBe(false);
+  });
 
+  it("attention='requested' 时即使 isTurnRunning=true 仍返回 false", () => {
+    expect(
+      resolveTuiScrollToBottomOnReturn({
+        sessionStatus: "running",
+        isTurnRunning: true,
+        attention: "requested",
+        isReadOnly: false,
+      }),
+    ).toBe(false);
+  });
+
+  it("isReadOnly=true 时即使 isTurnRunning=true 仍返回 false", () => {
+    expect(
+      resolveTuiScrollToBottomOnReturn({
+        sessionStatus: "running",
+        isTurnRunning: true,
+        attention: "none",
+        isReadOnly: true,
+      }),
+    ).toBe(false);
+  });
+
+  it("sessionStatus 为 stopped / closed / crashed 时即使 isTurnRunning=true 仍返回 false", () => {
+    for (const sessionStatus of ["stopped", "closed", "crashed"] as const) {
       expect(
         resolveTuiScrollToBottomOnReturn({
-          agentType,
-          sessionStatus: "running",
-          isTurnRunning: false,
+          sessionStatus,
+          isTurnRunning: true,
+          attention: "none",
+          isReadOnly: false,
         }),
       ).toBe(false);
-
-      expect(
-        resolveTuiScrollToBottomOnReturn({
-          agentType,
-          sessionStatus: "stopped",
-          isTurnRunning: false,
-        }),
-      ).toBe(false);
-    }
-  });
-
-  it("无 Hook 智能体（claude / claude_code / opencode）在 running 态返回 undefined 以回退序号增量判定", () => {
-    for (const agentType of [
-      "claude",
-      "claude_code",
-      "opencode",
-      "deepseek",
-    ] as const) {
-      expect(
-        resolveTuiScrollToBottomOnReturn({
-          agentType,
-          sessionStatus: "running",
-          isTurnRunning: false,
-        }),
-      ).toBeUndefined();
-
-      expect(
-        resolveTuiScrollToBottomOnReturn({
-          agentType,
-          sessionStatus: "running",
-          isTurnRunning: true,
-        }),
-      ).toBeUndefined();
-    }
-  });
-
-  it("无 Hook 智能体在非存活态（stopped / closed / crashed / undefined）返回 false", () => {
-    for (const agentType of ["claude", "claude_code", "opencode"] as const) {
-      for (const sessionStatus of [
-        "stopped",
-        "closed",
-        "crashed",
-        undefined,
-      ] as const) {
-        expect(
-          resolveTuiScrollToBottomOnReturn({
-            agentType,
-            sessionStatus,
-            isTurnRunning: true,
-          }),
-        ).toBe(false);
-      }
     }
   });
 });

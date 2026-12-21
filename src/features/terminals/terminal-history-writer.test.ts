@@ -558,7 +558,7 @@ describe("session terminal view position round trip", () => {
       wasTurnRunning: true,
     });
 
-    // 离开时运行，返回时已结束（scrollToBottom: false）应滚到底并清除 wasTurnRunning
+    // 离开时运行，返回时已结束（scrollToBottom: false）恢复离开前 viewport 并清除 wasTurnRunning
     const returningTerminal = createReplayTarget(40);
     returningTerminal.buffer.active.viewportY = 40;
     await writeTerminalHistoryPreservingView(
@@ -569,7 +569,8 @@ describe("session terminal view position round trip", () => {
       7,
       { scrollToBottom: false, writer },
     );
-    expect(returningTerminal.scrollToBottom).toHaveBeenCalledTimes(1);
+    expect(returningTerminal.scrollToBottom).not.toHaveBeenCalled();
+    expect(returningTerminal.scrollToLine).toHaveBeenCalledWith(40);
     expect(peekTerminalViewState("session:8:terminal:1")).toEqual({
       sequence: 7,
       viewportY: 40,
@@ -593,7 +594,7 @@ describe("session terminal view position round trip", () => {
     const viewKey = "reconcile:1";
     const writer = createTerminalViewStateWriter(viewKey);
 
-    // 1. 离开时在运行 -> 返回已结束仍滚底
+    // 1. 离开时在运行 -> 返回已结束保持离开前 viewportY
     saveTerminalViewState(viewKey, {
       sequence: 10,
       viewportY: 5,
@@ -604,7 +605,7 @@ describe("session terminal view position round trip", () => {
         bottomTerminal.buffer.active.viewportY = 30;
       }),
       scrollToLine: vi.fn(),
-      buffer: { active: { baseY: 30, viewportY: 5 } },
+      buffer: { active: { baseY: 30, viewportY: 0 } },
     };
     reconcileTerminalReturnViewport({
       terminal: bottomTerminal,
@@ -613,11 +614,11 @@ describe("session terminal view position round trip", () => {
       scrollToBottom: false,
       writer,
     });
-    expect(bottomTerminal.scrollToBottom).toHaveBeenCalledTimes(1);
-    expect(bottomTerminal.scrollToLine).not.toHaveBeenCalled();
+    expect(bottomTerminal.scrollToBottom).not.toHaveBeenCalled();
+    expect(bottomTerminal.scrollToLine).toHaveBeenCalledWith(5);
     expect(peekTerminalViewState(viewKey)).toEqual({
       sequence: 12,
-      viewportY: 30,
+      viewportY: 5,
       wasTurnRunning: false,
     });
 
