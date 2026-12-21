@@ -27,6 +27,7 @@ export type { SingleWindowDraftProject };
 export interface SingleWindowDraftViewProps {
   project: SingleWindowDraftProject;
   initialProfiles?: LaunchAgentProfile[];
+  isVisible?: boolean;
   onSessionCreated: (
     sessionId: number,
     projectId: number,
@@ -43,6 +44,7 @@ export interface SingleWindowDraftViewProps {
 export function SingleWindowDraftView({
   project,
   initialProfiles,
+  isVisible,
   onSessionCreated,
   onSubmitError,
   onOpenSettings,
@@ -51,6 +53,7 @@ export function SingleWindowDraftView({
   const draft = useSingleWindowDraft({
     project,
     initialProfiles,
+    isVisible,
     onSessionCreated,
     onSubmitError,
   });

@@ -238,16 +238,19 @@ export function SingleWindowWorkbenchApp({
 
         <main className="sw-main">
           <div className="sw-main-content">
-            {isDraftActive && workbench.draftProject ? (
-              <SingleWindowDraftView
-                key={workbench.draftProject.id}
-                project={workbench.draftProject}
-                onSessionCreated={workbench.handleDraftSessionCreated}
-                onSubmitError={workbench.handleDraftSubmitError}
-                onOpenSettings={() => {
-                  workbench.openStudioSection("agents");
-                }}
-              />
+            {workbench.draftProject ? (
+              <div className="activity-keep-alive-host" hidden={!isDraftActive}>
+                <SingleWindowDraftView
+                  key={workbench.draftProject.id}
+                  project={workbench.draftProject}
+                  isVisible={isDraftActive}
+                  onSessionCreated={workbench.handleDraftSessionCreated}
+                  onSubmitError={workbench.handleDraftSubmitError}
+                  onOpenSettings={() => {
+                    workbench.openStudioSection("agents");
+                  }}
+                />
+              </div>
             ) : null}
 
             {shouldKeepSessionsPaneMounted ? (
