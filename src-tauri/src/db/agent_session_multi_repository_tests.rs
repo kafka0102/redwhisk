@@ -178,6 +178,7 @@ fn standalone_insert_v2_persists_standalone_session_kind() {
             log_path: "/tmp/standalone.log",
             display_mode: "json",
             startup_model: None,
+            startup_model_display_name: None,
             started_at: 500,
         },
     )

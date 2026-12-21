@@ -199,6 +199,9 @@ pub struct AgentSessionListItem {
     pub last_output_at: Option<i64>,
     /// 运行参数模型：启动时认定并冻结的快照；历史 Session 为 None。
     pub startup_model: Option<String>,
+    /// 运行参数模型展示名快照；历史 Session 且无法在内存反查时省略该字段。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub startup_model_display_name: Option<String>,
     /// Session Token 消耗累计输入；尚未收到用量为 None，已收到 0 为 Some(0)。
     pub token_input: Option<i64>,
     /// Session Token 消耗累计输出；尚未收到用量为 None，已收到 0 为 Some(0)。

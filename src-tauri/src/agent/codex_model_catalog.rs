@@ -58,6 +58,18 @@ const BUILTIN_CODEX_MODELS: [(&str, &str, &str, &[&str]); 6] = [
     ("gpt-5.2", "GPT-5.2", "medium", &LEGACY_REASONING_EFFORTS),
 ];
 
+/// 按模型 ID 反查 Codex 内置显示名（忽略大小写）。
+pub fn display_name_for_model_id(model_id: &str) -> Option<&'static str> {
+    let trimmed = model_id.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    BUILTIN_CODEX_MODELS
+        .iter()
+        .find(|(id, _, _, _)| id.eq_ignore_ascii_case(trimmed))
+        .map(|(_, label, _, _)| *label)
+}
+
 /// 当前模型不在候选中时，插入项的兜底 effort 能力（本机配置不声明自定义模型的能力）。
 const INSERTED_MODEL_DEFAULT_EFFORT: &str = "medium";
 const INSERTED_MODEL_EFFORTS: [&str; 4] = LEGACY_REASONING_EFFORTS;

@@ -18,7 +18,7 @@ const STANDARD_REASONING_EFFORTS: [&str; 3] = ["low", "medium", "high"];
 const INSERTED_MODEL_DEFAULT_EFFORT: &str = "medium";
 
 /// 内置模型回退目录：`(model_id, display_name, default_reasoning_effort, supported_efforts)`。
-const BUILTIN_ANTIGRAVITY_MODELS: [(&str, &str, &str, &[&str]); 7] = [
+const BUILTIN_ANTIGRAVITY_MODELS: [(&str, &str, &str, &[&str]); 9] = [
     (
         "gemini-4-neon",
         "Gemini 4 Neon",
@@ -61,7 +61,31 @@ const BUILTIN_ANTIGRAVITY_MODELS: [(&str, &str, &str, &[&str]); 7] = [
         "medium",
         &STANDARD_REASONING_EFFORTS,
     ),
+    (
+        "gemini-pro-orchestrator-neon",
+        "Orchestrator (Neon)",
+        "high",
+        &STANDARD_REASONING_EFFORTS,
+    ),
+    (
+        "gemini-pro-orchestrator",
+        "Orchestrator (Carbon)",
+        "high",
+        &STANDARD_REASONING_EFFORTS,
+    ),
 ];
+
+/// 按模型 ID 反查 Antigravity 内置显示名（忽略大小写）。
+pub fn display_name_for_model_id(model_id: &str) -> Option<&'static str> {
+    let trimmed = model_id.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    BUILTIN_ANTIGRAVITY_MODELS
+        .iter()
+        .find(|(id, _, _, _)| id.eq_ignore_ascii_case(trimmed))
+        .map(|(_, label, _, _)| *label)
+}
 
 /// 不在内置目录中的显示名 → 模型 ID（agy 实时目录中的 Orchestrator 系列）。
 const EXTRA_DISPLAY_ALIASES: [(&str, &str); 4] = [
@@ -204,7 +228,9 @@ fn mark_selected(models: &mut Vec<AgentModel>, selected_model_id: Option<&str>) 
             AgentModel {
                 model_id: selected_model_id.to_string(),
                 wire_model: None,
-                display_name: Some(selected_model_id.to_string()),
+                display_name: display_name_for_model_id(selected_model_id)
+                    .map(str::to_string)
+                    .or_else(|| Some(selected_model_id.to_string())),
                 is_default: Some(true),
                 default_reasoning_effort: Some(INSERTED_MODEL_DEFAULT_EFFORT.into()),
                 supported_reasoning_efforts: STANDARD_REASONING_EFFORTS
@@ -331,5 +357,73 @@ mod tests {
             custom.iter().filter(|m| m.is_default == Some(true)).count(),
             1
         );
+    }
+
+    #[test]
+    fn resolve_models_includes_orchestrator_display_names_at_tail_keeping_neon_first() {
+        let models = resolve_models(None, None);
+        assert_eq!(models[0].model_id, "gemini-4-neon");
+        let neon = models
+            .iter()
+            .find(|m| m.model_id == "gemini-pro-orchestrator-neon")
+            .expect("must include gemini-pro-orchestrator-neon");
+        assert_eq!(neon.display_name.as_deref(), Some("Orchestrator (Neon)"));
+        let carbon = models
+            .iter()
+            .find(|m| m.model_id == "gemini-pro-orchestrator")
+            .expect("must include gemini-pro-orchestrator");
+        assert_eq!(
+            carbon.display_name.as_deref(),
+            Some("Orchestrator (Carbon)")
+        );
+    }
+
+    #[test]
+    fn resolve_models_maps_orchestrator_settings_display_name_to_builtin_entry() {
+        let temp = tempfile::tempdir().expect("temp");
+        let dir = temp.path().join(".gemini/antigravity-cli");
+        fs::create_dir_all(&dir).expect("dir");
+        fs::write(
+            dir.join("settings.json"),
+            r#"{"model": "Orchestrator (Neon)"}"#,
+        )
+        .expect("write");
+
+        let models = resolve_models(Some(temp.path()), None);
+        let default_model = models
+            .iter()
+            .find(|m| m.is_default == Some(true))
+            .expect("default");
+        assert_eq!(default_model.model_id, "gemini-pro-orchestrator-neon");
+        assert_eq!(
+            default_model.display_name.as_deref(),
+            Some("Orchestrator (Neon)")
+        );
+        assert_eq!(
+            models
+                .iter()
+                .filter(|m| m.model_id == "gemini-pro-orchestrator-neon")
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn resolve_models_inserts_custom_model_first_with_id_as_display_name() {
+        let custom = resolve_models(None, Some("custom-model-xyz"));
+        assert_eq!(custom[0].model_id, "custom-model-xyz");
+        assert_eq!(custom[0].display_name.as_deref(), Some("custom-model-xyz"));
+        assert_eq!(custom[0].is_default, Some(true));
+    }
+
+    #[test]
+    fn resolve_models_uses_display_name_for_case_mismatched_builtin_id() {
+        let models = resolve_models(None, Some("GEMINI-PRO-ORCHESTRATOR-NEON"));
+        assert_eq!(models[0].model_id, "GEMINI-PRO-ORCHESTRATOR-NEON");
+        assert_eq!(
+            models[0].display_name.as_deref(),
+            Some("Orchestrator (Neon)")
+        );
+        assert_eq!(models[0].is_default, Some(true));
     }
 }

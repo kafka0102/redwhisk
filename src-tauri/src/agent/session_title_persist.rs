@@ -111,6 +111,7 @@ mod tests {
                 log_path: "/tmp/s1.jsonl",
                 display_mode: "json",
                 startup_model: None,
+                startup_model_display_name: None,
                 started_at: 100,
             },
         )
@@ -136,6 +137,7 @@ mod tests {
                 log_path: "/tmp/s2.jsonl",
                 display_mode: "json",
                 startup_model: None,
+                startup_model_display_name: None,
                 started_at: 101,
             },
         )

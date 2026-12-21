@@ -29,17 +29,23 @@ impl AgentSessionService<'_> {
         data_dir: Option<&Path>,
         project_id: i64,
     ) -> Result<AgentSessionListResponse, CommandError> {
-        self.list_agent_sessions_in_dir_for_status(data_dir, project_id, None)
+        self.list_agent_sessions_in_dir_for_status_with_registry(data_dir, project_id, None, None)
     }
 
-    pub(super) fn list_agent_sessions_in_dir_for_status(
+    pub(super) fn list_agent_sessions_in_dir_for_status_with_registry(
         &self,
         data_dir: Option<&Path>,
         project_id: i64,
         status: Option<&AgentSessionStatus>,
+        agent_registry: Option<&AgentSessionRegistry>,
     ) -> Result<AgentSessionListResponse, CommandError> {
         let sessions = self
-            .list_agent_sessions_with_order_for_status(data_dir, project_id, status)?
+            .list_agent_sessions_with_order_for_status_with_registry(
+                data_dir,
+                project_id,
+                status,
+                agent_registry,
+            )?
             .into_iter()
             .map(|(_, item)| item)
             .collect();
@@ -52,14 +58,17 @@ impl AgentSessionService<'_> {
         data_dir: Option<&Path>,
         project_id: i64,
     ) -> Result<Vec<(i64, AgentSessionListItem)>, CommandError> {
-        self.list_agent_sessions_with_order_for_status(data_dir, project_id, None)
+        self.list_agent_sessions_with_order_for_status_with_registry(
+            data_dir, project_id, None, None,
+        )
     }
 
-    pub(super) fn list_agent_sessions_with_order_for_status(
+    pub(super) fn list_agent_sessions_with_order_for_status_with_registry(
         &self,
         data_dir: Option<&Path>,
         project_id: i64,
         status: Option<&AgentSessionStatus>,
+        agent_registry: Option<&AgentSessionRegistry>,
     ) -> Result<Vec<(i64, AgentSessionListItem)>, CommandError> {
         let inferred_dir = self
             .issue_repository
@@ -113,6 +122,7 @@ impl AgentSessionService<'_> {
             can_complete_agent_commit_for_project,
             now_ms: now,
             skip_completed_fs_checks: is_running_only,
+            agent_registry,
         };
 
         let sessions = rows
@@ -148,10 +158,11 @@ impl AgentSessionService<'_> {
             agent_registry,
         )?;
 
-        let response = service.list_agent_sessions_in_dir_for_status(
+        let response = service.list_agent_sessions_in_dir_for_status_with_registry(
             Some(data_dir),
             project_id,
             status.as_ref(),
+            Some(agent_registry),
         )?;
         let pruned_runtime_session_ids =
             service.runtime_session_ids_to_cleanup(project_id, &agent_registry.session_ids())?;
@@ -188,7 +199,12 @@ impl AgentSessionService<'_> {
             )?;
             sessions.extend(
                 service
-                    .list_agent_sessions_in_dir(Some(data_dir), project.id)?
+                    .list_agent_sessions_in_dir_for_status_with_registry(
+                        Some(data_dir),
+                        project.id,
+                        None,
+                        Some(agent_registry),
+                    )?
                     .sessions,
             );
         }
@@ -321,11 +337,14 @@ impl AgentSessionService<'_> {
                 pty_sessions,
                 agent_registry,
             )?;
-            ordered_sessions.extend(service.list_agent_sessions_with_order_for_status(
-                Some(data_dir),
-                project.id,
-                status.as_ref(),
-            )?);
+            ordered_sessions.extend(
+                service.list_agent_sessions_with_order_for_status_with_registry(
+                    Some(data_dir),
+                    project.id,
+                    status.as_ref(),
+                    Some(agent_registry),
+                )?,
+            );
         }
 
         let mut pruned_runtime_session_ids = service
