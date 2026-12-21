@@ -244,6 +244,114 @@ document.getElementById("out").textContent = JSON.stringify({
   });
 }
 
+interface SkillRowMeasurement {
+  menuScrollWidth: number;
+  menuClientWidth: number;
+  nameScrollWidth: number;
+  nameClientWidth: number;
+  descScrollWidth: number;
+  descClientWidth: number;
+  badgeVisible: boolean;
+}
+
+const LONG_SKILL_DESCRIPTION =
+  "Detailed workflow instructions covering architecture discovery, red-green-refactor cycle, and verification gates without expanding menu width horizontally.";
+
+function measureSkillRowCases(
+  cases: ReadonlyArray<{
+    id: string;
+    containerWidth: number;
+    name: string;
+    description: string;
+    overridesGlobal: boolean;
+  }>,
+): Record<string, SkillRowMeasurement> {
+  const appCss = loadAppStylesheets(
+    [
+      "src/shared/styles/tokens.css",
+      "src/shared/styles/message-stream.css",
+      "src/shared/styles/composer.css",
+    ],
+    { includeAppCss: true },
+  );
+
+  const hostsHtml = cases
+    .map((item) => {
+      const menuHtml = renderToStaticMarkup(
+        <I18nProvider initialLocale="zh">
+          <ComposerTriggerMenu
+            open
+            kind="skill"
+            skills={[
+              makeSkill(item.name, item.description, item.overridesGlobal),
+            ]}
+            commands={[]}
+            totalSkillsCount={1}
+            highlightedIndex={0}
+            onHighlightIndex={() => {}}
+            onSelectSkill={() => {}}
+            onSelectCommand={() => {}}
+            onRefreshSkills={() => {}}
+          />
+        </I18nProvider>,
+      );
+      return `<div class="host-case" id="${item.id}" style="width: ${item.containerWidth}px; height: 320px; margin: 16px; border: 1px solid #ccc;">
+  <div class="agents-session-view">
+    <div class="agents-message-stream"><div class="agents-message-stream__scroll"></div></div>
+    <div class="agents-session-view__permissions"></div>
+    <form class="agents-composer">${menuHtml}<textarea class="agents-composer__textarea" rows="3"></textarea></form>
+  </div>
+</div>`;
+    })
+    .join("\n");
+
+  const caseIdsJson = JSON.stringify(cases.map((item) => item.id));
+  const html = `<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<style>
+${appCss}
+body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, sans-serif; }
+</style>
+</head>
+<body>
+${hostsHtml}
+<pre id="out"></pre>
+<script>
+const ids = ${caseIdsJson};
+const result = {};
+for (const id of ids) {
+  const host = document.getElementById(id);
+  const menu = host.querySelector(".agents-composer__trigger-menu");
+  const nameEl = menu.querySelector(".agents-composer__trigger-item-name");
+  const descEl = menu.querySelector(".agents-composer__trigger-item-desc");
+  const badgeEl = menu.querySelector(".agents-composer__trigger-badge--override");
+  const badgeRect = badgeEl ? badgeEl.getBoundingClientRect() : null;
+  result[id] = {
+    menuScrollWidth: menu.scrollWidth,
+    menuClientWidth: menu.clientWidth,
+    nameScrollWidth: nameEl.scrollWidth,
+    nameClientWidth: nameEl.clientWidth,
+    descScrollWidth: descEl.scrollWidth,
+    descClientWidth: descEl.clientWidth,
+    badgeVisible: badgeRect !== null && badgeRect.width > 0 && badgeRect.height > 0,
+  };
+}
+document.getElementById("out").textContent = JSON.stringify(result);
+</script>
+</body>
+</html>`;
+
+  return runChromeMeasurement<Record<string, SkillRowMeasurement>>({
+    html,
+    tempPrefix: "redwhisk-trigger-menu-skill-name-",
+    fileName: "trigger-menu-skill-name.html",
+    windowSize: "1000,1400",
+    label: "trigger-menu-skill-name",
+  });
+}
+
 describe("ComposerTriggerMenu 真实浏览器布局测量", { retry: 1 }, () => {
   it(
     "悬浮菜单严格位于输入框上方且不超宽，超长描述单行省略，右侧刷新按钮对齐且空态可见",
@@ -306,6 +414,65 @@ describe("ComposerTriggerMenu 真实浏览器布局测量", { retry: 1 }, () => 
         measured.draftEmptyLayout.headerRight -
           measured.draftEmptyLayout.refreshRight,
       ).toBeLessThanOrEqual(14);
+    },
+    CHROME_MEASUREMENT_TEST_TIMEOUT_MS,
+  );
+
+  it(
+    "B1: 420px 与 640px 容器下 Skill 名称完整显示，描述占剩余空间单行省略且菜单零横向溢出",
+    () => {
+      const measured = measureSkillRowCases([
+        {
+          id: "b1-420",
+          containerWidth: 420,
+          name: "ebook-chapter-split",
+          description: LONG_SKILL_DESCRIPTION,
+          overridesGlobal: true,
+        },
+        {
+          id: "b1-640",
+          containerWidth: 640,
+          name: "ebook-chapter-split",
+          description: LONG_SKILL_DESCRIPTION,
+          overridesGlobal: true,
+        },
+      ]);
+
+      for (const id of ["b1-420", "b1-640"] as const) {
+        const row = measured[id];
+        expect(row).toBeDefined();
+        expect(row.badgeVisible).toBe(true);
+        expect(row.nameScrollWidth).toBeLessThanOrEqual(row.nameClientWidth);
+        expect(row.descClientWidth).toBeGreaterThan(0);
+        expect(row.descScrollWidth).toBeGreaterThan(row.descClientWidth);
+        expect(row.menuScrollWidth).toBeLessThanOrEqual(row.menuClientWidth);
+      }
+    },
+    CHROME_MEASUREMENT_TEST_TIMEOUT_MS,
+  );
+
+  it(
+    "B2: 420px 容器下 64 字符超长 Skill 名称优雅省略且菜单零横向溢出",
+    () => {
+      const longSkillName =
+        "ebook-chapter-split-and-cross-reference-normalizer-v2-extra-long";
+      expect(longSkillName).toHaveLength(64);
+
+      const measured = measureSkillRowCases([
+        {
+          id: "b2-420",
+          containerWidth: 420,
+          name: longSkillName,
+          description: LONG_SKILL_DESCRIPTION,
+          overridesGlobal: true,
+        },
+      ]);
+
+      const row = measured["b2-420"];
+      expect(row).toBeDefined();
+      expect(row.badgeVisible).toBe(true);
+      expect(row.menuScrollWidth).toBeLessThanOrEqual(row.menuClientWidth);
+      expect(row.nameScrollWidth).toBeGreaterThan(row.nameClientWidth);
     },
     CHROME_MEASUREMENT_TEST_TIMEOUT_MS,
   );

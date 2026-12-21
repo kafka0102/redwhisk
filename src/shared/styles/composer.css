@@ -864,7 +864,6 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  max-width: 48%;
   min-width: 0;
 }
 
@@ -888,7 +887,7 @@
 }
 
 .agents-composer__trigger-item-desc {
-  flex: 1 1 auto;
+  flex: 1 1 0;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
