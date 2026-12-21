@@ -1,6 +1,6 @@
 import {
   useCallback,
-  useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -11,16 +11,10 @@ import {
   listAgentSessions,
   type AgentSessionListItem,
 } from "../../features/agents/agent-session-commands";
-import {
-  isSessionInProjectScope,
-  type SingleWindowSessionStatusTab,
-} from "../../features/agents/single-window/single-window-session-grouping";
+import type { SingleWindowSessionStatusTab } from "../../features/agents/single-window/single-window-session-grouping";
 import type { UnifiedSettingsSection } from "../../features/settings/unified-settings-types";
 import type { StudioSection } from "../../features/studio/studio-types";
-import {
-  getDefaultProjectTerminalsActivityState,
-  type ProjectTerminalsActivityState,
-} from "../../features/terminals/project-terminals-activity-state";
+import type { ProjectTerminalsActivityState } from "../../features/terminals/project-terminals-activity-state";
 import { getCommandErrorMessage } from "../../shared/commands/command-error";
 import { useI18n } from "../../shared/i18n/i18n";
 import { clearProjectCaches } from "./clear-project-caches";
@@ -38,6 +32,12 @@ import { useSingleWindowIssueNavigation } from "./use-single-window-issue-naviga
 import { useSingleWindowProjectMru } from "./use-single-window-project-mru";
 import { useSingleWindowProjectSync } from "./use-single-window-project-sync";
 import { useSingleWindowSessionLifecycle } from "./use-single-window-session-lifecycle";
+import {
+  findScopedSelectedSession,
+  isSelectedSessionOutOfScope,
+  shouldMarkTerminalProjectOpened,
+  updateProjectTerminalsStateMap,
+} from "./single-window-workbench-helpers";
 
 export interface UseSingleWindowWorkbenchOptions {
   externalWaitingConfirmSessionIds?: ReadonlySet<number>;
@@ -83,18 +83,29 @@ export function useSingleWindowWorkbench(
 
   const allSessionsRef = useRef(allSessions);
   const projectScopeRef = useRef(projectScope);
+  const activeViewRef = useRef(activeView);
+  const selectedSessionIdRef = useRef(selectedSessionId);
   const projectTerminalsStateByProjectIdRef = useRef(
     projectTerminalsStateByProjectId,
   );
   const tRef = useRef(t);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     allSessionsRef.current = allSessions;
     projectScopeRef.current = projectScope;
+    activeViewRef.current = activeView;
+    selectedSessionIdRef.current = selectedSessionId;
     projectTerminalsStateByProjectIdRef.current =
       projectTerminalsStateByProjectId;
     tRef.current = t;
-  }, [allSessions, projectScope, projectTerminalsStateByProjectId, t]);
+  }, [
+    activeView,
+    allSessions,
+    projectScope,
+    projectTerminalsStateByProjectId,
+    selectedSessionId,
+    t,
+  ]);
 
   const refreshSessions = useCallback(async () => {
     const response = await listAgentSessions(null);
@@ -196,6 +207,8 @@ export function useSingleWindowWorkbench(
     setActiveView,
   });
   const {
+    clearIssueNavigationState,
+    triggerIssuesReturnSignal,
     handleLinkedIssueReturnedToBacklog: navigateToIssuesAfterBacklogReturn,
   } = issueNavigation;
 
@@ -215,21 +228,15 @@ export function useSingleWindowWorkbench(
 
   const reconcileSessionScope = useCallback(
     (targetProjectId: number) => {
-      setSelectedSessionId((currentSessionId) => {
-        if (currentSessionId === null) {
-          return null;
-        }
-        const currentSession = allSessionsRef.current.find(
-          (session) => session.sessionId === currentSessionId,
-        );
-        if (
-          currentSession &&
-          !isSessionInProjectScope(currentSession, targetProjectId)
-        ) {
-          return null;
-        }
-        return currentSessionId;
-      });
+      setSelectedSessionId((currentSessionId) =>
+        isSelectedSessionOutOfScope(
+          allSessionsRef.current,
+          currentSessionId,
+          targetProjectId,
+        )
+          ? null
+          : currentSessionId,
+      );
       setDraftSession((currentDraft) =>
         currentDraft !== null && currentDraft.projectId !== targetProjectId
           ? null
@@ -249,9 +256,9 @@ export function useSingleWindowWorkbench(
         touchProjectMru(scope);
         reconcileSessionScope(scope);
       }
-      issueNavigation.clearIssueNavigationState();
+      clearIssueNavigationState();
     },
-    [issueNavigation, reconcileSessionScope, touchProjectMru],
+    [clearIssueNavigationState, reconcileSessionScope, touchProjectMru],
   );
 
   const handleSelectWorkspaceProject = useCallback(
@@ -279,7 +286,9 @@ export function useSingleWindowWorkbench(
   const handleSelectSession = useCallback(
     (session: AgentSessionListItem) => {
       setDraftSession(null);
+      selectedSessionIdRef.current = session.sessionId;
       setSelectedSessionId(session.sessionId);
+      activeViewRef.current = "sessions";
       setActiveView("sessions");
       markSessionAttentionRead(session.sessionId);
       touchProjectMru(session.projectId);
@@ -316,32 +325,29 @@ export function useSingleWindowWorkbench(
 
   const handleSelectPrimaryView = useCallback(
     (view: SingleWindowPrimaryView) => {
-      if (view === "issues" && activeView === "issues") {
-        issueNavigation.triggerIssuesReturnSignal();
+      if (view === "issues" && activeViewRef.current === "issues") {
+        triggerIssuesReturnSignal();
         return;
       }
+      activeViewRef.current = view;
       setActiveView(view);
       if (view === "sessions" && projectScopeRef.current !== "all") {
         const currentProjectId = projectScopeRef.current;
-        const currentSelected =
-          selectedSessionId === null
-            ? null
-            : (allSessionsRef.current.find(
-                (session) => session.sessionId === selectedSessionId,
-              ) ?? null);
         if (
-          currentSelected &&
-          !isSessionInProjectScope(currentSelected, currentProjectId)
+          isSelectedSessionOutOfScope(
+            allSessionsRef.current,
+            selectedSessionIdRef.current,
+            currentProjectId,
+          )
         ) {
           reconcileSessionScope(currentProjectId);
         }
       } else if (view === "terminals" && projectScopeRef.current !== "all") {
         const currentProjectId = projectScopeRef.current;
-        const terminalsState =
-          projectTerminalsStateByProjectIdRef.current[currentProjectId];
         if (
-          !terminalsState?.hasHydrated ||
-          terminalsState.terminalCards.some((card) => card.sessionId !== 0)
+          shouldMarkTerminalProjectOpened(
+            projectTerminalsStateByProjectIdRef.current[currentProjectId],
+          )
         ) {
           markTerminalProjectOpened(currentProjectId);
         }
@@ -350,11 +356,9 @@ export function useSingleWindowWorkbench(
       }
     },
     [
-      activeView,
-      issueNavigation,
       markTerminalProjectOpened,
       reconcileSessionScope,
-      selectedSessionId,
+      triggerIssuesReturnSignal,
     ],
   );
 
@@ -367,7 +371,7 @@ export function useSingleWindowWorkbench(
         projectScopeRef.current = projectId;
         setProjectScope(projectId);
         reconcileSessionScope(projectId);
-        issueNavigation.clearIssueNavigationState();
+        clearIssueNavigationState();
       }
       setWorkspaceProjectId(projectId);
       touchProjectMru(projectId);
@@ -377,7 +381,7 @@ export function useSingleWindowWorkbench(
       setActiveView(target);
     },
     [
-      issueNavigation,
+      clearIssueNavigationState,
       markTerminalProjectOpened,
       reconcileSessionScope,
       touchProjectMru,
@@ -399,15 +403,11 @@ export function useSingleWindowWorkbench(
       projectId: number,
       nextState: SetStateAction<ProjectTerminalsActivityState>,
     ) => {
-      const current =
-        projectTerminalsStateByProjectIdRef.current[projectId] ??
-        getDefaultProjectTerminalsActivityState();
-      const resolvedNextState =
-        typeof nextState === "function" ? nextState(current) : nextState;
-      const nextByProjectId = {
-        ...projectTerminalsStateByProjectIdRef.current,
-        [projectId]: resolvedNextState,
-      };
+      const nextByProjectId = updateProjectTerminalsStateMap(
+        projectTerminalsStateByProjectIdRef.current,
+        projectId,
+        nextState,
+      );
       projectTerminalsStateByProjectIdRef.current = nextByProjectId;
       setProjectTerminalsStateByProjectId(nextByProjectId);
     },
@@ -421,15 +421,11 @@ export function useSingleWindowWorkbench(
     [effectiveWorkspaceProjectId, projects],
   );
 
-  const selectedSession = useMemo(() => {
-    const matched =
-      allSessions.find((session) => session.sessionId === selectedSessionId) ??
-      null;
-    if (matched !== null && !isSessionInProjectScope(matched, projectScope)) {
-      return null;
-    }
-    return matched;
-  }, [allSessions, projectScope, selectedSessionId]);
+  const selectedSession = useMemo(
+    () =>
+      findScopedSelectedSession(allSessions, selectedSessionId, projectScope),
+    [allSessions, projectScope, selectedSessionId],
+  );
 
   const draftProject = useMemo(
     () =>

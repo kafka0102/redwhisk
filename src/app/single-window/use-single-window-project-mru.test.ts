@@ -33,6 +33,38 @@ describe("useSingleWindowProjectMru", () => {
     expect(result.current.mruProjectIds).toEqual([2, 3, 1]);
   });
 
+  it("touchProjectMru 队首已是目标项目时保持数组引用严格 ===，队首不同时正确前置并去重", () => {
+    const { result } = renderHook(() => useSingleWindowProjectMru());
+
+    act(() => {
+      result.current.touchProjectMru(1);
+    });
+    const firstRef = result.current.mruProjectIds;
+    expect(firstRef).toEqual([1]);
+
+    act(() => {
+      result.current.touchProjectMru(1);
+    });
+    expect(result.current.mruProjectIds).toBe(firstRef);
+
+    act(() => {
+      result.current.touchProjectMru(2);
+    });
+    const secondRef = result.current.mruProjectIds;
+    expect(secondRef).toEqual([2, 1]);
+    expect(secondRef).not.toBe(firstRef);
+
+    act(() => {
+      result.current.touchProjectMru(2);
+    });
+    expect(result.current.mruProjectIds).toBe(secondRef);
+
+    act(() => {
+      result.current.touchProjectMru(1);
+    });
+    expect(result.current.mruProjectIds).toEqual([1, 2]);
+  });
+
   it("syncTerminalProjectActiveState 支持激活登记与归零移出，removeProjectFromMruAndTerminals 同步清理两份列表", () => {
     const { result } = renderHook(() => useSingleWindowProjectMru());
 

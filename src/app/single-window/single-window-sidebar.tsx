@@ -1,5 +1,6 @@
 import { CheckCircle2, ChevronDown, ChevronRight } from "lucide-react";
 import {
+  memo,
   useMemo,
   useRef,
   useState,
@@ -69,7 +70,7 @@ function resolveInitialFilter(
   return "all";
 }
 
-export function SingleWindowSidebar({
+export const SingleWindowSidebar = memo(function SingleWindowSidebar({
   projects,
   allSessions,
   projectScope,
@@ -376,4 +377,4 @@ export function SingleWindowSidebar({
       />
     </div>
   );
-}
+});

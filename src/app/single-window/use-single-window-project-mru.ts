@@ -45,6 +45,9 @@ export function useSingleWindowProjectMru() {
   );
 
   const touchProjectMru = useCallback((projectId: number) => {
+    if (mruProjectIdsRef.current[0] === projectId) {
+      return;
+    }
     const next = [
       projectId,
       ...mruProjectIdsRef.current.filter((id) => id !== projectId),

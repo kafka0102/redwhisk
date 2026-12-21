@@ -1,5 +1,5 @@
 import { Code, GitBranch, SquareTerminal, type LucideIcon } from "lucide-react";
-import type { ReactElement } from "react";
+import { memo, type ReactElement } from "react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -26,93 +26,98 @@ export interface SingleWindowQuickJumpDialogProps {
 /**
  * 单窗口快速跳转弹窗：展示全部项目及其代码 / 变更 / 终端直达入口，不带搜索框。
  */
-export function SingleWindowQuickJumpDialog({
-  open,
-  onOpenChange,
-  projects,
-  onSelectProjectTab,
-}: SingleWindowQuickJumpDialogProps): ReactElement {
-  const { t } = useI18n();
+export const SingleWindowQuickJumpDialog = memo(
+  function SingleWindowQuickJumpDialog({
+    open,
+    onOpenChange,
+    projects,
+    onSelectProjectTab,
+  }: SingleWindowQuickJumpDialogProps): ReactElement | null {
+    const { t } = useI18n();
+    if (!open) {
+      return null;
+    }
 
-  const quickJumpTabs: ReadonlyArray<{
-    key: SingleWindowQuickJumpTarget;
-    label: string;
-    Icon: LucideIcon;
-  }> = [
-    {
-      key: "code",
-      label: t("agentsFeature.codeTab"),
-      Icon: Code,
-    },
-    {
-      key: "changes",
-      label: t("app.changes"),
-      Icon: GitBranch,
-    },
-    {
-      key: "terminals",
-      label: t("app.terminals"),
-      Icon: SquareTerminal,
-    },
-  ];
+    const quickJumpTabs: ReadonlyArray<{
+      key: SingleWindowQuickJumpTarget;
+      label: string;
+      Icon: LucideIcon;
+    }> = [
+      {
+        key: "code",
+        label: t("agentsFeature.codeTab"),
+        Icon: Code,
+      },
+      {
+        key: "changes",
+        label: t("app.changes"),
+        Icon: GitBranch,
+      },
+      {
+        key: "terminals",
+        label: t("app.terminals"),
+        Icon: SquareTerminal,
+      },
+    ];
 
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sw-quick-jump-dialog">
-        <DialogHeader>
-          <DialogTitle>{t("singleWindow.quickJumpTitle")}</DialogTitle>
-        </DialogHeader>
+    return (
+      <Dialog open={open} onOpenChange={onOpenChange}>
+        <DialogContent className="sw-quick-jump-dialog">
+          <DialogHeader>
+            <DialogTitle>{t("singleWindow.quickJumpTitle")}</DialogTitle>
+          </DialogHeader>
 
-        {projects.length === 0 ? (
-          <p className="sw-quick-jump-empty">
-            {t("singleWindow.quickJumpEmpty")}
-          </p>
-        ) : (
-          <div
-            className="sw-quick-jump-list"
-            role="list"
-            aria-label={t("singleWindow.quickJumpProjectListAriaLabel")}
-          >
-            {projects.map((project) => (
-              <div
-                key={project.id}
-                role="listitem"
-                aria-label={project.name}
-                className="sw-quick-jump-row"
-              >
-                <span className="sw-quick-jump-project">
-                  <span
-                    aria-hidden="true"
-                    className="sw-project-dot"
-                    style={{ backgroundColor: getProjectIconColor(project) }}
-                  />
-                  <span className="sw-quick-jump-project__name">
-                    {project.name}
+          {projects.length === 0 ? (
+            <p className="sw-quick-jump-empty">
+              {t("singleWindow.quickJumpEmpty")}
+            </p>
+          ) : (
+            <div
+              className="sw-quick-jump-list"
+              role="list"
+              aria-label={t("singleWindow.quickJumpProjectListAriaLabel")}
+            >
+              {projects.map((project) => (
+                <div
+                  key={project.id}
+                  role="listitem"
+                  aria-label={project.name}
+                  className="sw-quick-jump-row"
+                >
+                  <span className="sw-quick-jump-project">
+                    <span
+                      aria-hidden="true"
+                      className="sw-project-dot"
+                      style={{ backgroundColor: getProjectIconColor(project) }}
+                    />
+                    <span className="sw-quick-jump-project__name">
+                      {project.name}
+                    </span>
                   </span>
-                </span>
-                <div className="sw-quick-jump-actions">
-                  {quickJumpTabs.map(({ key, label, Icon }) => (
-                    <Button
-                      key={key}
-                      type="button"
-                      variant="outline"
-                      size="xs"
-                      aria-label={t("singleWindow.quickJumpActionAriaLabel", {
-                        projectName: project.name,
-                        tab: label,
-                      })}
-                      onClick={() => onSelectProjectTab(project.id, key)}
-                    >
-                      <Icon aria-hidden="true" size={13} strokeWidth={1.8} />
-                      <span>{label}</span>
-                    </Button>
-                  ))}
+                  <div className="sw-quick-jump-actions">
+                    {quickJumpTabs.map(({ key, label, Icon }) => (
+                      <Button
+                        key={key}
+                        type="button"
+                        variant="outline"
+                        size="xs"
+                        aria-label={t("singleWindow.quickJumpActionAriaLabel", {
+                          projectName: project.name,
+                          tab: label,
+                        })}
+                        onClick={() => onSelectProjectTab(project.id, key)}
+                      >
+                        <Icon aria-hidden="true" size={13} strokeWidth={1.8} />
+                        <span>{label}</span>
+                      </Button>
+                    ))}
+                  </div>
                 </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </DialogContent>
-    </Dialog>
-  );
-}
+              ))}
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
+    );
+  },
+);

@@ -10,6 +10,7 @@ import {
 import { AlertDialog } from "@/components/ui/alert-dialog";
 import { CenteredLoading } from "@/components/ui/centered-loading";
 import { Toaster } from "../../components/ui/sonner";
+import type { SingleWindowCompletionPromptsRenderProps } from "../../features/agents/single-window/single-window-sessions-pane";
 import { SingleWindowDraftView } from "../../features/agents/single-window/single-window-draft-view";
 import type { ExecutionDisplayMeta } from "../../features/agents/single-window/execution-card-model";
 import { useAgentSessionNotifications } from "../../features/agents/session-notifications/use-agent-session-notifications";
@@ -59,6 +60,19 @@ function areIdSetsEqual(
   b: ReadonlySet<number>,
 ): boolean {
   return a.size === b.size && [...a].every((id) => b.has(id));
+}
+
+function renderCompletionPrompts(
+  promptProps: SingleWindowCompletionPromptsRenderProps,
+): ReactElement {
+  return (
+    <IssueCompletionPrompts
+      dirty={promptProps.dirty}
+      closeout={promptProps.closeout}
+      onDirtyDecision={promptProps.onDirtyDecision}
+      onCloseoutDecision={promptProps.onCloseoutDecision}
+    />
+  );
 }
 
 export interface SingleWindowWorkbenchAppProps {
@@ -266,14 +280,7 @@ export function SingleWindowWorkbenchApp({
                     onLinkedIssueReturnedToBacklog={
                       workbench.handleLinkedIssueReturnedToBacklog
                     }
-                    renderCompletionPrompts={(promptProps) => (
-                      <IssueCompletionPrompts
-                        dirty={promptProps.dirty}
-                        closeout={promptProps.closeout}
-                        onDirtyDecision={promptProps.onDirtyDecision}
-                        onCloseoutDecision={promptProps.onCloseoutDecision}
-                      />
-                    )}
+                    renderCompletionPrompts={renderCompletionPrompts}
                   />
                 </Suspense>
               </div>

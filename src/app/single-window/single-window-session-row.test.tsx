@@ -1,6 +1,7 @@
+import { useEffect } from "react";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import i18n from "../../shared/i18n/i18n-instance";
 import { I18nProvider } from "../../shared/i18n/i18n";
 import { makeAgentSession } from "../../test/agent-session-fixture";
@@ -11,6 +12,28 @@ import {
 } from "./single-window-sidebar";
 import { SingleWindowSidebarSessionRow } from "./single-window-sidebar-session-row";
 import { formatRelativeSessionTime } from "./single-window-types";
+
+const contextMenuSpies = vi.hoisted(() => ({
+  mountedCount: 0,
+}));
+
+vi.mock("@/components/ui/context-menu", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@/components/ui/context-menu")>();
+  function TrackedContextMenu(props: Parameters<typeof actual.ContextMenu>[0]) {
+    useEffect(() => {
+      contextMenuSpies.mountedCount += 1;
+      return () => {
+        contextMenuSpies.mountedCount -= 1;
+      };
+    }, []);
+    return <actual.ContextMenu {...props} />;
+  }
+  return {
+    ...actual,
+    ContextMenu: TrackedContextMenu,
+  };
+});
 
 function makeProject(overrides: Partial<ProjectSummary> = {}): ProjectSummary {
   return {
@@ -93,6 +116,10 @@ function renderSidebar(
 }
 
 describe("SingleWindowSidebarSessionRow", () => {
+  beforeEach(() => {
+    contextMenuSpies.mountedCount = 0;
+  });
+
   it("All 态与单项目态行内均显示项目名且无项目圆点或 Agent 文本，Draft 态不激活任何行", async () => {
     const user = userEvent.setup();
     const { props, rerender } = renderSidebar({
@@ -945,5 +972,119 @@ describe("SingleWindowSidebarSessionRow", () => {
           .querySelector(".sw-session-time"),
       ).toBeNull();
     }
+  });
+
+  it("独立会话行默认不挂载 ContextMenu，右键后打开重命名菜单、Escape 关闭后卸载、点击重命名进入编辑并卸载", async () => {
+    const user = userEvent.setup();
+    const onRenameSession = vi.fn().mockResolvedValue(undefined);
+    const session = makeAgentSession({
+      sessionId: 2001,
+      projectId: 1,
+      projectName: "redwhisk",
+      issueId: null,
+      issueNumber: null,
+      issueTitle: null,
+      issueStatus: null,
+      title: "按需菜单会话",
+      status: "running",
+      isTurnRunning: true,
+    });
+
+    render(
+      <I18nProvider initialLocale="zh">
+        <div role="list">
+          <SingleWindowSidebarSessionRow
+            session={session}
+            isActive={false}
+            onSelectSession={vi.fn()}
+            onRenameSession={onRenameSession}
+          />
+        </div>
+      </I18nProvider>,
+    );
+
+    expect(contextMenuSpies.mountedCount).toBe(0);
+    expect(
+      document.querySelector('[data-slot="context-menu-content"]'),
+    ).toBeNull();
+
+    const rowBtn = screen.getByRole("button", { name: /按需菜单会话/ });
+    fireEvent.contextMenu(rowBtn, { clientX: 30, clientY: 40 });
+    expect(
+      await screen.findByRole("menuitem", { name: "修改会话标题" }),
+    ).toBeInTheDocument();
+    expect(contextMenuSpies.mountedCount).toBe(1);
+
+    await user.keyboard("{Escape}");
+    expect(
+      screen.queryByRole("menuitem", { name: "修改会话标题" }),
+    ).not.toBeInTheDocument();
+    expect(contextMenuSpies.mountedCount).toBe(0);
+
+    fireEvent.contextMenu(rowBtn, { clientX: 30, clientY: 40 });
+    const renameMenuItem = await screen.findByRole("menuitem", {
+      name: "修改会话标题",
+    });
+    expect(contextMenuSpies.mountedCount).toBe(1);
+    await user.click(renameMenuItem);
+
+    expect(
+      await screen.findByRole("textbox", { name: "会话标题" }),
+    ).toBeInTheDocument();
+    expect(contextMenuSpies.mountedCount).toBe(0);
+  });
+
+  it("已打开重命名菜单后 canRename 翻转为 false 时立即卸载 ContextMenu", async () => {
+    const onSelectSession = vi.fn();
+    const onRenameSession = vi.fn().mockResolvedValue(undefined);
+    const session = makeAgentSession({
+      sessionId: 2002,
+      projectId: 1,
+      projectName: "redwhisk",
+      issueId: null,
+      issueNumber: null,
+      issueTitle: null,
+      issueStatus: null,
+      title: "权限翻转会话",
+      status: "running",
+      isTurnRunning: true,
+    });
+
+    const { rerender } = render(
+      <I18nProvider initialLocale="zh">
+        <div role="list">
+          <SingleWindowSidebarSessionRow
+            session={session}
+            isActive={false}
+            onSelectSession={onSelectSession}
+            onRenameSession={onRenameSession}
+          />
+        </div>
+      </I18nProvider>,
+    );
+
+    const rowBtn = screen.getByRole("button", { name: /权限翻转会话/ });
+    fireEvent.contextMenu(rowBtn, { clientX: 30, clientY: 40 });
+    expect(
+      await screen.findByRole("menuitem", { name: "修改会话标题" }),
+    ).toBeInTheDocument();
+    expect(contextMenuSpies.mountedCount).toBe(1);
+
+    rerender(
+      <I18nProvider initialLocale="zh">
+        <div role="list">
+          <SingleWindowSidebarSessionRow
+            session={session}
+            isActive={false}
+            onSelectSession={onSelectSession}
+          />
+        </div>
+      </I18nProvider>,
+    );
+
+    expect(contextMenuSpies.mountedCount).toBe(0);
+    expect(
+      screen.queryByRole("menuitem", { name: "修改会话标题" }),
+    ).not.toBeInTheDocument();
   });
 });

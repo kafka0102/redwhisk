@@ -282,9 +282,9 @@ export const SingleWindowSidebarSessionRow = memo(
           </button>
         )}
 
-        {canRename ? (
+        {canRename && menuAnchor !== null ? (
           <ContextMenu
-            open={menuAnchor !== null}
+            open
             onOpenChange={(nextOpen) => {
               if (!nextOpen) {
                 setMenuAnchor(null);
