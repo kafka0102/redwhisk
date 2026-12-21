@@ -161,6 +161,7 @@
         "sessionKind": "required",
         "startedAt": "required",
         "startupModel": "required",
+        "startupModelDisplayName": "optional",
         "status": "required",
         "targetBranch": "required",
         "title": "required",
@@ -650,6 +651,7 @@
         "message": "required",
         "sessionId": "required",
         "targetBranch": "required",
+        "workflowRunId": "optional",
         "workspaceBranch": "required",
         "workspacePath": "required"
       }
@@ -986,7 +988,9 @@
     },
     "DispatchWorkflowDirectiveInput": {
       "fields": {
+        "effort": "optional",
         "fromMemberId": "optional",
+        "model": "optional",
         "prompt": "required",
         "runId": "required",
         "targetMemberId": "optional"
@@ -3272,6 +3276,7 @@
     },
     "WorkflowRunDetail": {
       "fields": {
+        "initialPrompt": "optional",
         "nodes": "required",
         "run": "required"
       }

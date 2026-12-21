@@ -127,7 +127,7 @@ function formatStartedAt(ms: number | null): string | null {
 }
 
 function syntheticIssueStatus(status: WorkflowRunStatus): IssueStatus {
-  if (status === "completed") return "completed";
+  if (status === "completed") return "review";
   return status === "cancelled" ? "cancelled" : "running";
 }
 
@@ -217,7 +217,8 @@ export function projectWorkflowRuns({
     return { detail, owned };
   });
   for (const s of sessions) {
-    if (s.sessionKind !== "workflow_node") continue;
+    if (s.sessionKind !== "workflow_node" && s.sessionKind !== "subagent")
+      continue;
     const rid = parseRunId(s.workflowRunNodeId);
     if (rid != null) ownedByRun.get(rid)?.add(s.sessionId);
   }

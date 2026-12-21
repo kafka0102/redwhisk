@@ -17,7 +17,7 @@ use crate::features::workflow::engine::sanitize::{sanitize_event_payload, saniti
 
 pub use super::directive_tools::{
     DirectiveCompleteArgs, DirectiveCreateChildIssueArgs, DirectiveDispatchMemberArgs,
-    DirectiveProposePlanRevisionArgs,
+    DirectiveProposePlanRevisionArgs, DirectiveRerunWorkflowNodeArgs,
 };
 use super::protocol::{GateMcpMode, GateSubmissionOutcome, GateSubmissionPayload};
 
@@ -41,6 +41,7 @@ pub enum GateSocketAction {
     CreateChildIssue(DirectiveCreateChildIssueArgs),
     ProposePlanRevision(DirectiveProposePlanRevisionArgs),
     DispatchMemberDirective(DirectiveDispatchMemberArgs),
+    RerunWorkflowNode(DirectiveRerunWorkflowNodeArgs),
     CompleteDirective(DirectiveCompleteArgs),
 }
 

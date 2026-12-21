@@ -111,6 +111,52 @@ impl WorkflowEngineService<'_> {
     ) -> Result<(), CommandError> {
         let now_ms = current_epoch_millis()?;
         let detail = load_run_detail(conn, run.id)?;
+        if detail.run.status == WorkflowRunStatus::Completed {
+            let last_node_id = detail
+                .nodes
+                .iter()
+                .rev()
+                .find(|n| n.status != WorkflowRunNodeStatus::Skipped)
+                .map(|n| n.node_id.clone());
+            let tx = conn.unchecked_transaction().map_err(persistence_err)?;
+            let repo = WorkflowRunRepository::new(&tx);
+            let draft = RunEventDraft::sanitized(
+                &detail.run,
+                last_node_id,
+                WorkflowRunEventType::CircuitBreakerTripped,
+                detail.run.directive_rounds_used,
+                0,
+                json!({
+                    "tripReason": trip_reason,
+                    "waitingReason": "directive_circuit_breaker",
+                    "roundsUsed": detail.run.directive_rounds_used,
+                    "maxDispatchRounds": max_rounds,
+                    "pair": pair_key,
+                    "consecutivePairRounds": detail.run.consecutive_pair_rounds,
+                    "fromMemberId": from_member_id,
+                    "toMemberId": to_member_id,
+                }),
+                now_ms,
+            );
+            let persisted = repo
+                .append_event(&draft.to_new_record())
+                .map_err(persistence_err)?;
+            let _ = crate::features::issue::progress_sync::sync_workflow_progress_in_transaction(
+                &tx,
+                run.id,
+                std::slice::from_ref(&persisted),
+                now_ms,
+            )?;
+            tx.commit().map_err(persistence_err)?;
+
+            let fresh_run = load_run_detail(conn, run.id)?.run;
+            let app = self.runtime.app_handle();
+            emit_workflow_progress_event(app, Some(self.runtime), &persisted);
+            emit_workflow_run_updated(app, Some(self.runtime), &fresh_run);
+            emit_workflow_issue_timeline_changed(app, fresh_run.issue_id, None);
+            self.runtime.notify_outbox_worker();
+            return Ok(());
+        }
         let mut node = detail
             .run
             .active_node_id

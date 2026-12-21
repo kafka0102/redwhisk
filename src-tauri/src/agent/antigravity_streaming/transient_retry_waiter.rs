@@ -116,6 +116,17 @@ impl PromptWaiter<'_> {
                     Ok(value) => value,
                     Err(error) => {
                         guard.transient.clear_error();
+                        if self.retry.is_shutdown() {
+                            return (
+                                Vec::new(),
+                                guard.mapper.next_flush_deadline(),
+                                PromptWaitDecision::Settled {
+                                    finished: false,
+                                    completed: false,
+                                    snapshot: None,
+                                },
+                            );
+                        }
                         let msg = prompt_failure_message(&error, self.transport);
                         let events = self.fail_events(guard, prompt_gen, msg, None, now);
                         return (

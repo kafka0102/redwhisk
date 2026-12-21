@@ -86,11 +86,15 @@ export function SingleWindowWorkbenchApp({
   const [externalWaitingIds, setExternalWaitingIds] = useState<
     ReadonlySet<number>
   >(() => new Set());
+  const [externalSoftTriggerIds, setExternalSoftTriggerIds] = useState<
+    ReadonlySet<number>
+  >(() => new Set());
   const [hiddenWorkflowSessionIds, setHiddenWorkflowSessionIds] = useState<
     ReadonlySet<number>
   >(() => new Set());
   const workbench = useSingleWindowWorkbench({
     externalWaitingConfirmSessionIds: externalWaitingIds,
+    externalSoftConfirmTriggerSessionIds: externalSoftTriggerIds,
     hiddenSessionIds: hiddenWorkflowSessionIds,
   });
   useAgentSessionNotifications({
@@ -141,6 +145,7 @@ export function SingleWindowWorkbenchApp({
     projectScope: workbench.projectScope,
     unreadAttentionSessionIds: workbench.unreadAttentionSessionIds,
     attentionBadgeCount: workbench.attentionBadgeCount,
+    attentionContext: workbench.attentionContext,
     pendingPermissionSessionIds:
       workbench.attentionContext.pendingPermissionSessionIds,
     externalExecutionMetaBySessionId: executionMetaBySessionId,
@@ -161,6 +166,14 @@ export function SingleWindowWorkbenchApp({
     )
   ) {
     setExternalWaitingIds(workflowBridge.externalWaitingConfirmSessionIds);
+  }
+  if (
+    !areIdSetsEqual(
+      externalSoftTriggerIds,
+      workflowBridge.completedSoftTriggerSessionIds,
+    )
+  ) {
+    setExternalSoftTriggerIds(workflowBridge.completedSoftTriggerSessionIds);
   }
   if (
     !areIdSetsEqual(hiddenWorkflowSessionIds, workflowBridge.hiddenSessionIds)
@@ -236,7 +249,7 @@ export function SingleWindowWorkbenchApp({
             projectScope={workbench.projectScope}
             execPanelFocus={workbench.execPanelFocus}
             execActiveFilter={workbench.execActiveFilter}
-            attentionContext={workbench.attentionContext}
+            attentionContext={workflowBridge.attentionContext}
             unreadAttentionSessionIds={workflowBridge.unreadAttentionSessionIds}
             executionMetaBySessionId={workflowBridge.executionMetaBySessionId}
             selectedSessionId={workflowBridge.effectiveSelectedSessionId}
@@ -252,16 +265,19 @@ export function SingleWindowWorkbenchApp({
 
         <main className="sw-main">
           <div className="sw-main-content">
-            {isDraftActive && workbench.draftProject ? (
-              <SingleWindowDraftView
-                key={workbench.draftProject.id}
-                project={workbench.draftProject}
-                onSessionCreated={workbench.handleDraftSessionCreated}
-                onSubmitError={workbench.handleDraftSubmitError}
-                onOpenSettings={() => {
-                  workbench.openStudioSection("agents");
-                }}
-              />
+            {workbench.draftProject ? (
+              <div className="activity-keep-alive-host" hidden={!isDraftActive}>
+                <SingleWindowDraftView
+                  key={workbench.draftProject.id}
+                  project={workbench.draftProject}
+                  isVisible={isDraftActive}
+                  onSessionCreated={workbench.handleDraftSessionCreated}
+                  onSubmitError={workbench.handleDraftSubmitError}
+                  onOpenSettings={() => {
+                    workbench.openStudioSection("agents");
+                  }}
+                />
+              </div>
             ) : null}
 
             {shouldKeepSessionsPaneMounted ? (

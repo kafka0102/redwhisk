@@ -22,6 +22,7 @@ import {
 } from "../../features/project/project-commands";
 import { getProjectIssueSourceSettings } from "../../features/settings/issue-source-commands";
 import { ensureProjectTerminals } from "../../features/terminals/project-terminal-commands";
+import { playNotificationSound } from "../../shared/audio/notification-sound";
 import { listAgentTeams } from "../../shared/commands/agent-team-commands";
 import { listWorkflowDefinitions } from "../../shared/commands/workflow-commands";
 import {
@@ -29,12 +30,14 @@ import {
   listWorkflowRuns,
 } from "../../shared/commands/workflow-run-commands";
 import { I18nProvider } from "../../shared/i18n/i18n";
+import { NOTIFICATION_REMINDER_STORAGE_KEY } from "../../shared/i18n/i18n-constants";
 import {
   makeSingleWindowProjectItem,
   makeStandaloneSession,
   makeEmptyChangeRequestListResponse,
   DEFAULT_SINGLE_WINDOW_ISSUE_SOURCE_SETTINGS,
 } from "./single-window-test-fixtures";
+import { readDocumentHasFocus } from "../../shared/window/use-document-focus";
 import { SingleWindowWorkbenchApp } from "./single-window-workbench-app";
 import {
   BRIDGE_DEFAULT_TEAMS,
@@ -267,6 +270,10 @@ describe("SingleWindowWorkbenchApp 待确认生命周期与三数恒等端到端
     window.navigator,
     "platform",
   );
+  const originalHasFocusDescriptor = Object.getOwnPropertyDescriptor(
+    document,
+    "hasFocus",
+  );
 
   beforeEach(() => {
     Object.defineProperty(window.navigator, "platform", {
@@ -327,12 +334,18 @@ describe("SingleWindowWorkbenchApp 待确认生命周期与三数恒等端到端
   });
 
   afterEach(() => {
+    window.localStorage.removeItem(NOTIFICATION_REMINDER_STORAGE_KEY);
     if (originalPlatformDescriptor) {
       Object.defineProperty(
         window.navigator,
         "platform",
         originalPlatformDescriptor,
       );
+    }
+    if (originalHasFocusDescriptor) {
+      Object.defineProperty(document, "hasFocus", originalHasFocusDescriptor);
+    } else {
+      Reflect.deleteProperty(document, "hasFocus");
     }
   });
 
@@ -716,6 +729,391 @@ describe("SingleWindowWorkbenchApp 待确认生命周期与三数恒等端到端
       });
     });
     await waitFor(() => expect(readBadgeCount(execButton)).toBe(0));
+    await expectThreeNumberInvariant(user, execButton, 0);
+  });
+
+  it("AC-11：后台实会话小队卡与合成卡完成进入 review 亮橘黄扫光与角标 +1 且响音一次，点击变蓝停闪归零且切走不回弹", async () => {
+    window.localStorage.setItem(NOTIFICATION_REMINDER_STORAGE_KEY, "true");
+    const user = userEvent.setup();
+    const otherSession = makeStandaloneSession({
+      sessionId: 901,
+      projectId: 1,
+      projectName: "redwhisk",
+      title: "旁路普通会话",
+      status: "running",
+      isTurnRunning: true,
+    });
+    const anchorRunning = wfSession(601, {
+      issueId: 60,
+      issueTitle: "实会话小队任务",
+      issueStatus: "running",
+      isTurnRunning: true,
+      workflowRunNodeId: "run:60:node:n0:attempt:1",
+    });
+    const anchorReview = wfSession(601, {
+      issueId: 60,
+      issueTitle: "实会话小队任务",
+      issueStatus: "review",
+      isTurnRunning: false,
+      workflowRunNodeId: "run:60:node:n0:attempt:1",
+    });
+    const run60Running = mkRun(
+      60,
+      {
+        issueId: 60,
+        workflowNameSnapshot: "实会话小队任务",
+        status: "running",
+        anchorSessionId: 601,
+        activeNodeId: "n0",
+      },
+      [mkNode("n0", 0, "实现", "agent", "running", 601)],
+    );
+    const run60Completed = mkRun(
+      60,
+      {
+        issueId: 60,
+        workflowNameSnapshot: "实会话小队任务",
+        status: "completed",
+        anchorSessionId: 601,
+        activeNodeId: "n0",
+      },
+      [mkNode("n0", 0, "实现", "agent", "succeeded", 601)],
+    );
+    const run61Running = mkRun(
+      61,
+      {
+        issueId: 61,
+        workflowNameSnapshot: "合成小队任务",
+        status: "running",
+        anchorSessionId: null,
+        activeNodeId: "n0",
+      },
+      [
+        {
+          ...mkNode("n0", 0, "脚本", "script", "running", null),
+          runId: 61,
+        },
+      ],
+    );
+    const run61Completed = mkRun(
+      61,
+      {
+        issueId: 61,
+        workflowNameSnapshot: "合成小队任务",
+        status: "completed",
+        anchorSessionId: null,
+        activeNodeId: "n0",
+      },
+      [
+        {
+          ...mkNode("n0", 0, "脚本", "script", "succeeded", null),
+          runId: 61,
+        },
+      ],
+    );
+
+    vi.mocked(listAgentSessions).mockResolvedValue({
+      sessions: [otherSession, anchorRunning],
+    });
+    vi.mocked(listWorkflowRuns).mockResolvedValue({
+      runs: [run60Running, run61Running],
+    });
+
+    render(
+      <StrictMode>
+        <I18nProvider fixedLocale="zh">
+          <SingleWindowWorkbenchApp />
+        </I18nProvider>
+      </StrictMode>,
+    );
+
+    const execButton = await screen.findByRole("button", { name: "执行" });
+    await user.click(execButton);
+    const teamCard = await screen.findByRole("button", {
+      name: /实会话小队任务/,
+    });
+    const synCard = await screen.findByRole("button", {
+      name: /合成小队任务/,
+    });
+    const otherCard = await screen.findByRole("button", {
+      name: /旁路普通会话/,
+    });
+    await expectThreeNumberInvariant(user, execButton, 0);
+
+    // 1) 实会话小队卡后台完成 -> 橘黄点 + 扫光 + 角标 1 + 提示音 1 次
+    vi.mocked(listAgentSessions).mockResolvedValue({
+      sessions: [otherSession, anchorReview],
+    });
+    vi.mocked(listWorkflowRuns).mockResolvedValue({
+      runs: [run60Completed, run61Running],
+    });
+    act(() => {
+      emitTauriEvent(AGENT_SESSION_LIST_CHANGED_EVENT, {
+        projectId: 1,
+        sessionId: 601,
+        reason: "issue_status_changed",
+      });
+      emitTauriEvent(WORKFLOW_RUN_UPDATED_EVENT, {
+        projectId: 1,
+        issueId: 60,
+        runId: 60,
+        status: "completed",
+        activeNodeId: "n0",
+        anchorSessionId: 601,
+      });
+    });
+
+    await waitFor(() => {
+      expect(teamCard.querySelector(".exec-dot--confirm")).not.toBeNull();
+      expect(teamCard).toHaveClass("exec-item--attention");
+      expect(readBadgeCount(execButton)).toBe(1);
+    });
+    expect(playNotificationSound).toHaveBeenCalledTimes(1);
+    await expectThreeNumberInvariant(user, execButton, 1);
+
+    await user.click(teamCard);
+    expect(teamCard.querySelector(".exec-dot--in-progress")).not.toBeNull();
+    expect(teamCard).not.toHaveClass("exec-item--attention");
+    await expectThreeNumberInvariant(user, execButton, 0);
+
+    // 切走再校验不回弹
+    await user.click(otherCard);
+    expect(teamCard.querySelector(".exec-dot--in-progress")).not.toBeNull();
+    expect(teamCard).not.toHaveClass("exec-item--attention");
+    await expectThreeNumberInvariant(user, execButton, 0);
+
+    // 2) 合成小队卡 -61 后台完成 -> 橘黄点 + 扫光 + 角标 1 + 提示音累计 2 次
+    vi.mocked(listWorkflowRuns).mockResolvedValue({
+      runs: [run60Completed, run61Completed],
+    });
+    act(() => {
+      emitTauriEvent(WORKFLOW_RUN_UPDATED_EVENT, {
+        projectId: 1,
+        issueId: 61,
+        runId: 61,
+        status: "completed",
+        activeNodeId: "n0",
+        anchorSessionId: null,
+      });
+    });
+
+    await waitFor(() => {
+      expect(synCard.querySelector(".exec-dot--confirm")).not.toBeNull();
+      expect(synCard).toHaveClass("exec-item--attention");
+      expect(readBadgeCount(execButton)).toBe(1);
+    });
+    expect(playNotificationSound).toHaveBeenCalledTimes(2);
+    await expectThreeNumberInvariant(user, execButton, 1);
+
+    await user.click(synCard);
+    expect(synCard.querySelector(".exec-dot--in-progress")).not.toBeNull();
+    expect(synCard).not.toHaveClass("exec-item--attention");
+    await expectThreeNumberInvariant(user, execButton, 0);
+
+    await user.click(otherCard);
+    expect(synCard.querySelector(".exec-dot--in-progress")).not.toBeNull();
+    expect(synCard).not.toHaveClass("exec-item--attention");
+    await expectThreeNumberInvariant(user, execButton, 0);
+  });
+
+  it("AC-11：readDocumentHasFocus 覆盖默认 document、失焦对象与空值回退 true", () => {
+    expect(readDocumentHasFocus()).toBe(true);
+    expect(readDocumentHasFocus({ hasFocus: () => false })).toBe(false);
+    expect(readDocumentHasFocus(null)).toBe(true);
+  });
+
+  it("AC-11：窗口失焦且已选中该小队卡时完成仍亮橘黄扫光与角标 +1，切回并点击后变蓝停闪归零", async () => {
+    window.localStorage.setItem(NOTIFICATION_REMINDER_STORAGE_KEY, "true");
+    const user = userEvent.setup();
+    let windowFocused = true;
+    Object.defineProperty(document, "hasFocus", {
+      value: () => windowFocused,
+      configurable: true,
+    });
+
+    const anchorRunning = wfSession(701, {
+      issueId: 70,
+      issueTitle: "失焦小队任务",
+      issueStatus: "running",
+      isTurnRunning: true,
+      workflowRunNodeId: "run:70:node:n0:attempt:1",
+    });
+    const anchorReview = wfSession(701, {
+      issueId: 70,
+      issueTitle: "失焦小队任务",
+      issueStatus: "review",
+      isTurnRunning: false,
+      workflowRunNodeId: "run:70:node:n0:attempt:1",
+    });
+    const run70Running = mkRun(
+      70,
+      {
+        issueId: 70,
+        workflowNameSnapshot: "失焦小队任务",
+        status: "running",
+        anchorSessionId: 701,
+        activeNodeId: "n0",
+      },
+      [mkNode("n0", 0, "实现", "agent", "running", 701)],
+    );
+    const run70Completed = mkRun(
+      70,
+      {
+        issueId: 70,
+        workflowNameSnapshot: "失焦小队任务",
+        status: "completed",
+        anchorSessionId: 701,
+        activeNodeId: "n0",
+      },
+      [mkNode("n0", 0, "实现", "agent", "succeeded", 701)],
+    );
+
+    vi.mocked(listAgentSessions).mockResolvedValue({
+      sessions: [anchorRunning],
+    });
+    vi.mocked(listWorkflowRuns).mockResolvedValue({ runs: [run70Running] });
+
+    render(
+      <I18nProvider fixedLocale="zh">
+        <SingleWindowWorkbenchApp />
+      </I18nProvider>,
+    );
+
+    const execButton = await screen.findByRole("button", { name: "执行" });
+    await user.click(execButton);
+    const teamCard = await screen.findByRole("button", {
+      name: /失焦小队任务/,
+    });
+    await user.click(teamCard);
+    await expectThreeNumberInvariant(user, execButton, 0);
+
+    // 窗口失焦期间工作流完成
+    act(() => {
+      windowFocused = false;
+      window.dispatchEvent(new Event("blur"));
+    });
+    vi.mocked(listAgentSessions).mockResolvedValue({
+      sessions: [anchorReview],
+    });
+    vi.mocked(listWorkflowRuns).mockResolvedValue({ runs: [run70Completed] });
+    act(() => {
+      emitTauriEvent(AGENT_SESSION_LIST_CHANGED_EVENT, {
+        projectId: 1,
+        sessionId: 701,
+        reason: "issue_status_changed",
+      });
+      emitTauriEvent(WORKFLOW_RUN_UPDATED_EVENT, {
+        projectId: 1,
+        issueId: 70,
+        runId: 70,
+        status: "completed",
+        activeNodeId: "n0",
+        anchorSessionId: 701,
+      });
+    });
+
+    await waitFor(() => {
+      expect(teamCard.querySelector(".exec-dot--confirm")).not.toBeNull();
+      expect(teamCard).toHaveClass("exec-item--attention");
+      expect(readBadgeCount(execButton)).toBe(1);
+    });
+    expect(playNotificationSound).toHaveBeenCalledTimes(1);
+    await expectThreeNumberInvariant(user, execButton, 1);
+
+    // 切回窗口但未点击卡片时仍保持橘黄点、扫光与角标 1
+    act(() => {
+      windowFocused = true;
+      window.dispatchEvent(new Event("focus"));
+    });
+    await act(async () => {});
+    expect(teamCard.querySelector(".exec-dot--confirm")).not.toBeNull();
+    expect(teamCard).toHaveClass("exec-item--attention");
+    expect(readBadgeCount(execButton)).toBe(1);
+    await expectThreeNumberInvariant(user, execButton, 1);
+
+    // 点击卡片后变蓝停闪归零
+    await user.click(teamCard);
+    await waitFor(() => {
+      expect(teamCard.querySelector(".exec-dot--in-progress")).not.toBeNull();
+      expect(teamCard).not.toHaveClass("exec-item--attention");
+      expect(readBadgeCount(execButton)).toBe(0);
+    });
+    await expectThreeNumberInvariant(user, execButton, 0);
+  });
+
+  it("AC-11：enteredReviewIdle 为 false 时仅靠工作流 Run running->completed 边沿仍透传触发橘黄扫光与角标 +1", async () => {
+    const user = userEvent.setup();
+    const anchorAlreadyReview = wfSession(801, {
+      issueId: 80,
+      issueTitle: "仅工作流边沿任务",
+      issueStatus: "review",
+      isTurnRunning: false,
+      workflowRunNodeId: "run:80:node:n0:attempt:1",
+    });
+    const run80Running = mkRun(
+      80,
+      {
+        issueId: 80,
+        workflowNameSnapshot: "仅工作流边沿任务",
+        status: "running",
+        anchorSessionId: 801,
+        activeNodeId: "n0",
+      },
+      [mkNode("n0", 0, "收尾", "agent", "running", 801)],
+    );
+    const run80Completed = mkRun(
+      80,
+      {
+        issueId: 80,
+        workflowNameSnapshot: "仅工作流边沿任务",
+        status: "completed",
+        anchorSessionId: 801,
+        activeNodeId: "n0",
+      },
+      [mkNode("n0", 0, "收尾", "agent", "succeeded", 801)],
+    );
+
+    vi.mocked(listAgentSessions).mockResolvedValue({
+      sessions: [anchorAlreadyReview],
+    });
+    vi.mocked(listWorkflowRuns).mockResolvedValue({ runs: [run80Running] });
+
+    render(
+      <I18nProvider fixedLocale="zh">
+        <SingleWindowWorkbenchApp />
+      </I18nProvider>,
+    );
+
+    const execButton = await screen.findByRole("button", { name: "执行" });
+    await user.click(execButton);
+    const teamCard = await screen.findByRole("button", {
+      name: /仅工作流边沿任务/,
+    });
+    await expectThreeNumberInvariant(user, execButton, 0);
+
+    // 仅变更工作流 Run 为 completed，会话快照始终维持 review + isTurnRunning=false
+    vi.mocked(listWorkflowRuns).mockResolvedValue({ runs: [run80Completed] });
+    act(() => {
+      emitTauriEvent(WORKFLOW_RUN_UPDATED_EVENT, {
+        projectId: 1,
+        issueId: 80,
+        runId: 80,
+        status: "completed",
+        activeNodeId: "n0",
+        anchorSessionId: 801,
+      });
+    });
+
+    await waitFor(() => {
+      expect(teamCard.querySelector(".exec-dot--confirm")).not.toBeNull();
+      expect(teamCard).toHaveClass("exec-item--attention");
+      expect(readBadgeCount(execButton)).toBe(1);
+    });
+    await expectThreeNumberInvariant(user, execButton, 1);
+
+    await user.click(teamCard);
+    expect(teamCard.querySelector(".exec-dot--in-progress")).not.toBeNull();
+    expect(teamCard).not.toHaveClass("exec-item--attention");
     await expectThreeNumberInvariant(user, execButton, 0);
   });
 });

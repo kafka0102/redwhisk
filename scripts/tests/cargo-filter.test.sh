@@ -23,6 +23,9 @@ cleanup() {
 trap cleanup EXIT
 
 export REDWHISK_GATE_LOCK_FILE="${tmp_dir}/cargo-filter-test.lock"
+export REDWHISK_GATE_CPU_COUNT=10
+export REDWHISK_GATE_LOAD_1M=1.0
+export REDWHISK_GATE_ACTIVE_SLOTS=0
 
 fake_cargo="${tmp_dir}/cargo"
 fake_bin_dir="${tmp_dir}/fake-bins"
@@ -446,6 +449,52 @@ if output="$(
   fail "测试产物不可执行时应报错失败：${output}"
 fi
 
+echo "==> --lib 支持空格多 filter 单次编译直调、零命中失败、| 正则提示与选项后多余位置参数失败"
+reset_logs
+multi_lib_out="$(
+  CARGO_BIN="${fake_cargo}" \
+    CARGO_CALLS="${calls_file}" \
+    BIN_CALLS="${bin_calls_file}" \
+    CARGO_RESULT=one \
+    bash "${runner}" --lib features::agent_session:: features::issue:: 2>&1
+)" || fail "--lib 空格多 filter 应通过：${multi_lib_out}"
+[[ "$(wc -l <"${calls_file}" | tr -d '[:space:]')" == "1" ]] ||
+  fail "--lib 多 filter 应仅编译 1 次：$(cat "${calls_file}")"
+printf '%s\n' \
+  'LIB features::agent_session:: features::issue:: --list' \
+  'LIB features::agent_session:: features::issue::' \
+  >"${expected_bin_calls}"
+diff -u "${expected_bin_calls}" "${bin_calls_file}" ||
+  fail "--lib 多 filter 应单次 --list 与单次实跑双 filter"
+
+reset_logs
+if output="$(
+  CARGO_BIN="${fake_cargo}" \
+    CARGO_CALLS="${calls_file}" \
+    BIN_CALLS="${bin_calls_file}" \
+    CARGO_RESULT=one \
+    bash "${runner}" --lib features::agent_session:: missing::filter 2>&1
+)"; then
+  fail "--lib 多 filter 任一零命中时应失败：${output}"
+fi
+[[ "${output}" == *"未命中任何测试"* && "${output}" == *"missing::filter"* ]] ||
+  fail "--lib 多 filter 零命中报错应点名缺失 filter：${output}"
+[[ "$(cat "${bin_calls_file}")" == "LIB features::agent_session:: missing::filter --list" ]] ||
+  fail "--lib 多 filter 零命中时不得实跑：$(cat "${bin_calls_file}")"
+
+reset_logs
+if output="$(
+  CARGO_BIN="${fake_cargo}" \
+    CARGO_CALLS="${calls_file}" \
+    BIN_CALLS="${bin_calls_file}" \
+    CARGO_RESULT=one \
+    bash "${runner}" --lib 'features::agent_session::|features::issue::' 2>&1
+)"; then
+  fail "--lib 传入 | 正则未命中时应失败：${output}"
+fi
+[[ "${output}" == *"不支持 \`|\` 正则"* ]] ||
+  fail "--lib 传入 | 正则零命中时应输出不支持 | 正则提示：${output}"
+
 echo "==> 非法用法失败"
 if output="$(bash "${runner}" --lib 2>&1)"; then
   fail "缺少过滤参数时应失败：${output}"
@@ -453,8 +502,8 @@ fi
 if output="$(bash "${runner}" --lib -- --test-threads=2 2>&1)"; then
   fail "--lib 缺 filter 时应失败：${output}"
 fi
-if output="$(bash "${runner}" --lib foo bar 2>&1)"; then
-  fail "--lib 含多余裸位置参数时应失败：${output}"
+if output="$(bash "${runner}" --lib foo --offline bar 2>&1)"; then
+  fail "--lib 在 cargo 选项后含多余位置参数时应失败：${output}"
 fi
 
 echo "==> 剥离宿主 REDWHISK_*、设置 CARGO_MANIFEST_DIR 并按策略注入 CARGO_BUILD_JOBS"
@@ -580,6 +629,64 @@ REDWHISK_CARGO_TEST_THREADS=8 \
   bash "${runner}" --lib-all >/dev/null
 [[ "$(cat "${calls_file}")" == "test --lib -- --test-threads=8" ]] ||
   fail "REDWHISK_CARGO_TEST_THREADS 未生效：$(cat "${calls_file}")"
+
+echo "==> --lib-all 与多用例 --lib 按宿主负载与活跃槽位自适应降档 --test-threads"
+reset_logs
+REDWHISK_GATE_LOAD_1M=12.0 \
+  CARGO_BIN="${fake_cargo}" \
+  CARGO_CALLS="${calls_file}" \
+  CARGO_RESULT=one \
+  bash "${runner}" --lib-all >/dev/null
+[[ "$(cat "${calls_file}")" == "test --lib -- --test-threads=2" ]] ||
+  fail "高负载 load=12.0 时 --lib-all 应降档 --test-threads=2：$(cat "${calls_file}")"
+
+reset_logs
+REDWHISK_GATE_LOAD_1M=25.0 \
+  CARGO_BIN="${fake_cargo}" \
+  CARGO_CALLS="${calls_file}" \
+  CARGO_RESULT=one \
+  bash "${runner}" --lib-all >/dev/null
+[[ "$(cat "${calls_file}")" == "test --lib -- --test-threads=1" ]] ||
+  fail "极端负载 load=25.0 时 --lib-all 应降档 --test-threads=1：$(cat "${calls_file}")"
+
+reset_logs
+REDWHISK_GATE_ACTIVE_SLOTS=2 \
+  CARGO_BIN="${fake_cargo}" \
+  CARGO_CALLS="${calls_file}" \
+  CARGO_RESULT=one \
+  bash "${runner}" --lib-all >/dev/null
+[[ "$(cat "${calls_file}")" == "test --lib -- --test-threads=2" ]] ||
+  fail "跨工作区活跃槽位>=2 时 --lib-all 应降档 --test-threads=2：$(cat "${calls_file}")"
+
+reset_logs
+REDWHISK_GATE_LOAD_1M=12.0 \
+  CARGO_BIN="${fake_cargo}" \
+  CARGO_CALLS="${calls_file}" \
+  BIN_CALLS="${bin_calls_file}" \
+  CARGO_RESULT=many \
+  bash "${runner}" --lib module::many >/dev/null
+[[ "$(tail -n 1 "${bin_calls_file}")" == "LIB module::many --test-threads=2" ]] ||
+  fail "高负载 load=12.0 时多用例 --lib 应降档 --test-threads=2：$(cat "${bin_calls_file}")"
+
+reset_logs
+REDWHISK_GATE_LOAD_1M=25.0 \
+  CARGO_BIN="${fake_cargo}" \
+  CARGO_CALLS="${calls_file}" \
+  BIN_CALLS="${bin_calls_file}" \
+  CARGO_RESULT=many \
+  bash "${runner}" --lib module::many >/dev/null
+[[ "$(tail -n 1 "${bin_calls_file}")" == "LIB module::many --test-threads=1" ]] ||
+  fail "极端负载 load=25.0 时多用例 --lib 应降档 --test-threads=1：$(cat "${bin_calls_file}")"
+
+reset_logs
+REDWHISK_GATE_ACTIVE_SLOTS=2 \
+  CARGO_BIN="${fake_cargo}" \
+  CARGO_CALLS="${calls_file}" \
+  BIN_CALLS="${bin_calls_file}" \
+  CARGO_RESULT=many \
+  bash "${runner}" --lib module::many >/dev/null
+[[ "$(tail -n 1 "${bin_calls_file}")" == "LIB module::many --test-threads=2" ]] ||
+  fail "跨工作区活跃槽位>=2 时多用例 --lib 应降档 --test-threads=2：$(cat "${bin_calls_file}")"
 
 echo "==> --lib 命中 21 项（>20）默认追加 --test-threads=4，并支持覆盖、--nocapture 与 --skip"
 reset_logs

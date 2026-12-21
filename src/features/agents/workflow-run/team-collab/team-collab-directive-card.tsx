@@ -5,6 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "../../../../shared/i18n/i18n";
 import { AgentMarkdown } from "../../message-stream/agent-markdown";
+import { TeamCollabDirectiveLiveBody } from "./team-collab-directive-live-body";
 import type {
   TeamCollabDirectiveItem,
   TeamCollabDirectiveOrigin,
@@ -12,6 +13,7 @@ import type {
 
 export interface TeamCollabDirectiveCardProps {
   item: TeamCollabDirectiveItem;
+  projectId?: number;
   onOpenSessionTab?: (sessionId: number) => void;
 }
 
@@ -47,6 +49,7 @@ function formatTripReason(
  */
 export function TeamCollabDirectiveCard({
   item,
+  projectId,
   onOpenSessionTab,
 }: TeamCollabDirectiveCardProps): ReactElement {
   const { locale, t } = useI18n();
@@ -131,8 +134,10 @@ export function TeamCollabDirectiveCard({
   }
 
   const sessionId = item.sessionId;
-  const canOpenSession =
-    onOpenSessionTab != null && sessionId != null && sessionId > 0;
+  const hasValidSession = sessionId != null && sessionId > 0;
+  const canOpenSession = onOpenSessionTab != null && hasValidSession;
+  const showLiveBody =
+    !item.isCompleted && projectId != null && hasValidSession;
 
   return (
     <article
@@ -180,6 +185,12 @@ export function TeamCollabDirectiveCard({
         <div className="tf-directive-card__body">
           <AgentMarkdown>{item.prompt}</AgentMarkdown>
         </div>
+      ) : null}
+      {showLiveBody ? (
+        <TeamCollabDirectiveLiveBody
+          projectId={projectId}
+          sessionId={sessionId}
+        />
       ) : null}
     </article>
   );

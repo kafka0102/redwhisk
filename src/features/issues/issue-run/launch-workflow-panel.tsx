@@ -18,6 +18,10 @@ import type {
   WorkflowDefinitionRecord,
   WorkflowNodeConfig,
 } from "../../../shared/commands/workflow-commands";
+import {
+  getAgentModelDisplayLabel,
+  getAgentModelIdTooltip,
+} from "../../../shared/agent-models/agent-model-label";
 import { useI18n } from "../../../shared/i18n/i18n";
 import {
   isAiWorkflowNode,
@@ -386,6 +390,9 @@ export function LaunchWorkflowPanel({
                   profiles,
                   modelsByProfileId,
                 });
+                const selectedCatalogModel = catalogModels.find(
+                  (item) => item.modelId === effectiveModel,
+                );
 
                 return (
                   <div key={node.id} className="launch-adv-row">
@@ -435,7 +442,7 @@ export function LaunchWorkflowPanel({
                         <Select
                           items={catalogModels.map((item) => ({
                             value: item.modelId,
-                            label: item.wireModel?.trim() || item.modelId,
+                            label: getAgentModelDisplayLabel(item),
                           }))}
                           value={effectiveModel!}
                           onValueChange={(nextModel) => {
@@ -452,6 +459,10 @@ export function LaunchWorkflowPanel({
                             className="min-w-[130px]"
                             disabled={disabled}
                             size="sm"
+                            title={getAgentModelIdTooltip(
+                              selectedCatalogModel,
+                              effectiveModel,
+                            )}
                           >
                             <SelectValue />
                           </SelectTrigger>
@@ -460,8 +471,9 @@ export function LaunchWorkflowPanel({
                               <SelectItem
                                 key={item.modelId}
                                 value={item.modelId}
+                                title={getAgentModelIdTooltip(item)}
                               >
-                                {item.wireModel?.trim() || item.modelId}
+                                {getAgentModelDisplayLabel(item)}
                               </SelectItem>
                             ))}
                           </SelectContent>

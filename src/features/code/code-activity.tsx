@@ -1,4 +1,4 @@
-import { Search, X } from "lucide-react";
+import { Search } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { useI18n } from "../../shared/i18n/i18n";
@@ -23,6 +23,7 @@ import { openHtmlInBrowser } from "../../shared/workspace/open-html-in-browser";
 import { CodeBreadcrumb } from "./code-breadcrumb";
 import { CodeContent, type CodeRevealRequest } from "./code-content";
 import { CodeSidebar } from "./code-sidebar";
+import { CodeTabBar } from "./code-tab-bar";
 import {
   DEFAULT_CODE_CONTENT_SEARCH_STATE,
   type CodeContentSearchState,
@@ -328,18 +329,25 @@ export function CodeActivity({
     [projectId, selectedRoot?.path, showAlert, t],
   );
 
+  const saveDirtyTabs = useCallback(
+    async (filePaths: readonly string[]): Promise<boolean> => {
+      for (const filePath of filePaths) {
+        const saved = await saveTabByPath(filePath);
+        if (!saved) {
+          return false;
+        }
+      }
+      return true;
+    },
+    [saveTabByPath],
+  );
+
   const saveAllDirtyTabs = useCallback(async (): Promise<boolean> => {
     const dirtyPaths = tabsRef.current
       .filter((tab) => tab.isDirty)
       .map((tab) => tab.filePath);
-    for (const filePath of dirtyPaths) {
-      const saved = await saveTabByPath(filePath);
-      if (!saved) {
-        return false;
-      }
-    }
-    return true;
-  }, [saveTabByPath]);
+    return saveDirtyTabs(dirtyPaths);
+  }, [saveDirtyTabs]);
 
   const {
     closeTabs,
@@ -504,22 +512,61 @@ export function CodeActivity({
     };
   }, [saveActiveTab]);
 
-  const closeTab = async (filePath: string) => {
-    const tab = tabsRef.current.find((item) => item.filePath === filePath);
-    if (tab?.isDirty) {
-      const choice = await confirmSingleUnsaved(tab.fileName);
-      if (choice === "cancel") {
-        return;
-      }
-      if (choice === "save") {
-        const saved = await saveTabByPath(filePath);
-        if (!saved) {
+  const closeTabPaths = useCallback(
+    async (targetPaths: readonly string[]) => {
+      const targetSet = new Set(targetPaths);
+      const dirtyTabs = tabsRef.current.filter(
+        (tab) => targetSet.has(tab.filePath) && tab.isDirty,
+      );
+      if (dirtyTabs.length === 1) {
+        const choice = await confirmSingleUnsaved(dirtyTabs[0].fileName);
+        if (choice === "cancel") {
           return;
         }
+        if (choice === "save") {
+          const saved = await saveTabByPath(dirtyTabs[0].filePath);
+          if (!saved) {
+            return;
+          }
+        }
+      } else if (dirtyTabs.length >= 2) {
+        const choice = await confirmBulkUnsaved();
+        if (choice === "cancel") {
+          return;
+        }
+        if (choice === "saveAll") {
+          const saved = await saveDirtyTabs(
+            dirtyTabs.map((tab) => tab.filePath),
+          );
+          if (!saved) {
+            return;
+          }
+        }
       }
-    }
-    closeTabs([filePath]);
-  };
+      closeTabs(targetPaths);
+    },
+    [
+      closeTabs,
+      confirmBulkUnsaved,
+      confirmSingleUnsaved,
+      saveDirtyTabs,
+      saveTabByPath,
+    ],
+  );
+
+  const handleActivateTab = useCallback(
+    (filePath: string) => {
+      activateFilePath(filePath);
+      setTabs((current) =>
+        current.map((item) =>
+          item.filePath === filePath
+            ? { ...item, lastActiveAt: Date.now() }
+            : item,
+        ),
+      );
+    },
+    [activateFilePath],
+  );
 
   const handleSelectRoot = async (root: CodeWorkspaceRoot) => {
     if (root.path === selectedRoot?.path) {
@@ -603,43 +650,16 @@ export function CodeActivity({
         }
         main={
           <>
-            <div className="code-workspace__tabs" role="tablist">
-              {tabs.map((tab) => (
-                <button
-                  key={tab.filePath}
-                  aria-selected={activePath === tab.filePath}
-                  className="code-workspace__tab"
-                  role="tab"
-                  type="button"
-                  onClick={() => {
-                    activateFilePath(tab.filePath);
-                    setTabs((current) =>
-                      current.map((item) =>
-                        item.filePath === tab.filePath
-                          ? { ...item, lastActiveAt: Date.now() }
-                          : item,
-                      ),
-                    );
-                  }}
-                >
-                  <span>{tab.fileName}</span>
-                  {tab.isDirty ? (
-                    <span
-                      aria-label={messages.agentsFeature.fileTabUnsaved}
-                      className="code-workspace__tab-dirty"
-                    />
-                  ) : null}
-                  <X
-                    aria-label={messages.agentsFeature.closeTab(tab.fileName)}
-                    size={13}
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      closeTab(tab.filePath);
-                    }}
-                  />
-                </button>
-              ))}
-            </div>
+            <CodeTabBar
+              activePath={activePath}
+              tabs={tabs}
+              workspacePath={selectedRootWorkspacePath}
+              onActivateTab={handleActivateTab}
+              onCloseTabs={(paths) => {
+                void closeTabPaths(paths);
+              }}
+              onDeleteTab={selectedRoot ? deleteEntry : undefined}
+            />
             {activeTab ? (
               <>
                 <CodeBreadcrumb

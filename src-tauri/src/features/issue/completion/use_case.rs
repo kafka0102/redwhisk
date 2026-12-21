@@ -14,7 +14,8 @@ use crate::features::issue::completion::effect_interpreter::EffectContext;
 use crate::features::issue::completion::flow::{
     completion_detection_repo_path, completion_state_from_record, derive_completion_event,
     gather_completion_world, is_session_closed_out, phase_to_completion_action,
-    resolve_actual_execution_path, ActualExecutionPath, ActualPathSource,
+    resolve_actual_execution_path, resolve_primary_workflow_run_id, ActualExecutionPath,
+    ActualPathSource,
 };
 use crate::features::issue::completion::formatting::completion_message;
 use crate::features::issue::completion::git_reconcile::closed_session_completion_snapshot;
@@ -125,7 +126,7 @@ impl<'service, 'connection> CompletionFlow<'service, 'connection> {
             .map_err(issue_database_error)?;
             transaction.commit().map_err(issue_database_error)?;
             // merge_block_reason=git_operation：前端据此展示详细 message，而非误走 worktree 冲突 handoff。
-            return Ok(self.project_result(
+            return self.project_result(
                 CompleteIssueFlowAction::Blocked,
                 issue,
                 None,
@@ -133,7 +134,7 @@ impl<'service, 'connection> CompletionFlow<'service, 'connection> {
                 Some("git_operation".to_string()),
                 &actual,
                 &session,
-            ));
+            );
         }
 
         let world = gather_completion_world(
@@ -214,7 +215,7 @@ impl<'service, 'connection> CompletionFlow<'service, 'connection> {
             .merge_block
             .as_ref()
             .map(|block| block.reason.clone());
-        Ok(self.project_result(
+        self.project_result(
             action,
             result_issue,
             outcome.flow_record,
@@ -222,7 +223,7 @@ impl<'service, 'connection> CompletionFlow<'service, 'connection> {
             merge_block_reason,
             actual,
             &session,
-        ))
+        )
     }
     pub(crate) fn load_completion_state(
         &self,
@@ -246,8 +247,17 @@ impl<'service, 'connection> CompletionFlow<'service, 'connection> {
         merge_block_reason: Option<String>,
         actual: &ActualExecutionPath,
         session: &AgentSessionRecord,
-    ) -> CompleteIssueFlowResult {
-        CompleteIssueFlowResult {
+    ) -> Result<CompleteIssueFlowResult, CommandError> {
+        let workflow_run_id = if action == CompleteIssueFlowAction::Blocked {
+            resolve_primary_workflow_run_id(
+                self.service.issue_repository.connection(),
+                issue.project_id,
+                issue.id,
+            )?
+        } else {
+            None
+        };
+        Ok(CompleteIssueFlowResult {
             action,
             issue,
             flow,
@@ -262,7 +272,8 @@ impl<'service, 'connection> CompletionFlow<'service, 'connection> {
             actual_path: Some(actual.path.clone()),
             drifted: actual.drifted,
             session_id: Some(session.id),
-        }
+            workflow_run_id,
+        })
     }
     pub(crate) fn detect_commit(
         &self,

@@ -8,10 +8,13 @@ import {
   SelectItem,
   SelectTrigger,
 } from "@/components/ui";
+import {
+  getAgentModelDisplayLabel,
+  getAgentModelIdTooltip,
+} from "../../../shared/agent-models/agent-model-label";
 import { useI18n } from "../../../shared/i18n/i18n";
 import type { AgentUiCapabilities } from "../agent-stream-types";
 import { ComposerContextMeter } from "./composer-context-meter";
-import { modelWireLabel } from "../agent-model-utils";
 import type { AgentUsage, AgentModel } from "../agent-stream-types";
 import { AgentModelPicker } from "./agent-model-picker";
 import type { AgentModelPickerAgentOption } from "./agent-model-picker-types";
@@ -100,10 +103,11 @@ export function ComposerControls({
     capabilities.canShowModel &&
     (isModelReadOnly || !capabilities.supportsModelSwitching);
   const showThinkSelect = capabilities.supportsReasoningEffort && !isReadOnly;
-  // 展示发给 LLM 的模型参数（wireModel）；没有单独参数时回退模型 id。
+  // 遵循 ADR-0076：优先展示 displayName，其次 wireModel，再其次 modelId。
   const modelLabel =
-    modelWireLabel(currentModel, selectedModelId) ??
+    getAgentModelDisplayLabel(currentModel, selectedModelId) ||
     fallbackModelLabel(capabilities);
+  const modelTooltip = getAgentModelIdTooltip(currentModel, selectedModelId);
   const modelPlaceholder =
     modelsError ??
     (isLoadingModels ? messages.settings.loading : messages.settings.none);
@@ -150,6 +154,7 @@ export function ComposerControls({
             <span
               className="agents-composer__model-label"
               aria-label={messages.agentsFeature.currentModelType}
+              title={modelTooltip}
             >
               {modelLabel}
             </span>

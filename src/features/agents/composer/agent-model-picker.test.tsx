@@ -62,8 +62,9 @@ describe("AgentModelPicker", () => {
 
     const trigger = screen.getByRole("combobox", { name: "Select model" });
     expect(trigger).toHaveTextContent("Codex CLI");
-    expect(trigger).toHaveTextContent("grok-4.7");
+    expect(trigger).toHaveTextContent("Grok Wire");
     expect(trigger).not.toHaveTextContent("alias-grok");
+    expect(trigger).toHaveAttribute("title", "alias-grok");
     expect(trigger.querySelector("img")).not.toBeNull();
 
     await user.click(trigger);
@@ -132,32 +133,28 @@ describe("AgentModelPicker", () => {
     expect(freeFilter).toHaveAttribute("aria-pressed", "false");
     expect(paidFilter).toHaveAttribute("aria-pressed", "false");
     expect(
-      screen.getByRole("option", { name: /opencode\/big-pickle/ }),
+      screen.getByRole("option", { name: /Big Pickle/ }),
     ).toBeInTheDocument();
-    expect(
-      screen.getByRole("option", { name: /openai\/gpt-5/ }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: /GPT-5/ })).toBeInTheDocument();
 
     await user.click(freeFilter);
     expect(freeFilter).toHaveAttribute("aria-pressed", "true");
     expect(allFilter).toHaveAttribute("aria-pressed", "false");
     expect(paidFilter).toHaveAttribute("aria-pressed", "false");
     expect(
-      screen.getByRole("option", { name: /opencode\/big-pickle/ }),
+      screen.getByRole("option", { name: /Big Pickle/ }),
     ).toBeInTheDocument();
     expect(
-      screen.queryByRole("option", { name: /openai\/gpt-5/ }),
+      screen.queryByRole("option", { name: /GPT-5/ }),
     ).not.toBeInTheDocument();
 
     await user.click(paidFilter);
     expect(paidFilter).toHaveAttribute("aria-pressed", "true");
     expect(allFilter).toHaveAttribute("aria-pressed", "false");
     expect(freeFilter).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByRole("option", { name: /GPT-5/ })).toBeInTheDocument();
     expect(
-      screen.getByRole("option", { name: /openai\/gpt-5/ }),
-    ).toBeInTheDocument();
-    expect(
-      screen.queryByRole("option", { name: /opencode\/big-pickle/ }),
+      screen.queryByRole("option", { name: /Big Pickle/ }),
     ).not.toBeInTheDocument();
 
     await user.click(allFilter);
@@ -165,11 +162,9 @@ describe("AgentModelPicker", () => {
     expect(freeFilter).toHaveAttribute("aria-pressed", "false");
     expect(paidFilter).toHaveAttribute("aria-pressed", "false");
     expect(
-      screen.getByRole("option", { name: /opencode\/big-pickle/ }),
+      screen.getByRole("option", { name: /Big Pickle/ }),
     ).toBeInTheDocument();
-    expect(
-      screen.getByRole("option", { name: /openai\/gpt-5/ }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: /GPT-5/ })).toBeInTheDocument();
 
     // 点击刷新触发 onRefresh(activeAgentId)。
     await user.click(screen.getByRole("button", { name: "Refresh models" }));
@@ -233,6 +228,11 @@ describe("AgentModelPicker", () => {
     await user.type(search, "GROK-4.7");
     expect(screen.queryByText("Custom")).not.toBeInTheDocument();
 
+    // 精确匹配已有 displayName 时同样不应出现自定义行。
+    await user.clear(search);
+    await user.type(search, "  grok wire  ");
+    expect(screen.queryByText("Custom")).not.toBeInTheDocument();
+
     // 关闭自定义输入后，输入未知模型显示无匹配，按 Enter 不触发 onSelect。
     rerender(
       <AgentModelPicker
@@ -250,6 +250,70 @@ describe("AgentModelPicker", () => {
     expect(screen.queryByText("Custom")).not.toBeInTheDocument();
     expect(screen.getByText("No matching models")).toBeInTheDocument();
     expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it("仅按 modelId 精确匹配时不显示自定义行，且缺省或 null displayName 的模型可安全搜索与去重", async () => {
+    const user = userEvent.setup();
+    const modelsWithoutDisplayName: AgentModelPickerModelOption[] = [
+      {
+        modelId: "no-display-omitted",
+      },
+      {
+        modelId: "no-display-null",
+        wireModel: "wire-null-display",
+        displayName: null,
+      },
+      ...CODEX_MODELS,
+    ];
+
+    render(
+      <AgentModelPicker
+        mode="draft"
+        agents={SAMPLE_AGENTS}
+        selectedAgentId={10}
+        selectedModelId="gpt-5.3-codex"
+        models={modelsWithoutDisplayName}
+        onSelect={vi.fn()}
+      />,
+    );
+
+    await user.click(screen.getByRole("combobox", { name: "Select model" }));
+    const search = screen.getByRole("searchbox", { name: "Search models" });
+
+    // 仅命中 idMatch（wireModel 与 displayName 均不相等）时不出自定义行。
+    await user.type(search, "ALIAS-GROK");
+    expect(screen.queryByText("Custom")).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("option", { name: "Grok Wire" }),
+    ).toBeInTheDocument();
+
+    await user.clear(search);
+    await user.type(search, "gpt-5.3-codex");
+    expect(screen.queryByText("Custom")).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("option", { name: "GPT-5.3 Codex" }),
+    ).toBeInTheDocument();
+
+    // displayName 省略或为 null 时搜索与精确匹配均不崩溃。
+    await user.clear(search);
+    await user.type(search, "no-display-omitted");
+    expect(screen.queryByText("Custom")).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("option", { name: "no-display-omitted" }),
+    ).toBeInTheDocument();
+
+    await user.clear(search);
+    await user.type(search, "no-display-null");
+    expect(screen.queryByText("Custom")).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("option", { name: "wire-null-display" }),
+    ).toBeInTheDocument();
+
+    await user.clear(search);
+    await user.type(search, "custom-after-null");
+    expect(
+      screen.getByRole("option", { name: /custom-after-null/ }),
+    ).toHaveTextContent("Custom");
   });
 
   it("Session 态当前 Agent 可搜索切换模型，不同 Agent 标 aria-disabled 且带 Handoff 规划中提示", async () => {
@@ -286,10 +350,12 @@ describe("AgentModelPicker", () => {
     expect(onActiveAgentChange).not.toHaveBeenCalled();
     expect(onSelect).not.toHaveBeenCalled();
 
-    // 通过 displayName 搜索过滤并选择同 Agent 下的另一模型。
+    // 通过 displayName 搜索过滤并选择同 Agent 下的另一模型，选项附实际 ID tooltip 且回调传 modelId。
     const search = screen.getByRole("searchbox", { name: "Search models" });
     await user.type(search, "Grok Wire");
-    await user.click(screen.getByRole("option", { name: "grok-4.7" }));
+    const grokOption = screen.getByRole("option", { name: "Grok Wire" });
+    expect(grokOption).toHaveAttribute("title", "alias-grok");
+    await user.click(grokOption);
     expect(onSelect).toHaveBeenCalledWith(10, "alias-grok");
   });
 
@@ -370,7 +436,7 @@ describe("AgentModelPicker", () => {
     );
 
     await user.click(screen.getByRole("combobox", { name: "Select model" }));
-    const option = screen.getByRole("option", { name: "grok-4.7" });
+    const option = screen.getByRole("option", { name: "Grok Wire" });
     expect(option).toBeDisabled();
     await user.click(option);
     expect(onSelect).not.toHaveBeenCalled();
@@ -405,7 +471,8 @@ describe("AgentModelPicker", () => {
 
     const trigger = screen.getByRole("combobox", { name: "Select model" });
     expect(trigger).toHaveTextContent("Codex CLI");
-    expect(trigger).toHaveTextContent("grok-4.7");
+    expect(trigger).toHaveTextContent("Grok Wire");
+    expect(trigger).toHaveAttribute("title", "alias-grok");
 
     rerender(
       <AgentModelPicker
@@ -421,7 +488,9 @@ describe("AgentModelPicker", () => {
 
     expect(trigger).toHaveTextContent("Codex CLI");
     expect(trigger).toHaveTextContent("alias-grok");
+    expect(trigger).not.toHaveAttribute("title");
     expect(trigger).not.toHaveTextContent("opencode-other-wire");
+    expect(trigger).not.toHaveTextContent("OpenCode Same ID");
   });
 });
 

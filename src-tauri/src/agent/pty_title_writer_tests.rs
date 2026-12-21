@@ -70,6 +70,7 @@ fn seed_db(data_dir: &std::path::Path) -> (Connection, i64, i64, i64) {
                 log_path: "/tmp/s1.log",
                 display_mode: "tui",
                 startup_model: None,
+                startup_model_display_name: None,
                 started_at: 100,
             },
         )
@@ -95,6 +96,7 @@ fn seed_db(data_dir: &std::path::Path) -> (Connection, i64, i64, i64) {
             log_path: "/tmp/s2.log",
             display_mode: "tui",
             startup_model: None,
+            startup_model_display_name: None,
             started_at: 101,
         },
     )

@@ -39,11 +39,22 @@ export interface WorkspacePathContextMenuProps {
    */
   editActions?: WorkspacePathContextMenuEditActions | null;
   /**
+   * 可选的 Tab 管理动作：注入后在所有分组之前插入 Tab 操作组并启用分组分隔线。
+   */
+  tabActions?: WorkspacePathContextMenuTabActions | null;
+  /**
    * 可选的打开源文件能力：注入后在复制三项之上多出「打开文件」。
    * 未注入时菜单与现在完全一致。
    */
   onOpenSourceFile?: ((relativePath: string) => void) | null;
   onClose: () => void;
+}
+
+export interface WorkspacePathContextMenuTabActions {
+  onClose: () => void;
+  closeOthers?: { disabled: boolean; onTrigger: () => void };
+  closeToRight?: { disabled: boolean; onTrigger: () => void };
+  onCloseAll?: () => void;
 }
 
 export interface WorkspacePathContextMenuCreateActions {
@@ -69,6 +80,7 @@ export function WorkspacePathContextMenu({
   createActions,
   deleteAction,
   editActions,
+  tabActions,
   onOpenSourceFile,
   onClose,
 }: WorkspacePathContextMenuProps): ReactElement {
@@ -104,6 +116,43 @@ export function WorkspacePathContextMenu({
 
   const showNewFolder = createActions != null && target?.kind === "directory";
   const sections: ReactElement[][] = [];
+  if (tabActions) {
+    const tabSection: ReactElement[] = [
+      <ContextMenuItem key="close-tab" onClick={tabActions.onClose}>
+        {t("agentsFeature.closeTabAction")}
+      </ContextMenuItem>,
+    ];
+    if (tabActions.closeOthers) {
+      tabSection.push(
+        <ContextMenuItem
+          key="close-other-tabs"
+          disabled={tabActions.closeOthers.disabled}
+          onClick={tabActions.closeOthers.onTrigger}
+        >
+          {t("agentsFeature.closeOtherTabs")}
+        </ContextMenuItem>,
+      );
+    }
+    if (tabActions.closeToRight) {
+      tabSection.push(
+        <ContextMenuItem
+          key="close-tabs-to-right"
+          disabled={tabActions.closeToRight.disabled}
+          onClick={tabActions.closeToRight.onTrigger}
+        >
+          {t("agentsFeature.closeTabsToRight")}
+        </ContextMenuItem>,
+      );
+    }
+    if (tabActions.onCloseAll) {
+      tabSection.push(
+        <ContextMenuItem key="close-all-tabs" onClick={tabActions.onCloseAll}>
+          {t("agentsFeature.closeAllTabs")}
+        </ContextMenuItem>,
+      );
+    }
+    sections.push(tabSection);
+  }
   const createSection: ReactElement[] = [];
   if (createActions) {
     createSection.push(
@@ -258,8 +307,9 @@ export function WorkspacePathContextMenu({
     sections.push(renameSection);
   }
 
+  const showSeparators = Boolean(editActions || tabActions);
   const menuItems = sections.flatMap((section, index) => {
-    if (!editActions || index === 0) {
+    if (!showSeparators || index === 0) {
       return section;
     }
     return [<ContextMenuSeparator key={`separator-${index}`} />, ...section];

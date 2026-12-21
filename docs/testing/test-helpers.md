@@ -13,6 +13,7 @@
 - 异步子内容断言禁止对常驻容器使用 `within(await screen.findByRole(...)).getByText(...)` 竞态写法（父容器先行就绪会导致 `.getByText` 抢跑），应对目标子文本自身 `await within(region).findByText(...)`。
 - 临时突变验证（「删掉即红」）后优先用 `git checkout -- <file>` 还原干净基线生产文件（若该文件已有本地未提交改动，先做最小单行替换并核对 `git diff` 还原），避免反复手工改写。
 - 共享秒级定时器与自定义 ESLint 规则指针：参见 [性能与并发规范](../standards/performance.md#7-后台失焦不轮询聚焦门控) 与 `eslint-rules/no-raw-set-interval.js`，新增多组件共享时钟优先集中放入 `src/shared/workspace/` 底座，避免在业务目录分散改动 `eslint.config.js` 触发全仓 `format` / `lint`。
+- 前端调试收口顺序：先跑 `聚焦单测 + bash scripts/check-changed-branch-coverage.sh`，再跑 `bash scripts/check-frontend-gates.sh --static-only`，最后单独跑完整 `bash scripts/check-frontend-gates.sh` 收口（不与前置子集门禁串联）。本地直跑全量 `pnpm test` 若在高负载下出现非本次改动重测（如 `studio-*-coverage.test.tsx`）15s 超时，先用 `VITEST_MAX_WORKERS=2 pnpm test` 降并发复验。
 
 ## Rust `git merge --no-edit` 锁定
 
@@ -34,13 +35,15 @@
 - 断言 flex item 的 `display: inline-flex` 时按 CSS Flexbox 规范块化后的计算值 `"flex"` 断言（删掉声明回落 `"block"`）。
 - 新增或修改 `*.browser.test.tsx` 时，统一使用 `CHROME_MEASUREMENT_TEST_TIMEOUT_MS` 与 `runChromeMeasurement` / `runChromeReactMeasurement`（禁止硬编码 `20_000`、直调 `spawnSync` 或自定义 `chromeBinary`），由 `scripts/check-browser-test-contract.mjs` 与 [chrome-measurement.test.ts](../../src/test/chrome-measurement.test.ts) 双重拦截。
 
-## 文件树右键菜单行为测试
+## 工作区路径与 Tab 右键菜单行为测试
 
-改文件树右键菜单或行内新建草稿时，对应行为测试见：
+改文件树右键菜单、行内新建草稿或顶部文件 Tab 右键菜单时，对应行为测试见：
 
 - [file-tree-panel.test.tsx](../../src/shared/workspace/file-tree-panel.test.tsx)
 - [workspace-path-context-menu.test.tsx](../../src/shared/workspace/workspace-path-context-menu.test.tsx)
 - [file-tree-draft-typing.test.tsx](../../src/shared/workspace/file-tree-draft-typing.test.tsx)
+- [code-tab-context-menu.test.tsx](../../src/features/code/code-tab-context-menu.test.tsx)
+- [session-file-tab-context-menu.test.tsx](../../src/features/agents/session-workspace/session-file-tab-context-menu.test.tsx)
 
 通过口径仍是全量 `pnpm test`。
 

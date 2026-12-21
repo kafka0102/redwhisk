@@ -1,5 +1,5 @@
-import { GitBranch, Globe, Plus, Terminal, Users, X } from "lucide-react";
-import { memo, type ReactNode } from "react";
+import { GitBranch, Globe, Plus, Terminal, Users } from "lucide-react";
+import { memo, useState, type ReactNode } from "react";
 
 import {
   DropdownMenu,
@@ -25,6 +25,11 @@ import {
   useSessionFileReadingPositionCleanup,
 } from "./use-session-file-reading-position-cleanup";
 import { useI18n } from "../../../shared/i18n/i18n";
+import {
+  WorkspacePathContextMenu,
+  type WorkspacePathContextMenuTarget,
+} from "../../../shared/workspace/workspace-path-context-menu";
+import { ClosableWorkspaceTab } from "./session-workspace-closable-tab";
 import type { AgentType } from "../agent-session-commands";
 import { getAgentLogoSrc } from "../agent-visuals";
 import type { SubagentStatus } from "../message-stream/message-stream-types";
@@ -100,6 +105,28 @@ interface SessionWorkspaceTabsProps {
 const EMPTY_MEMBER_TABS: SessionWorkspaceMemberTab[] = [];
 const EMPTY_SUBAGENT_TABS: SessionWorkspaceSubagentTab[] = [];
 
+interface SessionFileMenuPosition {
+  filePath: string;
+  x: number;
+  y: number;
+}
+
+function resolveSessionFileMenuTarget(
+  fileTab: SessionWorkspaceFileTab | null,
+  menu: SessionFileMenuPosition | null,
+): WorkspacePathContextMenuTarget | null {
+  if (menu === null || fileTab === null || fileTab.filePath !== menu.filePath) {
+    return null;
+  }
+  return {
+    displayName: fileTab.fileName,
+    kind: "file",
+    relativePath: fileTab.filePath,
+    x: menu.x,
+    y: menu.y,
+  };
+}
+
 export const SessionWorkspaceTabs = memo(function SessionWorkspaceTabs({
   activeTab,
   changeTab,
@@ -123,6 +150,15 @@ export const SessionWorkspaceTabs = memo(function SessionWorkspaceTabs({
   onSelectTab,
 }: SessionWorkspaceTabsProps) {
   const { messages, t } = useI18n();
+  const [fileMenu, setFileMenu] = useState<SessionFileMenuPosition | null>(
+    null,
+  );
+  const fileMenuTarget = resolveSessionFileMenuTarget(fileTab, fileMenu);
+
+  if (fileMenu !== null && fileMenuTarget === null) {
+    setFileMenu(null);
+  }
+
   const selectedTab = getSelectedTab(
     activeTab,
     fileTab,
@@ -243,10 +279,19 @@ export const SessionWorkspaceTabs = memo(function SessionWorkspaceTabs({
         <ClosableWorkspaceTab
           closeLabel={messages.agentsFeature.closeTab(fileTab.fileName)}
           disableDragRegion={singleRowTopbar}
+          isMenuTarget={fileMenuTarget !== null}
           label={fileTab.fileName}
           selected={selectedTab === "file"}
           tab="file"
           onCloseTab={onCloseTab}
+          onContextMenu={(event) => {
+            event.preventDefault();
+            setFileMenu({
+              filePath: fileTab.filePath,
+              x: event.clientX,
+              y: event.clientY,
+            });
+          }}
           onSelectTab={onSelectTab}
         />
       ) : null}
@@ -371,59 +416,17 @@ export const SessionWorkspaceTabs = memo(function SessionWorkspaceTabs({
           />
         ) : null}
       </div>
+      <WorkspacePathContextMenu
+        tabActions={
+          fileMenuTarget ? { onClose: () => onCloseTab("file") } : null
+        }
+        target={fileMenuTarget}
+        workspacePath={workspacePath}
+        onClose={() => setFileMenu(null)}
+      />
     </div>
   );
 });
-
-interface ClosableWorkspaceTabProps {
-  closeLabel: string;
-  disableDragRegion?: boolean;
-  icon?: ReactNode;
-  label: string;
-  selected: boolean;
-  tab: Exclude<SessionWorkspaceTabKind, "session">;
-  onCloseTab: (tab: Exclude<SessionWorkspaceTabKind, "session">) => void;
-  onSelectTab: (tab: SessionWorkspaceTabKind) => void;
-}
-
-function ClosableWorkspaceTab({
-  closeLabel,
-  disableDragRegion = false,
-  icon,
-  label,
-  selected,
-  tab,
-  onCloseTab,
-  onSelectTab,
-}: ClosableWorkspaceTabProps) {
-  return (
-    <span
-      className={`session-workspace-tabs__closable-tab${
-        selected ? " session-workspace-tabs__closable-tab--selected" : ""
-      }`}
-      data-tauri-drag-region={disableDragRegion ? "false" : undefined}
-    >
-      <button
-        aria-selected={selected}
-        className="session-workspace-tabs__tab"
-        role="tab"
-        type="button"
-        onClick={() => onSelectTab(tab)}
-      >
-        {icon}
-        <span className="session-workspace-tabs__label">{label}</span>
-      </button>
-      <button
-        aria-label={closeLabel}
-        className="session-workspace-tabs__close"
-        type="button"
-        onClick={() => onCloseTab(tab)}
-      >
-        <X aria-hidden="true" size={13} strokeWidth={1.8} />
-      </button>
-    </span>
-  );
-}
 
 function getMemberStatusDotClass(
   status: SessionWorkspaceMemberTabStatus,

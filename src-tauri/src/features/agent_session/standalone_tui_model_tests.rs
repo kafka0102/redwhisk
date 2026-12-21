@@ -256,6 +256,24 @@ fn standalone_antigravity_tui_quotes_model_with_spaces_and_parens() {
         .find_by_id(started.session_id)
         .expect("find session")
         .expect("session record");
+    let stored_snapshot: (Option<String>, Option<String>) = database
+        .connection
+        .query_row(
+            "SELECT startup_model, startup_model_display_name FROM agent_sessions WHERE id = ?1",
+            params![started.session_id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .expect("read stored standalone tui snapshot");
+    // 此处 input.model 传的是带空格括号的显示名（而非 model_id），按既有
+    // resolve_startup_model_from_catalog 语义未命中 model_id 时回退目录默认项，
+    // 展示名快照须与实际冻结的 startup_model 保持一致。
+    assert_eq!(
+        stored_snapshot,
+        (
+            Some("gemini-4-neon".to_string()),
+            Some("Gemini 4 Neon".to_string())
+        )
+    );
     assert!(
         record
             .command_snapshot

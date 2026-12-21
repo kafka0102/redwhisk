@@ -10,7 +10,10 @@ use crate::types::agent_profile::AgentType;
 use crate::types::agent_session_stream::AgentModel;
 use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
 
-use super::startup_model::{resolve_startup_model_from_catalog, user_home_for_startup_model};
+use super::startup_model::user_home_for_startup_model;
+use super::startup_model_display::{
+    resolve_startup_model_snapshot_from_catalog, StartupModelSnapshot,
+};
 
 fn last_used_agent_launch_read_error(cause: impl std::fmt::Display) -> CommandError {
     CommandError::new(
@@ -90,12 +93,13 @@ pub(super) fn resolve_startup_and_remembered_models(
     home_dir: &Path,
     command: &str,
     requested_model: Option<&str>,
-) -> (Option<String>, Option<String>) {
+) -> (StartupModelSnapshot, Option<String>) {
     let models = descriptor_for(agent_type).list_models(home_dir, command);
-    let startup_model = resolve_startup_model_from_catalog(&models, requested_model);
+    let startup_snapshot =
+        resolve_startup_model_snapshot_from_catalog(agent_type, &models, requested_model);
     let remembered_model = normalize_non_empty(requested_model)
         .or_else(|| pick_remembered_model_from_catalog(&models));
-    (startup_model, remembered_model)
+    (startup_snapshot, remembered_model)
 }
 
 /// best-effort 写入全局最近一次成功启动的 Agent 与模型偏好；写失败仅记日志，不失败主流程。

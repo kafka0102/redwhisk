@@ -8,6 +8,8 @@ use super::service::{
     turn_still_running_by_grace, AgentSessionService,
 };
 use super::session_log_latest_output::latest_output_from_session_log_for_status;
+use super::startup_model_display::resolve_projected_startup_model_display_name;
+use crate::agent::session_registry::AgentSessionRegistry;
 use crate::db::agent_session_repository::{agent_session_list_row_from_row, AgentSessionListRow};
 use crate::db::issue_session_query::{AGENT_SESSION_LIST_SELECT_SQL, PRIMARY_SESSION_ORDER_SQL};
 use crate::db::worktree_refcount_repository::WorktreeRefcountRepository;
@@ -26,6 +28,7 @@ pub(super) struct ListItemProjectionContext<'a> {
     pub can_complete_agent_commit_for_project: bool,
     pub now_ms: i64,
     pub skip_completed_fs_checks: bool,
+    pub agent_registry: Option<&'a AgentSessionRegistry>,
 }
 
 pub(super) fn project_agent_session_list_item(
@@ -58,6 +61,15 @@ pub(super) fn project_agent_session_list_item(
             ctx.repo_path,
         )
     };
+
+    let startup_model_display_name = resolve_projected_startup_model_display_name(
+        row.startup_model_display_name.as_deref(),
+        row.startup_model.as_deref(),
+        &row.agent_type,
+        is_session_running,
+        row.session_id,
+        ctx.agent_registry,
+    );
 
     AgentSessionListItem {
         session_id: row.session_id,
@@ -99,6 +111,7 @@ pub(super) fn project_agent_session_list_item(
         processing_ms: row.processing_ms,
         last_output_at: row.last_output_at,
         startup_model: row.startup_model,
+        startup_model_display_name,
         token_input: row.token_input,
         token_output: row.token_output,
         token_cache: row.token_cache,
@@ -185,6 +198,7 @@ impl<'connection> AgentSessionService<'connection> {
             can_complete_agent_commit_for_project,
             now_ms,
             skip_completed_fs_checks: false,
+            agent_registry: None,
         };
         let sessions = rows
             .into_iter()

@@ -1,4 +1,5 @@
 mod circuit_breaker;
+mod directive_rerun;
 mod directive_service;
 mod directive_tools_handler;
 mod dispatch;

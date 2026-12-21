@@ -73,6 +73,8 @@ export interface DispatchWorkflowDirectiveInput {
   targetMemberId?: number | null;
   prompt: string;
   fromMemberId?: number | null;
+  model?: string | null;
+  effort?: string | null;
 }
 
 export interface DispatchWorkflowDirectiveResponse {

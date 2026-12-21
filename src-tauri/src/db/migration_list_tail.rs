@@ -81,10 +81,14 @@ pub(super) const RUN_TELEMETRY_EVAL_AND_RETRO_MIGRATION_SQL: &str =
 pub(super) const HOT_PATH_QUERY_INDEXES_MIGRATION_VERSION: &str = "0084_hot_path_query_indexes";
 pub(super) const HOT_PATH_QUERY_INDEXES_MIGRATION_SQL: &str =
     include_str!("../../migrations/0084_hot_path_query_indexes.sql");
+pub(super) const AGENT_SESSIONS_STARTUP_MODEL_DISPLAY_NAME_MIGRATION_VERSION: &str =
+    "0085_agent_sessions_startup_model_display_name";
+pub(super) const AGENT_SESSIONS_STARTUP_MODEL_DISPLAY_NAME_MIGRATION_SQL: &str =
+    include_str!("../../migrations/0085_agent_sessions_startup_model_display_name.sql");
 pub(super) const OUTBOX_PENDING_SENDING_INDEX_MIGRATION_VERSION: &str =
-    "0085_outbox_pending_sending_index";
+    "0086_outbox_pending_sending_index";
 pub(super) const OUTBOX_PENDING_SENDING_INDEX_MIGRATION_SQL: &str =
-    include_str!("../../migrations/0085_outbox_pending_sending_index.sql");
+    include_str!("../../migrations/0086_outbox_pending_sending_index.sql");
 
 pub(super) fn should_skip_tail_migration(
     connection: &rusqlite::Connection,
@@ -219,6 +223,10 @@ pub(super) fn migrations() -> Vec<Migration> {
         Migration {
             version: HOT_PATH_QUERY_INDEXES_MIGRATION_VERSION,
             sql: HOT_PATH_QUERY_INDEXES_MIGRATION_SQL,
+        },
+        Migration {
+            version: AGENT_SESSIONS_STARTUP_MODEL_DISPLAY_NAME_MIGRATION_VERSION,
+            sql: AGENT_SESSIONS_STARTUP_MODEL_DISPLAY_NAME_MIGRATION_SQL,
         },
         Migration {
             version: OUTBOX_PENDING_SENDING_INDEX_MIGRATION_VERSION,
@@ -470,3 +478,11 @@ mod migration_0083_tests;
 #[cfg(test)]
 #[path = "migration_0084_tests.rs"]
 mod migration_0084_tests;
+
+#[cfg(test)]
+#[path = "migration_0085_tests.rs"]
+mod migration_0085_tests;
+
+#[cfg(test)]
+#[path = "migration_0086_tests.rs"]
+mod migration_0086_tests;

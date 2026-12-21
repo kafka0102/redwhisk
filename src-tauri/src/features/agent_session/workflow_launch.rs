@@ -55,6 +55,8 @@ pub struct InternalSessionLaunchExtras {
     pub extra_spawn_overrides: ProviderSpawnOverrides,
     pub mode_id_override: Option<String>,
     pub dangerous_override: Option<bool>,
+    pub effort_override: Option<String>,
+    pub preserve_issue_status: bool,
     pub gate_mcp_spec: Option<StdioMcpServerSpec>,
     pub base_codex_home_override: Option<PathBuf>,
     pub base_opencode_config_content: Option<String>,

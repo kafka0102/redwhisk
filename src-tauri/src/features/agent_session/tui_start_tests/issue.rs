@@ -459,6 +459,22 @@ fn start_runtime_tui_without_model_lists_catalog_default_startup_model() {
     let listed = service.list_agent_sessions(1).expect("list sessions");
     assert_eq!(listed.sessions[0].session_id, result.session_id);
     assert_eq!(listed.sessions[0].startup_model.as_deref(), Some("gpt-5.2"));
+    assert_eq!(
+        listed.sessions[0].startup_model_display_name.as_deref(),
+        Some("GPT-5.2")
+    );
+    let stored_snapshot: (Option<String>, Option<String>) = database
+        .connection
+        .query_row(
+            "SELECT startup_model, startup_model_display_name FROM agent_sessions WHERE id = ?1",
+            rusqlite::params![result.session_id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .expect("read stored tui snapshot");
+    assert_eq!(
+        stored_snapshot,
+        (Some("gpt-5.2".to_string()), Some("GPT-5.2".to_string()))
+    );
 
     let _ = pty.kill(result.session_id);
 }

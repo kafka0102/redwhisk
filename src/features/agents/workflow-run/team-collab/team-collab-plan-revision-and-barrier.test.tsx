@@ -1107,7 +1107,7 @@ describe("TeamCollabOverviewPanel — 计划修订确认、子屏障与 @ 指令
       expect(dispatchWorkflowDirectiveMock).toHaveBeenCalledWith({
         runId: 10,
         targetMemberId: 101,
-        prompt: "确认子任务进度",
+        prompt: "@架构师 确认子任务进度",
       }),
     );
     expect(await screen.findByText("确认子任务进度")).toBeInTheDocument();

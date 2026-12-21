@@ -228,6 +228,9 @@ export function TeamCollabOverviewPanel(
         feed,
         sessions,
         activeTurnBusy,
+        issueStatus:
+          sessions.find((s) => s.issueId === detail.run.issueId)?.issueStatus ??
+          null,
       }),
     [activeTurnBusy, detail, feed, sessions],
   );
@@ -279,6 +282,11 @@ export function TeamCollabOverviewPanel(
     }
     return map;
   }, [detail.run.projectId, detail.run.workspacePath, onOpenFilePath, slots]);
+
+  const firstFileLinks = useMemo(
+    () => fileLinksBySessionId.values().next().value,
+    [fileLinksBySessionId],
+  );
 
   const orderedNodes = useMemo(
     () => [...detail.nodes].sort((a, b) => a.nodeOrder - b.nodeOrder),
@@ -396,9 +404,13 @@ export function TeamCollabOverviewPanel(
                   }
                   revisionNodes={isRevision ? detail.nodes : undefined}
                   sessionFileLinks={
-                    isSlot && item.sessionId != null
-                      ? fileLinksBySessionId.get(item.sessionId)
-                      : undefined
+                    item.kind === "initial_prompt"
+                      ? ((item.sourceSessionId != null
+                          ? fileLinksBySessionId.get(item.sourceSessionId)
+                          : undefined) ?? firstFileLinks)
+                      : isSlot && item.sessionId != null
+                        ? fileLinksBySessionId.get(item.sessionId)
+                        : undefined
                   }
                   traceState={traceBySlotId[item.id]}
                   onApproveGate={onApproveGate}

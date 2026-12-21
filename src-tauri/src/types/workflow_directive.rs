@@ -82,6 +82,10 @@ pub struct DispatchWorkflowDirectiveInput {
     pub prompt: String,
     #[serde(default)]
     pub from_member_id: Option<i64>,
+    #[serde(default)]
+    pub model: Option<String>,
+    #[serde(default)]
+    pub effort: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]

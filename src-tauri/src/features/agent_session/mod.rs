@@ -61,6 +61,7 @@ mod standalone_launch;
 mod standalone_prepare;
 mod start_progress;
 mod startup_model;
+mod startup_model_display;
 pub(crate) mod steer_command;
 mod storage_cleanup;
 mod terminal_archive_clean;

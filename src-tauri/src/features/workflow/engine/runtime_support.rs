@@ -13,7 +13,7 @@ use crate::db::migrations::MigrationRunner;
 use crate::db::project_repository::ProjectRepository;
 use crate::db::user_profile_repository::UserProfileRepository;
 use crate::db::workflow_repository::WorkflowRepository;
-use crate::db::workflow_run_repository::WorkflowRunRepository;
+use crate::db::workflow_run_repository::{format_initial_issue_prompt, WorkflowRunRepository};
 use crate::db::worktree_refcount_repository::{
     RegisterWorktreeLeaseInput, WorktreeRefcountRepository,
 };
@@ -375,13 +375,12 @@ pub(super) fn build_node_prompt(
     run: &WorkflowRunRecord,
     args: &LaunchNodeArgs<'_>,
 ) -> String {
-    let mut parts = vec![format!("Issue #{}: {}", issue.number, issue.title)];
-    if !issue.description.trim().is_empty() {
-        parts.push(format!("Description:\n{}", issue.description.trim()));
-    }
-    if let Some(summary) = run.snapshot.source_context_summary.as_deref() {
-        parts.push(format!("Context from previous session:\n{summary}"));
-    }
+    let mut parts = vec![format_initial_issue_prompt(
+        issue.number,
+        &issue.title,
+        &issue.description,
+        run.snapshot.source_context_summary.as_deref(),
+    )];
     if !args.instruction.trim().is_empty() {
         parts.push(format!(
             "Workflow step instruction:\n{}",

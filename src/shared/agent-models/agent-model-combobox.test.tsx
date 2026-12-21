@@ -49,24 +49,63 @@ describe("AgentModelCombobox", () => {
     renderCombobox({ onChange });
 
     const trigger = screen.getByRole("combobox");
-    expect(trigger).toHaveTextContent("gpt-4.1");
+    expect(trigger).toHaveTextContent("GPT-4.1");
+    expect(trigger).toHaveAttribute("title", "gpt-4.1");
 
     fireEvent.click(trigger);
 
     const searchInput = screen.getByRole("searchbox");
     fireEvent.change(searchInput, { target: { value: "anthropic" } });
 
+    const claudeOption = screen.getByRole("option", {
+      name: /Claude Sonnet 4/i,
+    });
+    expect(claudeOption).toBeInTheDocument();
+    expect(claudeOption).toHaveAttribute("title", "claude-sonnet-4");
     expect(
-      screen.getByRole("option", { name: /anthropic\/claude-sonnet-4/i }),
-    ).toBeInTheDocument();
-    expect(
-      screen.queryByRole("option", { name: /o3-mini/i }),
+      screen.queryByRole("option", { name: /o3 mini/i }),
     ).not.toBeInTheDocument();
 
-    fireEvent.click(
-      screen.getByRole("option", { name: /anthropic\/claude-sonnet-4/i }),
-    );
+    fireEvent.click(claudeOption);
     expect(onChange).toHaveBeenCalledWith("claude-sonnet-4");
+  });
+
+  it("D4: 按 displayName -> wireModel -> modelId 展示并仅在展示名不同时附 title", () => {
+    render(
+      <I18nProvider fixedLocale="zh">
+        <AgentModelCombobox
+          models={[
+            {
+              modelId: "alias-1",
+              wireModel: "wire-1",
+              displayName: "Display One",
+            },
+            {
+              modelId: "alias-2",
+              wireModel: "wire-2",
+            },
+            {
+              modelId: "raw-same",
+              displayName: "raw-same",
+            },
+          ]}
+          value="raw-same"
+          onChange={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    const trigger = screen.getByRole("combobox");
+    expect(trigger).toHaveTextContent("raw-same");
+    expect(trigger).not.toHaveAttribute("title");
+
+    fireEvent.click(trigger);
+    const displayOption = screen.getByRole("option", { name: "Display One" });
+    expect(displayOption).toHaveAttribute("title", "alias-1");
+    const wireOption = screen.getByRole("option", { name: "wire-2" });
+    expect(wireOption).toHaveAttribute("title", "alias-2");
+    const sameOption = screen.getByRole("option", { name: "raw-same" });
+    expect(sameOption).not.toHaveAttribute("title");
   });
 
   it("shows cost tier filter pills only when any model has costTier and filters options", () => {
@@ -100,26 +139,26 @@ describe("AgentModelCombobox", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "仅免费" }));
     expect(
-      screen.getByRole("option", { name: /gpt-4\.1/i }),
+      screen.getByRole("option", { name: /GPT-4\.1/i }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("option", { name: /o3-mini/i }),
+      screen.getByRole("option", { name: /o3 mini/i }),
     ).toBeInTheDocument();
     expect(
-      screen.queryByRole("option", { name: /anthropic\/claude-sonnet-4/i }),
+      screen.queryByRole("option", { name: /Claude Sonnet 4/i }),
     ).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "收费" }));
     expect(
-      screen.getByRole("option", { name: /anthropic\/claude-sonnet-4/i }),
+      screen.getByRole("option", { name: /Claude Sonnet 4/i }),
     ).toBeInTheDocument();
     expect(
-      screen.queryByRole("option", { name: /gpt-4\.1/i }),
+      screen.queryByRole("option", { name: /GPT-4\.1/i }),
     ).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "全部" }));
     expect(
-      screen.getByRole("option", { name: /gpt-4\.1/i }),
+      screen.getByRole("option", { name: /GPT-4\.1/i }),
     ).toBeInTheDocument();
   });
 

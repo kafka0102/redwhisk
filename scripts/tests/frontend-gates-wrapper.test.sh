@@ -48,11 +48,14 @@ fs.appendFileSync(process.env.GATES_CALLS, "${mjs} " + process.argv.slice(2).joi
 JS
 done
 
-# 桩化 pnpm
+# 桩化 pnpm（统一支持 JSON 报告输出、早退/假绿模拟与 ENTRY_CACHE 记录）
 cat >"${bin_dir}/pnpm" <<'SH'
 #!/usr/bin/env bash
 set -euo pipefail
 printf 'pnpm %s\n' "$*" >>"${GATES_CALLS}"
+if [[ "${1:-}" == "test" ]]; then
+  printf 'ENTRY_CACHE=%s\n' "${REDWHISK_ENTRY_BUDGET_SUMMARY_FILE:-}" >>"${GATES_CALLS}"
+fi
 if [[ "${1:-}" == "lint" && "${FAKE_LINT_FAIL:-0}" == "1" ]]; then
   exit 1
 fi
@@ -62,11 +65,90 @@ fi
 if [[ "${1:-}" == "typecheck" && "${FAKE_TYPECHECK_FAIL:-0}" == "1" ]]; then
   exit 2
 fi
-if [[ "${1:-}" == "exec" && "${2:-}" == "vitest" && "${FAKE_CHANGED_VITEST_FAIL:-0}" == "1" ]]; then
+if [[ "${1:-}" == "exec" && "${2:-}" == "vitest" && "${3:-}" == "run" && "${FAKE_CHANGED_VITEST_FAIL:-0}" == "1" ]]; then
   exit 1
+fi
+if [[ "${1:-}" == "exec" && "${2:-}" == "vitest" && "${3:-}" == "related" && "${FAKE_RELATED_VITEST_FAIL:-0}" == "1" ]]; then
+  exit 1
+fi
+
+is_vitest_unit=0
+if [[ "${1:-}" == "test" ]]; then
+  is_vitest_unit=1
+elif [[ "${1:-}" == "exec" && "${2:-}" == "vitest" && ( "${3:-}" == "run" || "${3:-}" == "related" ) ]]; then
+  is_vitest_unit=1
+fi
+
+if (( is_vitest_unit )); then
+  report_file=""
+  prev=""
+  for arg in "$@"; do
+    if [[ "${prev}" == "--outputFile" ]]; then
+      report_file="${arg}"
+      prev=""
+      continue
+    fi
+    case "${arg}" in
+      --outputFile=*)
+        report_file="${arg#--outputFile=}"
+        ;;
+      --outputFile)
+        prev="--outputFile"
+        ;;
+    esac
+  done
+
+  if [[ "${1:-}" == "test" && "${FAKE_VITEST_SILENT_ABORT:-0}" == "1" ]]; then
+    printf '··xxx\n'
+    exit 0
+  fi
+  if [[ "${1:-}" == "exec" && "${2:-}" == "vitest" && "${3:-}" == "run" && "${FAKE_VITEST_INCREMENTAL_SILENT_ABORT:-0}" == "1" ]]; then
+    printf '··xxx\n'
+    exit 0
+  fi
+
+  if [[ -n "${report_file}" ]]; then
+    mkdir -p "$(dirname "${report_file}")"
+    if [[ "${FAKE_VITEST_JSON_FAILED:-0}" == "1" ]]; then
+      cat >"${report_file}" <<'JSON'
+{"success":false,"numTotalTestSuites":1,"numPassedTestSuites":0,"numFailedTestSuites":1,"numTotalTests":3,"numPassedTests":0,"numFailedTests":3,"testResults":[{"name":"fake.test.ts","status":"failed"}]}
+JSON
+      exit 0
+    fi
+    unit_count=1
+    if [[ "${1:-}" == "test" && "${FAKE_VITEST_SHORT_FILES:-0}" != "1" && -n "${GATES_SAMPLE_ROOT:-}" && -d "${GATES_SAMPLE_ROOT}/src" ]]; then
+      found="$(find "${GATES_SAMPLE_ROOT}/src" -type f \( -name '*.test.ts' -o -name '*.test.tsx' -o -name '*.spec.ts' -o -name '*.spec.tsx' \) ! -name '*.browser.test.*' ! -name '*.browser.spec.*' 2>/dev/null | wc -l | tr -d '[:space:]')"
+      if [[ "${found}" =~ ^[1-9][0-9]*$ ]]; then
+        unit_count="${found}"
+      fi
+    fi
+    node - "${report_file}" "${unit_count}" <<'NODE'
+import fs from "node:fs";
+const [outPath, countRaw] = process.argv.slice(2);
+const count = Number.parseInt(countRaw, 10) || 1;
+const testResults = Array.from({ length: count }, (_, idx) => ({
+  name: `fake-${idx + 1}.test.ts`,
+  status: "passed",
+}));
+fs.writeFileSync(
+  outPath,
+  JSON.stringify({
+    success: true,
+    numTotalTestSuites: count,
+    numPassedTestSuites: count,
+    numFailedTestSuites: 0,
+    numTotalTests: count,
+    numPassedTests: count,
+    numFailedTests: 0,
+    testResults,
+  }),
+);
+NODE
+  fi
 fi
 SH
 chmod +x "${bin_dir}/pnpm"
+export GATES_SAMPLE_ROOT="${sample}"
 
 git -C "${sample}" init -q
 git -C "${sample}" config user.email "redwhisk@example.test"
@@ -340,9 +422,9 @@ output="$(
   PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
     bash "${sample}/scripts/check-frontend-gates.sh" --changed-tests-only 2>&1
 )" || fail "纯单元测试 --changed-tests-only 应通过: ${output}"
-grep -Fqx -- 'pnpm exec vitest run --reporter=dot src/demo.test.ts' "${calls_file}" ||
+grep -Eq '^pnpm exec vitest run --reporter=dot --reporter=json --outputFile=[^ ]+ src/demo\.test\.ts$' "${calls_file}" ||
   fail "纯单元测试改动应只跑变更测试文件: $(cat "${calls_file}")"
-if grep -Fqx -- 'pnpm test --reporter=dot' "${calls_file}"; then
+if grep -Eq '^pnpm test --reporter=dot' "${calls_file}"; then
   fail "纯单元测试 --changed-tests-only 不应跑全量 pnpm test"
 fi
 grep -Fq -- 'check-changed-branch-coverage --allow-unmatched' "${calls_file}" ||
@@ -356,7 +438,7 @@ output="$(
   PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
     bash "${sample}/scripts/check-frontend-gates.sh" --changed-tests-only 2>&1
 )" || fail "无指纹回落全量应通过: ${output}"
-grep -Fqx -- 'pnpm test --reporter=dot' "${calls_file}" ||
+grep -Eq '^pnpm test --reporter=dot --reporter=json --outputFile=[^ ]+$' "${calls_file}" ||
   fail "无全量指纹时应回落 pnpm test"
 [[ -f "${sample}/.git/redwhisk-full-frontend-test-stamp" ]] ||
   fail "回落全量通过后应写入非单元测试指纹"
@@ -368,9 +450,9 @@ output="$(
   PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
     bash "${sample}/scripts/check-frontend-gates.sh" --changed-tests-only 2>&1
 )" || fail "指纹命中走增量单测应通过: ${output}"
-grep -Fqx -- 'pnpm exec vitest run --reporter=dot src/demo.test.ts' "${calls_file}" ||
+grep -Eq '^pnpm exec vitest run --reporter=dot --reporter=json --outputFile=[^ ]+ src/demo\.test\.ts$' "${calls_file}" ||
   fail "指纹命中时应只跑变更测试文件: $(cat "${calls_file}")"
-if grep -Fqx -- 'pnpm test --reporter=dot' "${calls_file}"; then
+if grep -Eq '^pnpm test --reporter=dot' "${calls_file}"; then
   fail "非单元测试指纹命中时不应重跑全量 pnpm test"
 fi
 grep -Fq -- 'check-changed-branch-coverage --allow-unmatched' "${calls_file}" ||
@@ -383,7 +465,7 @@ output="$(
   PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
     bash "${sample}/scripts/check-frontend-gates.sh" --changed-tests-only 2>&1
 )" || fail "生产代码变更指纹失效回落应通过: ${output}"
-grep -Fqx -- 'pnpm test --reporter=dot' "${calls_file}" ||
+grep -Eq '^pnpm test --reporter=dot --reporter=json --outputFile=[^ ]+$' "${calls_file}" ||
   fail "生产代码内容变更时应使指纹失效并回落 pnpm test"
 
 echo "==> --changed-tests-only：共享测试夹具 src/test/ 变更使指纹失效并回落全量"
@@ -393,7 +475,7 @@ output="$(
   PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
     bash "${sample}/scripts/check-frontend-gates.sh" --changed-tests-only 2>&1
 )" || fail "共享夹具变更回落应通过: ${output}"
-grep -Fqx -- 'pnpm test --reporter=dot' "${calls_file}" ||
+grep -Eq '^pnpm test --reporter=dot --reporter=json --outputFile=[^ ]+$' "${calls_file}" ||
   fail "src/test/ 夹具变更时不得误认纯单元测试，必须回落 pnpm test"
 
 echo "==> --changed-tests-only：纯 *.browser.test.tsx 改动跳过全量 pnpm test 并仅跑增量/全量浏览器测试；生产+浏览器改动按指纹决策"
@@ -428,7 +510,7 @@ output="$(
   PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
     bash "${sample}/scripts/check-frontend-gates.sh" --changed-tests-only 2>&1
 )" || fail "生产 + 浏览器测试改动且无指纹时回落全量应通过: ${output}"
-grep -Fqx -- 'pnpm test --reporter=dot' "${calls_file}" ||
+grep -Eq '^pnpm test --reporter=dot --reporter=json --outputFile=[^ ]+$' "${calls_file}" ||
   fail "含生产改动且无指纹时 --changed-tests-only 应回落全量 pnpm test"
 
 printf '%s\n' "it('browser only v2', () => {});" >"${sample}/src/demo.browser.test.tsx"
@@ -504,8 +586,8 @@ output="$(
   PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
     bash "${sample}/scripts/check-frontend-gates.sh" 2>&1
 )" || fail "默认模式前置增量快检应通过: ${output}"
-fast_line="$(grep -n -F 'pnpm exec vitest run --reporter=dot src/demo.test.ts' "${calls_file}" | cut -d: -f1)"
-full_line="$(grep -n -F 'pnpm test --reporter=dot' "${calls_file}" | cut -d: -f1)"
+fast_line="$(grep -nE '^pnpm exec vitest run --reporter=dot --reporter=json --outputFile=[^ ]+ src/demo\.test\.ts$' "${calls_file}" | cut -d: -f1)"
+full_line="$(grep -nE '^pnpm test --reporter=dot --reporter=json --outputFile=[^ ]+$' "${calls_file}" | cut -d: -f1)"
 [[ -n "${fast_line}" && -n "${full_line}" && "${fast_line}" -lt "${full_line}" ]] ||
   fail "默认模式应先跑增量 vitest 再跑全量 pnpm test：$(cat "${calls_file}")"
 
@@ -596,7 +678,7 @@ dedup_out="$(
 if grep '^pnpm exec vitest run' "${calls_file}" | grep -Fq -- 'src/demo.test.ts'; then
   fail "第 5a 项已运行的 src/demo.test.ts 不应在第 5 前置快检重复执行：$(cat "${calls_file}")"
 fi
-grep -Fqx -- 'pnpm exec vitest run --reporter=dot src/other.test.ts' "${calls_file}" ||
+grep -Eq '^pnpm exec vitest run --reporter=dot --reporter=json --outputFile=[^ ]+ src/other\.test\.ts$' "${calls_file}" ||
   fail "第 5a 项未涵盖的 src/other.test.ts 仍应执行前置快检：$(cat "${calls_file}")"
 
 rm -f "${sample}/src/other.test.ts"
@@ -690,7 +772,7 @@ wait "${fe_holder_pid}"
 PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" REDWHISK_GATE_MAX_CONCURRENCY=1 REDWHISK_GATE_LOCK_TIMEOUT_SECS=2 \
   bash "${sample}/scripts/check-frontend-gates.sh" >/dev/null ||
   fail "仅持有 rust 重型锁、释放 frontend 锁后，前端门禁不应被阻塞"
-grep -Fqx -- 'pnpm test --reporter=dot' "${calls_file}" ||
+grep -Eq '^pnpm test --reporter=dot --reporter=json --outputFile=[^ ]+$' "${calls_file}" ||
   fail "释放 frontend 锁后即使 rust 仍持锁也应执行全量 pnpm test"
 : >"${rust_other_stop}"
 wait "${rust_other_pid}"
@@ -726,7 +808,7 @@ done
 PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" REDWHISK_GATE_MAX_CONCURRENCY=2 REDWHISK_GATE_LOCK_TIMEOUT_SECS=0.4 \
   bash "${sample}/scripts/check-frontend-gates.sh" >/dev/null ||
   fail "MAX_CONCURRENCY=2 仅占 1 槽时完整前端门禁应并发通过不阻塞"
-grep -Fqx -- 'pnpm test --reporter=dot' "${calls_file}" ||
+grep -Eq '^pnpm test --reporter=dot --reporter=json --outputFile=[^ ]+$' "${calls_file}" ||
   fail "占 1 槽并发通过时应执行全量 pnpm test"
 
 REDWHISK_GATE_MAX_CONCURRENCY=2 \
@@ -781,7 +863,7 @@ wait "${fe_ms2_pid}"
 PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" REDWHISK_GATE_MAX_CONCURRENCY=2 REDWHISK_GATE_LOCK_TIMEOUT_SECS=1 \
   bash "${sample}/scripts/check-frontend-gates.sh" >/dev/null ||
   fail "释放第 2 槽后（仅剩 1 槽占用）完整前端门禁应并发通过"
-grep -Fqx -- 'pnpm test --reporter=dot' "${calls_file}" ||
+grep -Eq '^pnpm test --reporter=dot --reporter=json --outputFile=[^ ]+$' "${calls_file}" ||
   fail "释放第 2 槽后应执行全量 pnpm test"
 
 : >"${fe_ms1_stop}"
@@ -903,15 +985,6 @@ console.log("  - index.html:8 -> [compound-gate] a && b");
 console.log("      [1/2] a");
 console.log("      [2/2] b");
 JS
-cat >"${bin_dir}/pnpm" <<'SH'
-#!/usr/bin/env bash
-set -euo pipefail
-printf 'pnpm %s\n' "$*" >>"${GATES_CALLS}"
-if [[ "${1:-}" == "test" ]]; then
-  printf 'ENTRY_CACHE=%s\n' "${REDWHISK_ENTRY_BUDGET_SUMMARY_FILE:-}" >>"${GATES_CALLS}"
-fi
-SH
-chmod +x "${bin_dir}/pnpm"
 : >"${calls_file}"
 summary_out="$(
   PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
@@ -928,24 +1001,14 @@ if [[ -e "$(dirname "${cache_path}")" ]]; then
 fi
 
 echo "==> 默认模式改动生产文件时在全量 pnpm test 之前执行 vitest related（失败即阻断），纯测试改动不误触发"
-cat >"${bin_dir}/pnpm" <<'SH'
-#!/usr/bin/env bash
-set -euo pipefail
-printf 'pnpm %s\n' "$*" >>"${GATES_CALLS}"
-if [[ "${1:-}" == "exec" && "${2:-}" == "vitest" && "${3:-}" == "related" && "${FAKE_RELATED_VITEST_FAIL:-0}" == "1" ]]; then
-  exit 1
-fi
-SH
-chmod +x "${bin_dir}/pnpm"
-
 git -C "${sample}" checkout -- src/demo.ts src/demo.test.ts
 printf '%s\n' "export const x = 8;" >"${sample}/src/demo.ts"
 : >"${calls_file}"
 PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
   bash "${sample}/scripts/check-frontend-gates.sh" >/dev/null ||
   fail "改动生产文件触发 vitest related 快检应通过"
-related_line="$(grep -n -F 'pnpm exec vitest related --run --passWithNoTests --reporter=dot src/demo.ts' "${calls_file}" | cut -d: -f1)"
-full_after_related_line="$(grep -n -F 'pnpm test --reporter=dot' "${calls_file}" | cut -d: -f1)"
+related_line="$(grep -nE '^pnpm exec vitest related --run --exclude \*\*/\*\.browser\.test\.tsx --exclude \.scratch/\*\* --passWithNoTests --reporter=dot --reporter=json --outputFile=[^ ]+ src/demo\.ts$' "${calls_file}" | cut -d: -f1)"
+full_after_related_line="$(grep -nE '^pnpm test --reporter=dot --reporter=json --outputFile=[^ ]+$' "${calls_file}" | cut -d: -f1)"
 [[ -n "${related_line}" && -n "${full_after_related_line}" && "${related_line}" -lt "${full_after_related_line}" ]] ||
   fail "改动生产文件应在全量 pnpm test 之前执行 vitest related：$(cat "${calls_file}")"
 
@@ -995,10 +1058,10 @@ printf '%s\n' "export const tabs = 2;" >"${sample}/src/features/agents/session-w
 PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
   bash "${sample}/scripts/check-frontend-gates.sh" >/dev/null ||
   fail "修改受监控懒加载路径应通过"
-grep -Fqx -- 'pnpm exec vitest run --reporter=dot src/app/main-entry-budget.test.ts' "${calls_file}" ||
+grep -Eq '^pnpm exec vitest run --reporter=dot --reporter=json --outputFile=[^ ]+ src/app/main-entry-budget\.test\.ts$' "${calls_file}" ||
   fail "修改受监控路径时第 5 前置快检应自动执行 main-entry-budget.test.ts：$(cat "${calls_file}")"
-budget_line="$(grep -Fn -m1 -- 'pnpm exec vitest run --reporter=dot src/app/main-entry-budget.test.ts' "${calls_file}" | cut -d: -f1)"
-full_test_line="$(grep -Fn -m1 -- 'pnpm test --reporter=dot' "${calls_file}" | cut -d: -f1)"
+budget_line="$(grep -nE '^pnpm exec vitest run --reporter=dot --reporter=json --outputFile=[^ ]+ src/app/main-entry-budget\.test\.ts$' "${calls_file}" | head -n1 | cut -d: -f1)"
+full_test_line="$(grep -nE '^pnpm test --reporter=dot --reporter=json --outputFile=[^ ]+$' "${calls_file}" | head -n1 | cut -d: -f1)"
 (( budget_line < full_test_line )) || fail "main-entry-budget 快检必须在全量 pnpm test 之前执行"
 
 echo "==> --changed-tests-only 复用 CBC_RAN_TESTS_FILE 跳过第 5a 项已跑过的变更单元测试"
@@ -1023,7 +1086,7 @@ printf '%s\n' "it('y2', () => {});" >"${sample}/src/features/other/beta.test.ts"
 PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
   bash "${sample}/scripts/check-frontend-gates.sh" --changed-tests-only >/dev/null ||
   fail "--changed-tests-only 去重部分跳过应通过"
-grep -Fqx -- 'pnpm exec vitest run --reporter=dot src/features/other/beta.test.ts' "${calls_file}" ||
+grep -Eq '^pnpm exec vitest run --reporter=dot --reporter=json --outputFile=[^ ]+ src/features/other/beta\.test\.ts$' "${calls_file}" ||
   fail "--changed-tests-only 应仅跑未被第 5a 项覆盖的 beta.test.ts：$(cat "${calls_file}")"
 
 git -C "${sample}" checkout -- src/features/other/beta.test.ts
@@ -1124,5 +1187,61 @@ if (missing.length > 0) {
   process.exit(1);
 }
 NODE
+
+echo "==> Vitest JSON 报告硬校验：早退退出 0 / 报告含失败 / 全量文件数不足 / 增量无报告均须失败且不写凭证"
+rm -f "${sample}/.git/redwhisk-full-frontend-test-stamp" "${sample}/.git/redwhisk-frontend-gate-stamp.json"
+printf '%s\n' "it('second', () => {});" >"${sample}/src/second.test.ts"
+git -C "${sample}" add src/second.test.ts
+git -C "${sample}" -c commit.gpgsign=false commit -q -m "add second unit test"
+
+set +e
+silent_out="$(
+  PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" FAKE_VITEST_SILENT_ABORT=1 \
+    bash "${sample}/scripts/check-frontend-gates.sh" 2>&1
+)"
+silent_rc=$?
+set -e
+[[ "${silent_rc}" != "0" ]] || fail "Vitest 早退退出 0 且无 JSON 报告时必须失败"
+[[ "${silent_out}" == *"缺少 Vitest JSON 报告"* ]] || fail "早退报错缺少提示：${silent_out}"
+[[ ! -e "${sample}/.git/redwhisk-full-frontend-test-stamp" && ! -e "${sample}/.git/redwhisk-frontend-gate-stamp.json" ]] ||
+  fail "早退失败时绝不能写入门禁凭证"
+
+set +e
+failed_json_out="$(
+  PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" FAKE_VITEST_JSON_FAILED=1 \
+    bash "${sample}/scripts/check-frontend-gates.sh" 2>&1
+)"
+failed_json_rc=$?
+set -e
+[[ "${failed_json_rc}" != "0" ]] || fail "Vitest JSON 报告含 failedTests 时必须失败"
+[[ "${failed_json_out}" == *"Vitest JSON 报告校验失败"* ]] || fail "失败报告缺少提示：${failed_json_out}"
+[[ ! -e "${sample}/.git/redwhisk-full-frontend-test-stamp" && ! -e "${sample}/.git/redwhisk-frontend-gate-stamp.json" ]] ||
+  fail "JSON 含失败用例时绝不能写入门禁凭证"
+
+set +e
+short_out="$(
+  PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" FAKE_VITEST_SHORT_FILES=1 \
+    bash "${sample}/scripts/check-frontend-gates.sh" 2>&1
+)"
+short_rc=$?
+set -e
+[[ "${short_rc}" != "0" ]] || fail "全量 JSON 报告文件数少于仓库单元测试文件数时必须失败"
+[[ "${short_out}" == *"执行文件数低于仓库预期"* ]] || fail "文件数不足缺少提示：${short_out}"
+[[ ! -e "${sample}/.git/redwhisk-full-frontend-test-stamp" && ! -e "${sample}/.git/redwhisk-frontend-gate-stamp.json" ]] ||
+  fail "全量文件数不足时绝不能写入门禁凭证"
+
+printf '%s\n' "it('inc edit', () => {});" >"${sample}/src/second.test.ts"
+set +e
+inc_silent_out="$(
+  PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" FAKE_VITEST_INCREMENTAL_SILENT_ABORT=1 \
+    bash "${sample}/scripts/check-frontend-gates.sh" --changed-tests-only 2>&1
+)"
+inc_silent_rc=$?
+set -e
+[[ "${inc_silent_rc}" != "0" ]] || fail "--changed-tests-only 增量 vitest 早退退出 0 且无 JSON 报告时必须失败"
+[[ "${inc_silent_out}" == *"缺少 Vitest JSON 报告"* ]] || fail "增量早退报错缺少提示：${inc_silent_out}"
+git -C "${sample}" checkout -- src/second.test.ts
+git -C "${sample}" rm -q src/second.test.ts
+git -C "${sample}" -c commit.gpgsign=false commit -q -m "cleanup second unit test"
 
 echo "PASS: 前端门禁包装器测试全部通过"

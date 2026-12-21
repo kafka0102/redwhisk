@@ -103,6 +103,7 @@ describe("WorkflowMemberTabHost", () => {
         agentProfileId: 19,
         agentProfileName: "架构师",
         agentType: "claude",
+        attention: "none",
         isActive: true,
         isCompletedSession: false,
         readOnly: false,
@@ -115,14 +116,42 @@ describe("WorkflowMemberTabHost", () => {
     rerender(
       <I18nProvider fixedLocale="zh">
         <WorkflowMemberTabHost
-          isActive={false}
-          session={{ ...activeJson, status: "closed" }}
+          isActive
+          session={{
+            ...activeJson,
+            attention: "requested",
+          }}
         />
       </I18nProvider>,
     );
 
     expect(agentSessionViewSpy).toHaveBeenLastCalledWith(
       expect.objectContaining({
+        attention: "requested",
+        isActive: true,
+        isCompletedSession: false,
+        isTurnRunning: true,
+        readOnly: false,
+        sessionStatus: "running",
+      }),
+    );
+
+    rerender(
+      <I18nProvider fixedLocale="zh">
+        <WorkflowMemberTabHost
+          isActive={false}
+          session={{
+            ...activeJson,
+            attention: "none",
+            status: "closed",
+          }}
+        />
+      </I18nProvider>,
+    );
+
+    expect(agentSessionViewSpy).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        attention: "none",
         isActive: false,
         isCompletedSession: true,
         readOnly: true,
@@ -152,6 +181,7 @@ describe("WorkflowMemberTabHost", () => {
     expect(await screen.findByTestId("mock-tui-live-view")).toBeInTheDocument();
     expect(agentTuiSessionViewSpy).toHaveBeenCalledWith({
       agentType: "codex",
+      attention: "none",
       isActive: false,
       issueStatus: "running",
       isTurnRunning: true,
@@ -161,6 +191,21 @@ describe("WorkflowMemberTabHost", () => {
       sessionId: 401,
       sessionStatus: "running",
     });
+
+    rerender(
+      <I18nProvider fixedLocale="zh">
+        <WorkflowMemberTabHost
+          isActive={false}
+          session={{ ...liveTui, attention: "requested" }}
+        />
+      </I18nProvider>,
+    );
+    expect(agentTuiSessionViewSpy).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        attention: "requested",
+        sessionId: 401,
+      }),
+    );
 
     rerender(
       <I18nProvider fixedLocale="zh">

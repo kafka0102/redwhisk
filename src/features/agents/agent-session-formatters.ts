@@ -1,3 +1,7 @@
+import {
+  formatSessionStartupModel,
+  getSessionStartupModelTooltip,
+} from "../../shared/agent-models/agent-model-label";
 import { isTerminalIssueStatus } from "../../shared/issues/issue-stages";
 import type { AgentSessionListItem } from "./agent-session-commands";
 import type { I18nMessages } from "../../shared/i18n/messages";
@@ -347,16 +351,17 @@ export function buildSessionTokenInfoItems(
 export function buildRuntimeParameterItems(
   session: AgentSessionListItem | null,
   t: (key: string) => string,
-): Array<{ label: string; value: string }> {
+): Array<{ label: string; value: string; title?: string }> {
   const none = t("agentsFeature.none");
-  const items = [
+  const items: Array<{ label: string; value: string; title?: string }> = [
     {
       label: t("agentsFeature.agent"),
       value: session?.agentProfileName?.trim() || none,
     },
     {
       label: t("agentsFeature.model"),
-      value: session?.startupModel?.trim() || t("agentsFeature.dash"),
+      value: formatSessionStartupModel(session, t("agentsFeature.dash")),
+      title: getSessionStartupModelTooltip(session),
     },
     {
       label: t("agentsFeature.workflowSkill"),

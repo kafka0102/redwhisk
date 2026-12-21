@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   mergeProjectPreservingOrder,
+  orderProjectsForAllScope,
+  partitionProjectsForAllScope,
   sortProjectsByPriority,
   sortProjectsForManagement,
   type ProjectOrderCandidate,
@@ -346,5 +348,90 @@ describe("mergeProjectPreservingOrder", () => {
       pinnedAt: 600,
     });
     expect(afterPin.map((item) => item.id)).toEqual([2, 1, 4]);
+  });
+});
+
+describe("partitionProjectsForAllScope & orderProjectsForAllScope", () => {
+  it("按非隐藏置顶、非隐藏普通、全局隐藏（隐藏内置顶优先）稳定分桶且不修改原数组", () => {
+    const normalHiddenFirst = makeProject({
+      id: 1,
+      name: "normal-hidden-1",
+      pinnedAt: null,
+      hiddenInAll: true,
+    });
+    const normalVisibleFirst = makeProject({
+      id: 2,
+      name: "normal-visible-1",
+      pinnedAt: null,
+      hiddenInAll: false,
+    });
+    const pinnedHiddenFirst = makeProject({
+      id: 3,
+      name: "pinned-hidden-1",
+      pinnedAt: 500,
+      hiddenInAll: true,
+    });
+    const pinnedVisibleFirst = makeProject({
+      id: 4,
+      name: "pinned-visible-1",
+      pinnedAt: 300,
+      hiddenInAll: false,
+    });
+    const normalHiddenSecond = makeProject({
+      id: 5,
+      name: "normal-hidden-2",
+      pinnedAt: null,
+      hiddenInAll: true,
+    });
+    const pinnedHiddenAtZero = makeProject({
+      id: 6,
+      name: "pinned-hidden-zero",
+      pinnedAt: 0,
+      hiddenInAll: true,
+    });
+    const pinnedVisibleAtZero = makeProject({
+      id: 7,
+      name: "pinned-visible-zero",
+      pinnedAt: 0,
+      hiddenInAll: false,
+    });
+    const normalVisibleSecond = makeProject({
+      id: 8,
+      name: "normal-visible-2",
+      pinnedAt: null,
+      hiddenInAll: false,
+    });
+
+    const input = [
+      normalHiddenFirst,
+      normalVisibleFirst,
+      pinnedHiddenFirst,
+      pinnedVisibleFirst,
+      normalHiddenSecond,
+      pinnedHiddenAtZero,
+      pinnedVisibleAtZero,
+      normalVisibleSecond,
+    ];
+    const originalIds = input.map((item) => item.id);
+
+    const buckets = partitionProjectsForAllScope(input);
+    expect(buckets.pinned.map((item) => item.id)).toEqual([4, 7]);
+    expect(buckets.normal.map((item) => item.id)).toEqual([2, 8]);
+    expect(buckets.hidden.map((item) => item.id)).toEqual([3, 6, 1, 5]);
+    expect(input.map((item) => item.id)).toEqual(originalIds);
+
+    expect(orderProjectsForAllScope(input).map((item) => item.id)).toEqual([
+      4, 7, 2, 8, 3, 6, 1, 5,
+    ]);
+    expect(input.map((item) => item.id)).toEqual(originalIds);
+  });
+
+  it("空数组返回空分桶与空数组", () => {
+    expect(partitionProjectsForAllScope([])).toEqual({
+      pinned: [],
+      normal: [],
+      hidden: [],
+    });
+    expect(orderProjectsForAllScope([])).toEqual([]);
   });
 });

@@ -78,6 +78,7 @@ export interface UseSessionLifecycleActionsOptions {
     issueId: number,
     errorMessage?: string | null,
   ) => void;
+  onWorkflowMergeConflictDispatched?: (displaySessionId: number) => void;
 }
 
 /**
@@ -113,6 +114,7 @@ export function useSessionLifecycleActions({
   resolveNextSelectedSessionIdAfterLinkedDelete,
   onLinkedIssueDeleted,
   onLinkedIssueReturnedToBacklog,
+  onWorkflowMergeConflictDispatched,
 }: UseSessionLifecycleActionsOptions) {
   // 切换会话或同一 sessionId 经异步刷新变为终态（completed/cancelled 或独立归档）时，立即同步收起受控顶栏菜单。
   const menuResetKey = `${currentSessionId ?? ""}:${
@@ -189,6 +191,7 @@ export function useSessionLifecycleActions({
     resolveProjectIdForSession,
     useRefreshSessionsOnAttention,
     onSessionCompleted: clearShellTerminalsForSession,
+    onWorkflowMergeConflictDispatched,
     onReturnToBacklog: linkedIssueBacklogReturn.handleReturnToBacklog,
     isReturningToBacklog: linkedIssueBacklogReturn.isReturningToBacklog,
   });
@@ -237,9 +240,8 @@ export function useSessionLifecycleActions({
 
   const isStandaloneMergePromptActive =
     standaloneCompletion.mergePromptSessionId !== null;
-  const mergePromptSessionId =
-    standaloneCompletion.mergePromptSessionId ??
-    issueCompletion.mergePromptSessionId;
+  const isMergePromptOpen =
+    isStandaloneMergePromptActive || issueCompletion.isMergePromptOpen;
   const isSubmittingMergePrompt = isStandaloneMergePromptActive
     ? standaloneCompletion.isSubmittingMergePrompt
     : issueCompletion.isSubmittingMergePrompt;
@@ -272,7 +274,7 @@ export function useSessionLifecycleActions({
   const dialogProps: SessionLifecycleDialogProps = {
     isCompletionLoadingDialogOpen,
     onDismissCompletionLoadingDialog: dismissCompletionLoadingDialog,
-    isMergePromptOpen: mergePromptSessionId !== null,
+    isMergePromptOpen,
     isSubmittingMergePrompt,
     onCloseMergePrompt: handleCloseMergePrompt,
     onConfirmMergePrompt: handleConfirmMergePrompt,

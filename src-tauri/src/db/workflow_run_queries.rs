@@ -98,6 +98,71 @@ pub(super) fn load_nodes_for_runs(
     Ok(grouped)
 }
 
+pub fn format_initial_issue_prompt(
+    issue_number: i64,
+    issue_title: &str,
+    issue_description: &str,
+    source_context_summary: Option<&str>,
+) -> String {
+    let mut parts = vec![format!("Issue #{issue_number}: {issue_title}")];
+    let description = issue_description.trim();
+    if !description.is_empty() {
+        parts.push(format!("Description:\n{description}"));
+    }
+    if let Some(summary) = source_context_summary
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        parts.push(format!("Context from previous session:\n{summary}"));
+    }
+    parts.join("\n\n")
+}
+
+pub(super) fn load_issue_prompts_for_runs(
+    connection: &Connection,
+    runs: &[WorkflowRunRecord],
+) -> rusqlite::Result<HashMap<i64, String>> {
+    let mut prompts = HashMap::new();
+    if runs.is_empty() {
+        return Ok(prompts);
+    }
+    let mut issue_ids: Vec<i64> = runs.iter().map(|r| r.issue_id).collect();
+    issue_ids.sort_unstable();
+    issue_ids.dedup();
+    let placeholders = vec!["?"; issue_ids.len()].join(", ");
+    let sql = format!(
+        "SELECT id, number, title, description FROM issues WHERE id IN ({placeholders}) AND del = 0"
+    );
+    let mut stmt = connection.prepare(&sql)?;
+    let mut issues_by_id: HashMap<i64, (i64, String, String)> = HashMap::new();
+    let rows = stmt.query_map(params_from_iter(issue_ids.iter().copied()), |row| {
+        Ok((
+            row.get::<_, i64>(0)?,
+            row.get::<_, i64>(1)?,
+            row.get::<_, String>(2)?,
+            row.get::<_, String>(3)?,
+        ))
+    })?;
+    for row in rows {
+        let (id, number, title, description) = row?;
+        issues_by_id.insert(id, (number, title, description));
+    }
+    for run in runs {
+        if let Some((number, title, description)) = issues_by_id.get(&run.issue_id) {
+            prompts.insert(
+                run.id,
+                format_initial_issue_prompt(
+                    *number,
+                    title,
+                    description,
+                    run.snapshot.source_context_summary.as_deref(),
+                ),
+            );
+        }
+    }
+    Ok(prompts)
+}
+
 fn db_enum<T>(raw: String, parse: fn(&str) -> Option<T>) -> rusqlite::Result<T> {
     parse(&raw).ok_or(rusqlite::Error::InvalidQuery)
 }

@@ -195,6 +195,7 @@ vi.mock("../../features/project/project-commands", () => ({
 vi.mock("../../features/agents/single-window/single-window-draft-view", () => ({
   SingleWindowDraftView: (props: {
     project: { id: number; name: string };
+    isVisible?: boolean;
     onSessionCreated: (sessionId: number, projectId: number) => void;
     onSubmitError?: (message: string) => void;
     onOpenSettings?: () => void;
@@ -797,7 +798,12 @@ describe("SingleWindowWorkbenchApp", () => {
     expect(await screen.findByTestId("mock-studio-activity")).toHaveTextContent(
       "Studio:agents",
     );
-    expect(screen.queryByTestId("mock-draft-view")).not.toBeInTheDocument();
+    const preservedDraft = screen.getByTestId("mock-draft-view");
+    expect(preservedDraft).toHaveTextContent("Draft:redwhisk");
+    expect(preservedDraft.closest(".activity-keep-alive-host")).toHaveAttribute(
+      "hidden",
+    );
+    expect(childPropsCapture.draftViewProps?.isVisible).toBe(false);
     // 底部设置按钮回到 general
     await user.click(screen.getByRole("button", { name: "设置" }));
     expect(

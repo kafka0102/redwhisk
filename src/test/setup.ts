@@ -21,14 +21,20 @@ vi.mock("@tauri-apps/api/event", () => ({
 // 环境下可能延迟加载非关键内容，测试环境下缺失会抛
 // "window.requestIdleCallback is not a function" 并污染后续测试。
 // 这里提供一个异步执行的 polyfill，使回调可正常调度触发。
-if (typeof window.requestIdleCallback !== "function") {
+if (
+  typeof window !== "undefined" &&
+  typeof window.requestIdleCallback !== "function"
+) {
   window.requestIdleCallback = (callback: IdleRequestCallback) => {
     const handle = window.setTimeout(() => callback({} as IdleDeadline), 0);
     return handle as unknown as number;
   };
 }
 
-if (typeof window.cancelIdleCallback !== "function") {
+if (
+  typeof window !== "undefined" &&
+  typeof window.cancelIdleCallback !== "function"
+) {
   window.cancelIdleCallback = (handle: number) => {
     window.clearTimeout(handle);
   };
@@ -39,6 +45,15 @@ if (typeof window.cancelIdleCallback !== "function") {
 if (typeof HTMLCanvasElement !== "undefined") {
   HTMLCanvasElement.prototype.getContext = (() =>
     null) as typeof HTMLCanvasElement.prototype.getContext;
+}
+
+// jsdom 默认 document.hasFocus() 返回 false（仅在 DOM 元素获得焦点后才变 true），
+// 与桌面应用前台窗口默认聚焦语义不符；需要模拟窗口失焦的用例可自行覆盖并派发 blur/focus。
+if (typeof document !== "undefined") {
+  Object.defineProperty(document, "hasFocus", {
+    configurable: true,
+    value: () => true,
+  });
 }
 
 afterEach(() => {

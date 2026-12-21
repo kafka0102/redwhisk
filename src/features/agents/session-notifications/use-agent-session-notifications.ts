@@ -1,6 +1,11 @@
 import { useEffect, useRef } from "react";
 
 import { playNotificationSound } from "../../../shared/audio/notification-sound";
+import {
+  WORKFLOW_RUN_UPDATED_EVENT,
+  type WorkflowRunStatus,
+  type WorkflowRunUpdatedEvent,
+} from "../../../shared/commands/workflow-run-commands";
 import { useI18n } from "../../../shared/i18n/i18n";
 import { useTauriEvent } from "../../../shared/tauri-event/use-tauri-event";
 import { readAgentTimeline } from "../agent-session-commands";
@@ -20,6 +25,10 @@ import {
   type AgentSessionNotificationTransport,
 } from "./agent-session-notification-transport";
 import { createAgentSessionStatusNotificationIntent } from "./session-monitor-rules";
+import {
+  createWorkflowRunNotificationIntent,
+  type WorkflowRunNotificationCopy,
+} from "./workflow-run-notification-rules";
 
 interface AgentSessionNotificationProject {
   id: number;
@@ -29,6 +38,29 @@ interface AgentSessionNotificationProject {
 interface SessionNotificationMeta {
   issueNumber: number | null;
   projectName: string;
+  sessionKind: AgentSessionListItem["sessionKind"];
+}
+
+function createWorkflowRunNotificationCopy(
+  t: ReturnType<typeof useI18n>["t"],
+): WorkflowRunNotificationCopy {
+  return {
+    completedTitle: (projectName) =>
+      t("agentsFeature.workflowRun.notifyCompletedTitle", { projectName }),
+    completedBody: (runId) =>
+      t("agentsFeature.workflowRun.notifyCompletedBody", { runId }),
+    waitingTitle: (projectName) =>
+      t("agentsFeature.workflowRun.notifyWaitingTitle", { projectName }),
+    waitingBody: (runId) =>
+      t("agentsFeature.workflowRun.notifyWaitingBody", { runId }),
+    failedTitle: (projectName) =>
+      t("agentsFeature.workflowRun.notifyFailedTitle", { projectName }),
+    failedBody: (runId) =>
+      t("agentsFeature.workflowRun.notifyFailedBody", { runId }),
+    fallbackProjectName: t(
+      "agentsFeature.workflowRun.notifyFallbackProjectName",
+    ),
+  };
 }
 
 interface UseAgentSessionNotificationsArgs {
@@ -42,8 +74,11 @@ export function useAgentSessionNotifications({
   sessions,
   transport = agentSessionNotificationTransport,
 }: UseAgentSessionNotificationsArgs): void {
-  const { messages, notificationReminder } = useI18n();
+  const { messages, notificationReminder, t } = useI18n();
   const notifiedKeysRef = useRef<Set<string>>(new Set());
+  const lastWorkflowStatusByRunIdRef = useRef<Map<number, WorkflowRunStatus>>(
+    new Map(),
+  );
   const projectsByIdRef = useRef<Map<number, string>>(new Map());
   const sessionStatusByIdRef = useRef<
     Map<number, AgentSessionListItem["status"]>
@@ -53,11 +88,13 @@ export function useAgentSessionNotifications({
   );
   const messagesRef = useRef(messages);
   const notificationReminderRef = useRef(notificationReminder);
+  const tRef = useRef(t);
 
   useEffect(() => {
     messagesRef.current = messages;
     notificationReminderRef.current = notificationReminder;
-  }, [messages, notificationReminder]);
+    tRef.current = t;
+  }, [messages, notificationReminder, t]);
 
   useEffect(() => {
     const nextProjectsById = new Map<number, string>();
@@ -71,6 +108,12 @@ export function useAgentSessionNotifications({
     AGENT_SESSION_STREAM_EVENT,
     (envelope) => {
       const sessionMeta = sessionMetaByIdRef.current.get(envelope.sessionId);
+      if (
+        sessionMeta?.sessionKind === "workflow_node" &&
+        envelope.event.type === "turn_completed"
+      ) {
+        return;
+      }
       const projectName =
         projectsByIdRef.current.get(envelope.projectId) ??
         sessionMeta?.projectName ??
@@ -107,6 +150,34 @@ export function useAgentSessionNotifications({
     },
   );
 
+  useTauriEvent<WorkflowRunUpdatedEvent>(
+    WORKFLOW_RUN_UPDATED_EVENT,
+    (event) => {
+      if (event.status === "running") {
+        lastWorkflowStatusByRunIdRef.current.delete(event.runId);
+        return;
+      }
+      const projectName = projectsByIdRef.current.get(event.projectId) ?? "";
+      const intent = createWorkflowRunNotificationIntent(event, {
+        copy: createWorkflowRunNotificationCopy(tRef.current),
+        projectName,
+      });
+      if (!intent) {
+        return;
+      }
+      if (
+        lastWorkflowStatusByRunIdRef.current.get(event.runId) === event.status
+      ) {
+        return;
+      }
+      lastWorkflowStatusByRunIdRef.current.set(event.runId, event.status);
+      if (notificationReminderRef.current) {
+        playNotificationSound();
+      }
+      void deliverNotification(intent, transport);
+    },
+  );
+
   useEffect(() => {
     const nextStatusById = new Map<number, AgentSessionListItem["status"]>();
     const nextSessionMetaById = new Map<number, SessionNotificationMeta>();
@@ -119,6 +190,7 @@ export function useAgentSessionNotifications({
       nextSessionMetaById.set(session.sessionId, {
         issueNumber: session.issueNumber,
         projectName: session.projectName,
+        sessionKind: session.sessionKind,
       });
 
       // [notify] 诊断：打印所有 running 切出转换；若落到 stopped 等未覆盖状态，
@@ -131,9 +203,12 @@ export function useAgentSessionNotifications({
         );
       }
 
+      const isSuppressedWorkflowClose =
+        session.sessionKind === "workflow_node" && session.status === "closed";
       if (
         previousStatus === "running" &&
-        (session.status === "closed" || session.status === "crashed")
+        (session.status === "closed" || session.status === "crashed") &&
+        !isSuppressedWorkflowClose
       ) {
         const projectName =
           projectsByIdRef.current.get(session.projectId) ?? session.projectName;

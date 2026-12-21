@@ -11,6 +11,10 @@ import {
 } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 import { useI18n } from "../i18n/i18n";
+import {
+  getAgentModelDisplayLabel,
+  getAgentModelIdTooltip,
+} from "./agent-model-label";
 
 export type AgentModelCostTier = "free" | "paid";
 type CostTierFilter = "all" | AgentModelCostTier;
@@ -36,17 +40,6 @@ export interface AgentModelComboboxProps {
   onRefresh?: () => void;
   allowCustomInput?: boolean;
   placeholder?: string;
-}
-
-function getAgentModelOptionLabel(
-  model: Pick<AgentModelOption, "modelId" | "wireModel"> | null | undefined,
-  fallbackId?: string | null,
-): string {
-  const wire = model?.wireModel?.trim();
-  if (wire) {
-    return wire;
-  }
-  return model?.modelId ?? fallbackId ?? "";
 }
 
 export function AgentModelCombobox({
@@ -82,8 +75,9 @@ export function AgentModelCombobox({
   );
 
   const selectedLabel = selectedModel
-    ? getAgentModelOptionLabel(selectedModel, value)
+    ? getAgentModelDisplayLabel(selectedModel, value)
     : value?.trim() || placeholder || t("agentModels.modelPlaceholder");
+  const selectedTooltip = getAgentModelIdTooltip(selectedModel, value);
 
   const filteredModels = useMemo(() => {
     const normalizedQuery = searchQuery.trim().toLowerCase();
@@ -145,6 +139,7 @@ export function AgentModelCombobox({
           role="combobox"
           aria-expanded={open}
           aria-label={ariaLabel ?? t("agentModels.selectModel")}
+          title={selectedTooltip}
           disabled={isTriggerDisabled}
           className={cn(
             "flex h-8 w-full min-w-0 items-center justify-between gap-2 overflow-hidden rounded-[var(--radius-control)] border border-input bg-transparent px-2.5 text-left text-[13px] transition-colors outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50",
@@ -249,7 +244,11 @@ export function AgentModelCombobox({
               </p>
             ) : (
               filteredModels.map((model) => {
-                const optionLabel = getAgentModelOptionLabel(
+                const optionLabel = getAgentModelDisplayLabel(
+                  model,
+                  model.modelId,
+                );
+                const optionTooltip = getAgentModelIdTooltip(
                   model,
                   model.modelId,
                 );
@@ -260,6 +259,7 @@ export function AgentModelCombobox({
                     type="button"
                     role="option"
                     aria-selected={isSelected}
+                    title={optionTooltip}
                     disabled={isReadOnly}
                     onClick={() => handleSelectOption(model.modelId)}
                     className={cn(

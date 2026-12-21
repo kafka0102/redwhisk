@@ -183,6 +183,8 @@ fn directive_session_is_not_tracked_by_tool_counter() {
             target_member_id: Some(env.member_id),
             from_member_id: None,
             prompt: "Investigate parked approval".to_string(),
+            model: None,
+            effort: None,
         })
         .expect("directive dispatch succeeds");
 

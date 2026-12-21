@@ -50,6 +50,7 @@ pub struct AgentSessionListRow {
     pub processing_ms: i64,
     pub last_output_at: Option<i64>,
     pub startup_model: Option<String>,
+    pub startup_model_display_name: Option<String>,
     pub token_input: Option<i64>,
     pub token_output: Option<i64>,
     pub token_cache: Option<i64>,
@@ -77,6 +78,9 @@ pub struct PrunedSessionDiskTarget {
 pub struct AgentSessionRepository<'connection> {
     connection: &'connection Connection,
 }
+
+#[path = "agent_session_startup_model.rs"]
+mod startup_model;
 
 #[path = "agent_session_tui_hook.rs"]
 mod tui_hook;
@@ -545,18 +549,6 @@ impl<'connection> AgentSessionRepository<'connection> {
 
         let id = transaction.last_insert_rowid();
         find_by_id_on_connection(transaction, id)?.ok_or(rusqlite::Error::QueryReturnedNoRows)
-    }
-
-    pub fn set_startup_model_in_transaction(
-        transaction: &Transaction<'_>,
-        session_id: i64,
-        startup_model: Option<&str>,
-    ) -> rusqlite::Result<()> {
-        transaction.execute(
-            "UPDATE agent_sessions SET startup_model = ?1 WHERE id = ?2 AND del = 0",
-            params![startup_model, session_id],
-        )?;
-        Ok(())
     }
 
     pub fn read_session_token_usage(
@@ -1246,6 +1238,7 @@ pub(crate) fn agent_session_list_row_from_row(
         processing_ms: row.get(29)?,
         last_output_at: row.get::<_, Option<i64>>(30)?,
         startup_model: row.get(32)?,
+        startup_model_display_name: row.get(44)?,
         token_input: row.get(33)?,
         token_output: row.get(34)?,
         token_cache: row.get(35)?,

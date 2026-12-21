@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/popover";
 import { useI18n } from "../../shared/i18n/i18n";
 import { getProjectIconColor } from "../../shared/project/project-icon-color";
+import { orderProjectsForAllScope } from "../../shared/project/project-order";
 import type { ProjectSummary } from "../app";
 
 function isImeKeyboardEvent(event: {
@@ -56,15 +57,20 @@ export function SingleWindowProjectPickerPopover({
   const listRef = useRef<HTMLDivElement | null>(null);
   const shouldScrollHighlightedRef = useRef(false);
 
+  const orderedProjects = useMemo(
+    () => orderProjectsForAllScope(projects),
+    [projects],
+  );
+
   const filteredProjects = useMemo(() => {
     const query = search.trim().toLowerCase();
     if (!query) {
-      return projects;
+      return orderedProjects;
     }
-    return projects.filter((project) =>
+    return orderedProjects.filter((project) =>
       project.name.toLowerCase().includes(query),
     );
-  }, [projects, search]);
+  }, [orderedProjects, search]);
 
   const effectiveHighlightIndex =
     filteredProjects.length === 0

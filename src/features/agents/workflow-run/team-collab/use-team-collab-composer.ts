@@ -32,6 +32,7 @@ import type {
 } from "./team-collab-types";
 import { useTeamCollabAttachments } from "./use-team-collab-attachments";
 import type { AddPendingSteerInput } from "./use-team-collab-events";
+import { useTeamCollabModelPicker } from "./use-team-collab-model-picker";
 
 const EMPTY_MEMBERS: readonly TeamCollabDirectiveMember[] = [];
 
@@ -142,10 +143,23 @@ export function useTeamCollabComposer({
   const directiveMembers = composerState.directiveMembers ?? EMPTY_MEMBERS;
   const canDirective =
     composerState.canSendDirective === true && directiveMembers.length > 0;
+  const leaderMember = composerState.leaderMember ?? null;
+  const routeAllToLeader =
+    canDirective &&
+    composerState.routeAllToLeader === true &&
+    leaderMember !== null;
+  const isLeaderMode =
+    composerState.mode === "directive_leader" && routeAllToLeader;
   const isSteerMode = composerState.mode === "steer";
   const isSteerDisabled = composerState.disabled;
   const isInputReadOnly = isSteerDisabled && !canDirective;
   const targetName = composerState.targetMemberName ?? "";
+  const leaderName = leaderMember?.name ?? targetName;
+  const modelPicker = useTeamCollabModelPicker({
+    projectId,
+    runId,
+    pickerMember: canDirective ? (composerState.pickerMember ?? null) : null,
+  });
   const {
     attachments,
     canAttach,
@@ -156,7 +170,7 @@ export function useTeamCollabComposer({
     projectId,
     runId,
     targetSessionId: composerState.targetSessionId,
-    isSteerDisabled,
+    isSteerDisabled: isSteerDisabled || isLeaderMode,
   });
 
   const parsedDirective = useMemo(
@@ -181,11 +195,13 @@ export function useTeamCollabComposer({
       ? Math.min(state.highlightedIndex, filteredMembers.length - 1)
       : 0;
 
+  const trimmedText = state.text.trim();
   const canSend =
     !isInputReadOnly &&
     !state.isSubmitting &&
-    (parsedDirective !== null ||
-      (!isSteerDisabled && state.text.trim().length > 0));
+    ((isLeaderMode && trimmedText.length > 0) ||
+      (canDirective && parsedDirective !== null) ||
+      (!isSteerDisabled && !isLeaderMode && trimmedText.length > 0));
 
   const insertMemberMention = (
     member: TeamCollabDirectiveMember,
@@ -205,8 +221,21 @@ export function useTeamCollabComposer({
   const handleSubmit = async (): Promise<void> => {
     if (isInputReadOnly || state.isSubmitting) return;
     const requestEpoch = epochRef.current;
+    const trimmed = state.text.trim();
 
-    if (parsedDirective && canDirective) {
+    const directiveTarget =
+      routeAllToLeader && leaderMember && (isLeaderMode || parsedDirective)
+        ? trimmed.length > 0
+          ? { targetMemberId: leaderMember.id, prompt: trimmed }
+          : null
+        : canDirective && !routeAllToLeader && parsedDirective
+          ? {
+              targetMemberId: parsedDirective.member.id,
+              prompt: parsedDirective.prompt,
+            }
+          : null;
+
+    if (directiveTarget) {
       dispatch({
         type: "patch",
         patch: {
@@ -219,8 +248,14 @@ export function useTeamCollabComposer({
       try {
         const res = await dispatchWorkflowDirective({
           runId,
-          targetMemberId: parsedDirective.member.id,
-          prompt: parsedDirective.prompt,
+          targetMemberId: directiveTarget.targetMemberId,
+          prompt: directiveTarget.prompt,
+          ...(modelPicker.selectedModelId
+            ? { model: modelPicker.selectedModelId }
+            : {}),
+          ...(modelPicker.selectedEffort
+            ? { effort: modelPicker.selectedEffort }
+            : {}),
         });
         if (epochRef.current !== requestEpoch) return;
         onDirectiveDispatched?.(res);
@@ -237,8 +272,14 @@ export function useTeamCollabComposer({
       return;
     }
 
-    const trimmed = state.text.trim();
-    if (isSteerDisabled || !composerState.targetNodeId || !trimmed) return;
+    if (
+      isSteerDisabled ||
+      isLeaderMode ||
+      !composerState.targetNodeId ||
+      !trimmed
+    ) {
+      return;
+    }
     if (attachments.some((attachment) => attachment.status === "saving")) {
       dispatch({
         type: "patch",
@@ -370,6 +411,9 @@ export function useTeamCollabComposer({
     isCancelling: state.isCancelling,
     submitError: state.submitError,
     canDirective,
+    isLeaderMode,
+    leaderName,
+    modelPicker,
     isSteerMode,
     isSteerDisabled,
     isInputReadOnly,

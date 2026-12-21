@@ -385,6 +385,18 @@ describe("resolveTeamCollabComposerState — @成员 Directive 解耦", () => {
         }),
         feed: [],
         sessions: [],
+        issueStatus: "completed",
+      }).canSendDirective,
+    ).toBe(false);
+
+    expect(
+      resolveTeamCollabComposerState({
+        detail: makeDetail([makeNode({ status: "succeeded" })], {
+          status: "completed",
+        }),
+        feed: [],
+        sessions: [],
+        issueStatus: "cancelled",
       }).canSendDirective,
     ).toBe(false);
 

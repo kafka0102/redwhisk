@@ -12,6 +12,8 @@ import { I18nProvider } from "../i18n/i18n";
 import { toast } from "../toast";
 import {
   WorkspacePathContextMenu,
+  type WorkspacePathContextMenuEditActions,
+  type WorkspacePathContextMenuTabActions,
   type WorkspacePathContextMenuTarget,
 } from "./workspace-path-context-menu";
 
@@ -439,10 +441,13 @@ describe("WorkspacePathContextMenu", () => {
 function renderFinderMenu(
   options: {
     displayName?: string;
+    editActions?: WorkspacePathContextMenuEditActions | null;
     kind?: WorkspacePathContextMenuTarget["kind"];
     locale?: "en" | "zh";
     relativePath?: string;
+    tabActions?: WorkspacePathContextMenuTabActions | null;
     withCreateAndDelete?: boolean;
+    withDeleteOnly?: boolean;
     workspacePath?: string | null;
     onOpenSourceFile?: (relativePath: string) => void;
   } = {},
@@ -485,8 +490,12 @@ function renderFinderMenu(
               : null
           }
           deleteAction={
-            options.withCreateAndDelete ? { onDelete: () => {} } : null
+            options.withCreateAndDelete || options.withDeleteOnly
+              ? { onDelete: () => {} }
+              : null
           }
+          editActions={options.editActions}
+          tabActions={options.tabActions}
           target={target}
           workspacePath={workspacePath}
           onOpenSourceFile={options.onOpenSourceFile}
@@ -505,3 +514,190 @@ function setNavigatorPlatform(platform: string): void {
     value: platform,
   });
 }
+
+describe("WorkspacePathContextMenu tabActions", () => {
+  beforeEach(() => {
+    setNavigatorPlatform("MacIntel");
+    revealItemInDir.mockReset();
+    openPath.mockReset();
+    toastSuccessMock.mockReset();
+  });
+
+  it("renders all 4 tab actions before copy actions and separates groups", async () => {
+    const onClose = vi.fn();
+    const onCloseOthers = vi.fn();
+    const onCloseToRight = vi.fn();
+    const onCloseAll = vi.fn();
+    renderFinderMenu({
+      tabActions: {
+        onClose,
+        closeOthers: { disabled: false, onTrigger: onCloseOthers },
+        closeToRight: { disabled: false, onTrigger: onCloseToRight },
+        onCloseAll,
+      },
+      withDeleteOnly: true,
+    });
+    openFileRowMenu(40, 80);
+
+    const items = await screen.findAllByRole("menuitem");
+    expect(items.map((item) => item.textContent)).toEqual([
+      "Close",
+      "Close Others",
+      "Close to the Right",
+      "Close All",
+      "Copy file name",
+      "Copy relative path",
+      "Copy absolute path",
+      "Open in Finder",
+      "Delete",
+    ]);
+    expect(
+      document.querySelectorAll('[data-slot="context-menu-separator"]'),
+    ).toHaveLength(2);
+
+    fireEvent.click(items[0]);
+    expect(onClose).toHaveBeenCalledTimes(1);
+    openFileRowMenu(40, 80);
+    fireEvent.click((await screen.findAllByRole("menuitem"))[1]);
+    expect(onCloseOthers).toHaveBeenCalledTimes(1);
+    openFileRowMenu(40, 80);
+    fireEvent.click((await screen.findAllByRole("menuitem"))[2]);
+    expect(onCloseToRight).toHaveBeenCalledTimes(1);
+    openFileRowMenu(40, 80);
+    fireEvent.click((await screen.findAllByRole("menuitem"))[3]);
+    expect(onCloseAll).toHaveBeenCalledTimes(1);
+  });
+
+  it("renders only Close and 1 separator when tabActions has only onClose and no deleteAction", async () => {
+    const onClose = vi.fn();
+    renderFinderMenu({
+      tabActions: { onClose },
+    });
+    openFileRowMenu(40, 80);
+
+    const items = await screen.findAllByRole("menuitem");
+    expect(items.map((item) => item.textContent)).toEqual([
+      "Close",
+      "Copy file name",
+      "Copy relative path",
+      "Copy absolute path",
+      "Open in Finder",
+    ]);
+    expect(
+      document.querySelectorAll('[data-slot="context-menu-separator"]'),
+    ).toHaveLength(1);
+
+    fireEvent.click(items[0]);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("renders Chinese tab action labels", async () => {
+    renderFinderMenu({
+      locale: "zh",
+      tabActions: {
+        onClose: vi.fn(),
+        closeOthers: { disabled: false, onTrigger: vi.fn() },
+        closeToRight: { disabled: false, onTrigger: vi.fn() },
+        onCloseAll: vi.fn(),
+      },
+    });
+    openFileRowMenu(40, 80);
+
+    const items = await screen.findAllByRole("menuitem");
+    expect(items.map((item) => item.textContent)).toEqual([
+      "关闭",
+      "关闭其他",
+      "关闭右侧",
+      "关闭全部",
+      "复制文件名",
+      "复制相对路径",
+      "复制绝对路径",
+      "在 Finder 中打开",
+    ]);
+  });
+
+  it("disables Close Others and Close to the Right and blocks trigger callbacks", async () => {
+    const onCloseOthers = vi.fn();
+    const onCloseToRight = vi.fn();
+    renderFinderMenu({
+      tabActions: {
+        onClose: vi.fn(),
+        closeOthers: { disabled: true, onTrigger: onCloseOthers },
+        closeToRight: { disabled: true, onTrigger: onCloseToRight },
+        onCloseAll: vi.fn(),
+      },
+    });
+    openFileRowMenu(40, 80);
+
+    const closeOthers = await screen.findByRole("menuitem", {
+      name: "Close Others",
+    });
+    const closeToRight = screen.getByRole("menuitem", {
+      name: "Close to the Right",
+    });
+    expect(closeOthers).toHaveAttribute("aria-disabled", "true");
+    expect(closeToRight).toHaveAttribute("aria-disabled", "true");
+
+    fireEvent.click(closeOthers);
+    fireEvent.click(closeToRight);
+    expect(onCloseOthers).not.toHaveBeenCalled();
+    expect(onCloseToRight).not.toHaveBeenCalled();
+  });
+
+  it("hides absolute path and Finder when workspacePath is null", async () => {
+    renderFinderMenu({
+      tabActions: { onClose: vi.fn() },
+      workspacePath: null,
+    });
+    openFileRowMenu(40, 80);
+
+    const items = await screen.findAllByRole("menuitem");
+    expect(items.map((item) => item.textContent)).toEqual([
+      "Close",
+      "Copy file name",
+      "Copy relative path",
+    ]);
+    expect(
+      document.querySelectorAll('[data-slot="context-menu-separator"]'),
+    ).toHaveLength(1);
+  });
+
+  it("hides Finder on non-macOS platforms while keeping tab actions", async () => {
+    setNavigatorPlatform("Win32");
+    renderFinderMenu({
+      tabActions: { onClose: vi.fn() },
+      workspacePath: "/repo",
+    });
+    openFileRowMenu(40, 80);
+
+    const items = await screen.findAllByRole("menuitem");
+    expect(items.map((item) => item.textContent)).toEqual([
+      "Close",
+      "Copy file name",
+      "Copy relative path",
+      "Copy absolute path",
+    ]);
+    expect(
+      document.querySelectorAll('[data-slot="context-menu-separator"]'),
+    ).toHaveLength(1);
+  });
+
+  it("keeps separators when only editActions is passed without tabActions", async () => {
+    renderFinderMenu({
+      editActions: {
+        canPaste: false,
+        onCopyEntry: vi.fn(),
+        onCut: vi.fn(),
+        onPaste: vi.fn(),
+        onRename: vi.fn(),
+      },
+      withDeleteOnly: true,
+    });
+    openFileRowMenu(40, 80);
+
+    await screen.findAllByRole("menuitem");
+    expect(
+      document.querySelectorAll('[data-slot="context-menu-separator"]').length,
+    ).toBeGreaterThan(0);
+  });
+});

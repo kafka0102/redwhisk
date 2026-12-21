@@ -35,6 +35,7 @@ diff 里每个改动文件都要能对上本票验收。对不上的，Standards
 ## 缺省值与门控隔离
 
 - **删掉即红隔离清单**：新增可选 prop 的默认值、每个独立 `&&` / `||` 布尔门控（固定一边为真、翻转另一边为假）、TS 多级 `??` 回退链（`>= 3` 操作数，须用互异值碰撞验证）及 Rust `.unwrap_or*` / `.or_else` 回退链，按 [测试策略](../testing/strategy.md#验收重点) 与 `scripts/check-diff-gate-checklist.mjs`（审查未提交工作区直接运行 `node scripts/check-diff-gate-checklist.mjs --fail-on-stacking` 而不传 `--base HEAD`；仅复查已提交 `<ref>..HEAD` 时才传 `--from <ref>`，勿与 `export-review-diff.sh --base HEAD` 混淆）输出清单核验；每项均须具备单独的「删掉即红」省略、碰撞或反例隔离测试，缺失时 Spec 不通过。
+- **挂载期已触发 spy 的刷新断言**：断言「用户动作触发刷新/重载」的 spy 若在组件挂载期已被调用（如 `useEffect` 初次拉数），须在动作前先 `mockClear()` 或断言精确刷新参数/增量次数；裸 `toHaveBeenCalled()` 删掉刷新调用仍绿，判 Spec 不通过。
 - **单门控真源与不可达分支**：同一布尔门控只在唯一真源处拦截（同作用域叠层已由 `check-diff-gate-checklist.mjs --fail-on-stacking` 拦截）。`check-changed-branch-coverage.sh` 0 未覆盖分支不证明副作用门控（如 `setInterval` 未启动、`invalidate_*`、结构体布尔开关）有删掉即红断言；多入口写入同一共享/失效状态时须逐入口锁定隔离测试。V8 分支覆盖不会强迫 `false || rhs` 左支为真，交审前须清理不可达防御子条件；外层调用与内层实现复用布尔门控时逐层核对取反语义一致。
 - **前置守卫遮蔽与状态语义**：测试后置早退守卫（如 `Path::is_dir()`）时，核实前置守卫入参已置为通过态而非掩蔽目标路径；异步/受控浮层关闭测试须先断言打开态，且触发动作不得顺带触发外部 `mousedown`/`blur`；多分支 `IssueStatus` 投影优先使用 `Record<IssueStageKey, ...>` 或带 `assertNever`（`src/shared/issues/issue-stages.ts`）的穷举 `switch`（孤立 `completed` 比较由 `local/no-raw-terminal-issue-status` 拦截）。
 - **过滤非空落地与布局实测**：断言去重或跳过输入前，须先 `waitFor` 确认同作用域相邻可观察实体已渲染且流订阅已挂接，防止未水合空态与过滤态同形造成假阳性；「同行」几何断言须校验两元素垂直区间重叠（`a.bottom > b.top && a.top < b.bottom`）与相对左右次序；交替列表须锁定子元素顺序数组，不用独立选择器计数替代。

@@ -1,12 +1,14 @@
 use std::path::Path;
 
 use crate::agent::session_registry::AgentSessionRegistry;
+use crate::db::workflow_run_repository::WorkflowRunRepository;
 use crate::features::issue::completion::git_reconcile::{
     read_current_branch, redwhisk_missing_worktree_is_closed_out,
 };
 use crate::features::issue::completion::state_machine::{
     CompletionEvent, CompletionState, CompletionWorld,
 };
+use crate::features::issue::validation::issue_database_error;
 use crate::git::forge::{inspect_forge_remote, ForgeHost};
 use crate::git::status::GitSnapshot;
 use crate::git::worktree::{inspect_execution_path, worktree_has_no_new_commits};
@@ -21,6 +23,7 @@ use crate::types::issue_completion::{
     IssueCompletionFlowRecord, IssueCompletionPhase,
 };
 use crate::types::project::{ProjectCompletionAction, ProjectSummary};
+use crate::types::workflow_run::{WorkflowRunListFilter, WorkflowRunStatus};
 
 pub(crate) fn legacy_completion_flow_action_error(
     action: CompleteIssueFlowAction,
@@ -331,4 +334,38 @@ pub(crate) fn resolve_actual_execution_path(
 
 pub(crate) fn is_session_closed_out(session: &AgentSessionRecord) -> bool {
     session.status != AgentSessionStatus::Running || session.closed_at.is_some()
+}
+
+fn workflow_run_rank(status: WorkflowRunStatus) -> u8 {
+    match status {
+        WorkflowRunStatus::Running
+        | WorkflowRunStatus::WaitingApproval
+        | WorkflowRunStatus::Failed => 2,
+        WorkflowRunStatus::Completed => 1,
+        WorkflowRunStatus::Cancelled => 0,
+    }
+}
+
+pub(crate) fn resolve_primary_workflow_run_id(
+    connection: &rusqlite::Connection,
+    project_id: i64,
+    issue_id: i64,
+) -> Result<Option<i64>, CommandError> {
+    let runs = WorkflowRunRepository::new(connection)
+        .list_runs(&WorkflowRunListFilter {
+            project_id: Some(project_id),
+            issue_id: Some(issue_id),
+            statuses: None,
+        })
+        .map_err(issue_database_error)?;
+    Ok(runs
+        .into_iter()
+        .filter(|run| run.status != WorkflowRunStatus::Cancelled)
+        .max_by(|a, b| {
+            workflow_run_rank(a.status)
+                .cmp(&workflow_run_rank(b.status))
+                .then_with(|| a.updated_at.cmp(&b.updated_at))
+                .then_with(|| a.id.cmp(&b.id))
+        })
+        .map(|run| run.id))
 }

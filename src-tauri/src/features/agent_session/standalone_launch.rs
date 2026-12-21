@@ -83,7 +83,7 @@ impl AgentSessionService<'_> {
         let mut worktree_cleanup = OwnedWorktreeCleanupGuard::new(self, input.project_id, &launch);
 
         let transport = runtime_transport_from_raw(&launch.profile.display_mode)?;
-        let (startup_model, remembered_model) = resolve_startup_and_remembered_models(
+        let (startup, remembered_model) = resolve_startup_and_remembered_models(
             &launch.profile.agent_type,
             user_home_for_startup_model(data_dir),
             &launch.profile.command,
@@ -123,7 +123,7 @@ impl AgentSessionService<'_> {
                     title.as_deref(),
                     title_source,
                     tui_initial_prompt,
-                    startup_model.as_deref(),
+                    &startup,
                     pty_sessions,
                     agent_registry,
                 )
@@ -134,7 +134,7 @@ impl AgentSessionService<'_> {
                 &launch,
                 title.as_deref(),
                 title_source,
-                startup_model.as_deref(),
+                &startup,
                 agent_registry,
                 broadcaster,
                 factory,
@@ -161,7 +161,7 @@ impl AgentSessionService<'_> {
         title: Option<&str>,
         title_source: SessionTitleSource,
         initial_prompt: Option<&str>,
-        startup_model: Option<&str>,
+        startup: &super::startup_model_display::StartupModelSnapshot,
         pty_sessions: &PtySessionManager,
         agent_registry: &AgentSessionRegistry,
     ) -> Result<StartStandaloneAgentSessionResult, CommandError> {
@@ -172,7 +172,7 @@ impl AgentSessionService<'_> {
             title,
             title_source,
             initial_prompt.unwrap_or(""),
-            startup_model,
+            startup,
             "tui",
             false,
             None,
@@ -278,7 +278,7 @@ impl AgentSessionService<'_> {
         launch: &SessionLaunchContext,
         title: Option<&str>,
         title_source: SessionTitleSource,
-        startup_model: Option<&str>,
+        startup: &super::startup_model_display::StartupModelSnapshot,
         agent_registry: &AgentSessionRegistry,
         broadcaster: &AgentEventBroadcaster,
         factory: &dyn AgentSessionProviderFactory,
@@ -296,7 +296,7 @@ impl AgentSessionService<'_> {
             title,
             title_source,
             "",
-            startup_model,
+            startup,
             "json",
             true,
             Some(spawn_params),
@@ -346,7 +346,7 @@ impl AgentSessionService<'_> {
         title: Option<&str>,
         title_source: SessionTitleSource,
         prompt_snapshot: &str,
-        startup_model: Option<&str>,
+        startup: &super::startup_model_display::StartupModelSnapshot,
         display_mode: &str,
         structured_stream: bool,
         spawn_params: Option<SessionSpawnParams<'_>>,
@@ -385,7 +385,8 @@ impl AgentSessionService<'_> {
                         worktree_setup_command: launch.worktree_setup_command.as_deref(),
                         log_path: &initial_log_path,
                         display_mode,
-                        startup_model,
+                        startup_model: startup.model.as_deref(),
+                        startup_model_display_name: startup.display_name.as_deref(),
                         started_at: launch.started_at,
                     },
                 )?;

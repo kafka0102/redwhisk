@@ -335,3 +335,151 @@ fn update_node_and_run_fields_persists_clears_and_rejects_missing_ids() {
     cleared.run_id = 99999;
     assert!(repo.update_node(&cleared).is_err());
 }
+
+#[test]
+fn get_run_detail_and_list_run_details_populate_initial_prompt_variants() {
+    let (connection, fx) = open_db_with_fixtures();
+    connection
+        .execute(
+            "UPDATE issues SET description = '  Full description  ' WHERE id = ?1",
+            [fx.issue_id],
+        )
+        .expect("update issue A desc");
+    connection
+        .execute(
+            "UPDATE issues SET description = '   ' WHERE id = ?1",
+            [fx.other_issue_id],
+        )
+        .expect("update issue B blank desc");
+    connection
+        .execute(
+            "INSERT INTO issues (id, project_id, number, title, description, status, label_ids, created_at, updated_at, del)
+             VALUES (12, 1, 3, 'Issue C', 'Only desc', 'running', '[]', 1, 1, 0),
+                    (13, 1, 4, 'Deleted Issue', 'Should hide', 'running', '[]', 1, 1, 1)",
+            [],
+        )
+        .expect("seed issues 12 and 13");
+
+    let repo = WorkflowRunRepository::new(&connection);
+    let r_full = repo
+        .create_run(
+            new_run(
+                &fx,
+                fx.project_id,
+                fx.issue_id,
+                WorkflowRunStatus::Running,
+                4000,
+            ),
+            &[],
+            &[],
+        )
+        .expect("r_full");
+    let mut trimmed_ctx = new_run(
+        &fx,
+        fx.project_id,
+        fx.issue_id,
+        WorkflowRunStatus::Running,
+        3500,
+    );
+    trimmed_ctx.snapshot.source_context_summary = Some("  carryover  ".to_string());
+    let r_trimmed_ctx = repo
+        .create_run(trimmed_ctx, &[], &[])
+        .expect("r_trimmed_ctx");
+    let r_no_desc = repo
+        .create_run(
+            new_run(
+                &fx,
+                fx.project_id,
+                fx.other_issue_id,
+                WorkflowRunStatus::Running,
+                3000,
+            ),
+            &[],
+            &[],
+        )
+        .expect("r_no_desc");
+    let mut no_ctx = new_run(&fx, fx.project_id, 12, WorkflowRunStatus::Running, 2000);
+    no_ctx.snapshot.source_context_summary = None;
+    let r_no_ctx = repo.create_run(no_ctx, &[], &[]).expect("r_no_ctx");
+    let mut blank_ctx = new_run(&fx, fx.project_id, 12, WorkflowRunStatus::Running, 1500);
+    blank_ctx.snapshot.source_context_summary = Some("   ".to_string());
+    let r_blank_ctx = repo.create_run(blank_ctx, &[], &[]).expect("r_blank_ctx");
+    let r_missing = repo
+        .create_run(
+            new_run(&fx, fx.project_id, 13, WorkflowRunStatus::Running, 1000),
+            &[],
+            &[],
+        )
+        .expect("r_missing");
+
+    let expected_full =
+        "Issue #1: Issue A\n\nDescription:\nFull description\n\nContext from previous session:\ncarryover summary";
+    let expected_trimmed_ctx =
+        "Issue #1: Issue A\n\nDescription:\nFull description\n\nContext from previous session:\ncarryover";
+    let expected_no_desc = "Issue #2: Issue B\n\nContext from previous session:\ncarryover summary";
+    let expected_no_ctx = "Issue #3: Issue C\n\nDescription:\nOnly desc";
+
+    let prompt_json = |detail: &crate::types::workflow_run::WorkflowRunDetail| {
+        serde_json::to_value(detail)
+            .expect("serialize detail")
+            .get("initialPrompt")
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_string)
+    };
+
+    assert_eq!(
+        prompt_json(&repo.get_run_detail(r_full.run.id).unwrap().unwrap()).as_deref(),
+        Some(expected_full)
+    );
+    assert_eq!(
+        prompt_json(&repo.get_run_detail(r_trimmed_ctx.run.id).unwrap().unwrap()).as_deref(),
+        Some(expected_trimmed_ctx)
+    );
+    assert_eq!(
+        prompt_json(&repo.get_run_detail(r_no_desc.run.id).unwrap().unwrap()).as_deref(),
+        Some(expected_no_desc)
+    );
+    assert_eq!(
+        prompt_json(&repo.get_run_detail(r_no_ctx.run.id).unwrap().unwrap()).as_deref(),
+        Some(expected_no_ctx)
+    );
+    assert_eq!(
+        prompt_json(&repo.get_run_detail(r_blank_ctx.run.id).unwrap().unwrap()).as_deref(),
+        Some(expected_no_ctx)
+    );
+    let missing_detail = repo.get_run_detail(r_missing.run.id).unwrap().unwrap();
+    assert_eq!(missing_detail.initial_prompt, None);
+    assert!(
+        !serde_json::to_value(&missing_detail)
+            .expect("serialize missing detail")
+            .as_object()
+            .expect("object")
+            .contains_key("initialPrompt"),
+        "None initial_prompt must be omitted when serialized"
+    );
+
+    let listed = repo
+        .list_run_details(&WorkflowRunListFilter {
+            project_id: Some(fx.project_id),
+            ..Default::default()
+        })
+        .expect("list_run_details");
+    assert_eq!(listed.len(), 6);
+    assert_eq!(prompt_json(&listed[0]).as_deref(), Some(expected_full));
+    assert_eq!(
+        prompt_json(&listed[1]).as_deref(),
+        Some(expected_trimmed_ctx)
+    );
+    assert_eq!(prompt_json(&listed[2]).as_deref(), Some(expected_no_desc));
+    assert_eq!(prompt_json(&listed[3]).as_deref(), Some(expected_no_ctx));
+    assert_eq!(prompt_json(&listed[4]).as_deref(), Some(expected_no_ctx));
+    assert_eq!(prompt_json(&listed[5]), None);
+
+    assert!(repo
+        .list_run_details(&WorkflowRunListFilter {
+            statuses: Some(Vec::new()),
+            ..Default::default()
+        })
+        .expect("empty list_run_details")
+        .is_empty());
+}

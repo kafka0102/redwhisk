@@ -212,3 +212,101 @@ fn zero_retry_budget_fails_immediately_with_exhausted_code() {
     )));
     handle.shutdown();
 }
+
+const ACTIVE_PROMPT_ERROR_ACP_PY: &str = r#"#!/usr/bin/env python3
+import json, sys, threading
+
+marker_path = "__MARKER__"
+hold_event = threading.Event()
+
+def send(obj):
+    sys.stdout.write(json.dumps(obj) + "\n")
+    sys.stdout.flush()
+
+for raw in sys.stdin:
+    raw = raw.strip()
+    if not raw:
+        continue
+    msg = json.loads(raw)
+    method, msg_id, params = msg.get("method"), msg.get("id"), msg.get("params") or {}
+    if method == "initialize":
+        send({"jsonrpc": "2.0", "id": msg_id, "result": {"protocolVersion": 1, "agentCapabilities": {}}})
+    elif method == "session/new":
+        send({"jsonrpc": "2.0", "id": msg_id, "result": {"sessionId": "ag-err-1"}})
+    elif method == "session/prompt":
+        text = ((params.get("prompt") or [{}])[0]).get("text", "")
+        if text == "hang_for_shutdown":
+            with open(marker_path, "w", encoding="utf-8") as f:
+                f.write("started")
+            threading.Thread(target=lambda: hold_event.wait(30), daemon=True).start()
+        elif text == "rpc_error":
+            send({"jsonrpc": "2.0", "id": msg_id, "error": {"code": -32000, "message": "transport error"}})
+"#;
+
+#[test]
+fn shutdown_during_active_turn_does_not_emit_turn_failed() {
+    for round in 0..5 {
+        let dir = tempfile::tempdir().expect("temp");
+        let marker = dir.path().join("prompt-started");
+        let binary = super::session_test_support::write_script(
+            dir.path(),
+            "fake-agy-active-shutdown.py",
+            &ACTIVE_PROMPT_ERROR_ACP_PY.replace("__MARKER__", &marker.to_string_lossy()),
+        );
+        let event_log = Arc::new(Mutex::new(Vec::<AgentStreamEvent>::new()));
+        let cfg =
+            super::session_test_support::base_config(&binary, dir.path(), Arc::clone(&event_log));
+        let handle = AntigravitySessionHandle::start(cfg).expect("start handle");
+        handle
+            .send_message("hang_for_shutdown".into())
+            .expect("send hang prompt");
+
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while !marker.exists() || !handle.is_turn_active() {
+            assert!(
+                Instant::now() < deadline,
+                "active prompt did not start in round {round}"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        std::thread::sleep(Duration::from_millis(20));
+
+        handle.shutdown();
+        std::thread::sleep(Duration::from_millis(120));
+
+        let events = event_log.lock().expect("events").clone();
+        assert!(
+            !events
+                .iter()
+                .any(|e| matches!(e, AgentStreamEvent::TurnFailed { .. })),
+            "shutdown during active turn must not emit TurnFailed (round {round}): {events:?}"
+        );
+    }
+}
+
+#[test]
+fn non_shutdown_prompt_error_still_emits_turn_failed() {
+    let dir = tempfile::tempdir().expect("temp");
+    let marker = dir.path().join("unused");
+    let binary = super::session_test_support::write_script(
+        dir.path(),
+        "fake-agy-rpc-error.py",
+        &ACTIVE_PROMPT_ERROR_ACP_PY.replace("__MARKER__", &marker.to_string_lossy()),
+    );
+    let event_log = Arc::new(Mutex::new(Vec::<AgentStreamEvent>::new()));
+    let cfg = super::session_test_support::base_config(&binary, dir.path(), Arc::clone(&event_log));
+    let handle = AntigravitySessionHandle::start(cfg).expect("start handle");
+
+    handle
+        .send_message("rpc_error".into())
+        .expect("send rpc_error prompt");
+    let events = wait_until(Duration::from_secs(5), &event_log, |evts| {
+        evts.iter()
+            .any(|e| matches!(e, AgentStreamEvent::TurnFailed { .. }))
+    });
+    assert!(events.iter().any(|e| matches!(
+        e,
+        AgentStreamEvent::TurnFailed { error, .. } if error.contains("transport error")
+    )));
+    handle.shutdown();
+}

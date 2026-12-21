@@ -291,6 +291,8 @@ export function SingleWindowSessionsPane(
     onSelectSessionAfterLinkedDelete: onSelectSession,
     onLinkedIssueDeleted,
     onLinkedIssueReturnedToBacklog,
+    onWorkflowMergeConflictDispatched: (id) =>
+      selectWorkspaceTabForSession(id, "session"),
   });
 
   const singleWindowTransitionButtonLabel =

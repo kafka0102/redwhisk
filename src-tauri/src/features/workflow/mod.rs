@@ -16,6 +16,12 @@ mod directive_and_circuit_breaker_tests;
 #[cfg(test)]
 mod directive_circuit_breaker_edge_tests;
 #[cfg(test)]
+#[path = "directive_review_rerun_edge_tests.rs"]
+mod directive_review_rerun_edge_tests;
+#[cfg(test)]
+#[path = "directive_review_rerun_tests.rs"]
+mod directive_review_rerun_tests;
+#[cfg(test)]
 mod directive_socket_tests;
 #[cfg(test)]
 mod eval_commands_tests;

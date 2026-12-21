@@ -16,6 +16,10 @@ import {
   AGENT_SESSION_LIST_CHANGED_EVENT,
   type AgentSessionListChangedEvent,
 } from "../../agents/agent-session-events";
+import {
+  formatSessionStartupModel,
+  getSessionStartupModelTooltip,
+} from "../../../shared/agent-models/agent-model-label";
 import { formatAgentTypeLabel } from "../../../shared/agents/agent-visuals";
 import { getCommandErrorMessage } from "../../../shared/commands/command-error";
 import {
@@ -238,7 +242,8 @@ export function IssueReadonlySessionPanel({
 
   const skillSummary = session.workflowSkillName?.trim() || null;
   const agentLabel = formatAgentTypeLabel(session.agentType);
-  const modelLabel = session.startupModel?.trim() || "-";
+  const modelLabel = formatSessionStartupModel(session, "-");
+  const modelTooltip = getSessionStartupModelTooltip(session);
 
   return (
     <div className="session-issue-panel issue-readonly-session-panel">
@@ -272,7 +277,7 @@ export function IssueReadonlySessionPanel({
           </div>
           <div className="session-issue-panel__meta-row">
             <dt>{t("issues.executionAgentModel")}</dt>
-            <dd>{`${agentLabel} · ${modelLabel}`}</dd>
+            <dd title={modelTooltip}>{`${agentLabel} · ${modelLabel}`}</dd>
           </div>
           <div className="session-issue-panel__meta-row">
             <dt>{t("issues.executionWorktree")}</dt>
@@ -339,7 +344,7 @@ export function IssueReadonlySessionPanel({
           {runtimeParameters.map((item) => (
             <div className="session-issue-panel__meta-row" key={item.label}>
               <dt>{item.label}</dt>
-              <dd>{item.value}</dd>
+              <dd title={item.title}>{item.value}</dd>
             </div>
           ))}
         </dl>

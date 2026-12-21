@@ -41,6 +41,7 @@ import {
 
 export interface UseSingleWindowWorkbenchOptions {
   externalWaitingConfirmSessionIds?: ReadonlySet<number>;
+  externalSoftConfirmTriggerSessionIds?: ReadonlySet<number>;
   hiddenSessionIds?: ReadonlySet<number>;
 }
 
@@ -172,8 +173,7 @@ export function useSingleWindowWorkbench(
     isDraftActive: draftSession !== null,
     projectScope,
     hiddenProjectIds,
-    externalWaitingConfirmSessionIds: options?.externalWaitingConfirmSessionIds,
-    hiddenSessionIds: options?.hiddenSessionIds,
+    ...options,
     onClearRequestedAttention: handleClearRequestedAttention,
   });
 

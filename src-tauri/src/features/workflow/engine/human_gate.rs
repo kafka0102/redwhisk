@@ -124,6 +124,9 @@ pub(super) fn apply_human_gate_decision_impl(
             if from_completed {
                 state.run.revision += 1;
                 state.run.finished_at = None;
+                state.run.directive_rounds_used = 0;
+                state.run.last_directive_pair = None;
+                state.run.consecutive_pair_rounds = 0;
                 effects.push(EngineEffect::ReopenIssueToRunning {
                     run_id: state.run.id,
                     issue_id: state.run.issue_id,

@@ -316,13 +316,39 @@ describe("runCompletionFlow", () => {
           flowResult("blocked", {
             mergeBlockReason: "merge_conflict",
             message: "conflict",
+            workflowRunId: 42,
           }),
         ),
         delay: async () => undefined,
         maxDetectAttempts: 1,
         detectIntervalMs: 0,
       }),
-    ).rejects.toBeInstanceOf(WorktreeMergeConflictError);
+    ).rejects.toMatchObject({
+      name: "WorktreeMergeConflictError",
+      detail: expect.objectContaining({ workflowRunId: 42 }),
+    });
+
+    let capturedNullRunError: unknown;
+    try {
+      await runCompletionFlow({ projectId: 1, issueId: 10 }, ports(), {
+        completeIssueFlow: vi.fn().mockResolvedValueOnce(
+          flowResult("blocked", {
+            mergeBlockReason: "merge_conflict",
+            message: "conflict",
+            workflowRunId: null,
+          }),
+        ),
+        delay: async () => undefined,
+        maxDetectAttempts: 1,
+        detectIntervalMs: 0,
+      });
+    } catch (error) {
+      capturedNullRunError = error;
+    }
+    expect(capturedNullRunError).toBeInstanceOf(WorktreeMergeConflictError);
+    expect(
+      (capturedNullRunError as WorktreeMergeConflictError).detail.workflowRunId,
+    ).toBeUndefined();
   });
 
   it("throws CompletionFlowBlockedError on other blocked reasons", async () => {

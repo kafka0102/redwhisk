@@ -63,6 +63,7 @@ pub(super) fn sample_run_detail(node_count: usize, with_secrets: bool) -> Workfl
         })
         .collect();
     WorkflowRunDetail {
+        initial_prompt: None,
         run: WorkflowRunRecord {
             id: 99,
             project_id: 1,

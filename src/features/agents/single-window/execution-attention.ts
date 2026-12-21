@@ -267,8 +267,11 @@ export function reconcileAttentionSnapshot({
   currentUnreadSoftConfirmSessionIds = EMPTY_SESSION_ID_SET,
   pendingPermissionSessionIds,
   externalWaitingConfirmSessionIds,
+  externalSoftConfirmTriggerSessionIds,
   hiddenSessionIds,
   focusedSessionId,
+  previousFocusedSessionId,
+  isWindowFocused = true,
 }: {
   sessions: readonly AgentSessionListItem[];
   previousSnapshot: ReadonlyMap<number, ExecutionSessionSnapshotState>;
@@ -276,8 +279,11 @@ export function reconcileAttentionSnapshot({
   currentUnreadSoftConfirmSessionIds?: ReadonlySet<number>;
   pendingPermissionSessionIds: ReadonlySet<number>;
   externalWaitingConfirmSessionIds?: ReadonlySet<number>;
+  externalSoftConfirmTriggerSessionIds?: ReadonlySet<number>;
   hiddenSessionIds?: ReadonlySet<number>;
   focusedSessionId: number | null;
+  previousFocusedSessionId?: number | null;
+  isWindowFocused?: boolean;
 }): {
   nextSnapshot: Map<number, ExecutionSessionSnapshotState>;
   nextUnreadSessionIds: Set<number>;
@@ -334,6 +340,15 @@ export function reconcileAttentionSnapshot({
 
     const hardConfirm = pendingPermission || externalWaiting;
     const isFocused = focusedSessionId === session.sessionId;
+    const isEffectivelyFocused = isFocused && isWindowFocused;
+    const clearedByFocus =
+      previousFocusedSessionId === undefined
+        ? isEffectivelyFocused
+        : isEffectivelyFocused &&
+          previousFocusedSessionId !== session.sessionId;
+    const externalSoftTriggered = Boolean(
+      externalSoftConfirmTriggerSessionIds?.has(session.sessionId),
+    );
     const turnEndedToIdle =
       prev !== undefined &&
       prev.isTurnActivelyRunning &&
@@ -356,12 +371,15 @@ export function reconcileAttentionSnapshot({
     );
     const keepExistingSoftUnread =
       wasSoftUnread &&
-      !isFocused &&
+      !clearedByFocus &&
       !attentionExternallyCleared &&
       !clearedByTurnResume;
     const softTriggered =
-      !isFocused &&
-      (turnEndedToIdle || newlyRequestedAttention || enteredReviewIdle);
+      !isEffectivelyFocused &&
+      (turnEndedToIdle ||
+        newlyRequestedAttention ||
+        enteredReviewIdle ||
+        externalSoftTriggered);
     const isUnreadSoftConfirm = keepExistingSoftUnread || softTriggered;
     const category: ExecutionCategory =
       hardConfirm || isUnreadSoftConfirm ? "confirm" : "running";
@@ -383,12 +401,13 @@ export function reconcileAttentionSnapshot({
       (pendingPermission && !(prev?.pendingPermission ?? false)) ||
       (externalWaiting && !(prev?.externalWaiting ?? false));
 
+    const keepExistingShimmer =
+      !clearedByFocus &&
+      (isUnreadSoftConfirm || currentUnreadSessionIds.has(session.sessionId));
+    const triggerNewHardShimmer = !isEffectivelyFocused && newlyHardConfirm;
     if (
       category === "confirm" &&
-      !isFocused &&
-      (isUnreadSoftConfirm ||
-        currentUnreadSessionIds.has(session.sessionId) ||
-        newlyHardConfirm)
+      (keepExistingShimmer || triggerNewHardShimmer)
     ) {
       nextUnreadSessionIds.add(session.sessionId);
     }

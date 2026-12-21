@@ -84,7 +84,8 @@ pub(crate) const AGENT_SESSION_LIST_SELECT_SQL: &str = "SELECT
     agent_sessions.target_branch AS target_branch,
     agent_sessions.session_kind,
     agent_sessions.parent_session_id,
-    agent_sessions.workflow_run_node_id
+    agent_sessions.workflow_run_node_id,
+    agent_sessions.startup_model_display_name
  FROM agent_sessions
  LEFT JOIN issues
    ON issues.id = agent_sessions.issue_id

@@ -143,6 +143,7 @@ export interface WorkflowRunNodeRecord {
 export interface WorkflowRunDetail {
   run: WorkflowRunRecord;
   nodes: WorkflowRunNodeRecord[];
+  initialPrompt?: string | null;
 }
 
 export interface WorkflowRunEventRecord {

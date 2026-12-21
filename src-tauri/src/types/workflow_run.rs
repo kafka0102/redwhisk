@@ -201,6 +201,8 @@ pub struct WorkflowRunNodeRecord {
 pub struct WorkflowRunDetail {
     pub run: WorkflowRunRecord,
     pub nodes: Vec<WorkflowRunNodeRecord>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub initial_prompt: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]

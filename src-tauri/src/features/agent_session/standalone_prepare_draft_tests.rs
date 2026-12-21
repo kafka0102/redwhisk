@@ -172,6 +172,7 @@ fn prepare_standalone_tui_spawn_preserves_draft_source_until_launch_commits() ->
             log_path: &launch.log_path,
             display_mode: "tui",
             startup_model: None,
+            startup_model_display_name: None,
             started_at: launch.started_at,
         },
     )?;

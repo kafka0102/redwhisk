@@ -75,6 +75,12 @@ impl WorkflowEngineService<'_> {
                     Err(err) => err_cmd_outcome(err),
                 }
             }
+            GateSocketAction::RerunWorkflowNode(args) => {
+                match self.rerun_workflow_node_from_directive(run_id, member_id, args) {
+                    Ok(data) => ok_data_outcome(data),
+                    Err(err) => err_cmd_outcome(err),
+                }
+            }
             GateSocketAction::CompleteDirective(args) => {
                 match self.complete_directive_from_socket(run_id, attempt, member_id, args) {
                     Ok(data) => ok_data_outcome(data),

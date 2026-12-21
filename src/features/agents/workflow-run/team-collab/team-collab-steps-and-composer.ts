@@ -1,4 +1,5 @@
 import { canSteerRunningTurnForAgent } from "../../composer/steer-running-turn";
+import type { IssueStatus } from "../../agent-session-commands";
 import type {
   WorkflowRunDetail,
   WorkflowRunNodeRecord,
@@ -84,12 +85,26 @@ export function formatCollabTime(
   );
 }
 
-function resolveDirectiveAccess(detail: WorkflowRunDetail | null): {
+function resolveDirectiveAccess(
+  detail: WorkflowRunDetail | null,
+  issueStatus: IssueStatus | null | undefined,
+): {
   canSendDirective: boolean;
   directiveMembers: TeamCollabDirectiveMember[];
+  leaderMember: TeamCollabDirectiveMember | null;
+  routeAllToLeader: boolean;
+  pickerMember: TeamCollabDirectiveMember | null;
+  isTerminalIssue: boolean;
 } {
   if (!detail) {
-    return { canSendDirective: false, directiveMembers: [] };
+    return {
+      canSendDirective: false,
+      directiveMembers: [],
+      leaderMember: null,
+      routeAllToLeader: false,
+      pickerMember: null,
+      isTerminalIssue: false,
+    };
   }
   const team = detail.run.snapshot.execution.team;
   const rawMembers = detail.run.snapshot.execution.members;
@@ -104,14 +119,43 @@ function resolveDirectiveAccess(detail: WorkflowRunDetail | null): {
         abbr: m.abbr.trim() || trimmedName.slice(0, 2).toUpperCase() || "AI",
         avatarColor: m.avatarColor.trim() || "#64748b",
         isLeader: leaderId != null && m.id === leaderId,
+        agentProfileId: m.agentProfileId ?? entry.agentProfile?.id ?? null,
+        agentProfileName: entry.agentProfile?.name ?? null,
+        agentType: entry.agentProfile?.agentType ?? null,
+        defaultModel: m.defaultModel ?? null,
       };
     },
   );
+  const isTerminalIssue =
+    issueStatus === "completed" || issueStatus === "cancelled";
   const canSendDirective =
+    directiveMembers.length > 0 &&
     detail.run.status !== "cancelled" &&
-    detail.run.status !== "completed" &&
-    directiveMembers.length > 0;
-  return { canSendDirective, directiveMembers };
+    !(detail.run.status === "completed" && isTerminalIssue);
+  const leaderMember =
+    leaderId != null
+      ? (directiveMembers.find((m) => m.id === leaderId) ?? null)
+      : null;
+  const routeAllToLeader = canSendDirective && leaderMember != null;
+  const runningNode = detail.nodes.find((n) => n.status === "running");
+  const activeMember =
+    runningNode?.teamMemberId != null
+      ? (directiveMembers.find((m) => m.id === runningNode.teamMemberId) ??
+        null)
+      : null;
+  const pickerMember =
+    leaderMember ??
+    activeMember ??
+    directiveMembers.find((m) => m.agentProfileId != null) ??
+    null;
+  return {
+    canSendDirective,
+    directiveMembers,
+    leaderMember,
+    routeAllToLeader,
+    pickerMember,
+    isTerminalIssue,
+  };
 }
 
 export interface ActiveMentionQuery {
@@ -191,11 +235,44 @@ function buildDisabledComposerState(
 export function resolveTeamCollabComposerState(
   input: ResolveTeamCollabComposerStateInput,
 ): TeamCollabComposerState {
-  const { detail, feed, sessions, activeTurnBusy } = input;
-  const directive = resolveDirectiveAccess(detail);
+  const { detail, feed, sessions, activeTurnBusy, issueStatus } = input;
+  const { isTerminalIssue, ...directive } = resolveDirectiveAccess(
+    detail,
+    issueStatus,
+  );
   if (!detail) {
     return buildDisabledComposerState(
       "no_detail",
+      "disabled_status",
+      directive,
+    );
+  }
+  if (
+    detail.run.status === "cancelled" ||
+    (detail.run.status === "completed" && isTerminalIssue)
+  ) {
+    return buildDisabledComposerState(
+      "run_terminal",
+      "disabled_status",
+      directive,
+    );
+  }
+  if (detail.run.status === "completed") {
+    if (directive.routeAllToLeader && directive.leaderMember != null) {
+      return {
+        mode: "directive_leader",
+        disabled: false,
+        ...directive,
+        targetNodeId: null,
+        targetSessionId: null,
+        targetMemberName: directive.leaderMember.name,
+        targetAgentType: directive.leaderMember.agentType ?? null,
+        targetDisplayMode: null,
+        reason: "directive_leader_ready",
+      };
+    }
+    return buildDisabledComposerState(
+      "run_not_running",
       "disabled_status",
       directive,
     );

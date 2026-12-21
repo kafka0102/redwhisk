@@ -2,9 +2,10 @@ use rusqlite::{params, params_from_iter, types::Value, Connection, OptionalExten
 
 use super::agent_team_repository_helpers::with_savepoint;
 use super::workflow_run_codec::{encode_json_value, encode_snapshot_payload};
+pub use super::workflow_run_queries::format_initial_issue_prompt;
 use super::workflow_run_queries::{
-    event_from_row, insert_event_row, insert_node_row, load_nodes_for_runs, node_from_row,
-    run_from_row, EVENT_COLUMNS, NODE_COLUMNS, RUN_COLUMNS,
+    event_from_row, insert_event_row, insert_node_row, load_issue_prompts_for_runs,
+    load_nodes_for_runs, node_from_row, run_from_row, EVENT_COLUMNS, NODE_COLUMNS, RUN_COLUMNS,
 };
 use crate::types::workflow_run::{
     CreateWorkflowRunRecord, NewWorkflowRunEventRecord, NewWorkflowRunNodeRecord,
@@ -75,7 +76,10 @@ impl<'connection> WorkflowRunRepository<'connection> {
             return Ok(None);
         };
         let mut nodes_by_run = load_nodes_for_runs(self.connection, &[run_id])?;
+        let mut prompts_by_run =
+            load_issue_prompts_for_runs(self.connection, std::slice::from_ref(&run))?;
         Ok(Some(WorkflowRunDetail {
+            initial_prompt: prompts_by_run.remove(&run.id),
             run,
             nodes: nodes_by_run.remove(&run_id).unwrap_or_default(),
         }))
@@ -273,11 +277,17 @@ impl<'connection> WorkflowRunRepository<'connection> {
         let runs = self.list_runs(filter)?;
         let run_ids: Vec<i64> = runs.iter().map(|r| r.id).collect();
         let mut nodes_by_run = load_nodes_for_runs(self.connection, &run_ids)?;
+        let mut prompts_by_run = load_issue_prompts_for_runs(self.connection, &runs)?;
         Ok(runs
             .into_iter()
             .map(|run| {
                 let nodes = nodes_by_run.remove(&run.id).unwrap_or_default();
-                WorkflowRunDetail { run, nodes }
+                let initial_prompt = prompts_by_run.remove(&run.id);
+                WorkflowRunDetail {
+                    run,
+                    nodes,
+                    initial_prompt,
+                }
             })
             .collect())
     }

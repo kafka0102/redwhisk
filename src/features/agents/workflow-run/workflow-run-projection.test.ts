@@ -263,7 +263,7 @@ describe("workflow-run-projection", () => {
       durationLabel: expect.any(String),
     });
     expect(byId(-16)).toMatchObject({
-      issueStatus: "completed",
+      issueStatus: "review",
       status: "closed",
       isTurnRunning: false,
     });
@@ -277,6 +277,27 @@ describe("workflow-run-projection", () => {
       activeNodeStatus: "cancelled",
     });
     expect(res.executionMetaBySessionId[-18]?.stageLabel).toBe("待办");
+    const activeStatusRes = projectWorkflowRuns({
+      sessions: [],
+      runs: [
+        mkRun({ id: 21, projectId: 8, issueId: 81, status: "running" }, []),
+        mkRun(
+          { id: 22, projectId: 8, issueId: 82, status: "waiting_approval" },
+          [],
+        ),
+        mkRun({ id: 23, projectId: 8, issueId: 83, status: "failed" }, []),
+      ],
+    });
+    expect(
+      activeStatusRes.projectedSessions.map((item) => [
+        item.sessionId,
+        item.issueStatus,
+      ]),
+    ).toEqual([
+      [-21, "running"],
+      [-22, "running"],
+      [-23, "running"],
+    ]);
   });
 
   it("waiting_approval / failed / 节点权限等待纳入 externalWaitingConfirmSessionIds；其余不纳入", () => {
@@ -406,5 +427,41 @@ describe("workflow-run-projection", () => {
     expect(res.hiddenSessionIds.has(-8)).toBe(false);
     expect(res.hiddenSessionIds.has(201)).toBe(false);
     expect(res.hiddenSessionIds.has(202)).toBe(false);
+  });
+
+  it("归并隐藏带 run 前缀的 Directive subagent 会话，保留无 workflowRunNodeId 的 subagent 会话", () => {
+    const res = projectWorkflowRuns({
+      sessions: [
+        wf(101, 42, "run:1:node:design:attempt:1"),
+        s({
+          sessionId: 301,
+          issueId: 42,
+          sessionKind: "subagent",
+          workflowRunNodeId: "run:1:directive:10:round:1",
+        }),
+        s({
+          sessionId: 302,
+          issueId: 42,
+          sessionKind: "subagent",
+          workflowRunNodeId: null,
+        }),
+      ],
+      runs: [
+        mkRun({ id: 1, issueId: 42, status: "running", anchorSessionId: 101 }, [
+          mkNode("design", 0, "设计", { sessionId: 101, status: "running" }),
+        ]),
+      ],
+    });
+
+    expect(res.hiddenSessionIds.has(301)).toBe(true);
+    expect(res.hiddenSessionIds.has(302)).toBe(false);
+    expect(res.projectedSessions.map((item) => item.sessionId)).toEqual([
+      101, 302,
+    ]);
+    expect(res.resolveDisplaySessionId(301)).toEqual({
+      displaySessionId: 101,
+      runId: 1,
+      memberSessionIdToOpen: 301,
+    });
   });
 });

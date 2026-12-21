@@ -113,7 +113,7 @@ export async function writeTerminalHistory(
 /**
  * 回放历史并按缓存的 view state 决定滚动：
  * - 未指定 scrollToBottom：sequence 未变恢复原 viewport，否则滚到底部
- * - scrollToBottom 为 true / false 时覆盖序号规则，并尊重离开前 wasTurnRunning
+ * - scrollToBottom 为 true / false 时覆盖序号规则，仅在为 true 时滚到底，为 false 时恢复离开前 viewport
  * 写完后更新缓存。
  */
 export async function writeTerminalHistoryPreservingView(

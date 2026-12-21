@@ -238,10 +238,31 @@ describe("ComposerControls", () => {
     );
 
     expect(document.getElementById("agent-composer-model")).toBeNull();
-    expect(
-      document.querySelector(".agents-composer__model-label"),
-    ).toHaveTextContent("gpt-5");
+    const readOnlyLabel = document.querySelector(
+      ".agents-composer__model-label",
+    );
+    expect(readOnlyLabel).toHaveTextContent("GPT-5");
+    expect(readOnlyLabel).toHaveAttribute("title", "gpt-5");
     expect(document.querySelector(".agents-composer__meter")).not.toBeNull();
+  });
+
+  it("falls back to capabilities.modelTypeLabel in read-only mode when selectedModelId is null and models is empty", () => {
+    renderControls({
+      capabilities: {
+        ...BASE_CAPABILITIES,
+        modelTypeLabel: "Codex Fallback",
+        supportsModelSwitching: false,
+      },
+      models: [],
+      selectedModelId: null,
+      isModelReadOnly: true,
+    });
+
+    const readOnlyLabel = document.querySelector(
+      ".agents-composer__model-label",
+    );
+    expect(readOnlyLabel).toHaveTextContent("Codex Fallback");
+    expect(readOnlyLabel).not.toHaveAttribute("title");
   });
 
   it("renders cancel button with disabled isCancelling spinner and triggers onCancel / onSubmit", async () => {

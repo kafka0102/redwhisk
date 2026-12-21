@@ -20,6 +20,28 @@ const listeners = vi.hoisted(
   () =>
     [] as Array<{ eventName: string; cb: (e: { payload: unknown }) => void }>,
 );
+const completionOverride = vi.hoisted(() => ({
+  softUnreadSyntheticIds: null as ReadonlySet<number> | null,
+}));
+
+vi.mock("./use-workflow-completion-attention", async (orig) => {
+  const actual =
+    await orig<typeof import("./use-workflow-completion-attention")>();
+  return {
+    ...actual,
+    useWorkflowCompletionAttention: (
+      opts: Parameters<typeof actual.useWorkflowCompletionAttention>[0],
+    ) => {
+      const res = actual.useWorkflowCompletionAttention(opts);
+      return completionOverride.softUnreadSyntheticIds
+        ? {
+            ...res,
+            softUnreadSyntheticIds: completionOverride.softUnreadSyntheticIds,
+          }
+        : res;
+    },
+  };
+});
 
 vi.mock("@tauri-apps/api/event", () => ({
   listen: vi.fn((eventName: string, cb: (e: { payload: unknown }) => void) => {
@@ -140,6 +162,7 @@ function makeOptions(
 describe("useSingleWindowWorkflowBridge 隔离门控", () => {
   beforeEach(() => {
     listeners.length = 0;
+    completionOverride.softUnreadSyntheticIds = null;
     listRunsMock.mockReset().mockResolvedValue({ runs: [] });
   });
 
@@ -417,5 +440,291 @@ describe("useSingleWindowWorkflowBridge 隔离门控", () => {
       false,
     );
     expect(result.current.unreadAttentionSessionIds.has(-30)).toBe(false);
+  });
+
+  it("attentionContext 缺省 unreadSoftConfirmSessionIds 时仍将完成态合成卡 -30 并入软待确认集合", async () => {
+    const runningRun = mkRun(30, { status: "running" }, [
+      mkNode("n0", "running"),
+    ]);
+    const completedRun = mkRun(30, { status: "completed" }, [
+      mkNode("n0", "succeeded"),
+    ]);
+    listRunsMock.mockResolvedValue({ runs: [runningRun] });
+
+    const { result } = renderHook(
+      (props: UseSingleWindowWorkflowBridgeOptions) =>
+        useSingleWindowWorkflowBridge(props),
+      {
+        initialProps: {
+          ...makeOptions(),
+          attentionContext: { pendingPermissionSessionIds: new Set<number>() },
+        },
+        wrapper,
+      },
+    );
+    await waitFor(() =>
+      expect(result.current.projectedSessions).toHaveLength(1),
+    );
+
+    listRunsMock.mockResolvedValue({ runs: [completedRun] });
+    act(() => {
+      for (const l of listeners) {
+        if (l.eventName === WORKFLOW_RUN_UPDATED_EVENT) {
+          l.cb({ payload: { projectId: 1, issueId: 40, runId: 30 } });
+        }
+      }
+    });
+    await waitFor(() =>
+      expect(
+        result.current.attentionContext?.unreadSoftConfirmSessionIds?.has(-30),
+      ).toBe(true),
+    );
+    expect(result.current.attentionBadgeCount).toBe(1);
+    expect(result.current.unreadAttentionSessionIds.has(-30)).toBe(true);
+  });
+
+  it("同一合成卡 -30 同时命中 externalWaitingConfirmSessionIds 与 softUnreadSyntheticIds 时角标去重只 +1", async () => {
+    const waitingRun = mkRun(30, { status: "waiting_approval" }, [
+      mkNode("n0", "waiting_approval"),
+    ]);
+    listRunsMock.mockResolvedValue({ runs: [waitingRun] });
+    completionOverride.softUnreadSyntheticIds = new Set([-30]);
+
+    const { result } = renderHook(
+      (props: UseSingleWindowWorkflowBridgeOptions) =>
+        useSingleWindowWorkflowBridge(props),
+      { initialProps: makeOptions(), wrapper },
+    );
+
+    await waitFor(() =>
+      expect(result.current.externalWaitingConfirmSessionIds.has(-30)).toBe(
+        true,
+      ),
+    );
+    expect(result.current.attentionBadgeCount).toBe(1);
+    expect(result.current.unreadAttentionSessionIds.has(-30)).toBe(true);
+  });
+
+  it("mergedAttentionContext 保留既有 unreadSoftConfirmSessionIds（如 999）并合入 softUnreadSyntheticIds（-30）", async () => {
+    const runningRun = mkRun(30, { status: "running" }, [
+      mkNode("n0", "running"),
+    ]);
+    const completedRun = mkRun(30, { status: "completed" }, [
+      mkNode("n0", "succeeded"),
+    ]);
+    listRunsMock.mockResolvedValue({ runs: [runningRun] });
+
+    const { result } = renderHook(
+      (props: UseSingleWindowWorkflowBridgeOptions) =>
+        useSingleWindowWorkflowBridge(props),
+      {
+        initialProps: makeOptions({
+          attentionContext: {
+            pendingPermissionSessionIds: new Set<number>(),
+            unreadSoftConfirmSessionIds: new Set<number>([999]),
+          },
+        }),
+        wrapper,
+      },
+    );
+    await waitFor(() =>
+      expect(result.current.projectedSessions).toHaveLength(1),
+    );
+
+    listRunsMock.mockResolvedValue({ runs: [completedRun] });
+    act(() => {
+      for (const l of listeners) {
+        if (l.eventName === WORKFLOW_RUN_UPDATED_EVENT) {
+          l.cb({ payload: { projectId: 1, issueId: 40, runId: 30 } });
+        }
+      }
+    });
+    await waitFor(() =>
+      expect(
+        result.current.attentionContext?.unreadSoftConfirmSessionIds?.has(-30),
+      ).toBe(true),
+    );
+    expect(
+      result.current.attentionContext?.unreadSoftConfirmSessionIds?.has(999),
+    ).toBe(true);
+    expect(result.current.attentionBadgeCount).toBe(1);
+  });
+
+  it("softUnreadSyntheticIds 在 projectScope=all 且项目 hiddenInAll=true 时不计入角标", async () => {
+    const hiddenRunning = mkRun(31, { projectId: 2, status: "running" }, [
+      mkNode("n0", "running"),
+    ]);
+    const hiddenCompleted = mkRun(31, { projectId: 2, status: "completed" }, [
+      mkNode("n0", "succeeded"),
+    ]);
+    listRunsMock.mockResolvedValue({ runs: [hiddenRunning] });
+
+    const { result, rerender } = renderHook(
+      (props: UseSingleWindowWorkflowBridgeOptions) =>
+        useSingleWindowWorkflowBridge(props),
+      { initialProps: makeOptions({ projectScope: "all" }), wrapper },
+    );
+    await waitFor(() =>
+      expect(result.current.projectedSessions).toHaveLength(1),
+    );
+
+    listRunsMock.mockResolvedValue({ runs: [hiddenCompleted] });
+    act(() => {
+      for (const l of listeners) {
+        if (l.eventName === WORKFLOW_RUN_UPDATED_EVENT) {
+          l.cb({ payload: { projectId: 2, issueId: 40, runId: 31 } });
+        }
+      }
+    });
+    await waitFor(() =>
+      expect(result.current.unreadAttentionSessionIds.has(-31)).toBe(true),
+    );
+    expect(result.current.attentionBadgeCount).toBe(0);
+
+    rerender(makeOptions({ projectScope: 2 }));
+    expect(result.current.attentionBadgeCount).toBe(1);
+  });
+
+  it("handleOpenSessionById 打开完成态合成卡 -30 时清除 softUnreadSyntheticIds 与角标", async () => {
+    const runningRun = mkRun(30, { status: "running" }, [
+      mkNode("n0", "running"),
+    ]);
+    const completedRun = mkRun(30, { status: "completed" }, [
+      mkNode("n0", "succeeded"),
+    ]);
+    listRunsMock.mockResolvedValue({ runs: [runningRun] });
+
+    const { result } = renderHook(
+      (props: UseSingleWindowWorkflowBridgeOptions) =>
+        useSingleWindowWorkflowBridge(props),
+      {
+        initialProps: makeOptions({
+          attentionContext: {
+            pendingPermissionSessionIds: new Set<number>(),
+          },
+        }),
+        wrapper,
+      },
+    );
+    await waitFor(() =>
+      expect(result.current.projectedSessions).toHaveLength(1),
+    );
+
+    listRunsMock.mockResolvedValue({ runs: [completedRun] });
+    act(() => {
+      for (const l of listeners) {
+        if (l.eventName === WORKFLOW_RUN_UPDATED_EVENT) {
+          l.cb({ payload: { projectId: 1, issueId: 40, runId: 30 } });
+        }
+      }
+    });
+    await waitFor(() => expect(result.current.attentionBadgeCount).toBe(1));
+    expect(result.current.unreadAttentionSessionIds.has(-30)).toBe(true);
+
+    await act(async () => {
+      await result.current.handleOpenSessionById(-30);
+    });
+    expect(result.current.attentionBadgeCount).toBe(0);
+    expect(result.current.unreadAttentionSessionIds.has(-30)).toBe(false);
+    expect(
+      result.current.attentionContext?.unreadSoftConfirmSessionIds?.has(-30) ??
+        false,
+    ).toBe(false);
+  });
+
+  async function renderCompletedSyntheticCardWhileAlreadyFocused() {
+    const runningRun = mkRun(30, { status: "running" }, [
+      mkNode("n0", "running"),
+    ]);
+    const completedRun = mkRun(30, { status: "completed" }, [
+      mkNode("n0", "succeeded"),
+    ]);
+    listRunsMock.mockResolvedValue({ runs: [runningRun] });
+
+    const { result } = renderHook(
+      (props: UseSingleWindowWorkflowBridgeOptions) =>
+        useSingleWindowWorkflowBridge(props),
+      {
+        initialProps: makeOptions({
+          attentionContext: {
+            pendingPermissionSessionIds: new Set<number>(),
+          },
+        }),
+        wrapper,
+      },
+    );
+    await waitFor(() =>
+      expect(result.current.projectedSessions).toHaveLength(1),
+    );
+
+    // 步骤 1：初始已选中合成卡 -30，使 syntheticSelectedId / focusedSessionId === -30
+    const runningCard = result.current.projectedSessions.find(
+      (s) => s.sessionId === -30,
+    )!;
+    act(() => {
+      result.current.handleSelectSession(runningCard);
+    });
+    expect(result.current.effectiveSelectedSessionId).toBe(-30);
+
+    // 步骤 2：窗口失焦
+    act(() => {
+      window.dispatchEvent(new Event("blur"));
+    });
+
+    // 步骤 3：Run 跃迁至 completed，进入 softUnreadSyntheticIds 与角标
+    listRunsMock.mockResolvedValue({ runs: [completedRun] });
+    act(() => {
+      for (const l of listeners) {
+        if (l.eventName === WORKFLOW_RUN_UPDATED_EVENT) {
+          l.cb({ payload: { projectId: 1, issueId: 40, runId: 30 } });
+        }
+      }
+    });
+    await waitFor(() => expect(result.current.attentionBadgeCount).toBe(1));
+    expect(result.current.unreadAttentionSessionIds.has(-30)).toBe(true);
+
+    // 步骤 4：窗口重获焦点但不切卡（prevFocusedId === -30），未读与角标必须保留
+    act(() => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    expect(result.current.effectiveSelectedSessionId).toBe(-30);
+    expect(result.current.unreadAttentionSessionIds.has(-30)).toBe(true);
+    expect(result.current.attentionBadgeCount).toBe(1);
+    expect(
+      result.current.attentionContext?.unreadSoftConfirmSessionIds?.has(-30),
+    ).toBe(true);
+
+    return result;
+  }
+
+  it("已选中合成卡 -30 且重获焦点不切卡时，handleOpenSessionById(-30) 仍经 acknowledgeCompleted 清除未读与角标", async () => {
+    const result = await renderCompletedSyntheticCardWhileAlreadyFocused();
+
+    await act(async () => {
+      await result.current.handleOpenSessionById(-30);
+    });
+    expect(result.current.unreadAttentionSessionIds.has(-30)).toBe(false);
+    expect(result.current.attentionBadgeCount).toBe(0);
+    expect(
+      result.current.attentionContext?.unreadSoftConfirmSessionIds?.has(-30) ??
+        false,
+    ).toBe(false);
+  });
+
+  it("已选中合成卡 -30 且重获焦点不切卡时，handleSelectSession(synCard) 仍经 acknowledgeCompleted 清除未读与角标", async () => {
+    const result = await renderCompletedSyntheticCardWhileAlreadyFocused();
+    const synCard = result.current.projectedSessions.find(
+      (s) => s.sessionId === -30,
+    )!;
+
+    act(() => {
+      result.current.handleSelectSession(synCard);
+    });
+    expect(result.current.unreadAttentionSessionIds.has(-30)).toBe(false);
+    expect(result.current.attentionBadgeCount).toBe(0);
+    expect(
+      result.current.attentionContext?.unreadSoftConfirmSessionIds?.has(-30) ??
+        false,
+    ).toBe(false);
   });
 });

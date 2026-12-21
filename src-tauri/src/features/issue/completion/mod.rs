@@ -28,4 +28,6 @@ mod no_commit_test_support;
 #[cfg(test)]
 mod state_machine_advance_tests;
 #[cfg(test)]
+mod workflow_run_handoff_tests;
+#[cfg(test)]
 mod writeback_tests;

@@ -8,7 +8,7 @@ use super::protocol::{
     handle_json_rpc_line_with_mode, GateMcpMode, GateSubmissionOutcome,
     COMPLETE_DIRECTIVE_TOOL_NAME, CREATE_CHILD_ISSUE_TOOL_NAME,
     DISPATCH_MEMBER_DIRECTIVE_TOOL_NAME, GET_RUN_STATUS_TOOL_NAME, PROPOSE_PLAN_REVISION_TOOL_NAME,
-    SUBMIT_GATE_RESULT_TOOL_NAME,
+    RERUN_WORKFLOW_NODE_TOOL_NAME, SUBMIT_GATE_RESULT_TOOL_NAME,
 };
 use super::server::{
     run_gate_mcp_stdio, GateMcpProcessEnv, ENV_DIRECTIVE_MEMBER_ID, ENV_GATE_MODE, ENV_GATE_SOCKET,
@@ -83,6 +83,7 @@ fn gate_mcp_node_mode_lists_only_submit_gate_result_and_rejects_directive_tools(
         CREATE_CHILD_ISSUE_TOOL_NAME,
         PROPOSE_PLAN_REVISION_TOOL_NAME,
         DISPATCH_MEMBER_DIRECTIVE_TOOL_NAME,
+        RERUN_WORKFLOW_NODE_TOOL_NAME,
         COMPLETE_DIRECTIVE_TOOL_NAME,
     ] {
         let req = json!({
@@ -105,7 +106,7 @@ fn gate_mcp_node_mode_lists_only_submit_gate_result_and_rejects_directive_tools(
 }
 
 #[test]
-fn gate_mcp_directive_mode_lists_five_controlled_tools_and_blocks_submit_gate_result() {
+fn gate_mcp_directive_mode_lists_six_controlled_tools_and_blocks_submit_gate_result() {
     let list_req = r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#;
     let list_resp = parse_resp(handle_json_rpc_line_with_mode(
         list_req,
@@ -126,6 +127,7 @@ fn gate_mcp_directive_mode_lists_five_controlled_tools_and_blocks_submit_gate_re
             CREATE_CHILD_ISSUE_TOOL_NAME,
             PROPOSE_PLAN_REVISION_TOOL_NAME,
             DISPATCH_MEMBER_DIRECTIVE_TOOL_NAME,
+            RERUN_WORKFLOW_NODE_TOOL_NAME,
             COMPLETE_DIRECTIVE_TOOL_NAME,
         ]
     );
@@ -165,6 +167,7 @@ fn gate_mcp_directive_mode_routes_all_five_tools_over_socket_and_enforces_mode_i
                 GateSocketAction::CreateChildIssue(_) => "child",
                 GateSocketAction::ProposePlanRevision(_) => "revision",
                 GateSocketAction::DispatchMemberDirective(_) => "dispatch",
+                GateSocketAction::RerunWorkflowNode(_) => "rerun",
                 GateSocketAction::CompleteDirective(_) => "complete",
                 GateSocketAction::SubmitGateResult(_) => "submit",
             };
@@ -270,4 +273,124 @@ fn create_child_issue_preserves_description_up_to_max_prompt_chars() {
     ));
     assert_eq!(resp["result"]["isError"], false, "{resp}");
     assert_eq!(captured_len, 2500);
+}
+
+#[test]
+fn gate_mcp_directive_exposes_rerun_workflow_node_schema_and_validates_args() {
+    let list_req = r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#;
+    let list_resp = parse_resp(handle_json_rpc_line_with_mode(
+        list_req,
+        GateMcpMode::Directive,
+        |_| unreachable!(),
+    ));
+    let tools = list_resp["result"]["tools"]
+        .as_array()
+        .expect("tools array");
+    let rerun_tool = tools
+        .iter()
+        .find(|t| t["name"] == "rerun_workflow_node")
+        .expect("tools/list must include rerun_workflow_node");
+    assert_eq!(
+        rerun_tool["inputSchema"]["required"],
+        json!(["targetNodeId"])
+    );
+    assert_eq!(rerun_tool["inputSchema"]["additionalProperties"], false);
+
+    let node_mode_resp = parse_resp(handle_json_rpc_line_with_mode(
+        &json!({
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "tools/call",
+            "params": {
+                "name": "rerun_workflow_node",
+                "arguments": { "targetNodeId": "n1" }
+            }
+        })
+        .to_string(),
+        GateMcpMode::Node,
+        |_| unreachable!(),
+    ));
+    assert_eq!(node_mode_resp["error"]["code"], -32602);
+
+    let empty_target = parse_resp(handle_json_rpc_line_with_mode(
+        &json!({
+            "jsonrpc": "2.0",
+            "id": 3,
+            "method": "tools/call",
+            "params": {
+                "name": "rerun_workflow_node",
+                "arguments": { "targetNodeId": "   " }
+            }
+        })
+        .to_string(),
+        GateMcpMode::Directive,
+        |_| unreachable!(),
+    ));
+    assert_eq!(empty_target["result"]["isError"], true);
+
+    let extra_field = parse_resp(handle_json_rpc_line_with_mode(
+        &json!({
+            "jsonrpc": "2.0",
+            "id": 4,
+            "method": "tools/call",
+            "params": {
+                "name": RERUN_WORKFLOW_NODE_TOOL_NAME,
+                "arguments": { "targetNodeId": "n1", "unknown": 1 }
+            }
+        })
+        .to_string(),
+        GateMcpMode::Directive,
+        |_| unreachable!(),
+    ));
+    assert_eq!(extra_field["result"]["isError"], true);
+
+    let too_long_reason = parse_resp(handle_json_rpc_line_with_mode(
+        &json!({
+            "jsonrpc": "2.0",
+            "id": 5,
+            "method": "tools/call",
+            "params": {
+                "name": RERUN_WORKFLOW_NODE_TOOL_NAME,
+                "arguments": { "targetNodeId": "n1", "reason": "r".repeat(2001) }
+            }
+        })
+        .to_string(),
+        GateMcpMode::Directive,
+        |_| unreachable!(),
+    ));
+    assert_eq!(too_long_reason["result"]["isError"], true);
+
+    let bad_node_socket_action = {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let server = WorkflowGateSocketServer::bind_with_handler(
+            &workflow_gate_socket_path(tmp.path()),
+            "dir-secret-token".to_string(),
+            |_| unreachable!(),
+        )
+        .expect("bind gate socket");
+        send_gate_request(
+            server.path(),
+            &GateSocketRequest {
+                token: "dir-secret-token".to_string(),
+                mode: GateMcpMode::Node,
+                run_id: 1,
+                node_id: "n1".to_string(),
+                attempt: 1,
+                member_id: None,
+                action: GateSocketAction::RerunWorkflowNode(
+                    super::socket::DirectiveRerunWorkflowNodeArgs {
+                        target_node_id: "n1".to_string(),
+                        reason: None,
+                    },
+                ),
+            },
+            std::time::Duration::from_secs(2),
+        )
+        .expect("socket response")
+    };
+    assert!(!bad_node_socket_action.accepted);
+    assert_eq!(
+        bad_node_socket_action.error_code.as_deref(),
+        Some("modeMismatch")
+    );
 }

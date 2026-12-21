@@ -379,6 +379,7 @@
   margin-bottom: -1px;
   margin-right: -1px;
   min-width: 0;
+  user-select: none;
 }
 
 .session-workspace-tabs__tab[aria-selected="true"] {
@@ -430,6 +431,11 @@
 
 .session-workspace-tabs__closable-tab--selected {
   border-top-color: var(--color-accent);
+  color: var(--color-text);
+}
+
+.session-workspace-tabs__closable-tab--menu-target {
+  background: var(--color-surface-muted);
   color: var(--color-text);
 }
 
@@ -865,6 +871,13 @@
 
 .session-workspace-tabs--single-row
   .session-workspace-tabs__closable-tab--selected {
+  border-color: var(--color-border-strong);
+  background: var(--color-surface-muted);
+  color: var(--color-text);
+}
+
+.session-workspace-tabs--single-row
+  .session-workspace-tabs__closable-tab--menu-target {
   border-color: var(--color-border-strong);
   background: var(--color-surface-muted);
   color: var(--color-text);
