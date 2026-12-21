@@ -11,6 +11,7 @@ import { TeamCollabPlanRevisionCard } from "./team-collab-plan-revision-card";
 import type {
   TeamCollabConversationUserTurn,
   TeamCollabFeedItem,
+  TeamCollabInitialPromptItem,
   TeamCollabLiveActivity,
   TeamCollabMemberSlotItem,
   TeamCollabUserSteerItem,
@@ -51,6 +52,20 @@ export interface TeamCollabFeedRowProps {
   onToggleFold: (slot: TeamCollabMemberSlotItem) => void;
 }
 
+function initialPromptToConversationTurn(
+  item: TeamCollabInitialPromptItem,
+): TeamCollabConversationUserTurn {
+  return {
+    role: "user",
+    id: item.id,
+    text: item.text,
+    timestamp: item.timestamp > 0 ? item.timestamp : null,
+    isInitialIssuePrompt: true,
+    isRework: false,
+    receiptStatus: "none",
+  };
+}
+
 function userSteerToConversationTurn(
   item: TeamCollabUserSteerItem,
 ): TeamCollabConversationUserTurn {
@@ -69,7 +84,7 @@ function userSteerToConversationTurn(
 }
 
 /**
- * 渲染单条小队协作时间线条目（成员节点、引擎交接、用户插话回退、Directive、计划修订或子屏障）。
+ * 渲染单条小队协作时间线条目（顶部任务提示词、成员节点、引擎交接、用户插话回退、Directive、计划修订或子屏障）。
  */
 export const TeamCollabFeedRow = memo(function TeamCollabFeedRow({
   item,
@@ -108,6 +123,14 @@ export const TeamCollabFeedRow = memo(function TeamCollabFeedRow({
     [directiveFallbackNode, onOpenMemberTab],
   );
 
+  if (item.kind === "initial_prompt") {
+    return (
+      <TeamCollabUserCard
+        sessionFileLinks={sessionFileLinks}
+        turn={initialPromptToConversationTurn(item)}
+      />
+    );
+  }
   if (item.kind === "engine_handoff") {
     return <TeamCollabEngineRow item={item} />;
   }
@@ -123,6 +146,7 @@ export const TeamCollabFeedRow = memo(function TeamCollabFeedRow({
     return (
       <TeamCollabDirectiveCard
         item={item}
+        projectId={projectId}
         onOpenSessionTab={handleOpenDirectiveSessionTab}
       />
     );

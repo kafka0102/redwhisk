@@ -65,12 +65,29 @@ export function isBarrierNodeType(
   return node?.nodeType === "sub_workflow" || node?.nodeType === "child_issues";
 }
 
+export function collectCompletedDirectiveSeqByRound(
+  events: readonly WorkflowRunEventRecord[],
+): Map<number, number> {
+  const maxSeqByRound = new Map<number, number>();
+  for (const evt of events) {
+    if (evt.eventType !== "directive_completed") continue;
+    const payload = isPlainRecord(evt.payload) ? evt.payload : null;
+    const round = readNum(payload, "round") ?? evt.attempt;
+    const prev = maxSeqByRound.get(round);
+    if (prev === undefined || evt.seq > prev) {
+      maxSeqByRound.set(round, evt.seq);
+    }
+  }
+  return maxSeqByRound;
+}
+
 export interface DirectiveAssemblyContext {
   detail: WorkflowRunDetail;
   memberMap: ReadonlyMap<number, WorkflowSnapshotMember>;
   nodeById: ReadonlyMap<string, WorkflowRunNodeRecord>;
   revisionById: ReadonlyMap<number, WorkflowPlanRevisionRecord>;
   emittedRevisionIds: Set<number>;
+  completedDirectiveSeqByRound: ReadonlyMap<number, number>;
   childIssues: readonly ChildIssueRecord[];
   barrierByKey: Map<string, TeamCollabChildBarrierItem>;
   feed: TeamCollabFeedItem[];
@@ -129,6 +146,7 @@ export function processExtendedWorkflowEvent(
     case "directive_dispatched": {
       const fromId = readNum(payload, "fromMemberId");
       const targetId = readNum(payload, "targetMemberId");
+      const round = readNum(payload, "round") ?? evt.attempt;
       const item: TeamCollabDirectiveItem = {
         kind: "directive",
         id: `directive:${evt.seq}`,
@@ -142,7 +160,9 @@ export function processExtendedWorkflowEvent(
         targetMemberName:
           readStr(payload, "targetMemberName") ?? memberNameById(targetId),
         sessionId: readNum(payload, "sessionId"),
-        round: readNum(payload, "round") ?? evt.attempt,
+        round,
+        isCompleted:
+          (ctx.completedDirectiveSeqByRound.get(round) ?? -1) > evt.seq,
         prompt: readStr(payload, "prompt"),
         summary: null,
         artifacts: [],

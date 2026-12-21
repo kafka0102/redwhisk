@@ -9,6 +9,7 @@ import type {
 import type { AgentSessionListItem } from "../../agent-session-commands";
 import { parseWorkflowArtifacts } from "./team-collab-artifacts";
 import {
+  collectCompletedDirectiveSeqByRound,
   ensureBarrierItem,
   finalizeExtendedCollabFeed,
   isBarrierNodeType,
@@ -192,6 +193,17 @@ export function assembleTeamCollabFeed(
   }
 
   const feed: TeamCollabFeedItem[] = [];
+  const initialPromptText = detail.initialPrompt?.trim() ?? "";
+  const hasPinnedInitialPrompt = initialPromptText.length > 0;
+  if (hasPinnedInitialPrompt) {
+    feed.push({
+      kind: "initial_prompt",
+      id: `initial-prompt:${detail.run.id}`,
+      text: initialPromptText,
+      timestamp: detail.run.startedAt,
+      sourceSessionId: detail.run.anchorSessionId,
+    });
+  }
   const slotByKey = new Map<string, AssembledMemberSlot>();
   const persistedSteerCounts = new Map<string, number>();
   const extCtx: DirectiveAssemblyContext = {
@@ -200,6 +212,7 @@ export function assembleTeamCollabFeed(
     nodeById,
     revisionById,
     emittedRevisionIds: new Set<number>(),
+    completedDirectiveSeqByRound: collectCompletedDirectiveSeqByRound(events),
     childIssues,
     barrierByKey: new Map(),
     feed,
@@ -376,14 +389,16 @@ export function assembleTeamCollabFeed(
 
   finalizeExtendedCollabFeed(extCtx);
 
-  let assignedFirstConversationSlot = false;
-  for (const item of feed) {
-    if (item.kind !== "member_slot") continue;
-    const isConversationNode =
-      item.node.nodeType === "agent" || item.node.nodeType === "interactive";
-    if (isConversationNode && !assignedFirstConversationSlot) {
-      item.isFirstConversationSlot = true;
-      assignedFirstConversationSlot = true;
+  if (!hasPinnedInitialPrompt) {
+    let assignedFirstConversationSlot = false;
+    for (const item of feed) {
+      if (item.kind !== "member_slot") continue;
+      const isConversationNode =
+        item.node.nodeType === "agent" || item.node.nodeType === "interactive";
+      if (isConversationNode && !assignedFirstConversationSlot) {
+        item.isFirstConversationSlot = true;
+        assignedFirstConversationSlot = true;
+      }
     }
   }
 

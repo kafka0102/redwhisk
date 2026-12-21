@@ -164,6 +164,7 @@ export interface TeamCollabDirectiveItem {
   targetMemberName: string | null;
   sessionId: number | null;
   round: number;
+  isCompleted?: boolean;
   prompt: string | null;
   summary: string | null;
   artifacts: string[];
@@ -171,6 +172,14 @@ export interface TeamCollabDirectiveItem {
   roundsUsed: number | null;
   maxDispatchRounds: number | null;
   consecutivePairRounds: number | null;
+}
+
+export interface TeamCollabInitialPromptItem {
+  kind: "initial_prompt";
+  id: string;
+  text: string;
+  timestamp: number;
+  sourceSessionId: number | null;
 }
 
 export interface TeamCollabPlanRevisionItem {
@@ -198,6 +207,7 @@ export interface TeamCollabChildBarrierItem {
 }
 
 export type TeamCollabFeedItem =
+  | TeamCollabInitialPromptItem
   | TeamCollabMemberSlotItem
   | TeamCollabEngineHandoffItem
   | TeamCollabUserSteerItem
