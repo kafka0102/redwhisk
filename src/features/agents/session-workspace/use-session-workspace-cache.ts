@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 import {
   getCommandErrorMessage,
@@ -33,6 +40,8 @@ import {
   clearSessionWorkspaceCache as clearSessionWorkspaceCacheInStore,
   clearSessionWorkspaceCacheForTest as clearSessionWorkspaceCacheForTestInStore,
   defaultWorkspaceCache,
+  getChangesRequestSequence,
+  getCommitHistoryRequestSequence,
   getSessionGeneration,
   getSessionWorkspaceCache,
   inFlightRequestsForSession,
@@ -40,6 +49,8 @@ import {
   isCurrentMultiDiffGeneration,
   isSessionGenerationCurrent,
   isWorkspaceRootInaccessibleError,
+  nextChangesRequestSequence,
+  nextCommitHistoryRequestSequence,
   peekSessionWorkspaceCache,
   reconcileResourceLoading,
   sessionWorkspaceRequestKey,
@@ -164,6 +175,10 @@ export function useSessionWorkspaceCache({
     sessionId == null
       ? defaultWorkspaceCache()
       : getSessionWorkspaceCache(sessionId, activeResolvedProjectId, sessionId);
+  const renderedCacheRef = useRef<SessionWorkspaceCache | null>(currentCache);
+  useLayoutEffect(() => {
+    renderedCacheRef.current = currentCache;
+  }, [currentCache]);
 
   // 按指定 sessionId 更新其 workspace cache。
   //
@@ -188,7 +203,15 @@ export function useSessionWorkspaceCache({
       const nextCache = updater(baseCache);
       // 引用未变时跳过写入与 setState，避免流式重渲染 / 轮询无变化时刷掉侧栏，
       // 也避免已删除或淘汰的 session 在空更新中被插回 Map。
+      // 若当前 session 已被其他实例（如卸载前在途请求）写入新快照，则仅同步本地 cacheVersion。
       if (nextCache === baseCache) {
+        if (
+          targetSessionId === currentSessionId &&
+          existing != null &&
+          existing !== renderedCacheRef.current
+        ) {
+          setCacheVersion((currentVersion) => currentVersion + 1);
+        }
         return;
       }
       writeSessionWorkspaceCache(
@@ -275,21 +298,20 @@ export function useSessionWorkspaceCache({
       return;
     }
 
-    let requestSequence = 0;
-    guardedUpdate(requestSessionId, (cache) =>
-      reconcileResourceLoading(
-        {
-          ...cache,
-          changesRequestSequence: (requestSequence =
-            cache.changesRequestSequence + 1),
-          changesErrorMessage: null,
-        },
+    const requestSequence = nextChangesRequestSequence(requestSessionId);
+    guardedUpdate(requestSessionId, (cache) => {
+      const nextCache =
+        cache.changesErrorMessage === null
+          ? cache
+          : { ...cache, changesErrorMessage: null };
+      return reconcileResourceLoading(
+        nextCache,
         "isChangesLoading",
-        cache.hasChangesDisplay,
+        nextCache.hasChangesDisplay,
         inFlightRequests,
         requestKey,
-      ),
-    );
+      );
+    });
 
     try {
       const response = await getProjectWorktreeChanges({
@@ -297,35 +319,51 @@ export function useSessionWorkspaceCache({
         sessionId: requestSessionId,
       });
 
-      guardedUpdate(requestSessionId, (cache) =>
-        cache.changesRequestSequence === requestSequence
-          ? {
-              ...cache,
-              changes:
-                cache.lastChangesSignature === response.signature
-                  ? cache.changes
-                  : response.files,
-              hasChangesDisplay: true,
-              isChangesLoading: false,
-              changesErrorMessage: null,
-              isChangesUnavailable: false,
-              lastChangesSignature: response.signature,
-            }
-          : cache,
-      );
+      guardedUpdate(requestSessionId, (cache) => {
+        if (getChangesRequestSequence(requestSessionId) !== requestSequence) {
+          return cache;
+        }
+        const isSameSignature =
+          cache.lastChangesSignature === response.signature;
+        if (
+          isSameSignature &&
+          cache.hasChangesDisplay &&
+          cache.changesErrorMessage === null &&
+          !cache.isChangesUnavailable
+        ) {
+          return cache;
+        }
+        return {
+          ...cache,
+          changes: isSameSignature ? cache.changes : response.files,
+          hasChangesDisplay: true,
+          isChangesLoading: false,
+          changesErrorMessage: null,
+          isChangesUnavailable: false,
+          lastChangesSignature: response.signature,
+        };
+      });
     } catch (error) {
       const commandError = toCommandError(error);
       const isUnavailable = isWorkspaceRootInaccessibleError(commandError);
-      guardedUpdate(requestSessionId, (cache) =>
-        cache.changesRequestSequence === requestSequence
-          ? {
-              ...cache,
-              isChangesLoading: false,
-              changesErrorMessage: getCommandErrorMessage(error, t),
-              isChangesUnavailable: isUnavailable,
-            }
-          : cache,
-      );
+      const errorMessage = getCommandErrorMessage(error, t);
+      guardedUpdate(requestSessionId, (cache) => {
+        if (getChangesRequestSequence(requestSessionId) !== requestSequence) {
+          return cache;
+        }
+        if (
+          cache.changesErrorMessage === errorMessage &&
+          cache.isChangesUnavailable === isUnavailable
+        ) {
+          return cache;
+        }
+        return {
+          ...cache,
+          isChangesLoading: false,
+          changesErrorMessage: errorMessage,
+          isChangesUnavailable: isUnavailable,
+        };
+      });
     } finally {
       inFlightRequests.settle(requestKey);
       guardedUpdate(requestSessionId, (cache) =>
@@ -482,19 +520,18 @@ export function useSessionWorkspaceCache({
       return;
     }
 
-    let requestSequence = 0;
-    let loadedCount = 0;
+    const requestSequence = nextCommitHistoryRequestSequence(requestSessionId);
+    const loadedCount =
+      peekSessionWorkspaceCache(requestSessionId)?.commitHistory.length ?? 0;
     guardedUpdate(requestSessionId, (cache) => {
-      requestSequence = cache.commitHistoryRequestSequence + 1;
-      loadedCount = cache.commitHistory.length;
+      const nextCache =
+        cache.commitHistoryErrorMessage === null
+          ? cache
+          : { ...cache, commitHistoryErrorMessage: null };
       return reconcileResourceLoading(
-        {
-          ...cache,
-          commitHistoryRequestSequence: requestSequence,
-          commitHistoryErrorMessage: null,
-        },
+        nextCache,
         "isCommitHistoryLoading",
-        cache.hasCommitHistoryDisplay,
+        nextCache.hasCommitHistoryDisplay,
         inFlightRequests,
         requestKey,
       );
@@ -508,38 +545,59 @@ export function useSessionWorkspaceCache({
         offset: 0,
       });
 
-      guardedUpdate(requestSessionId, (cache) =>
-        cache.commitHistoryRequestSequence === requestSequence
-          ? {
-              ...cache,
-              commitHistory:
-                cache.lastCommitHistorySignature === response.signature
-                  ? cache.commitHistory
-                  : response.commits,
-              isCommitFromWorktree: response.isWorktree,
-              baseBranch: response.baseBranch ?? null,
-              hasMoreCommitHistory:
-                cache.lastCommitHistorySignature === response.signature
-                  ? cache.hasMoreCommitHistory
-                  : response.hasMore,
-              hasCommitHistoryDisplay: true,
-              isCommitHistoryLoading: false,
-              commitHistoryErrorMessage: null,
-              loadMoreCommitHistoryErrorMessage: null,
-              lastCommitHistorySignature: response.signature,
-            }
-          : cache,
-      );
+      guardedUpdate(requestSessionId, (cache) => {
+        if (
+          getCommitHistoryRequestSequence(requestSessionId) !== requestSequence
+        ) {
+          return cache;
+        }
+        const isSameSignature =
+          cache.lastCommitHistorySignature === response.signature;
+        const nextBaseBranch = response.baseBranch ?? null;
+        if (
+          isSameSignature &&
+          cache.isCommitFromWorktree === response.isWorktree &&
+          cache.baseBranch === nextBaseBranch &&
+          cache.hasCommitHistoryDisplay &&
+          cache.commitHistoryErrorMessage === null &&
+          cache.loadMoreCommitHistoryErrorMessage === null
+        ) {
+          return cache;
+        }
+        return {
+          ...cache,
+          commitHistory: isSameSignature
+            ? cache.commitHistory
+            : response.commits,
+          isCommitFromWorktree: response.isWorktree,
+          baseBranch: nextBaseBranch,
+          hasMoreCommitHistory: isSameSignature
+            ? cache.hasMoreCommitHistory
+            : response.hasMore,
+          hasCommitHistoryDisplay: true,
+          isCommitHistoryLoading: false,
+          commitHistoryErrorMessage: null,
+          loadMoreCommitHistoryErrorMessage: null,
+          lastCommitHistorySignature: response.signature,
+        };
+      });
     } catch (error) {
-      guardedUpdate(requestSessionId, (cache) =>
-        cache.commitHistoryRequestSequence === requestSequence
-          ? {
-              ...cache,
-              isCommitHistoryLoading: false,
-              commitHistoryErrorMessage: getCommandErrorMessage(error, t),
-            }
-          : cache,
-      );
+      const errorMessage = getCommandErrorMessage(error, t);
+      guardedUpdate(requestSessionId, (cache) => {
+        if (
+          getCommitHistoryRequestSequence(requestSessionId) !== requestSequence
+        ) {
+          return cache;
+        }
+        if (cache.commitHistoryErrorMessage === errorMessage) {
+          return cache;
+        }
+        return {
+          ...cache,
+          isCommitHistoryLoading: false,
+          commitHistoryErrorMessage: errorMessage,
+        };
+      });
     } finally {
       inFlightRequests.settle(requestKey);
       guardedUpdate(requestSessionId, (cache) =>
@@ -579,11 +637,10 @@ export function useSessionWorkspaceCache({
         return cache;
       }
       shouldRequest = true;
-      requestSequence = cache.commitHistoryRequestSequence + 1;
+      requestSequence = nextCommitHistoryRequestSequence(requestSessionId);
       loadedCount = cache.commitHistory.length;
       return {
         ...cache,
-        commitHistoryRequestSequence: requestSequence,
         isLoadingMoreCommitHistory: true,
         loadMoreCommitHistoryErrorMessage: null,
       };
@@ -602,7 +659,7 @@ export function useSessionWorkspaceCache({
       });
 
       guardedUpdate(requestSessionId, (cache) =>
-        cache.commitHistoryRequestSequence === requestSequence
+        getCommitHistoryRequestSequence(requestSessionId) === requestSequence
           ? {
               ...cache,
               commitHistory: appendUniqueCommitsByHash(
@@ -621,7 +678,7 @@ export function useSessionWorkspaceCache({
       );
     } catch (error) {
       guardedUpdate(requestSessionId, (cache) =>
-        cache.commitHistoryRequestSequence === requestSequence
+        getCommitHistoryRequestSequence(requestSessionId) === requestSequence
           ? {
               ...cache,
               isLoadingMoreCommitHistory: false,

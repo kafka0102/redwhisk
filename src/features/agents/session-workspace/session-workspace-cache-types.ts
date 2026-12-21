@@ -19,7 +19,6 @@ export interface SessionWorkspaceCache {
   changeTab: SessionWorkspaceChangeTab | null;
   changes: WorkspaceChangedFile[];
   changesErrorMessage: string | null;
-  changesRequestSequence: number;
   committedChangesExpanded: boolean;
   uncommittedChangesExpanded: boolean;
   expandedCommitHashes: ReadonlySet<string>;
@@ -34,7 +33,6 @@ export interface SessionWorkspaceCache {
   isLoadingMoreCommitHistory: boolean;
   loadMoreCommitHistoryErrorMessage: string | null;
   commitHistoryErrorMessage: string | null;
-  commitHistoryRequestSequence: number;
   fileTab: SessionWorkspaceFileTab | null;
   fileTree: WorkspaceFileTreeNode[];
   fileTreeListings: Record<string, FileTreeDirectoryListing>;

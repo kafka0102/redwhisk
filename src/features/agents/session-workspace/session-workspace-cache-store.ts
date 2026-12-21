@@ -32,6 +32,8 @@ const sessionWorkspaceCacheBySessionId = new Map<
 >();
 const inFlightRequestsBySessionId = new Map<number, TrackedInFlightRequests>();
 const fileTreeListingSequenceByKey = new Map<string, number>();
+const changesRequestSequenceBySessionId = new Map<number, number>();
+const commitHistoryRequestSequenceBySessionId = new Map<number, number>();
 const sessionGenerationById = new Map<number, number>();
 const multiDiffGenerationBySessionId = new Map<number, number>();
 
@@ -90,6 +92,8 @@ function bumpSessionGeneration(sessionId: number): number {
 
 function purgeSessionAuxiliaryState(sessionId: number): void {
   inFlightRequestsBySessionId.delete(sessionId);
+  changesRequestSequenceBySessionId.delete(sessionId);
+  commitHistoryRequestSequenceBySessionId.delete(sessionId);
   const listingPrefix = `${sessionId}::`;
   for (const key of [...fileTreeListingSequenceByKey.keys()]) {
     if (key.startsWith(listingPrefix)) {
@@ -125,7 +129,6 @@ export function defaultWorkspaceCache(
     changeTab: null,
     changes: [],
     changesErrorMessage: null,
-    changesRequestSequence: 0,
     // Session 侧默认两个面板均展开（进程内默认值，不落盘，与 code-workspace 侧持久化于
     // codeWorkspaceStateCache 的两个默认展开值观感一致）：进入「变更」Tab 即看到提交历史，
     // 并触发已提交历史首次拉取与后续 5s 轮询；收起面板 / 切走 Tab / 关闭侧栏即停止轮询。
@@ -140,7 +143,6 @@ export function defaultWorkspaceCache(
     isLoadingMoreCommitHistory: false,
     loadMoreCommitHistoryErrorMessage: null,
     commitHistoryErrorMessage: null,
-    commitHistoryRequestSequence: 0,
     fileTab: null,
     fileTree: [],
     fileTreeListings: {},
@@ -203,6 +205,27 @@ export function isCurrentMultiDiffGeneration(
   expectedGeneration: number,
 ): boolean {
   return multiDiffGenerationBySessionId.get(sessionId) === expectedGeneration;
+}
+
+export function nextChangesRequestSequence(sessionId: number): number {
+  const next = (changesRequestSequenceBySessionId.get(sessionId) ?? 0) + 1;
+  changesRequestSequenceBySessionId.set(sessionId, next);
+  return next;
+}
+
+export function getChangesRequestSequence(sessionId: number): number {
+  return changesRequestSequenceBySessionId.get(sessionId) ?? 0;
+}
+
+export function nextCommitHistoryRequestSequence(sessionId: number): number {
+  const next =
+    (commitHistoryRequestSequenceBySessionId.get(sessionId) ?? 0) + 1;
+  commitHistoryRequestSequenceBySessionId.set(sessionId, next);
+  return next;
+}
+
+export function getCommitHistoryRequestSequence(sessionId: number): number {
+  return commitHistoryRequestSequenceBySessionId.get(sessionId) ?? 0;
 }
 
 export function sessionWorkspaceRequestKey(
@@ -337,6 +360,8 @@ export function clearSessionWorkspaceCachesForProject(projectId: number): void {
 export function clearSessionWorkspaceCacheForTest(): void {
   sessionWorkspaceCacheBySessionId.clear();
   inFlightRequestsBySessionId.clear();
+  changesRequestSequenceBySessionId.clear();
+  commitHistoryRequestSequenceBySessionId.clear();
   fileTreeListingSequenceByKey.clear();
   sessionGenerationById.clear();
   multiDiffGenerationBySessionId.clear();
