@@ -16,7 +16,7 @@
 2. **显示名与实际 ID 严格分离**：执行启动、会话内切换模型、最近启动偏好记忆及会话续接等调用参数仍严格传递实际 `modelId` / `startup_model`，绝不以显示名替换运行参数；`AgentModelCombobox`、`AgentModelPicker`、`ComposerControls`（含只读标签）与 `LaunchWorkflowPanel` 的触发器/选项仅在 `actualId` 非空且与展示名不同时通过 `getAgentModelIdTooltip` 附 `title` 悬停提示实际模型 ID。
 3. **搜索与自定义模型去重口径**：模型搜索继续同时匹配 `displayName` / `wireModel` / `modelId`；`resolveCustomModelCandidate` 精确匹配检查同步包含 `displayName`，避免输入已有显示名时误出「自定义」行。
 4. **独立会话启动进度弹窗与提交解耦**：`useSingleWindowDraft` 构造步骤进度弹窗上下文 `startContext.modelId` 时使用模型展示名（缺省回退 `selectedModelId`），调用 `buildStartStandaloneAgentSessionInput` 时入参字段为 `modelId`，提交给后端的输出字段 `baseInput.model` 仍严格传递实际 `selectedModelId`。
-5. **会话运行参数快照与只读回退**：SQLite `agent_sessions` 记录 `startup_model_display_name` 快照，列表 DTO `AgentSessionListItem` 以可选字段 `startupModelDisplayName` 下发（对历史 `NULL` 行仅按 DB 非空快照 → 活跃内存句柄（跳过 `OpenCode` 以避免派生子进程） → 纯内存静态表 Antigravity/Claude/Codex → 省略字段顺序回退）；右侧「运行参数」与执行状态卡片统一经 `formatSessionStartupModel` / `getSessionStartupModelTooltip` 渲染显示名并在不同时附 `title={startupModel}`。
+5. **会话运行参数快照与只读回退**：SQLite `agent_sessions` 记录 `startup_model_display_name` 快照，列表 DTO `AgentSessionListItem` 以可选字段 `startupModelDisplayName` 下发（对历史 `NULL` 行仅按 DB 非空快照 → 经 `src-tauri/src/agent/session_handle.rs::AgentSessionHandle` 的 `cached_models()` 纯内存读取活跃句柄缓存，未实现内存缓存的 `OpenCode` / `Codex` / `Claude` / `DeepSeek` 等句柄默认返回 `None` 以避免磁盘或子进程 I/O → 纯内存静态表 Antigravity/Claude/Codex → 省略字段顺序回退）；右侧「运行参数」与执行状态卡片统一经 `formatSessionStartupModel` / `getSessionStartupModelTooltip` 渲染显示名并在不同时附 `title={startupModel}`。
 6. **不回写历史 ADR**：保留 [ADR-0042](./0042-model-option-label-shows-raw-model-id.md) 原文，仅在 [ADR 索引](./README.md) 标注已由本 ADR 取代。
 
 ## 后果

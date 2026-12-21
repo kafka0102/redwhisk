@@ -332,7 +332,12 @@ impl AgentSessionHandle for LiveModelsStubHandle {
         Ok(())
     }
     fn list_models(&self) -> Result<Vec<AgentModel>, AgentSessionError> {
-        Ok(self.0.clone())
+        Err(AgentSessionError::Protocol(
+            "list_models must not be called in list_agent_sessions".into(),
+        ))
+    }
+    fn cached_models(&self) -> Option<Vec<AgentModel>> {
+        Some(self.0.clone())
     }
     fn list_modes(&self) -> Vec<AgentMode> {
         Vec::new()

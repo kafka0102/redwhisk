@@ -80,7 +80,7 @@ pub(super) fn resolve_static_model_display_name(
     }
 }
 
-/// 纯内存读取活跃结构化句柄的实时模型目录，按 `model_id` 或 `wire_model` 匹配展示名。
+/// 纯内存读取活跃结构化句柄已缓存的模型目录，按 `model_id` 或 `wire_model` 匹配展示名。
 pub(super) fn resolve_live_model_display_name(
     handle: &dyn AgentSessionHandle,
     model_id: &str,
@@ -89,7 +89,7 @@ pub(super) fn resolve_live_model_display_name(
     if target.is_empty() {
         return None;
     }
-    let models = handle.list_models().ok()?;
+    let models = handle.cached_models()?;
     models
         .into_iter()
         .find(|entry| {
@@ -99,7 +99,7 @@ pub(super) fn resolve_live_model_display_name(
         .and_then(|entry| normalize_non_empty(entry.display_name.as_deref()))
 }
 
-/// 列表投影回退链：1. DB 非空快照 → 2. 运行中活跃句柄（跳过 OpenCode 以避免派生子进程） → 3. 纯内存静态表 → 4. `None`。
+/// 列表投影回退链：1. DB 非空快照 → 2. 运行中活跃句柄的内存缓存目录（`cached_models()`，未实现返回 `None`） → 3. 纯内存静态表 → 4. `None`。
 pub(super) fn resolve_projected_startup_model_display_name(
     db_display_name: Option<&str>,
     startup_model: Option<&str>,
@@ -112,7 +112,7 @@ pub(super) fn resolve_projected_startup_model_display_name(
         return Some(snapshot);
     }
     let model_id = normalize_non_empty(startup_model)?;
-    if is_session_running && !matches!(agent_type, AgentType::OpenCode) {
+    if is_session_running {
         if let Some(handle) = agent_registry.and_then(|registry| registry.get(session_id)) {
             if let Some(live) = resolve_live_model_display_name(handle.as_ref(), &model_id) {
                 return Some(live);
@@ -162,6 +162,9 @@ mod tests {
         }
         fn list_models(&self) -> Result<Vec<AgentModel>, AgentSessionError> {
             Ok(self.0.clone())
+        }
+        fn cached_models(&self) -> Option<Vec<AgentModel>> {
+            Some(self.0.clone())
         }
         fn list_modes(&self) -> Vec<AgentMode> {
             Vec::new()
@@ -336,6 +339,83 @@ mod tests {
                 &AgentType::OpenCode,
                 false,
                 7,
+                Some(&registry),
+            ),
+            None
+        );
+    }
+
+    struct NoCachePanicListHandle;
+
+    impl AgentSessionHandle for NoCachePanicListHandle {
+        fn send_message(
+            &self,
+            _: String,
+            _: Vec<AgentMessageAttachment>,
+        ) -> Result<(), AgentSessionError> {
+            Ok(())
+        }
+        fn cancel_turn(&self) -> Result<(), AgentSessionError> {
+            Ok(())
+        }
+        fn respond_permission(
+            &self,
+            _: &str,
+            _: AgentPermissionDecision,
+        ) -> Result<(), AgentSessionError> {
+            Ok(())
+        }
+        fn set_model(&self, _: String) -> Result<(), AgentSessionError> {
+            Ok(())
+        }
+        fn set_effort(&self, _: Option<String>) -> Result<(), AgentSessionError> {
+            Ok(())
+        }
+        fn set_mode(&self, _: &str) -> Result<(), AgentSessionError> {
+            Ok(())
+        }
+        fn list_models(&self) -> Result<Vec<AgentModel>, AgentSessionError> {
+            panic!("list_models must not be called on hot path");
+        }
+        fn list_modes(&self) -> Vec<AgentMode> {
+            Vec::new()
+        }
+        fn read_timeline(&self) -> Result<Vec<AgentTimelineItem>, AgentSessionError> {
+            Ok(Vec::new())
+        }
+        fn shutdown(&self) {}
+        fn thread_id(&self) -> Option<String> {
+            None
+        }
+    }
+
+    #[test]
+    fn resolve_display_name_uses_cached_models_and_never_calls_list_models() {
+        let handle = NoCachePanicListHandle;
+        assert_eq!(resolve_live_model_display_name(&handle, "gpt-5.5"), None);
+
+        let registry = AgentSessionRegistry::new();
+        registry.register(1, 9, Arc::new(handle) as Arc<dyn AgentSessionHandle>);
+
+        assert_eq!(
+            resolve_projected_startup_model_display_name(
+                None,
+                Some("gpt-5.5"),
+                &AgentType::Codex,
+                true,
+                9,
+                Some(&registry),
+            )
+            .as_deref(),
+            Some("GPT-5.5")
+        );
+        assert_eq!(
+            resolve_projected_startup_model_display_name(
+                None,
+                Some("provider/custom"),
+                &AgentType::OpenCode,
+                true,
+                9,
                 Some(&registry),
             ),
             None

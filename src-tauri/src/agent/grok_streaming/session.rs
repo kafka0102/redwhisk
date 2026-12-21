@@ -315,6 +315,13 @@ impl AgentSessionHandle for GrokSessionHandle {
         Ok(models)
     }
 
+    fn cached_models(&self) -> Option<Vec<AgentModel>> {
+        self.state
+            .lock()
+            .ok()
+            .map(|state| state.available_models.clone())
+    }
+
     fn list_modes(&self) -> Vec<AgentMode> {
         Vec::new()
     }

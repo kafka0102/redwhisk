@@ -535,7 +535,7 @@ _Avoid_: 为所有 Agent 硬编码通用默认模型列表、在探测失败时�
 _Avoid_: 会话内切换模型、Profile 默认模型、把启动期选择写回全局配置
 
 **运行参数模型**：
-展示在运行参数「智能体」下方的启动模型快照，在 Issue Session 或独立 Agent Session 启动时一次性落库 `startup_model` 与 `startup_model_display_name`：实际参数优先取启动期模型选择对应的 `wireModel` / 模型 id（手动输入直接取输入值），否则取该 Agent 启动时刻的当前模型参数；展示层优先呈现 `startupModelDisplayName`（缺省回退 `startupModel`，均空显示横线），历史 `NULL` 行仅做活跃内存句柄（跳过 `OpenCode`）与纯内存静态表（Antigravity / Claude / Codex）零子进程回退，两者均非空且不同时悬停 `title` 显示 `startupModel`（见 [ADR-0076](docs/adr/0076-model-label-prefers-display-name.md)）。认定后不随会话内切换模型或本机配置变化而改写。
+展示在运行参数「智能体」下方的启动模型快照，在 Issue Session 或独立 Agent Session 启动时一次性落库 `startup_model` 与 `startup_model_display_name`：实际参数优先取启动期模型选择对应的 `wireModel` / 模型 id（手动输入直接取输入值），否则取该 Agent 启动时刻的当前模型参数；展示层优先呈现 `startupModelDisplayName`（缺省回退 `startupModel`，均空显示横线），历史 `NULL` 行仅经 `src-tauri/src/agent/session_handle.rs::AgentSessionHandle` 的 `cached_models()` 纯内存读取活跃句柄缓存（未实现内存缓存的句柄默认返回 `None`）与纯内存静态表（Antigravity / Claude / Codex）零子进程回退，两者均非空且不同时悬停 `title` 显示 `startupModel`（见 [ADR-0076](docs/adr/0076-model-label-prefers-display-name.md)）。认定后不随会话内切换模型或本机配置变化而改写。
 _Avoid_: 会话内当前模型、每次打开再解析、Profile 默认模型、在列表查询热路径派生子进程反查显示名
 
 **Session Token 消耗**：

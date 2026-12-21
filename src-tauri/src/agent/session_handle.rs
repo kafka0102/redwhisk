@@ -143,8 +143,13 @@ pub trait AgentSessionHandle: Send + Sync {
     /// `AgentSessionError::UnsupportedMode`。
     fn set_mode(&self, mode_id: &str) -> Result<(), AgentSessionError>;
 
-    /// 列出可用模型。
+    /// 列出可用模型（可能执行磁盘读取或派生子进程；热路径列表投影禁止调用，须改用 `cached_models()`）。
     fn list_models(&self) -> Result<Vec<AgentModel>, AgentSessionError>;
+
+    /// 仅返回句柄已缓存在内存中的模型目录，严禁磁盘读取或派生子进程；未实现内存缓存的句柄返回 `None`。
+    fn cached_models(&self) -> Option<Vec<AgentModel>> {
+        None
+    }
 
     /// 列出可用协作模式。无错误路径（实现保证返回至少默认模式）。
     fn list_modes(&self) -> Vec<AgentMode>;
