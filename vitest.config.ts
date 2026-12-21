@@ -17,7 +17,7 @@ function resolveDefaultMaxWorkers(): number {
   if (process.env.GITHUB_ACTIONS === "true") {
     return hostParallelism;
   }
-  return Math.max(1, Math.min(4, Math.floor(hostParallelism / 2)));
+  return Math.max(1, Math.min(2, Math.floor(hostParallelism / 2)));
 }
 
 export default defineConfig({
@@ -38,7 +38,8 @@ export default defineConfig({
     },
     environment: "jsdom",
     maxWorkers: resolveDefaultMaxWorkers(),
-    pool: "vmThreads",
+    // 禁止切回 vmThreads：Vitest 4.1.8 vmThreads 在全量 jsdom 套件下存在跨文件 DOM/定时器上下文泄漏与高负载静默早退退出 0 缺陷。
+    pool: "forks",
     reporters: [!process.stdout.isTTY || process.env.CI ? "dot" : "default"],
     setupFiles: "./src/test/setup.ts",
     // 全量 280+ jsdom 测试文件满核并发时，多步 userEvent 回归用例易触及默认 5000ms 超时阈值。

@@ -624,4 +624,79 @@ grep -Fq 'src/demo/unmount_setstate.ts:8 -> [untestable-unmount-setstate]' <<<"$
   fail "缺少第 8 行 untestable-unmount-setstate 预警：${unmount_out}"
 rm -f "${sample}/src/demo/unmount_setstate.ts"
 
+echo "==> 16. 检出跨调用透传重复可选默认值（duplicate-prop-default）并在单一真源/不同名/无默认值时不误报"
+cat >"${sample}/src/demo/use-draft-hook.ts" <<'TS'
+export function useDraft({ isVisible = true }: { isVisible?: boolean }) {
+  return isVisible;
+}
+TS
+cat >"${sample}/src/demo/draft-view.tsx" <<'TSX'
+import { useDraft } from "./use-draft-hook";
+
+export function DraftView({ isVisible = true }: { isVisible?: boolean }) {
+  return useDraft({ isVisible });
+}
+TSX
+set +e
+dup_hook_out="$(run_check --scope frontend --fail-on-stacking 2>&1)"
+dup_hook_rc=$?
+set -e
+[[ "${dup_hook_rc}" == "1" ]] || fail "对象参数透传重复默认值应使 --fail-on-stacking 退出 1，实际 ${dup_hook_rc}：${dup_hook_out}"
+grep -Fq 'src/demo/draft-view.tsx:3 -> [duplicate-prop-default]' <<<"${dup_hook_out}" ||
+  fail "缺少 DraftView -> useDraft 的 duplicate-prop-default 检出：${dup_hook_out}"
+
+cat >"${sample}/src/demo/inner-panel.tsx" <<'TSX'
+export function InnerPanel({ isVisible = true }: { isVisible?: boolean }) {
+  return isVisible ? <div /> : null;
+}
+TSX
+cat >"${sample}/src/demo/outer-panel.tsx" <<'TSX'
+import { InnerPanel } from "./inner-panel";
+
+export function OuterPanel({ isVisible = true }: { isVisible?: boolean }) {
+  return <InnerPanel isVisible={isVisible} />;
+}
+TSX
+set +e
+dup_jsx_out="$(run_check --scope frontend --files src/demo/inner-panel.tsx src/demo/outer-panel.tsx --fail-on-stacking 2>&1)"
+dup_jsx_rc=$?
+set -e
+[[ "${dup_jsx_rc}" == "1" ]] || fail "JSX 属性透传重复默认值应使 --fail-on-stacking 退出 1，实际 ${dup_jsx_rc}：${dup_jsx_out}"
+grep -Fq 'src/demo/outer-panel.tsx:3 -> [duplicate-prop-default]' <<<"${dup_jsx_out}" ||
+  fail "缺少 OuterPanel -> InnerPanel 的 duplicate-prop-default 检出：${dup_jsx_out}"
+
+# 反例 1：外层移除默认值，仅保留被调方单一真源
+cat >"${sample}/src/demo/draft-view.tsx" <<'TSX'
+import { useDraft } from "./use-draft-hook";
+
+export function DraftView({ isVisible }: { isVisible?: boolean }) {
+  return useDraft({ isVisible });
+}
+TSX
+single_source_out="$(run_check --scope frontend --files src/demo/use-draft-hook.ts src/demo/draft-view.tsx --fail-on-stacking)" ||
+  fail "仅被调方持有唯一默认值时不应触发 duplicate-prop-default：${single_source_out}"
+if grep -Fq '[duplicate-prop-default]' <<<"${single_source_out}"; then
+  fail "单一默认值真源不应误报 duplicate-prop-default：${single_source_out}"
+fi
+
+# 反例 2：不同 prop 名 / 内层无默认值
+cat >"${sample}/src/demo/diff-inner.tsx" <<'TSX'
+export function DiffInner({ showHeader = true, plainFlag }: { showHeader?: boolean; plainFlag?: boolean }) {
+  return showHeader && plainFlag ? <div /> : null;
+}
+TSX
+cat >"${sample}/src/demo/diff-outer.tsx" <<'TSX'
+import { DiffInner } from "./diff-inner";
+
+export function DiffOuter({ isVisible = true, plainFlag = false }: { isVisible?: boolean; plainFlag?: boolean }) {
+  return <DiffInner showHeader={isVisible} plainFlag={plainFlag} />;
+}
+TSX
+diff_name_out="$(run_check --scope frontend --files src/demo/diff-inner.tsx src/demo/diff-outer.tsx --fail-on-stacking)" ||
+  fail "不同 prop 名或内层无默认值时不应触发 duplicate-prop-default：${diff_name_out}"
+if grep -Fq '[duplicate-prop-default]' <<<"${diff_name_out}"; then
+  fail "不同 prop 名或内层无默认值不应误报 duplicate-prop-default：${diff_name_out}"
+fi
+rm -f "${sample}/src/demo/use-draft-hook.ts" "${sample}/src/demo/draft-view.tsx" "${sample}/src/demo/inner-panel.tsx" "${sample}/src/demo/outer-panel.tsx" "${sample}/src/demo/diff-inner.tsx" "${sample}/src/demo/diff-outer.tsx"
+
 echo "PASS: diff 静态核对清单脚本符合预期"

@@ -77,10 +77,10 @@ const STAGE_PREF_DRAFT_RE =
 
 function printUsage() {
   console.log(`用法:
-  check-doc-links.mjs              扫描 AGENTS.md、CONTEXT.md 与 docs/**/*.md 的相对链接、现行文档代码路径、显式路径+符号归属及未提交新增裸文件名/未导出符号（含 docs/domain/、计划状态与偏好键）
+  check-doc-links.mjs              扫描 AGENTS.md、CONTEXT.md 与 docs/**/*.md 的相对链接、现行文档代码路径、显式路径+符号归属、新增裸文件名/未导出符号、新增 ADR 校验与改动/新增 Markdown EOF 换行符（含 docs/domain/、计划状态与偏好键）
   check-doc-links.mjs --cached     仅检查 git 暂存区中的 *.md（跳过 .scratch/）
-  check-doc-links.mjs --from <ref> 扫描全量文档并按 <ref>..HEAD 校验现行文档新增裸文件名与未导出符号
-  check-doc-links.mjs --files ...  仅检查指定相对/绝对路径（测试用）`);
+  check-doc-links.mjs --from <ref> 扫描全量文档并按 <ref>..HEAD 校验现行文档新增裸文件名、未导出符号、新增 ADR 与改动/新增 Markdown EOF 换行符
+  check-doc-links.mjs --files ...  仅检查指定相对/绝对路径（测试用；传入的 docs/adr/NNNN-*.md 与 EOF 换行符一并校验）`);
 }
 
 function parseArgs(argv) {
@@ -165,6 +165,10 @@ function isHistoricalArchiveDoc(relPath) {
   return relPath.startsWith("docs/superpowers/plans/");
 }
 
+function isNumberedAdrDoc(relPath) {
+  return /^docs\/adr\/\d{4}-.+\.md$/.test(relPath);
+}
+
 function isLiveDoc(relPath) {
   return (
     relPath === "AGENTS.md" ||
@@ -174,6 +178,116 @@ function isLiveDoc(relPath) {
       relPath,
     )
   );
+}
+
+function collectAddedAdrFiles(mode, fromRef, files) {
+  const result = new Set();
+  if (mode === "files") {
+    for (const f of files) {
+      const rel = toRepoRelative(f);
+      if (isNumberedAdrDoc(rel)) {
+        result.add(rel);
+      }
+    }
+    return result;
+  }
+
+  const addLines = (raw) => {
+    for (const line of raw.split(/\r?\n/)) {
+      const trimmed = line.trim();
+      if (trimmed && isNumberedAdrDoc(trimmed)) {
+        result.add(trimmed);
+      }
+    }
+  };
+
+  if (mode === "from") {
+    addLines(
+      tryExecGit(["diff", "--name-only", "--diff-filter=A", `${fromRef}..HEAD`]) ??
+        "",
+    );
+    return result;
+  }
+
+  if (mode === "cached") {
+    addLines(
+      tryExecGit(["diff", "--cached", "--name-only", "--diff-filter=A"]) ?? "",
+    );
+    return result;
+  }
+
+  const hasHead = tryExecGit(["rev-parse", "--verify", "HEAD"]) !== null;
+  if (hasHead) {
+    addLines(
+      tryExecGit(["diff", "--name-only", "--diff-filter=A", "HEAD"]) ?? "",
+    );
+  } else {
+    addLines(
+      tryExecGit(["diff", "--cached", "--name-only", "--diff-filter=A"]) ?? "",
+    );
+  }
+  addLines(tryExecGit(["ls-files", "--others", "--exclude-standard"]) ?? "");
+  return result;
+}
+
+function collectTouchedMarkdownFiles(mode, fromRef, files) {
+  const result = new Set();
+  const addLines = (raw) => {
+    for (const line of raw.split(/\r?\n/)) {
+      const trimmed = line.trim();
+      if (
+        trimmed &&
+        trimmed.endsWith(".md") &&
+        !trimmed.startsWith(".scratch/")
+      ) {
+        result.add(trimmed);
+      }
+    }
+  };
+
+  if (mode === "files") {
+    for (const f of files) {
+      const rel = toRepoRelative(f);
+      if (rel.endsWith(".md")) {
+        result.add(rel);
+      }
+    }
+    return [...result].sort();
+  }
+
+  if (mode === "from") {
+    addLines(
+      tryExecGit([
+        "diff",
+        "--name-only",
+        "--diff-filter=ACMR",
+        `${fromRef}..HEAD`,
+      ]) ?? "",
+    );
+    return [...result].sort();
+  }
+
+  if (mode === "cached") {
+    addLines(
+      tryExecGit(["diff", "--cached", "--name-only", "--diff-filter=ACMR"]) ??
+        "",
+    );
+    return [...result].sort();
+  }
+
+  const hasHead = tryExecGit(["rev-parse", "--verify", "HEAD"]) !== null;
+  if (hasHead) {
+    addLines(
+      tryExecGit(["diff", "--name-only", "--diff-filter=ACMR", "HEAD"]) ?? "",
+    );
+  } else {
+    addLines(
+      tryExecGit(["diff", "--cached", "--name-only", "--diff-filter=ACMR"]) ??
+        "",
+    );
+  }
+  addLines(tryExecGit(["ls-files", "--others", "--exclude-standard"]) ?? "");
+  return [...result].sort();
 }
 
 function tryExecGit(args) {
@@ -245,7 +359,7 @@ function addAllLinesForFile(relPath, targetMap) {
   targetMap.set(relPath, lineSet);
 }
 
-function parseAddedLinesFromDiff(rawDiff, targetMap) {
+function parseAddedLinesFromDiff(rawDiff, targetMap, addedAdrFiles) {
   let currentFile = null;
   let currentLine = 0;
 
@@ -273,7 +387,7 @@ function parseAddedLinesFromDiff(rawDiff, targetMap) {
       line.startsWith("+") &&
       !line.startsWith("+++")
     ) {
-      if (isLiveDoc(currentFile)) {
+      if (isLiveDoc(currentFile) || addedAdrFiles.has(currentFile)) {
         const lineSet = targetMap.get(currentFile) ?? new Set();
         lineSet.add(currentLine);
         targetMap.set(currentFile, lineSet);
@@ -283,37 +397,40 @@ function parseAddedLinesFromDiff(rawDiff, targetMap) {
   }
 }
 
-function collectAddedLiveDocLines(mode, fromRef) {
+function collectAddedLiveDocLines(mode, fromRef, addedAdrFiles) {
   const addedMap = new Map();
   if (mode === "files") {
+    for (const rel of addedAdrFiles) {
+      addAllLinesForFile(rel, addedMap);
+    }
     return addedMap;
   }
 
   if (mode === "from") {
     const raw =
       tryExecGit(["diff", "--unified=0", `${fromRef}..HEAD`]) ?? "";
-    parseAddedLinesFromDiff(raw, addedMap);
+    parseAddedLinesFromDiff(raw, addedMap, addedAdrFiles);
     return addedMap;
   }
 
   if (mode === "cached") {
     const raw = tryExecGit(["diff", "--cached", "--unified=0"]) ?? "";
-    parseAddedLinesFromDiff(raw, addedMap);
+    parseAddedLinesFromDiff(raw, addedMap, addedAdrFiles);
     return addedMap;
   }
 
-  // 默认模式：对比 HEAD 覆盖未提交暂存+工作区修改；无 HEAD 时退化为 --cached；再叠加未跟踪现行文档全行
+  // 默认模式：对比 HEAD 覆盖未提交暂存+工作区修改；无 HEAD 时退化为 --cached；再叠加未跟踪现行文档与新增 ADR 全行
   const hasHead = tryExecGit(["rev-parse", "--verify", "HEAD"]) !== null;
   const diffRaw = hasHead
     ? (tryExecGit(["diff", "--unified=0", "HEAD"]) ?? "")
     : (tryExecGit(["diff", "--cached", "--unified=0"]) ?? "");
-  parseAddedLinesFromDiff(diffRaw, addedMap);
+  parseAddedLinesFromDiff(diffRaw, addedMap, addedAdrFiles);
 
   const untrackedRaw =
     tryExecGit(["ls-files", "--others", "--exclude-standard"]) ?? "";
   for (const rel of untrackedRaw.split(/\r?\n/)) {
     const trimmed = rel.trim();
-    if (trimmed && isLiveDoc(trimmed)) {
+    if (trimmed && (isLiveDoc(trimmed) || addedAdrFiles.has(trimmed))) {
       addAllLinesForFile(trimmed, addedMap);
     }
   }
@@ -755,7 +872,13 @@ function checkPlanReadmeStatuses(mode, fromRef, files, targetFiles) {
   return mismatches;
 }
 
-function checkFile(relInput, addedLines, sourceCache, allowedPreferenceKeys) {
+function checkFile(
+  relInput,
+  addedLines,
+  sourceCache,
+  allowedPreferenceKeys,
+  isLiveOverride = false,
+) {
   const absPath = path.isAbsolute(relInput)
     ? relInput
     : path.join(repoRoot, relInput);
@@ -772,7 +895,7 @@ function checkFile(relInput, addedLines, sourceCache, allowedPreferenceKeys) {
 
   const relPath = toRepoRelative(absPath);
   const historicalArchive = isHistoricalArchiveDoc(relPath);
-  const liveDoc = isLiveDoc(relPath);
+  const liveDoc = isLiveDoc(relPath) || isLiveOverride;
   const lines = readFileSync(absPath, "utf8").split(/\r?\n/);
 
   const brokenLinks = [];
@@ -932,7 +1055,9 @@ if (targetFiles.length === 0) {
   process.exit(0);
 }
 
-const addedLinesByFile = collectAddedLiveDocLines(mode, fromRef);
+const addedAdrFiles = collectAddedAdrFiles(mode, fromRef, files);
+const touchedMdFiles = collectTouchedMarkdownFiles(mode, fromRef, files);
+const addedLinesByFile = collectAddedLiveDocLines(mode, fromRef, addedAdrFiles);
 const allowedPreferenceKeys = loadAllowedAppPreferenceKeys();
 const sourceCache = new Map();
 const allBrokenLinks = [];
@@ -941,6 +1066,7 @@ const allBareFilenames = [];
 const allMissingSymbols = [];
 const allUnexportedSymbols = [];
 const allUnknownPreferenceKeys = [];
+const allMissingTrailingNewlines = [];
 
 for (const file of targetFiles) {
   const rel = toRepoRelative(file);
@@ -956,6 +1082,7 @@ for (const file of targetFiles) {
     addedLinesByFile.get(rel),
     sourceCache,
     allowedPreferenceKeys,
+    addedAdrFiles.has(rel),
   );
   allBrokenLinks.push(...brokenLinks);
   allMissingCodePaths.push(...missingCodePaths);
@@ -963,6 +1090,17 @@ for (const file of targetFiles) {
   allMissingSymbols.push(...missingSymbols);
   allUnexportedSymbols.push(...unexportedSymbols);
   allUnknownPreferenceKeys.push(...unknownPreferenceKeys);
+}
+
+for (const rel of touchedMdFiles) {
+  const abs = path.join(repoRoot, rel);
+  if (!existsSync(abs) || !statSync(abs).isFile()) {
+    continue;
+  }
+  const raw = readFileSync(abs, "utf8");
+  if (raw.length > 0 && !raw.endsWith("\n")) {
+    allMissingTrailingNewlines.push(`${rel} -> 缺少文件末尾换行符（EOF newline）`);
+  }
 }
 
 const allPlanStatusMismatches = checkPlanReadmeStatuses(
@@ -979,6 +1117,7 @@ if (
   allMissingSymbols.length > 0 ||
   allUnexportedSymbols.length > 0 ||
   allUnknownPreferenceKeys.length > 0 ||
+  allMissingTrailingNewlines.length > 0 ||
   allPlanStatusMismatches.length > 0
 ) {
   if (allBrokenLinks.length > 0) {
@@ -1017,6 +1156,12 @@ if (
       console.error(`  ${item}`);
     }
   }
+  if (allMissingTrailingNewlines.length > 0) {
+    console.error("发现改动/新增 Markdown 文件缺少末尾换行符:");
+    for (const item of allMissingTrailingNewlines) {
+      console.error(`  ${item}`);
+    }
+  }
   if (allPlanStatusMismatches.length > 0) {
     console.error("发现计划 README.md 与任务文件状态不一致:");
     for (const item of allPlanStatusMismatches) {
@@ -1027,5 +1172,5 @@ if (
 }
 
 console.log(
-  `文档相对链接检查通过（${targetFiles.length} 个文件，0 断链，现行文档代码路径、显式符号归属与新增裸文件名/未导出符号 0 违规）`,
+  `文档相对链接检查通过（${targetFiles.length} 个文件，0 断链，现行文档/新增 ADR 代码路径、显式符号归属、新增裸文件名/未导出符号与 EOF 换行符 0 违规）`,
 );
