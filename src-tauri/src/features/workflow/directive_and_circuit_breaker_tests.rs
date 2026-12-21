@@ -51,6 +51,8 @@ pub(super) fn dispatch_dir(
             target_member_id,
             prompt: prompt.to_string(),
             from_member_id,
+            model: None,
+            effort: None,
         })
 }
 
@@ -225,6 +227,8 @@ fn directive_service_routes_leader_injects_directive_mode_and_allows_non_running
             target_member_id: Some(leader_id),
             prompt: "After cancel".to_string(),
             from_member_id: None,
+            model: None,
+            effort: None,
         })
         .expect_err("cancelled run must reject directive");
     assert_eq!(
@@ -261,7 +265,10 @@ fn completed_run_rejects_directive_while_failed_run_remains_allowed() {
             params![run.id],
         )
         .unwrap();
+    env.conn
+        .execute("UPDATE issues SET status = 'completed' WHERE id = 10", [])
+        .unwrap();
     let err = dispatch_dir(&env, run.id, Some(m1), None, "After completion")
-        .expect_err("completed run must reject directive");
+        .expect_err("completed run with terminal issue must reject directive");
     assert_eq!(err.reason.as_deref(), Some("workflowRunAlreadyTerminal"));
 }

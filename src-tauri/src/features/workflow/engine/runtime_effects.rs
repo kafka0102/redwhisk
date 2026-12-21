@@ -44,6 +44,14 @@ impl WorkflowEngineService<'_> {
             tr.state.run.updated_at,
         )
         .map_err(persistence_err)?;
+        if tr
+            .effects
+            .iter()
+            .any(|e| matches!(e, EngineEffect::ReopenIssueToRunning { .. }))
+        {
+            repo.update_directive_counters(tr.state.run.id, 0, None, 0, tr.state.run.updated_at)
+                .map_err(persistence_err)?;
+        }
         for node in &tr.state.nodes {
             repo.update_node(&WorkflowRunNodeUpdate::from_node(node, now_ms))
                 .map_err(persistence_err)?;

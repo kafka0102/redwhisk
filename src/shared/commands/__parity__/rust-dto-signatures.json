@@ -986,7 +986,9 @@
     },
     "DispatchWorkflowDirectiveInput": {
       "fields": {
+        "effort": "optional",
         "fromMemberId": "optional",
+        "model": "optional",
         "prompt": "required",
         "runId": "required",
         "targetMemberId": "optional"

@@ -876,13 +876,17 @@ impl<'connection> AgentSessionService<'connection> {
             )?
             .ok_or(rusqlite::Error::QueryReturnedNoRows)?;
 
-            let updated_issue = IssueRepository::update_status_in_transaction(
-                &transaction,
-                input.project_id,
-                issue.id,
-                IssueStatus::Running,
-            )?
-            .ok_or(rusqlite::Error::QueryReturnedNoRows)?;
+            let updated_issue = if extras.preserve_issue_status {
+                issue.clone()
+            } else {
+                IssueRepository::update_status_in_transaction(
+                    &transaction,
+                    input.project_id,
+                    issue.id,
+                    IssueStatus::Running,
+                )?
+                .ok_or(rusqlite::Error::QueryReturnedNoRows)?
+            };
 
             let session_event_payload = merge_spawn_params(
                 json!({
@@ -909,10 +913,11 @@ impl<'connection> AgentSessionService<'connection> {
                 launch.started_at,
             )?;
 
+            let to_status = issue_status_to_str(&updated_issue.status);
             let issue_action_payload = json!({
                 "sessionId": session.id,
                 "fromStatus": from_status,
-                "toStatus": "running",
+                "toStatus": to_status,
                 "agentProfileId": input.agent_profile_id,
             })
             .to_string();

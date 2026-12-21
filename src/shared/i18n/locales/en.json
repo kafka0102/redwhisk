@@ -1715,6 +1715,7 @@
       "workflowPromoteTargetInvalid": "Target issue is invalid or does not match this session.",
       "workflowRejectTargetInvalid": "Selected reject target node is not valid.",
       "workflowRejectTargetNotUpstream": "Reject target node must be a strictly upstream node.",
+      "workflowRerunRequiresLeader": "Only the team leader can rerun a workflow node.",
       "workflowRunAlreadyTerminal": "Workflow run has already reached a terminal state.",
       "workflowRunNotFound": "Workflow run was not found.",
       "workflowScriptCommandRequired": "Enabled script node requires a non-empty command.",

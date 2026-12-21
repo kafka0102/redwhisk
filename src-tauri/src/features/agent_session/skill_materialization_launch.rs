@@ -115,7 +115,7 @@ impl AgentSessionService<'_> {
             data_dir,
             &launch.command_snapshot,
             input.model.as_deref(),
-            None,
+            extras.effort_override.as_deref(),
         );
         let mut spawn_overrides = ProviderSpawnOverrides {
             extra_args: mat.extra_args,

@@ -1715,6 +1715,7 @@
       "workflowPromoteTargetInvalid": "目标 Issue 无效或与当前会话不匹配。",
       "workflowRejectTargetInvalid": "指定的打回目标节点无效。",
       "workflowRejectTargetNotUpstream": "打回目标节点必须是当前节点之前的严格上游节点。",
+      "workflowRerunRequiresLeader": "仅小队队长可触发重跑工作流节点。",
       "workflowRunAlreadyTerminal": "工作流运行已处于终态。",
       "workflowRunNotFound": "工作流运行记录不存在。",
       "workflowScriptCommandRequired": "已启用的脚本节点必须填写执行命令。",

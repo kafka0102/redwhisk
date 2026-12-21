@@ -12,10 +12,12 @@ pub const GET_RUN_STATUS_TOOL_NAME: &str = "get_run_status";
 pub const CREATE_CHILD_ISSUE_TOOL_NAME: &str = "create_child_issue";
 pub const PROPOSE_PLAN_REVISION_TOOL_NAME: &str = "propose_plan_revision";
 pub const DISPATCH_MEMBER_DIRECTIVE_TOOL_NAME: &str = "dispatch_member_directive";
+pub const RERUN_WORKFLOW_NODE_TOOL_NAME: &str = "rerun_workflow_node";
 pub const COMPLETE_DIRECTIVE_TOOL_NAME: &str = "complete_directive";
 
 const MAX_PROMPT_CHARS: usize = 4000;
 const MAX_TITLE_CHARS: usize = 500;
+const MAX_NODE_ID_CHARS: usize = 200;
 const MAX_REASON_CHARS: usize = 2000;
 const MAX_PLAN_OPS: usize = 20;
 
@@ -46,6 +48,14 @@ pub struct DirectiveDispatchMemberArgs {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target_member_name: Option<String>,
     pub prompt: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DirectiveRerunWorkflowNodeArgs {
+    pub target_node_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -110,6 +120,19 @@ pub(super) fn directive_tool_definitions() -> Vec<Value> {
             }
         }),
         json!({
+            "name": RERUN_WORKFLOW_NODE_TOOL_NAME,
+            "description": "Rerun a workflow node (or reopen a completed run from review to rerun from the target node).",
+            "inputSchema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["targetNodeId"],
+                "properties": {
+                    "targetNodeId": { "type": "string", "minLength": 1, "maxLength": MAX_NODE_ID_CHARS },
+                    "reason": { "type": "string", "maxLength": MAX_REASON_CHARS }
+                }
+            }
+        }),
+        json!({
             "name": COMPLETE_DIRECTIVE_TOOL_NAME,
             "description": "Report completion summary and artifacts for the current directive assignment.",
             "inputSchema": {
@@ -145,6 +168,8 @@ pub(super) fn parse_directive_tool_action(
             .map(|a| Some(GateSocketAction::ProposePlanRevision(a))),
         DISPATCH_MEMBER_DIRECTIVE_TOOL_NAME => validate_dispatch_member(arguments)
             .map(|a| Some(GateSocketAction::DispatchMemberDirective(a))),
+        RERUN_WORKFLOW_NODE_TOOL_NAME => validate_rerun_workflow_node(arguments)
+            .map(|a| Some(GateSocketAction::RerunWorkflowNode(a))),
         COMPLETE_DIRECTIVE_TOOL_NAME => validate_complete_directive(arguments)
             .map(|a| Some(GateSocketAction::CompleteDirective(a))),
         _ => Ok(None),
@@ -261,6 +286,45 @@ fn validate_dispatch_member(arguments: &Value) -> Result<DirectiveDispatchMember
         target_member_id,
         target_member_name,
         prompt,
+    })
+}
+
+fn validate_rerun_workflow_node(
+    arguments: &Value,
+) -> Result<DirectiveRerunWorkflowNodeArgs, String> {
+    let map = arguments
+        .as_object()
+        .ok_or("arguments must be a JSON object")?;
+    check_allowed_keys(map, &["targetNodeId", "reason"])?;
+    let raw_target = map
+        .get("targetNodeId")
+        .and_then(Value::as_str)
+        .ok_or("targetNodeId is required")?;
+    let trimmed_target = raw_target.trim();
+    if trimmed_target.is_empty() {
+        return Err("targetNodeId must not be empty".to_string());
+    }
+    if trimmed_target.chars().count() > MAX_NODE_ID_CHARS {
+        return Err(format!(
+            "targetNodeId exceeds maximum of {MAX_NODE_ID_CHARS} characters"
+        ));
+    }
+    let reason = match map.get("reason") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(s)) => {
+            let trimmed = s.trim();
+            if trimmed.chars().count() > MAX_REASON_CHARS {
+                return Err(format!(
+                    "reason exceeds maximum of {MAX_REASON_CHARS} characters"
+                ));
+            }
+            (!trimmed.is_empty()).then(|| trimmed.to_string())
+        }
+        Some(_) => return Err("reason must be a string".to_string()),
+    };
+    Ok(DirectiveRerunWorkflowNodeArgs {
+        target_node_id: trimmed_target.to_string(),
+        reason,
     })
 }
 

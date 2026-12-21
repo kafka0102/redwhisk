@@ -14,6 +14,7 @@ use crate::types::agent_session::{
     AgentSessionKind, StartAgentSessionInput, StartAgentSessionResult, WorkspaceMode,
 };
 use crate::types::errors::CommandError;
+use crate::types::issue::IssueStatus;
 use crate::types::workflow::WorkflowSnapshotMember;
 use crate::types::workflow_directive::{
     DispatchWorkflowDirectiveInput, DispatchWorkflowDirectiveResponse,
@@ -59,12 +60,28 @@ impl WorkflowEngineService<'_> {
                 "Cannot dispatch a directive on a cancelled workflow run.",
             ));
         }
-        if detail.run.status == WorkflowRunStatus::Completed {
+        let issue = require_issue(&db.connection, detail.run.project_id, detail.run.issue_id)?;
+        let preserve_issue_status = detail.run.status == WorkflowRunStatus::Completed;
+        if preserve_issue_status
+            && !matches!(issue.status, IssueStatus::Review | IssueStatus::Running)
+        {
             return Err(validation_err(
                 "workflowRunAlreadyTerminal",
                 "Cannot dispatch a directive on a completed workflow run.",
             ));
         }
+        let effective_model = input
+            .model
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+        let effective_effort = input
+            .effort
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
 
         let (target_member, routed_to_leader) =
             resolve_directive_target(&detail, input.target_member_id)?;
@@ -108,7 +125,6 @@ impl WorkflowEngineService<'_> {
                 "Assigned team member has no enabled agent profile.",
             )
         })?;
-        let issue = require_issue(&db.connection, detail.run.project_id, detail.run.issue_id)?;
         let prompt_snapshot = build_directive_context_prompt(
             &detail,
             &issue,
@@ -124,10 +140,31 @@ impl WorkflowEngineService<'_> {
             profile_id,
             prompt_snapshot,
             next_rounds_used,
+            effective_model.as_deref(),
+            effective_effort.as_deref(),
+            preserve_issue_status,
         )?;
 
         let now_ms = current_epoch_millis()?;
         let sanitized_prompt = sanitize_text(trimmed_prompt);
+        let mut payload = json!({
+            "origin": origin,
+            "routedToLeader": routed_to_leader,
+            "fromMemberId": input.from_member_id,
+            "targetMemberId": target_member.member.id,
+            "targetMemberName": target_member.member.name,
+            "sessionId": started.session_id,
+            "round": next_rounds_used,
+            "pair": pair_key,
+            "consecutivePairRounds": next_consecutive_pair_rounds,
+            "prompt": sanitized_prompt,
+        });
+        if let Some(ref model) = effective_model {
+            payload["model"] = json!(model);
+        }
+        if let Some(ref effort) = effective_effort {
+            payload["effort"] = json!(effort);
+        }
         let event = {
             let tx = db
                 .connection
@@ -148,18 +185,7 @@ impl WorkflowEngineService<'_> {
                 WorkflowRunEventType::DirectiveDispatched,
                 next_rounds_used,
                 0,
-                json!({
-                    "origin": origin,
-                    "routedToLeader": routed_to_leader,
-                    "fromMemberId": input.from_member_id,
-                    "targetMemberId": target_member.member.id,
-                    "targetMemberName": target_member.member.name,
-                    "sessionId": started.session_id,
-                    "round": next_rounds_used,
-                    "pair": pair_key,
-                    "consecutivePairRounds": next_consecutive_pair_rounds,
-                    "prompt": sanitized_prompt,
-                }),
+                payload,
                 now_ms,
             );
             let persisted = repo
@@ -199,6 +225,7 @@ impl WorkflowEngineService<'_> {
         })
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn launch_directive_session(
         &self,
         conn: &Connection,
@@ -207,6 +234,9 @@ impl WorkflowEngineService<'_> {
         profile_id: i64,
         prompt_snapshot: String,
         round: i64,
+        model_override: Option<&str>,
+        effort_override: Option<&str>,
+        preserve_issue_status: bool,
     ) -> Result<StartAgentSessionResult, CommandError> {
         let mut skill_ids = Vec::new();
         for s in member
@@ -237,6 +267,8 @@ impl WorkflowEngineService<'_> {
         let token = self.runtime.get_or_init_gate_token().to_string();
         let extras = InternalSessionLaunchExtras {
             force_structured: true,
+            effort_override: effort_override.map(str::to_string),
+            preserve_issue_status,
             gate_mcp_spec: Some(build_directive_gate_mcp_server_spec(
                 exe,
                 sock,
@@ -258,7 +290,9 @@ impl WorkflowEngineService<'_> {
             workspace_mode: Some(ws_mode),
             target_branch: detail.run.target_branch.clone(),
             worktree_setup_command: detail.run.snapshot.worktree_setup_command.clone(),
-            model: member.member.default_model.clone(),
+            model: model_override
+                .map(str::to_string)
+                .or_else(|| member.member.default_model.clone()),
             skill_ids,
             session_kind: Some(AgentSessionKind::Subagent),
             parent_session_id: detail.run.anchor_session_id,
