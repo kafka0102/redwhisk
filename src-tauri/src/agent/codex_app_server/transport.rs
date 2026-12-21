@@ -13,7 +13,7 @@
 
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
-use std::process::{Child, ChildStderr, ChildStdin, ChildStdout, Stdio};
+use std::process::{Child, ChildStdin, ChildStdout, Stdio};
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
@@ -25,8 +25,6 @@ use crate::agent::provider_spawn::{apply_extra_env, build_provider_command, spli
 
 /// 默认请求超时（14 天，等价于不超时，仅兜底死循环）。
 const DEFAULT_REQUEST_TIMEOUT_MS: u64 = 14 * 24 * 60 * 60 * 1000;
-/// stderr 缓冲上限，避免内存膨胀；保留尾部用于诊断。
-const STDERR_BUFFER_LIMIT: usize = 8192;
 
 /// 传输层错误。
 #[derive(Debug, thiserror::Error)]
@@ -81,8 +79,10 @@ struct TransportState {
 #[derive(Clone)]
 pub struct CodexTransport {
     state: Arc<TransportState>,
-    /// 子进程句柄，仅主实例持有，drop 时尝试 kill。
+    /// 子进程句柄，供 stdout 读线程 EOF 回收与主动 shutdown/drop 共享。
     child: Arc<Mutex<Option<Child>>>,
+    /// 仅统计 `CodexTransport` 实例引用数，避免读线程持有 `child` 阻止最后一个实例 drop 时收尾。
+    owner: Arc<()>,
 }
 
 impl CodexTransport {
@@ -153,13 +153,14 @@ impl CodexTransport {
             closed: Mutex::new(None),
         });
 
-        spawn_stdout_reader(stdout, Arc::clone(&state));
-        spawn_stderr_reader(stderr, Arc::clone(&state));
-        spawn_exit_watcher(Arc::clone(&state));
+        let child = Arc::new(Mutex::new(Some(child)));
+        spawn_stdout_reader(stdout, Arc::clone(&state), Arc::clone(&child));
+        reaper::spawn_stderr_reader(stderr, Arc::clone(&state));
 
         Ok(Self {
             state,
-            child: Arc::new(Mutex::new(Some(child))),
+            child,
+            owner: Arc::new(()),
         })
     }
 
@@ -249,7 +250,7 @@ impl CodexTransport {
         self.write_line(&payload)
     }
 
-    /// 优雅关闭：关闭 stdin → 等待子进程退出 → 超时则 kill。
+    /// 优雅关闭：关闭 stdin → 唤醒挂起请求 → 若未回收则 kill 并 wait。
     pub fn shutdown(&self) {
         // 标记关闭，阻止新请求写入。
         if let Ok(mut closed) = self.state.closed.lock() {
@@ -271,13 +272,8 @@ impl CodexTransport {
                 }
             }
         }
-        // kill 子进程。
-        if let Ok(mut child_guard) = self.child.lock() {
-            if let Some(mut child) = child_guard.take() {
-                let _ = child.kill();
-                let _ = child.wait();
-            }
-        }
+        // 若已被读线程回收为 None，安全跳过不再二次 kill/wait。
+        reaper::kill_and_wait_child(&self.child);
     }
 
     fn is_closed(&self) -> bool {
@@ -313,20 +309,28 @@ impl CodexTransport {
 
 impl Drop for CodexTransport {
     fn drop(&mut self) {
-        // 仅当最后一个 Arc 引用释放时执行关闭。
-        if Arc::strong_count(&self.child) == 1 {
+        // 仅当最后一个 CodexTransport 实例释放时执行关闭（不受读线程持有 child Arc 影响）。
+        if Arc::strong_count(&self.owner) == 1 {
             self.shutdown();
         }
     }
 }
 
-fn spawn_stdout_reader(stdout: ChildStdout, state: Arc<TransportState>) {
+fn spawn_stdout_reader(
+    stdout: ChildStdout,
+    state: Arc<TransportState>,
+    child: Arc<Mutex<Option<Child>>>,
+) {
     thread::spawn(move || {
         let reader = BufReader::new(stdout);
+        let mut kill_before_wait = false;
         for line in reader.lines() {
             let line = match line {
                 Ok(line) => line,
-                Err(_) => break,
+                Err(_) => {
+                    kill_before_wait = true;
+                    break;
+                }
             };
             if line.trim().is_empty() {
                 continue;
@@ -352,33 +356,8 @@ fn spawn_stdout_reader(stdout: ChildStdout, state: Arc<TransportState>) {
                 }
             }
         }
+        reaper::reap_child(&child, kill_before_wait);
     });
-}
-
-fn spawn_stderr_reader(stderr: ChildStderr, state: Arc<TransportState>) {
-    thread::spawn(move || {
-        let reader = BufReader::new(stderr);
-        for chunk in reader.lines() {
-            let chunk = match chunk {
-                Ok(chunk) => chunk,
-                Err(_) => break,
-            };
-            if let Ok(mut buffer) = state.stderr_buffer.lock() {
-                buffer.push_str(&chunk);
-                buffer.push('\n');
-                if buffer.len() > STDERR_BUFFER_LIMIT {
-                    let start = buffer.len() - STDERR_BUFFER_LIMIT;
-                    buffer.drain(..start);
-                }
-            }
-        }
-    });
-}
-
-fn spawn_exit_watcher(state: Arc<TransportState>) {
-    // 子进程的 wait 由 Drop 时的 kill + wait 负责；这里仅作占位，
-    // 避免引入额外句柄复杂度。stdout EOF 已能覆盖进程退出感知。
-    let _ = state;
 }
 
 fn dispatch_message(state: &TransportState, value: Value) {
@@ -490,6 +469,9 @@ fn dispatch_notification(state: &TransportState, value: Value) {
         }
     }
 }
+
+#[path = "transport_reaper.rs"]
+mod reaper;
 
 #[cfg(test)]
 #[path = "transport_tests.rs"]

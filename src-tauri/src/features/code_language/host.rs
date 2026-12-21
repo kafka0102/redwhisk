@@ -8,7 +8,8 @@ use serde_json::{json, Value};
 
 use super::protocol::is_document_open_notification;
 use super::reader::{
-    handshake_and_listen, DiagnosticsListener, Handshake, PendingResponses, HANDSHAKE_TIMEOUT,
+    handshake_and_listen, kill_and_wait_child, DiagnosticsListener, Handshake, PendingResponses,
+    HANDSHAKE_TIMEOUT,
 };
 use super::readiness::{Readiness, ReadinessConfig};
 use super::resolver::LanguageRuntime;
@@ -19,7 +20,7 @@ const NEXT_REQUEST_ID: i64 = 3;
 
 #[derive(Debug)]
 pub struct LanguageHost {
-    child: Mutex<Child>,
+    child: Arc<Mutex<Option<Child>>>,
     stdin: Arc<Mutex<ChildStdin>>,
     pending: PendingResponses,
     next_id: AtomicI64,
@@ -98,9 +99,11 @@ impl LanguageHost {
             }
         });
 
+        let child = Arc::new(Mutex::new(Some(child)));
         if let Err(reason) = handshake_and_listen(
             Arc::clone(&stdin),
             stdout,
+            Arc::clone(&child),
             initialize,
             on_diagnostics,
             Arc::clone(&pending),
@@ -108,13 +111,12 @@ impl LanguageHost {
             handshake.clone(),
         ) {
             handshake.mark_failed();
-            let _ = child.kill();
-            let _ = child.wait();
+            kill_and_wait_child(&child);
             return Err(SpawnLanguageHostError::Unavailable(reason));
         }
 
         Ok(Self {
-            child: Mutex::new(child),
+            child,
             stdin,
             pending,
             next_id: AtomicI64::new(NEXT_REQUEST_ID),
@@ -125,7 +127,10 @@ impl LanguageHost {
 
     pub fn is_alive(&self) -> bool {
         match self.child.lock() {
-            Ok(mut child) => matches!(child.try_wait(), Ok(None)),
+            Ok(mut guard) => match guard.as_mut() {
+                Some(child) => matches!(child.try_wait(), Ok(None)),
+                None => false,
+            },
             Err(_) => false,
         }
     }
@@ -136,7 +141,7 @@ impl LanguageHost {
     }
 
     #[cfg(test)]
-    pub(crate) fn lock_child_for_test(&self) -> std::sync::MutexGuard<'_, Child> {
+    pub(crate) fn lock_child_for_test(&self) -> std::sync::MutexGuard<'_, Option<Child>> {
         self.child.lock().expect("lock child for test")
     }
 
@@ -208,10 +213,7 @@ impl LanguageHost {
     pub fn stop(&self) {
         self.readiness.host_stopped();
         self.handshake.mark_failed();
-        if let Ok(mut child) = self.child.lock() {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
+        kill_and_wait_child(&self.child);
     }
 }
 
