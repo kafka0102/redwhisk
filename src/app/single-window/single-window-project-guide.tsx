@@ -1,9 +1,10 @@
 import { Plus } from "lucide-react";
-import type { ReactElement } from "react";
+import { useMemo, type ReactElement } from "react";
 
 import { Button } from "@/components/ui/button";
 import { useI18n } from "../../shared/i18n/i18n";
 import { getProjectIconColor } from "../../shared/project/project-icon-color";
+import { orderProjectsForAllScope } from "../../shared/project/project-order";
 import type { ProjectSummary } from "../app";
 
 export interface SingleWindowProjectGuideProps {
@@ -22,6 +23,10 @@ export function SingleWindowProjectGuide({
 }: SingleWindowProjectGuideProps): ReactElement {
   const { t } = useI18n();
   const resolvedTitle = title ?? t("singleWindow.selectProjectGuideTitle");
+  const orderedProjects = useMemo(
+    () => orderProjectsForAllScope(projects),
+    [projects],
+  );
 
   return (
     <section className="sw-anchor-guide" aria-label={resolvedTitle}>
@@ -32,14 +37,14 @@ export function SingleWindowProjectGuide({
       />
       <div className="sw-anchor-guide__card">
         <h2 className="sw-anchor-guide__title">{resolvedTitle}</h2>
-        {projects.length === 0 ? (
+        {orderedProjects.length === 0 ? (
           <p className="sw-anchor-guide__hint">
             {t("singleWindow.noProjectsGuideHint")}
           </p>
         ) : null}
-        {projects.length > 0 ? (
+        {orderedProjects.length > 0 ? (
           <div className="sw-anchor-guide__list">
-            {projects.map((project) => (
+            {orderedProjects.map((project) => (
               <button
                 key={project.id}
                 type="button"

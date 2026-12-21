@@ -1,5 +1,5 @@
 import { Code, GitBranch, SquareTerminal, type LucideIcon } from "lucide-react";
-import type { ReactElement } from "react";
+import { useMemo, type ReactElement } from "react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -10,6 +10,7 @@ import {
 } from "@/components/ui/dialog";
 import { useI18n } from "../../shared/i18n/i18n";
 import { getProjectIconColor } from "../../shared/project/project-icon-color";
+import { orderProjectsForAllScope } from "../../shared/project/project-order";
 import type { ProjectSummary } from "../app";
 import type { SingleWindowQuickJumpTarget } from "./single-window-types";
 
@@ -33,6 +34,10 @@ export function SingleWindowQuickJumpDialog({
   onSelectProjectTab,
 }: SingleWindowQuickJumpDialogProps): ReactElement {
   const { t } = useI18n();
+  const orderedProjects = useMemo(
+    () => orderProjectsForAllScope(projects),
+    [projects],
+  );
 
   const quickJumpTabs: ReadonlyArray<{
     key: SingleWindowQuickJumpTarget;
@@ -63,7 +68,7 @@ export function SingleWindowQuickJumpDialog({
           <DialogTitle>{t("singleWindow.quickJumpTitle")}</DialogTitle>
         </DialogHeader>
 
-        {projects.length === 0 ? (
+        {orderedProjects.length === 0 ? (
           <p className="sw-quick-jump-empty">
             {t("singleWindow.quickJumpEmpty")}
           </p>
@@ -73,7 +78,7 @@ export function SingleWindowQuickJumpDialog({
             role="list"
             aria-label={t("singleWindow.quickJumpProjectListAriaLabel")}
           >
-            {projects.map((project) => (
+            {orderedProjects.map((project) => (
               <div
                 key={project.id}
                 role="listitem"

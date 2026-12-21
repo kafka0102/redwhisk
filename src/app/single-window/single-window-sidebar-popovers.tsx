@@ -9,6 +9,7 @@ import {
 } from "@/components/ui/popover";
 import { useI18n } from "../../shared/i18n/i18n";
 import { getProjectIconColor } from "../../shared/project/project-icon-color";
+import { partitionProjectsForAllScope } from "../../shared/project/project-order";
 import type { ProjectSummary } from "../app";
 import { SingleWindowProjectPickerPopover } from "./single-window-project-picker-content";
 import type { SingleWindowProjectScope } from "./single-window-types";
@@ -47,20 +48,8 @@ export function ProjectScopePopover({
   }, [projects, search]);
 
   const projectSections = useMemo(() => {
-    const pinned: ProjectSummary[] = [];
-    const normal: ProjectSummary[] = [];
-    const hidden: ProjectSummary[] = [];
-
-    for (const project of filteredProjects) {
-      // 先分流全局隐藏，确保置顶且隐藏的项目沉底并保留双图标
-      if (project.hiddenInAll) {
-        hidden.push(project);
-      } else if (project.pinnedAt != null) {
-        pinned.push(project);
-      } else {
-        normal.push(project);
-      }
-    }
+    const { pinned, normal, hidden } =
+      partitionProjectsForAllScope(filteredProjects);
 
     return [
       { key: "pinned", projects: pinned },
