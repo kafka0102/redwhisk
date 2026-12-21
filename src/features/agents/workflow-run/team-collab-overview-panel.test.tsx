@@ -14,7 +14,11 @@ import {
 import { I18nProvider } from "../../../shared/i18n/i18n";
 import type { Locale } from "../../../shared/i18n/i18n-constants";
 import { makeAgentSession } from "../../../test/agent-session-fixture";
-import { cancelAgentTurn, readAgentTimeline } from "../agent-session-commands";
+import {
+  cancelAgentTurn,
+  listAgentProfileModels,
+  readAgentTimeline,
+} from "../agent-session-commands";
 import { createInitialState } from "../message-stream/message-stream-reducer";
 import {
   TeamCollabOverviewPanel,
@@ -59,6 +63,7 @@ vi.mock("../agent-session-commands", async (orig) => {
   const actual = await orig<typeof import("../agent-session-commands")>();
   return {
     ...actual,
+    listAgentProfileModels: vi.fn(),
     readAgentTimeline: vi.fn(),
     cancelAgentTurn: vi.fn(),
   };
@@ -84,6 +89,7 @@ vi.mock("../../../shared/workspace/workspace-commands", () => ({
 
 const listWorkflowRunEventsMock = vi.mocked(listWorkflowRunEvents);
 const steerWorkflowRunNodeMock = vi.mocked(steerWorkflowRunNode);
+const listAgentProfileModelsMock = vi.mocked(listAgentProfileModels);
 const readAgentTimelineMock = vi.mocked(readAgentTimeline);
 const cancelAgentTurnMock = vi.mocked(cancelAgentTurn);
 
@@ -177,6 +183,18 @@ beforeEach(() => {
   listeners.clear();
   listWorkflowRunEventsMock.mockReset().mockResolvedValue({ events: [] });
   steerWorkflowRunNodeMock.mockReset();
+  listAgentProfileModelsMock.mockReset().mockResolvedValue({
+    models: [],
+    isReadOnly: false,
+    capabilities: {
+      modelTypeLabel: "",
+      canShowModel: false,
+      supportsModelSwitching: false,
+      supportsReasoningEffort: false,
+      supportsModes: false,
+      supportsTuiResume: false,
+    },
+  });
   readAgentTimelineMock.mockReset().mockResolvedValue({
     items: [],
     effort: null,
@@ -1075,5 +1093,79 @@ describe("TeamCollabOverviewPanel", () => {
       screen.getByPlaceholderText("向 架构师 发送消息…"),
     ).toBeInTheDocument();
     unmountIdle();
+  });
+
+  it("completed Run 从 sessions 按 issueId 透传 issueStatus：review 可写，completed 只读并显示终态提示", () => {
+    const completedDetail = mkRun(
+      [
+        n("n-done", 0, "编码", "agent", "succeeded", {
+          teamMemberId: 71,
+          sessionId: 501,
+          startedAt: 1_700_000_000_000,
+          finishedAt: 1_700_000_001_000,
+        }),
+      ],
+      { status: "completed", issueId: 40 },
+    );
+    completedDetail.run.snapshot.execution.team = {
+      id: 2,
+      name: "核心研发小队",
+      description: "",
+      isDefault: true,
+      enableLeader: true,
+      leaderMemberId: 71,
+      maxDispatchRounds: 6,
+      members: [],
+      createdAt: 0,
+      updatedAt: 0,
+    };
+
+    const reviewSessions = [
+      makeAgentSession({
+        sessionId: 599,
+        projectId: 1,
+        issueId: 99,
+        issueStatus: "completed",
+      }),
+      makeAgentSession({
+        sessionId: 501,
+        projectId: 1,
+        issueId: 40,
+        issueStatus: "review",
+      }),
+    ];
+    const { rerender, unmount } = renderOv({
+      detail: completedDetail,
+      sessions: reviewSessions,
+    });
+    expect(screen.getByRole("textbox", { name: "消息输入" })).toBeEnabled();
+    expect(
+      screen.getByPlaceholderText(
+        "给 Leader（架构师）发消息，或输入 @ 提及成员…",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText("当前工作流已结束，无法发送协作消息。"),
+    ).toBeNull();
+
+    const completedSessions = [
+      makeAgentSession({
+        sessionId: 501,
+        projectId: 1,
+        issueId: 40,
+        issueStatus: "completed",
+      }),
+    ];
+    rerender(
+      ov({
+        detail: completedDetail,
+        sessions: completedSessions,
+      }),
+    );
+    expect(screen.getByRole("textbox", { name: "消息输入" })).toBeDisabled();
+    expect(
+      screen.getByText("当前工作流已结束，无法发送协作消息。"),
+    ).toBeInTheDocument();
+    unmount();
   });
 });

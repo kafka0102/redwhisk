@@ -228,6 +228,9 @@ export function TeamCollabOverviewPanel(
         feed,
         sessions,
         activeTurnBusy,
+        issueStatus:
+          sessions.find((s) => s.issueId === detail.run.issueId)?.issueStatus ??
+          null,
       }),
     [activeTurnBusy, detail, feed, sessions],
   );

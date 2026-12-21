@@ -10,7 +10,10 @@ import type {
   WorkflowRunNodeRecord,
   WorkflowSteerDeliveryMode,
 } from "../../../../shared/commands/workflow-run-commands";
-import type { AgentSessionListItem } from "../../agent-session-commands";
+import type {
+  AgentSessionListItem,
+  IssueStatus,
+} from "../../agent-session-commands";
 
 export type TeamCollabArtifactKind = "file" | "diff" | "pr";
 
@@ -226,6 +229,7 @@ export interface AssembleTeamCollabFeedInput {
 
 export type TeamCollabComposerMode =
   | "steer"
+  | "directive_leader"
   | "disabled_unsupported"
   | "interactive_idle"
   | "disabled_status";
@@ -233,8 +237,10 @@ export type TeamCollabComposerMode =
 export type TeamCollabComposerReason =
   | "steer_ready"
   | "interactive_ready"
+  | "directive_leader_ready"
   | "no_detail"
   | "run_not_running"
+  | "run_terminal"
   | "no_running_node"
   | "non_steerable_node"
   | "synthetic_or_missing_session"
@@ -247,6 +253,10 @@ export interface TeamCollabDirectiveMember {
   abbr: string;
   avatarColor: string;
   isLeader: boolean;
+  agentProfileId?: number | null;
+  agentProfileName?: string | null;
+  agentType?: AgentType | null;
+  defaultModel?: string | null;
 }
 
 export interface TeamCollabComposerState {
@@ -254,6 +264,9 @@ export interface TeamCollabComposerState {
   disabled: boolean;
   canSendDirective?: boolean;
   directiveMembers?: readonly TeamCollabDirectiveMember[];
+  leaderMember?: TeamCollabDirectiveMember | null;
+  routeAllToLeader?: boolean;
+  pickerMember?: TeamCollabDirectiveMember | null;
   targetNodeId: string | null;
   targetSessionId: number | null;
   targetMemberName: string | null;
@@ -267,4 +280,5 @@ export interface ResolveTeamCollabComposerStateInput {
   feed: readonly TeamCollabFeedItem[];
   sessions: readonly AgentSessionListItem[];
   activeTurnBusy?: boolean;
+  issueStatus?: IssueStatus | null;
 }

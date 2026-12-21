@@ -1,10 +1,20 @@
 import { ArrowUp, LoaderCircle, Plus, Square } from "lucide-react";
 import { useRef, type ReactElement } from "react";
 
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+} from "@/components/ui";
 import type { DispatchWorkflowDirectiveResponse } from "../../../../shared/commands/workflow-directive-commands";
 import type { WorkflowRunEventRecord } from "../../../../shared/commands/workflow-run-commands";
 import { useI18n } from "../../../../shared/i18n/i18n";
+import { modelWireLabel } from "../../agent-model-utils";
+import { AgentModelPicker } from "../../composer/agent-model-picker";
 import type { ComposerTriggerMenuProps } from "../../composer/composer-trigger-menu";
+import { EffortSignalIcon } from "../../composer/effort-level-icon";
+import { getEffortLevelMeta } from "../../composer/effort-level-meta";
 import {
   UnifiedComposerShell,
   type UnifiedComposerErrorItem,
@@ -32,14 +42,27 @@ export interface TeamCollabComposerProps {
   onNoticeError?: (message: string) => void;
 }
 
+const EFFORT_KEY: Record<string, string> = {
+  low: "agentsFeature.effortLow",
+  medium: "agentsFeature.effortMedium",
+  high: "agentsFeature.effortHigh",
+  xhigh: "agentsFeature.effortXhigh",
+  max: "agentsFeature.effortMax",
+  ultra: "agentsFeature.effortUltra",
+};
+
 const DISABLED_REASON_I18N_KEY: Record<
-  Exclude<TeamCollabComposerReason, "steer_ready" | "interactive_ready">,
+  Exclude<
+    TeamCollabComposerReason,
+    "steer_ready" | "interactive_ready" | "directive_leader_ready"
+  >,
   string
 > = {
   tui_mode: "agentsFeature.workflowRun.composerReasonTuiMode",
   provider_unsupported:
     "agentsFeature.workflowRun.composerReasonProviderUnsupported",
   run_not_running: "agentsFeature.workflowRun.composerReasonRunNotRunning",
+  run_terminal: "agentsFeature.workflowRun.composerReasonRunTerminal",
   no_running_node: "agentsFeature.workflowRun.composerReasonNoRunningNode",
   non_steerable_node:
     "agentsFeature.workflowRun.composerReasonNonSteerableNode",
@@ -99,21 +122,55 @@ export function TeamCollabComposer({
 
   const placeholder = vm.isInputReadOnly
     ? t("agentsFeature.workflowRun.composerDisabledPlaceholder")
-    : vm.isSteerDisabled && vm.canDirective
-      ? t("agentsFeature.workflowRun.composerDirectivePlaceholder")
-      : vm.isSteerMode
-        ? t("agentsFeature.workflowRun.composerSteerPlaceholder", {
-            target: vm.targetName,
-          })
-        : t("agentsFeature.workflowRun.composerInteractivePlaceholder", {
-            target: vm.targetName,
-          });
+    : vm.isLeaderMode
+      ? t("agentsFeature.workflowRun.composerLeaderPlaceholder", {
+          target: vm.leaderName,
+        })
+      : vm.isSteerDisabled && vm.canDirective
+        ? t("agentsFeature.workflowRun.composerDirectivePlaceholder")
+        : vm.isSteerMode
+          ? t("agentsFeature.workflowRun.composerSteerPlaceholder", {
+              target: vm.targetName,
+            })
+          : t("agentsFeature.workflowRun.composerInteractivePlaceholder", {
+              target: vm.targetName,
+            });
 
   const readOnlyReason =
     composerState.reason !== "steer_ready" &&
-    composerState.reason !== "interactive_ready"
+    composerState.reason !== "interactive_ready" &&
+    composerState.reason !== "directive_leader_ready"
       ? t(DISABLED_REASON_I18N_KEY[composerState.reason])
       : null;
+
+  const { modelPicker } = vm;
+  const { capabilities, models, selectedModelId, isModelReadOnly } =
+    modelPicker;
+  const currentModel = models.find(
+    (model) => model.modelId === selectedModelId,
+  );
+  const showModelSelect =
+    vm.canDirective &&
+    capabilities.canShowModel &&
+    capabilities.supportsModelSwitching &&
+    !isModelReadOnly;
+  const showReadOnlyModel =
+    vm.canDirective &&
+    capabilities.canShowModel &&
+    (isModelReadOnly || !capabilities.supportsModelSwitching);
+  const showThinkSelect =
+    vm.canDirective && capabilities.supportsReasoningEffort;
+  const modelLabel =
+    modelWireLabel(currentModel, selectedModelId) ??
+    capabilities.modelTypeLabel;
+  const modelPlaceholder =
+    modelPicker.modelsError ??
+    (modelPicker.isLoadingModels
+      ? messages.settings.loading
+      : messages.settings.none);
+  const effortValue = modelPicker.selectedEffort ?? "";
+  const effortLabel = (value: string): string =>
+    EFFORT_KEY[value] ? t(EFFORT_KEY[value]) : value;
 
   const errors: UnifiedComposerErrorItem[] = vm.submitError
     ? [{ id: "collab-steer-error", text: vm.submitError, role: "alert" }]
@@ -164,6 +221,88 @@ export function TeamCollabComposer({
               >
                 <Plus aria-hidden="true" size={16} strokeWidth={2} />
               </button>
+              <div className="agents-composer__selects">
+                {showModelSelect ? (
+                  <AgentModelPicker
+                    id="team-collab-composer-model"
+                    ariaLabel={messages.agentsFeature.selectModel}
+                    mode="session"
+                    agents={modelPicker.pickerAgents}
+                    selectedAgentId={modelPicker.currentAgentId}
+                    selectedModelId={selectedModelId}
+                    models={models}
+                    onSelect={(_agentId, modelId) => {
+                      if (modelId !== "") {
+                        modelPicker.selectModel(modelId);
+                      }
+                    }}
+                    onRefresh={() => void modelPicker.refreshModels()}
+                    disabled={vm.isInputReadOnly}
+                    isLoading={modelPicker.isLoadingModels}
+                    errorMessage={modelPicker.modelsError}
+                    placeholder={modelLabel || modelPlaceholder}
+                  />
+                ) : null}
+                {showReadOnlyModel && modelLabel ? (
+                  <span
+                    className="agents-composer__model-label"
+                    aria-label={messages.agentsFeature.currentModelType}
+                  >
+                    {modelLabel}
+                  </span>
+                ) : null}
+                {showThinkSelect ? (
+                  <Select
+                    value={effortValue}
+                    onValueChange={(value) => {
+                      if (typeof value === "string" && value !== "") {
+                        modelPicker.selectEffort(value);
+                      }
+                    }}
+                    disabled={vm.isInputReadOnly}
+                  >
+                    <SelectTrigger
+                      id="team-collab-composer-effort"
+                      aria-label={messages.agentsFeature.thinkMode}
+                      className="agents-composer__select"
+                      size="sm"
+                    >
+                      <span
+                        data-slot="select-value"
+                        className="agents-composer__effort-value"
+                      >
+                        <EffortSignalIcon level={effortValue} />
+                        <span>{effortLabel(effortValue)}</span>
+                      </span>
+                    </SelectTrigger>
+                    <SelectContent
+                      align="start"
+                      className="agents-composer__menu agents-composer__effort-menu"
+                    >
+                      {modelPicker.thinkOptions.map((option) => {
+                        const meta = getEffortLevelMeta(option);
+                        const desc = t(meta.descriptionI18nKey);
+                        return (
+                          <SelectItem key={option} value={option} title={desc}>
+                            <span className="agents-composer__effort-item">
+                              <EffortSignalIcon level={option} />
+                              <span className="agents-composer__effort-label">
+                                {effortLabel(option)}
+                              </span>
+                            </span>
+                            <span
+                              className="agents-composer__effort-desc"
+                              aria-hidden="true"
+                            >
+                              {desc}
+                            </span>
+                          </SelectItem>
+                        );
+                      })}
+                    </SelectContent>
+                  </Select>
+                ) : null}
+              </div>
             </div>
             <div className="agents-composer__actions">
               {cancelSessionId !== null ? (
