@@ -1,5 +1,6 @@
 mod archive;
 mod attachment;
+mod attachment_draft_cleanup;
 pub mod child_issue_commands;
 pub mod child_issue_service;
 pub mod commands;
@@ -43,6 +44,8 @@ mod validation;
 
 #[cfg(test)]
 mod antigravity_tui_archive_tests;
+#[cfg(test)]
+mod attachment_draft_cleanup_tests;
 #[cfg(test)]
 mod attachment_same_name_tests;
 #[cfg(test)]
@@ -138,6 +141,8 @@ mod user_comment_tests;
 mod worktree_skill_cleanup_tests;
 
 pub(crate) use attachment::{analyze_attachment, sanitize_attachment_file_name};
+pub(crate) use attachment_draft_cleanup::cleanup_consumed_attachment_drafts;
+pub use attachment_draft_cleanup::{purge_expired_attachment_drafts, ATTACHMENT_DRAFT_TTL_SECS};
 #[cfg(test)]
 pub(crate) use remote_create::create_in_data_dir_with_forge;
 pub use service::IssueService;

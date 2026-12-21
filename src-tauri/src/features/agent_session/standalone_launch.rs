@@ -14,6 +14,7 @@ use crate::db::agent_session_standalone_repository::{
     AgentSessionStandaloneRepository, StandaloneSessionInsert,
 };
 use crate::db::event_repository::EventRepository;
+use crate::features::issue::cleanup_consumed_attachment_drafts;
 use crate::types::agent_session::{
     AgentSessionRecord, SessionTitleSource, StartStandaloneAgentSessionInput,
     StartStandaloneAgentSessionResult,
@@ -255,6 +256,7 @@ impl AgentSessionService<'_> {
                 return Err(agent_session_start_error(error));
             }
         }
+        cleanup_consumed_attachment_drafts(data_dir, &tui_plan.consumed_draft_paths);
         spawn_launch_provider_session_id_capture(
             data_dir,
             session_id,

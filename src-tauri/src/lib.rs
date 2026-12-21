@@ -77,6 +77,11 @@ pub fn run() {
                     terminal_log_snapshot,
                 );
                 features::agent_session::purge_legacy_replay_log_dir(&log_purge_data_dir);
+                features::issue::purge_expired_attachment_drafts(
+                    &log_purge_data_dir,
+                    std::time::SystemTime::now(),
+                    std::time::Duration::from_secs(features::issue::ATTACHMENT_DRAFT_TTL_SECS),
+                );
             });
             let state = app.state::<AppState>();
             agent_skill::materialization::hydrate_active_worktree_materializations(&data_dir);

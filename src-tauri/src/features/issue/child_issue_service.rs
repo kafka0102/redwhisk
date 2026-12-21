@@ -20,6 +20,9 @@ use super::archive::open_issue_database;
 use super::attachment::{
     cleanup_created_files, persist_new_attachments, rewrite_attachment_tokens,
 };
+use super::attachment_draft_cleanup::{
+    cleanup_consumed_attachment_drafts, consumed_attachment_source_paths,
+};
 use super::link_publish_service::append_client_token;
 use super::link_service_helpers::generate_client_token;
 use super::outbox_ops::link_issue_ref;
@@ -160,6 +163,10 @@ fn create_child_issue_record_with_service(
         cleanup_created_files(&created_files);
         return Err(issue_database_error(error));
     }
+    cleanup_consumed_attachment_drafts(
+        data_dir,
+        &consumed_attachment_source_paths(&input.attachments),
+    );
     service.hydrate_issue(child)
 }
 

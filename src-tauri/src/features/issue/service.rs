@@ -61,6 +61,9 @@ use super::attachment::{
     issue_io_error, parse_attachment_ids, persist_new_attachments, read_previewable_text_file,
     rewrite_attachment_tokens, save_issue_attachment_draft_in_data_dir, ResolvedAttachmentSource,
 };
+use super::attachment_draft_cleanup::{
+    cleanup_consumed_attachment_drafts, consumed_attachment_source_paths,
+};
 use super::completion::flow::legacy_completion_flow_action_error;
 use super::completion::formatting::build_agent_commit_completion_prompt;
 use super::completion::summary::resolve_issue_summary_completion;
@@ -498,6 +501,10 @@ impl<'connection> IssueService<'connection> {
             cleanup_created_files(&created_files);
             return Err(issue_database_error(error));
         }
+        cleanup_consumed_attachment_drafts(
+            &self.data_dir,
+            &consumed_attachment_source_paths(&input.attachments),
+        );
         self.touch_project_issue_activity(input.project_id)?;
 
         self.issue_repository

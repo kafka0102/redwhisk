@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::agent::descriptor_for;
 use crate::agent::provider_descriptor::plan_tui_initial_prompt;
@@ -208,6 +208,7 @@ pub(super) struct StandaloneTuiLaunchPlan {
     pub(super) trailing_prompt: Option<String>,
     pub(super) stdin_prompt: Option<String>,
     pub(super) claude_session_id: Option<String>,
+    pub(super) consumed_draft_paths: Vec<PathBuf>,
 }
 
 impl AgentSessionService<'_> {
@@ -219,20 +220,20 @@ impl AgentSessionService<'_> {
         initial_prompt: Option<&str>,
         initial_attachments: Option<&[StandaloneInitialAttachmentInput]>,
     ) -> Result<StandaloneTuiLaunchPlan, CommandError> {
-        let effective_prompt = match prepare_tui_prompt_with_attachments(
+        let (effective_prompt, consumed_draft_paths) = match prepare_tui_prompt_with_attachments(
             data_dir,
             self.issue_repository.connection(),
             session_id,
             initial_prompt,
             initial_attachments,
         ) {
-            Ok(prompt) => prompt,
+            Ok(prepared) => prepared,
             Err(error) => {
                 let _ = self.rollback_standalone_session(data_dir, session_id);
                 return Err(error);
             }
         };
-        let tui_plan = plan_standalone_tui_launch(
+        let mut tui_plan = plan_standalone_tui_launch(
             &launch.profile.agent_type,
             &launch.command_snapshot,
             &launch.working_dir,
@@ -246,6 +247,7 @@ impl AgentSessionService<'_> {
             let _ = self.rollback_standalone_session(data_dir, session_id);
             return Err(error);
         }
+        tui_plan.consumed_draft_paths = consumed_draft_paths;
         Ok(tui_plan)
     }
 }
@@ -271,6 +273,7 @@ pub(super) fn plan_standalone_tui_launch(
                 trailing_prompt: plan.trailing_prompt,
                 stdin_prompt,
                 claude_session_id,
+                consumed_draft_paths: Vec::new(),
             }
         }
         None => StandaloneTuiLaunchPlan {
@@ -278,6 +281,11 @@ pub(super) fn plan_standalone_tui_launch(
             trailing_prompt: None,
             stdin_prompt: None,
             claude_session_id,
+            consumed_draft_paths: Vec::new(),
         },
     }
 }
+
+#[cfg(test)]
+#[path = "standalone_prepare_draft_tests.rs"]
+mod draft_tests;

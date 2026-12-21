@@ -21,6 +21,9 @@ use crate::types::project_issue_source::{
 use super::attachment::{
     cleanup_created_files, persist_new_attachments, rewrite_attachment_tokens,
 };
+use super::attachment_draft_cleanup::{
+    cleanup_consumed_attachment_drafts, consumed_attachment_source_paths,
+};
 use super::github_issue_mirror::{
     ForgeIssueDraft, ForgeIssueError, ForgeIssuePort, ProjectIssueForge, RemoteIssue,
 };
@@ -328,6 +331,10 @@ fn insert_created_issue(
         cleanup_created_files(&created_files);
         return Err(issue_database_error(error));
     }
+    cleanup_consumed_attachment_drafts(
+        service.data_dir(),
+        &consumed_attachment_source_paths(&input.attachments),
+    );
     service
         .issue_repository
         .find_by_id(saved_issue.id)

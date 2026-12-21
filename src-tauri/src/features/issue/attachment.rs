@@ -3,6 +3,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use super::attachment_draft_cleanup::ISSUE_ATTACHMENT_DRAFTS_DIR_NAME;
 use super::time::current_epoch_millis;
 use super::validation::issue_database_error;
 use crate::db::issue_attachment_repository::IssueAttachmentRepository;
@@ -173,7 +174,7 @@ pub(super) fn save_issue_attachment_draft_in_data_dir(
         current_epoch_millis()?,
         sanitize_attachment_file_name(&display_name)
     );
-    let draft_dir = data_dir.join("issue-attachment-drafts");
+    let draft_dir = data_dir.join(ISSUE_ATTACHMENT_DRAFTS_DIR_NAME);
     fs::create_dir_all(&draft_dir).map_err(issue_io_error)?;
     let temporary_path = draft_dir.join(stored_name);
     fs::copy(&source, &temporary_path).map_err(issue_io_error)?;

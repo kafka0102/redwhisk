@@ -4,7 +4,9 @@ use std::path::{Path, PathBuf};
 use rusqlite::Connection;
 
 use crate::db::agent_session_standalone_repository::AgentSessionStandaloneRepository;
-use crate::features::issue::{analyze_attachment, sanitize_attachment_file_name};
+use crate::features::issue::{
+    analyze_attachment, cleanup_consumed_attachment_drafts, sanitize_attachment_file_name,
+};
 use crate::types::agent_session::{SaveAgentAttachmentResult, StandaloneInitialAttachmentInput};
 use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
 
@@ -41,8 +43,7 @@ fn resolve_unique_attachment_destination(dir: &Path, sanitized: &str) -> (PathBu
     }
 }
 
-/// 将源附件落盘至 `data_dir/agent-attachments/{session_id}/`，并在重名时自动追加 `-2`、`-3` 后缀。
-pub(crate) fn save_session_attachment_file(
+fn copy_session_attachment_file(
     data_dir: &Path,
     session_id: i64,
     source_path: &str,
@@ -80,28 +81,44 @@ pub(crate) fn save_session_attachment_file(
     })
 }
 
-/// 批量保存独立 TUI 会话初始附件；任一失败即清理该会话附件目录并返回错误。
+/// 将源附件落盘至 `data_dir/agent-attachments/{session_id}/`，并在重名时自动追加 `-2`、`-3` 后缀；成功后清理对应草稿源。
+pub(crate) fn save_session_attachment_file(
+    data_dir: &Path,
+    session_id: i64,
+    source_path: &str,
+    display_name: &str,
+) -> Result<SaveAgentAttachmentResult, CommandError> {
+    let result = copy_session_attachment_file(data_dir, session_id, source_path, display_name)?;
+    cleanup_consumed_attachment_drafts(data_dir, &[PathBuf::from(source_path)]);
+    Ok(result)
+}
+
+/// 批量落盘独立 TUI 会话初始附件；任一失败即清理该会话附件目录并保留全部草稿源，全部成功后返回已落盘结果与源路径由提交点统一清理。
 pub(crate) fn save_tui_initial_attachments(
     data_dir: &Path,
     session_id: i64,
     attachments: &[StandaloneInitialAttachmentInput],
-) -> Result<Vec<SaveAgentAttachmentResult>, CommandError> {
+) -> Result<(Vec<SaveAgentAttachmentResult>, Vec<PathBuf>), CommandError> {
     let mut saved = Vec::with_capacity(attachments.len());
+    let mut source_paths = Vec::with_capacity(attachments.len());
     for attachment in attachments {
-        match save_session_attachment_file(
+        match copy_session_attachment_file(
             data_dir,
             session_id,
             &attachment.source_path,
             &attachment.display_name,
         ) {
-            Ok(item) => saved.push(item),
+            Ok(item) => {
+                saved.push(item);
+                source_paths.push(PathBuf::from(&attachment.source_path));
+            }
             Err(error) => {
                 remove_session_attachments_dir(data_dir, session_id);
                 return Err(error);
             }
         }
     }
-    Ok(saved)
+    Ok((saved, source_paths))
 }
 
 /// 将已保存附件按 `\n[Attachment] {display_name}: {path}` 追加到 TUI 首条提示词末尾。
@@ -122,21 +139,21 @@ pub(crate) fn append_tui_initial_attachments_to_prompt(
     combined
 }
 
-/// 仅当首条 TUI 提示词与初始附件均非空时落盘附件、拼接最终 prompt 并同步 `prompt_snapshot`。
+/// 仅当首条 TUI 提示词与初始附件均非空时落盘附件、拼接最终 prompt 并同步 `prompt_snapshot`，延后返回已消费草稿源路径供提交点清理。
 pub(crate) fn prepare_tui_prompt_with_attachments(
     data_dir: &Path,
     connection: &Connection,
     session_id: i64,
     initial_prompt: Option<&str>,
     initial_attachments: Option<&[StandaloneInitialAttachmentInput]>,
-) -> Result<Option<String>, CommandError> {
+) -> Result<(Option<String>, Vec<PathBuf>), CommandError> {
     let Some(prompt) = initial_prompt else {
-        return Ok(None);
+        return Ok((None, Vec::new()));
     };
     let Some(attachments) = initial_attachments.filter(|items| !items.is_empty()) else {
-        return Ok(Some(prompt.to_string()));
+        return Ok((Some(prompt.to_string()), Vec::new()));
     };
-    let saved = save_tui_initial_attachments(data_dir, session_id, attachments)?;
+    let (saved, source_paths) = save_tui_initial_attachments(data_dir, session_id, attachments)?;
     let effective_prompt = append_tui_initial_attachments_to_prompt(prompt, &saved);
     if let Err(error) = AgentSessionStandaloneRepository::new(connection)
         .update_prompt_snapshot(session_id, &effective_prompt)
@@ -145,7 +162,7 @@ pub(crate) fn prepare_tui_prompt_with_attachments(
         remove_session_attachments_dir(data_dir, session_id);
         return Err(error);
     }
-    Ok(Some(effective_prompt))
+    Ok((Some(effective_prompt), source_paths))
 }
 
 #[cfg(test)]
@@ -340,5 +357,119 @@ mod tests {
                 display_name: "a.png".to_string(),
             }])
         );
+    }
+
+    #[test]
+    fn save_session_attachment_file_deletes_consumed_draft_only_on_success() {
+        let temp = tempdir().expect("tempdir");
+        let data_dir = temp.path().join("data");
+        let draft_dir = data_dir.join("issue-attachment-drafts");
+        fs::create_dir_all(&draft_dir).expect("create draft dir");
+        let draft_src = draft_dir.join("draft-1-a.png");
+        fs::write(&draft_src, b"draft-bytes").expect("write draft");
+        let external_src = temp.path().join("external.png");
+        fs::write(&external_src, b"external-bytes").expect("write external");
+
+        let saved_draft =
+            save_session_attachment_file(&data_dir, 21, &draft_src.to_string_lossy(), "a.png")
+                .expect("save draft attachment");
+        assert_eq!(fs::read(&saved_draft.path).expect("read"), b"draft-bytes");
+        assert!(
+            !draft_src.exists(),
+            "draft source in draft dir must be deleted after copy succeeds"
+        );
+
+        let saved_external =
+            save_session_attachment_file(&data_dir, 21, &external_src.to_string_lossy(), "ext.png")
+                .expect("save external attachment");
+        assert_eq!(
+            fs::read(&saved_external.path).expect("read"),
+            b"external-bytes"
+        );
+        assert!(
+            external_src.exists(),
+            "external source outside draft dir must be kept"
+        );
+    }
+
+    #[test]
+    fn save_session_attachment_file_keeps_draft_source_when_copy_fails() {
+        let temp = tempdir().expect("tempdir");
+        let data_dir = temp.path().join("data");
+        let draft_dir = data_dir.join("issue-attachment-drafts");
+        fs::create_dir_all(&draft_dir).expect("create draft dir");
+        let draft_src = draft_dir.join("draft-2-b.png");
+        fs::write(&draft_src, b"draft-keep").expect("write draft");
+
+        let session_file = data_dir.join("agent-attachments").join("22");
+        fs::create_dir_all(session_file.parent().expect("parent")).expect("create parent");
+        fs::write(&session_file, b"block-dir").expect("block dir");
+
+        let err =
+            save_session_attachment_file(&data_dir, 22, &draft_src.to_string_lossy(), "b.png")
+                .expect_err("dir create failure must return Err");
+        assert_eq!(err.reason.as_deref(), Some("attachmentDirCreateFailed"));
+        assert!(
+            draft_src.exists(),
+            "draft source must be kept when dir creation fails"
+        );
+
+        #[cfg(unix)]
+        {
+            let session_dir = data_dir.join("agent-attachments").join("23");
+            fs::create_dir_all(&session_dir).expect("create session dir");
+            let dangling = session_dir.join("b.png");
+            std::os::unix::fs::symlink(
+                temp.path().join("missing-dir").join("target.png"),
+                &dangling,
+            )
+            .expect("create dangling symlink");
+            let copy_err =
+                save_session_attachment_file(&data_dir, 23, &draft_src.to_string_lossy(), "b.png")
+                    .expect_err("copy to dangling symlink in missing dir must fail");
+            assert_eq!(copy_err.reason.as_deref(), Some("attachmentCopyFailed"));
+            assert!(
+                draft_src.exists(),
+                "draft source must be kept when copy fails"
+            );
+        }
+    }
+
+    #[test]
+    fn save_tui_initial_attachments_keeps_earlier_draft_when_later_file_fails(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let temp = tempdir()?;
+        let data_dir = temp.path().join("data");
+        let draft_dir = data_dir.join("issue-attachment-drafts");
+        fs::create_dir_all(&draft_dir)?;
+        let draft_src = draft_dir.join("draft-1-keep.txt");
+        let missing_src = temp.path().join("missing.txt");
+        fs::write(&draft_src, b"keep-me")?;
+
+        let result = save_tui_initial_attachments(
+            &data_dir,
+            24,
+            &[
+                StandaloneInitialAttachmentInput {
+                    source_path: draft_src.to_string_lossy().to_string(),
+                    display_name: "draft-1-keep.txt".to_string(),
+                },
+                StandaloneInitialAttachmentInput {
+                    source_path: missing_src.to_string_lossy().to_string(),
+                    display_name: "missing.txt".to_string(),
+                },
+            ],
+        );
+        let err = match result {
+            Ok(_) => return Err("second missing attachment must fail".into()),
+            Err(error) => error,
+        };
+        assert_eq!(err.reason.as_deref(), Some("attachmentCopyFailed"));
+        assert!(!data_dir.join("agent-attachments").join("24").exists());
+        assert!(
+            draft_src.exists(),
+            "earlier draft source must be kept when a later attachment fails"
+        );
+        Ok(())
     }
 }
