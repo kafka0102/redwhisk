@@ -24,6 +24,9 @@ import { clearAgentMessageStreamCacheForTest } from "../message-stream/use-agent
 import { clearWorkspaceFileExistenceCacheForTest } from "../message-stream/use-workspace-file-existence";
 import { clearComposerDraftCacheForTest } from "../composer/use-agent-composer";
 import { clearAgentSkillsCacheForTesting } from "../../../shared/agent-skills/use-agent-skills";
+import { I18nProvider } from "../../../shared/i18n/i18n";
+import { makeAgentSession } from "../../../test/agent-session-fixture";
+import { WorkflowMemberTabHost } from "../workflow-run/workflow-member-tab-host";
 import { AgentSessionView } from "./agent-session-view";
 import { JsonSessionWorkspaceHost } from "./json-session-workspace-host";
 import type { SessionWorkspaceEntry } from "./session-workspace-pane";
@@ -451,6 +454,7 @@ describe("Issue #597 JSON session return scroll regressions", () => {
       );
       raf.flush();
       await flushMicrotasks();
+      expect(scroll.scrollTop).toBe(0);
 
       scroll.scrollTop = 180;
       fireEvent.scroll(scroll);
@@ -460,6 +464,132 @@ describe("Issue #597 JSON session return scroll regressions", () => {
       await flushMicrotasks();
 
       expect(scroll.scrollTop).toBe(180);
+    } finally {
+      raf.restore();
+    }
+  });
+
+  it("R2a-prop-cached: 已有缓存 180 后重挂载且 timeline 延迟返回 pendingPermissions，不得因陈旧 bottom 跳底", async () => {
+    const raf = installManualRafQueue();
+    try {
+      let resolveTimeline!: (value: unknown) => void;
+      vi.mocked(readAgentTimeline).mockReturnValue(
+        new Promise((resolve) => {
+          resolveTimeline = resolve;
+        }) as never,
+      );
+      writeMessageStreamReturnState(createMessageStreamReturnStateWriter(10), {
+        scrollOffset: 180,
+        wasTurnRunning: false,
+      });
+
+      const metrics = { clientHeight: 100, scrollHeight: 100 };
+      let view!: ReturnType<typeof render>;
+      withScrollLayout(metrics, () => {
+        view = render(
+          <AgentSessionView
+            projectId={1}
+            sessionId={10}
+            agentType="codex"
+            sessionStatus="running"
+            issueStatus="running"
+            isTurnRunning
+            isActive
+          />,
+        );
+      });
+      const scroll = view.container.querySelector(
+        ".agents-message-stream__scroll",
+      ) as HTMLElement;
+      mockScrollBox(scroll, metrics);
+
+      metrics.scrollHeight = 500;
+      await act(async () => {
+        resolveTimeline({
+          items: [
+            {
+              type: "assistant_message",
+              text: "缓存待确认 R2a-prop-cached",
+              messageId: "a1",
+            },
+          ],
+          effort: null,
+          model: null,
+          pendingPermissions: [permRequest],
+        });
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      await waitFor(() =>
+        expect(
+          screen.getByText("缓存待确认 R2a-prop-cached"),
+        ).toBeInTheDocument(),
+      );
+      raf.flush();
+      await flushMicrotasks();
+
+      expect(scroll.scrollTop).toBe(180);
+    } finally {
+      raf.restore();
+    }
+  });
+
+  it("R2a-prop-first-no-cache: 首次挂载无缓存且 timeline 延迟返回 pendingPermissions，保持顶部 0 不跳底", async () => {
+    const raf = installManualRafQueue();
+    try {
+      let resolveTimeline!: (value: unknown) => void;
+      vi.mocked(readAgentTimeline).mockReturnValue(
+        new Promise((resolve) => {
+          resolveTimeline = resolve;
+        }) as never,
+      );
+
+      const metrics = { clientHeight: 100, scrollHeight: 100 };
+      let view!: ReturnType<typeof render>;
+      withScrollLayout(metrics, () => {
+        view = render(
+          <AgentSessionView
+            projectId={1}
+            sessionId={10}
+            agentType="codex"
+            sessionStatus="running"
+            issueStatus="running"
+            isTurnRunning
+            isActive
+          />,
+        );
+      });
+      const scroll = view.container.querySelector(
+        ".agents-message-stream__scroll",
+      ) as HTMLElement;
+      mockScrollBox(scroll, metrics);
+
+      await act(async () => {
+        resolveTimeline({
+          items: [
+            {
+              type: "assistant_message",
+              text: "无缓存待确认 R2a-prop-first-no-cache",
+              messageId: "a1",
+            },
+          ],
+          effort: null,
+          model: null,
+          pendingPermissions: [permRequest],
+        });
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      metrics.scrollHeight = 500;
+      await waitFor(() =>
+        expect(
+          screen.getByText("无缓存待确认 R2a-prop-first-no-cache"),
+        ).toBeInTheDocument(),
+      );
+      raf.flush();
+      await flushMicrotasks();
+
+      expect(scroll.scrollTop).toBe(0);
     } finally {
       raf.restore();
     }
@@ -489,6 +619,7 @@ describe("Issue #597 JSON session return scroll regressions", () => {
       );
       raf.flush();
       await flushMicrotasks();
+      expect(scroll.scrollTop).toBe(0);
 
       emitEvent({
         projectId: 1,
@@ -505,7 +636,9 @@ describe("Issue #597 JSON session return scroll regressions", () => {
         event: { type: "permission_requested", request: permRequest },
       });
       raf.flush();
+      raf.flush();
       await flushMicrotasks();
+      expect(scroll.scrollTop).toBe(0);
 
       scroll.scrollTop = 180;
       fireEvent.scroll(scroll);
@@ -773,6 +906,7 @@ describe("Issue #597 JSON session return scroll regressions", () => {
       );
       raf.flush();
       await flushMicrotasks();
+      expect(scroll.scrollTop).toBe(0);
 
       scroll.scrollTop = 180;
       fireEvent.scroll(scroll);
@@ -855,6 +989,7 @@ describe("Issue #597 JSON session return scroll regressions", () => {
       );
       raf.flush();
       await flushMicrotasks();
+      expect(scroll.scrollTop).toBe(0);
 
       scroll.scrollTop = 180;
       fireEvent.scroll(scroll);
@@ -863,6 +998,69 @@ describe("Issue #597 JSON session return scroll regressions", () => {
       raf.flush();
       await flushMicrotasks();
       expect(scroll.scrollTop).toBe(180);
+    } finally {
+      raf.restore();
+    }
+  });
+
+  it("WorkflowMemberTabHost 真实渲染 JSON 会话透传 attention='requested' 保持 0/180，切为 'none' 后滚底 400", async () => {
+    const raf = installManualRafQueue();
+    try {
+      setupTimeline("WorkflowMemberTabHost JSON 透传 attention");
+      const waitingSession = makeAgentSession({
+        sessionId: 302,
+        projectId: 1,
+        issueId: 5,
+        agentType: "codex",
+        displayMode: "json",
+        status: "running",
+        attention: "requested",
+        issueStatus: "running",
+        isTurnRunning: true,
+        logPath: "/tmp/runtime/session-302.jsonl",
+      });
+      const { container, rerender } = render(
+        <I18nProvider fixedLocale="zh">
+          <WorkflowMemberTabHost isActive session={waitingSession} />
+        </I18nProvider>,
+      );
+      const scroll = container.querySelector(
+        ".agents-message-stream__scroll",
+      ) as HTMLElement;
+      mockScrollBox(scroll, { clientHeight: 100, scrollHeight: 500 });
+      await waitFor(() =>
+        expect(
+          screen.getByText("WorkflowMemberTabHost JSON 透传 attention"),
+        ).toBeInTheDocument(),
+      );
+      raf.flush();
+      await flushMicrotasks();
+      expect(scroll.scrollTop).toBe(0);
+
+      scroll.scrollTop = 180;
+      fireEvent.scroll(scroll);
+      emitFocus(false);
+      emitFocus(true);
+      raf.flush();
+      await flushMicrotasks();
+      expect(scroll.scrollTop).toBe(180);
+
+      rerender(
+        <I18nProvider fixedLocale="zh">
+          <WorkflowMemberTabHost
+            isActive
+            session={{ ...waitingSession, attention: "none" }}
+          />
+        </I18nProvider>,
+      );
+      await flushMicrotasks();
+      scroll.scrollTop = 180;
+      fireEvent.scroll(scroll);
+      emitFocus(false);
+      emitFocus(true);
+      raf.flush();
+      await flushMicrotasks();
+      expect(scroll.scrollTop).toBe(400);
     } finally {
       raf.restore();
     }

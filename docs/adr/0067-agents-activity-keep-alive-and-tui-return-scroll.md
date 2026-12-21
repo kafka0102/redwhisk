@@ -2,7 +2,7 @@
 
 > **状态补充**：[ADR-0072](./0072-remove-multi-window-mode.md) 移除旧多窗口壳层（`AppShell` / `ActivityRouter`）及孤儿 `AgentsActivity` 后，本 ADR 第 1 条与第 5 条中 TUI/归档保活宿主与删除清理触发点已迁移至单窗口宿主 `src/features/agents/single-window/single-window-sessions-pane.tsx`（经 `src/app/single-window/single-window-workbench-app.tsx` 保活挂载）与 `src/app/single-window/single-window-terminals-host.tsx`（及内嵌 `ProjectTerminalsActivity`）；第 2–4 条的返回滚动状态机、分级策略与写者代际清理机制继续有效。
 >
-> **状态补充（Issue #597）**：第 2–3 条返回滚动策略已收紧为「仅返回时当前处于活跃运行态（非只读、无待确认权限/提问 `attention !== "requested"`、进程未退出且当前 Turn 运行中）才定位到底部」；`resolveReturnScrollDecision` 与 `resolvePendingReturnScroll` 不再因离开时 `wasTurnRunning === true` 在返回非运行态时强制滚底，`resolveTuiScrollToBottomOnReturn` 统一移除无 Turn Hook 智能体的 PTY 序号增量回退（待确认/完成/非运行态一律返回 `false` 保持离开前视口，项目终端仍按序号增量判定）。
+> **状态补充（Issue #597）**：第 2–3 条返回滚动策略已按两项规则修订：(a) `resolveReturnScrollDecision` 与 `resolvePendingReturnScroll`（现 `resolveReturnScrollForSession`）不再因 `saved.wasTurnRunning === true` 在返回非运行态时强制滚底，仅返回时当前处于活跃运行态且无待确认权限/提问才定位到底部；(b) `resolveTuiScrollToBottomOnReturn` 保留 `TUI_TURN_HOOK_AGENT_TYPES`（`codex` / `grok` / `antigravity`）与无 Turn Hook（`claude` / `claude_code` / `opencode`，后端 `is_turn_running` 恒为 `false`）分级策略，双轨统一在只读、`attention === "requested"` 或非 `running` 进程态返回 `false`，无 Hook 分支额外对 `issueStatus === "review"` 与省略 `sessionStatus` 返回 `false` 并保留存活运行态 `undefined` 序号回退（已知边界：补齐对应 CLI 后端 Turn Hook 前，若无 Hook 会话仍处 `issueStatus === "running"` 或独立会话且 `attention === "none"` 时在终端内等待输入，PTY 心跳/状态栏重绘推进序号仍会触发滚底）。
 
 ## 状态
 

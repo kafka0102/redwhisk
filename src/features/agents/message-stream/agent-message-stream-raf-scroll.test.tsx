@@ -195,6 +195,7 @@ describe("AgentMessageStreamView 单 rAF 先读后写合帧与 useScrollNav 预�
     const { container, rerender } = render(
       <AgentMessageStreamView
         state={createStreamState("第一段")}
+        autoScrollOnActivate
         sessionFileLinks={STREAM_FILE_LINKS}
       />,
     );
@@ -218,6 +219,7 @@ describe("AgentMessageStreamView 单 rAF 先读后写合帧与 useScrollNav 预�
     rerender(
       <AgentMessageStreamView
         state={createStreamState("第一段\n第二段")}
+        autoScrollOnActivate
         sessionFileLinks={STREAM_FILE_LINKS}
       />,
     );
@@ -249,6 +251,7 @@ describe("AgentMessageStreamView 单 rAF 先读后写合帧与 useScrollNav 预�
       <AgentMessageStreamView
         state={createStreamState("初始")}
         isActive={false}
+        autoScrollOnActivate
         sessionFileLinks={STREAM_FILE_LINKS}
       />,
     );
@@ -267,6 +270,7 @@ describe("AgentMessageStreamView 单 rAF 先读后写合帧与 useScrollNav 预�
       <AgentMessageStreamView
         state={createStreamState("初始+追加")}
         isActive={false}
+        autoScrollOnActivate
         sessionFileLinks={STREAM_FILE_LINKS}
       />,
     );
@@ -278,6 +282,7 @@ describe("AgentMessageStreamView 单 rAF 先读后写合帧与 useScrollNav 预�
       <AgentMessageStreamView
         state={createStreamState("初始+追加")}
         isActive={true}
+        autoScrollOnActivate
         sessionFileLinks={STREAM_FILE_LINKS}
       />,
     );
@@ -301,6 +306,7 @@ describe("AgentMessageStreamView 单 rAF 先读后写合帧与 useScrollNav 预�
         state={createStreamState("初始内容")}
         sessionId={42}
         isActive={true}
+        autoScrollOnActivate={false}
         sessionFileLinks={STREAM_FILE_LINKS}
       />,
     );
@@ -315,12 +321,14 @@ describe("AgentMessageStreamView 单 rAF 先读后写合帧与 useScrollNav 预�
     });
 
     // 通过内容更新驱动 useLayoutEffect 执行 applyPendingReturnScroll：
-    // scrollOffset(650) 超过当前 maxTop(400)，isPinnedRef 为 true 但 pendingReturnScrollRef 仍非空
+    // scrollOffset(650) 超过当前 maxTop(400)，isPinnedRef 为 true 但 pendingReturnScrollRef 仍非空；
+    // 随后将 autoScrollOnActivate 置 true 以隔离锁定 !pendingReturnScrollRef.current 门控。
     rerender(
       <AgentMessageStreamView
         state={createStreamState("初始内容+继续流式")}
         sessionId={42}
         isActive={true}
+        autoScrollOnActivate
         sessionFileLinks={STREAM_FILE_LINKS}
       />,
     );
@@ -346,6 +354,7 @@ describe("AgentMessageStreamView 单 rAF 先读后写合帧与 useScrollNav 预�
       <AgentMessageStreamView
         state={createStreamState("第一段")}
         isActive={true}
+        autoScrollOnActivate
         sessionFileLinks={STREAM_FILE_LINKS}
       />,
     );
@@ -374,6 +383,7 @@ describe("AgentMessageStreamView 单 rAF 先读后写合帧与 useScrollNav 预�
       <AgentMessageStreamView
         state={createStreamState("第一段+新流式内容")}
         isActive={true}
+        autoScrollOnActivate
         sessionFileLinks={STREAM_FILE_LINKS}
       />,
     );
@@ -394,6 +404,7 @@ describe("AgentMessageStreamView 单 rAF 先读后写合帧与 useScrollNav 预�
       <AgentMessageStreamView
         state={createStreamState("第一段")}
         isActive={true}
+        autoScrollOnActivate
         sessionFileLinks={STREAM_FILE_LINKS}
       />,
     );
@@ -416,6 +427,7 @@ describe("AgentMessageStreamView 单 rAF 先读后写合帧与 useScrollNav 预�
       <AgentMessageStreamView
         state={createStreamState("第一段+零高度期间流式文本")}
         isActive={true}
+        autoScrollOnActivate
         sessionFileLinks={STREAM_FILE_LINKS}
       />,
     );
@@ -425,6 +437,36 @@ describe("AgentMessageStreamView 单 rAF 先读后写合帧与 useScrollNav 预�
       metrics.accessLog.filter((entry) => entry.startsWith("set:scrollTop")),
     ).toEqual([]);
     expect(metrics.readScrollTopRaw()).toBe(500);
+  });
+
+  it("独立门控 5：turnStatus='running' 但 autoScrollOnActivate={false}（如待确认态）且无 pending、isPinned 为 true 时，rAF 仅更新 nav 不覆写 scrollTop", () => {
+    const raf = installManualRafQueue();
+    const { container } = render(
+      <AgentMessageStreamView
+        state={createStreamState("待确认态运行输出")}
+        isActive={true}
+        autoScrollOnActivate={false}
+        sessionFileLinks={STREAM_FILE_LINKS}
+      />,
+    );
+    const scroll = container.querySelector(
+      ".agents-message-stream__scroll",
+    ) as HTMLElement;
+    const metrics = instrumentScrollNode(scroll, {
+      clientHeight: 100,
+      scrollHeight: 500,
+      scrollTop: 0,
+    });
+
+    raf.flushAll();
+
+    expect(
+      metrics.accessLog.filter((entry) => entry.startsWith("set:scrollTop")),
+    ).toEqual([]);
+    expect(metrics.readScrollTopRaw()).toBe(0);
+    expect(
+      screen.getByRole("button", { name: "Scroll to bottom" }),
+    ).toBeInTheDocument();
   });
 
   it("useScrollNav：传入 premeasuredMetrics 不读取 DOM；省略参数与 handleScroll 走 DOM 读取；ref 为空安全返回", () => {

@@ -4,9 +4,9 @@ import { evictLruEntries, touchLruEntry } from "../workspace/lru-map";
  * 终端视图滚动状态缓存。
  *
  * 用于在 workspace tab / Activity 切换与窗口失焦聚焦后恢复滚动位置：
- * - 隐藏、失焦或卸载时记录 viewportY、sequence 与离开时 Turn 运行状态
- * - 项目终端：sequence 未变则恢复原滚动位置；sequence 前进则滚到最新底部
- * - Agent 会话终端可另传「切回是否滚到底」：仅返回时明确运行中才滚到底，其余保持离开前位置
+ * - 隐藏、失焦或卸载时记录 viewportY 与 sequence（`wasTurnRunning` 仅保留离开快照兼容，不再驱动返回滚底）
+ * - 项目终端与无 Turn Hook 的运行中 Agent TUI（未传 `scrollToBottom`）：sequence 未变则恢复原位置，前进则滚到底部
+ * - Agent 会话终端显式传 `scrollToBottom`：`true` 滚到底、`false` 保持离开前位置（忽略 sequence 与历史 `wasTurnRunning`）
  */
 export interface TerminalViewState {
   sequence: number;

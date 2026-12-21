@@ -2,9 +2,12 @@ import { act, render, renderHook, waitFor } from "@testing-library/react";
 import { useSyncExternalStore } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { I18nProvider } from "../../../shared/i18n/i18n";
 import { clearTerminalViewStatesForTests } from "../../../shared/terminal/terminal-view-state";
+import { makeAgentSession } from "../../../test/agent-session-fixture";
 import type { AgentSessionListItem } from "../agent-session-commands";
 import { useSingleWindowSessionActions } from "../single-window/use-single-window-session-actions";
+import { WorkflowMemberTabHost } from "../workflow-run/workflow-member-tab-host";
 import { AgentTuiSessionView } from "./agent-tui-session-view";
 import { clearArchiveReviewScrollState } from "./archive-review-scroll-state";
 import { SessionWorkspacePane } from "./session-workspace-pane";
@@ -303,14 +306,15 @@ afterEach(() => {
 
 describe("Issue #597 TUI session return scroll regressions", () => {
   it.each(["claude", "claude_code", "opencode"] as const)(
-    "R3: 无 Hook TUI（%s）running + isTurnRunning=false，失焦期收到 PTY 输出 seq 10->11，聚焦应保持 12",
+    "R3-confirm: 无 Hook TUI（%s）显式待确认态（issueStatus=review 或 attention=requested），失焦期收到 PTY 输出 seq 10->11，聚焦应保持 12",
     async (agentType) => {
-      render(
+      const { rerender } = render(
         <AgentTuiSessionView
           projectId={1}
           sessionId={42}
           agentType={agentType}
           sessionStatus="running"
+          issueStatus="review"
           isTurnRunning={false}
           isActive
         />,
@@ -339,6 +343,94 @@ describe("Issue #597 TUI session return scroll regressions", () => {
       await flushAsync();
 
       expect(term.viewportY).toBe(12);
+
+      rerender(
+        <AgentTuiSessionView
+          projectId={1}
+          sessionId={42}
+          agentType={agentType}
+          sessionStatus="running"
+          issueStatus="running"
+          attention="requested"
+          isTurnRunning={false}
+          isActive
+        />,
+      );
+      await flushAsync();
+      term.emitScroll(12);
+      act(() => {
+        mockState.windowFocused = false;
+      });
+      await flushAsync();
+      act(() => {
+        mockState.outputHandler?.({
+          projectId: 1,
+          sessionId: 42,
+          sequence: 12,
+          data: btoa("tick2"),
+        });
+      });
+      await flushAsync();
+      act(() => {
+        mockState.windowFocused = true;
+      });
+      await flushAsync();
+
+      expect(term.viewportY).toBe(12);
+    },
+  );
+
+  it.each(["claude", "claude_code", "opencode"] as const)(
+    "R3-running: 无 Hook TUI（%s）运行态有新输出 seq 10->11 聚焦滚到底部 40，无新输出保持 12",
+    async (agentType) => {
+      render(
+        <AgentTuiSessionView
+          projectId={1}
+          sessionId={42}
+          agentType={agentType}
+          sessionStatus="running"
+          issueStatus="running"
+          attention="none"
+          isTurnRunning={false}
+          isActive
+        />,
+      );
+      await flushAsync();
+      const term = mockState.terminals[0]!;
+      term.baseY = 40;
+      term.emitScroll(12);
+
+      // 无新输出：保持离开前位置 12
+      act(() => {
+        mockState.windowFocused = false;
+      });
+      await flushAsync();
+      act(() => {
+        mockState.windowFocused = true;
+      });
+      await flushAsync();
+      expect(term.viewportY).toBe(12);
+
+      // 有新输出：seq 10 -> 11，聚焦滚到底部 40
+      act(() => {
+        mockState.windowFocused = false;
+      });
+      await flushAsync();
+      act(() => {
+        mockState.outputHandler?.({
+          projectId: 1,
+          sessionId: 42,
+          sequence: 11,
+          data: btoa("output"),
+        });
+      });
+      await flushAsync();
+      act(() => {
+        mockState.windowFocused = true;
+      });
+      await flushAsync();
+
+      expect(term.viewportY).toBe(40);
     },
   );
 
@@ -742,5 +834,62 @@ describe("Issue #597 TUI session return scroll regressions", () => {
     );
     expect(scroller.scrollTop).toBe(220);
     clearArchiveReviewScrollState(48);
+  });
+
+  it("WorkflowMemberTabHost 真实渲染 TUI 会话透传 attention='requested' 保持 12，切为 'none' 后滚底 40", async () => {
+    const waitingTui = makeAgentSession({
+      sessionId: 49,
+      projectId: 1,
+      issueId: 9,
+      agentType: "antigravity",
+      displayMode: "tui",
+      status: "running",
+      attention: "requested",
+      issueStatus: "running",
+      isTurnRunning: true,
+      logPath: "/tmp/runtime/session-49.log",
+    });
+    const { rerender } = render(
+      <I18nProvider fixedLocale="zh">
+        <WorkflowMemberTabHost isActive session={waitingTui} />
+      </I18nProvider>,
+    );
+    await waitFor(() => {
+      expect(mockState.terminals.length).toBeGreaterThan(0);
+    });
+    await flushAsync();
+    const term = mockState.terminals[0]!;
+    term.baseY = 40;
+    term.emitScroll(12);
+
+    act(() => {
+      mockState.windowFocused = false;
+    });
+    await flushAsync();
+    act(() => {
+      mockState.windowFocused = true;
+    });
+    await flushAsync();
+    expect(term.viewportY).toBe(12);
+
+    rerender(
+      <I18nProvider fixedLocale="zh">
+        <WorkflowMemberTabHost
+          isActive
+          session={{ ...waitingTui, attention: "none" }}
+        />
+      </I18nProvider>,
+    );
+    await flushAsync();
+    term.emitScroll(12);
+    act(() => {
+      mockState.windowFocused = false;
+    });
+    await flushAsync();
+    act(() => {
+      mockState.windowFocused = true;
+    });
+    await flushAsync();
+    expect(term.viewportY).toBe(40);
   });
 });

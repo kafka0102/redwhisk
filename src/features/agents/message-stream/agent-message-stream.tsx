@@ -25,7 +25,10 @@ import { MessageStreamActiveContext } from "./message-stream-active-context";
 import { installSelectionDragClamp } from "./selection-drag-clamp";
 import { hasTrailingActiveReasoning } from "./reasoning-state";
 import { useParentOutputStalled } from "./parent-output-stall";
-import { useMessageStreamReturnScroll } from "./message-stream-return-scroll";
+import {
+  shouldAutoScrollJsonSessionOnReturn,
+  useMessageStreamReturnScroll,
+} from "./message-stream-return-scroll";
 import { PIN_TO_BOTTOM_THRESHOLD_PX, useScrollNav } from "./scroll-nav";
 import { ScrollNavButton } from "./scroll-nav-button";
 import type {
@@ -55,10 +58,15 @@ export function AgentMessageStream({
     state,
     dispatch,
   );
+  const autoScrollOnActivate = shouldAutoScrollJsonSessionOnReturn({
+    effectiveTurnStatus: state.turnStatus,
+    pendingPermissionsCount: state.pendingPermissions.length,
+  });
   return (
     <AgentMessageStreamView
       state={state}
       sessionId={sessionId}
+      autoScrollOnActivate={autoScrollOnActivate}
       onEntryExpandedChange={onEntryExpandedChange}
       sessionFileLinks={sessionFileLinks}
     />
@@ -84,8 +92,8 @@ interface AgentMessageStreamViewProps {
   /** 本 session 是否为当前选中（实例池模式下未被 hidden 遮蔽）。
    * 由 false 变 true 表示用户切换到了本 session。 */
   isActive?: boolean;
-  /** 切换到本 session（isActive 由 false 变 true）时是否自动定位到底部。
-   * 仅运行中的 Turn 传 true；其它状态保持原滚动位置。 */
+  /** 切换到本 session（isActive 由 false 变 true）及单帧 rAF 贴底跟随门控。
+   * 仅无待确认权限/提问的活跃运行态传 true；其它状态保持原滚动位置。 */
   autoScrollOnActivate?: boolean;
   /** 当前 session id：用于按 session 记录并恢复滚动位置。缺省（未提供）时不恢复。 */
   sessionId?: number;
@@ -215,7 +223,7 @@ export const AgentMessageStreamView = memo(function AgentMessageStreamView({
       }
       const { scrollHeight, clientHeight, scrollTop } = node;
       const shouldAutoScroll =
-        isTurnActive &&
+        autoScrollOnActivate &&
         !pendingReturnScrollRef.current &&
         isPinnedRef.current &&
         clientHeight > 0;
@@ -234,7 +242,7 @@ export const AgentMessageStreamView = memo(function AgentMessageStreamView({
     return () => cancelAnimationFrame(id);
   }, [
     isActive,
-    isTurnActive,
+    autoScrollOnActivate,
     entries.length,
     lastSignature,
     turnStatus,

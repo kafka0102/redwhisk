@@ -54,6 +54,7 @@ interface AgentTuiSessionViewProps {
 export function AgentTuiSessionView({
   projectId,
   sessionId,
+  agentType,
   sessionStatus,
   attention = "none",
   issueStatus = null,
@@ -66,7 +67,9 @@ export function AgentTuiSessionView({
   const isArchiveReplay = isTuiArchiveLogPath(logPath);
   const isTerminalReadOnly = readOnly || isTerminalIssueStatus(issueStatus);
   const scrollToBottomOnReturn = resolveTuiScrollToBottomOnReturn({
+    agentType,
     sessionStatus,
+    issueStatus,
     isTurnRunning,
     attention,
     isReadOnly: isTerminalReadOnly,

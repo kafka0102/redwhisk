@@ -602,13 +602,41 @@ describe("AgentTuiSessionView", () => {
     expect(terminalSurfaceMock.lastViewStateKey).toBe("agent-tui:7:42");
   });
 
-  it("统一按运行态、待确认 attention 与只读态解析 scrollToBottomOnReturn（不再按无 Hook 回退 undefined）", () => {
+  it("分级按 Turn Hook 能力、待确认态（attention / review）与只读态解析 scrollToBottomOnReturn", () => {
     const { rerender } = render(
       <AgentTuiSessionView
         projectId={7}
         sessionId={42}
         agentType="claude"
         sessionStatus="running"
+        issueStatus="running"
+        isTurnRunning={false}
+      />,
+    );
+
+    expect(terminalSurfaceMock.lastScrollToBottomOnReturn).toBeUndefined();
+
+    rerender(
+      <AgentTuiSessionView
+        projectId={7}
+        sessionId={42}
+        agentType="claude"
+        sessionStatus="running"
+        issueStatus="review"
+        isTurnRunning={false}
+      />,
+    );
+
+    expect(terminalSurfaceMock.lastScrollToBottomOnReturn).toBe(false);
+
+    rerender(
+      <AgentTuiSessionView
+        projectId={7}
+        sessionId={42}
+        agentType="claude"
+        sessionStatus="running"
+        issueStatus="running"
+        attention="requested"
         isTurnRunning={false}
       />,
     );

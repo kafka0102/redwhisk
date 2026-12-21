@@ -116,11 +116,10 @@ describe("WorkflowMemberTabHost", () => {
     rerender(
       <I18nProvider fixedLocale="zh">
         <WorkflowMemberTabHost
-          isActive={false}
+          isActive
           session={{
             ...activeJson,
             attention: "requested",
-            status: "closed",
           }}
         />
       </I18nProvider>,
@@ -129,6 +128,30 @@ describe("WorkflowMemberTabHost", () => {
     expect(agentSessionViewSpy).toHaveBeenLastCalledWith(
       expect.objectContaining({
         attention: "requested",
+        isActive: true,
+        isCompletedSession: false,
+        isTurnRunning: true,
+        readOnly: false,
+        sessionStatus: "running",
+      }),
+    );
+
+    rerender(
+      <I18nProvider fixedLocale="zh">
+        <WorkflowMemberTabHost
+          isActive={false}
+          session={{
+            ...activeJson,
+            attention: "none",
+            status: "closed",
+          }}
+        />
+      </I18nProvider>,
+    );
+
+    expect(agentSessionViewSpy).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        attention: "none",
         isActive: false,
         isCompletedSession: true,
         readOnly: true,
