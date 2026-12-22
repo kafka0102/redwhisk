@@ -1,6 +1,7 @@
 import type { JSX } from "react";
 
 import { useI18n } from "../../shared/i18n/i18n";
+import { ForgeMarkdown } from "../../shared/markdown/forge-markdown";
 import type { ChangeRequestDetail } from "./change-request-commands";
 import { discussionsOf } from "./change-request-detail-model";
 
@@ -32,7 +33,9 @@ export function ChangeRequestDetailDiscussion({
               </time>
             </p>
             {item.body ? (
-              <p className="change-request-discussion__body">{item.body}</p>
+              <div className="change-request-discussion__body">
+                <ForgeMarkdown>{item.body}</ForgeMarkdown>
+              </div>
             ) : null}
           </li>
         ))}

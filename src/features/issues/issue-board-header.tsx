@@ -11,7 +11,6 @@ export type IssueBoardPane = "issues" | "pullRequests";
 
 export function IssueBoardHeader({
   actions,
-  issueCount,
   pane,
   onPaneChange,
   sourceMode = null,
@@ -102,9 +101,6 @@ export function IssueBoardHeader({
     >
       <div className="issue-board-title-group">
         <h2 className="issue-surface-header__title">{t("issues.title")}</h2>
-        <span aria-hidden="true" className="issue-board-tab__count">
-          {issueCount}
-        </span>
       </div>
       {hasActions ? (
         <div

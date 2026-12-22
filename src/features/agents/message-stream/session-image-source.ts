@@ -1,3 +1,4 @@
+import { safeDecodeURIComponent } from "../../../lib/safe-decode-uri";
 import {
   resolveWorkspaceRelativePath,
   type SessionFileLinks,
@@ -30,14 +31,6 @@ const WINDOWS_ABSOLUTE_PATH_PATTERN = /^[A-Za-z]:[\\/]/;
 const URI_SCHEME_PATTERN = /^[A-Za-z][A-Za-z0-9+.-]*:/;
 const AGENT_ATTACHMENTS_DIR = "agent-attachments";
 const ATTACHMENT_LINE_PATTERN = /^\[附件\]\s+[^:\n]+:\s*(.+)$/;
-
-function safeDecodeURIComponent(value: string): string | null {
-  try {
-    return decodeURIComponent(value);
-  } catch {
-    return null;
-  }
-}
 
 function extractExtension(pathWithoutSuffix: string): string | null {
   const normalized = pathWithoutSuffix.replace(/\\/g, "/");

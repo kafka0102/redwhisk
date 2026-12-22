@@ -2,7 +2,7 @@
 
 审查 diff 时，Spec 轴除了票面验收，还要按下条判断。能用脚本拦住的事不写在这里。
 
-获取评审 diff（含未跟踪文件、自动排除 `.scratch/` 与纯生成快照）首选先跑 `bash scripts/export-review-diff.sh [--base <ref>] --index-only` 拿到完整索引（避免直接 `--with-callers` 输出过长被截断），再按路径用 `git diff <base> -- <prod-files>` 读生产改动，并按索引标注的 `src L*` 行号区间定向 `read_file` 测试与调用方文件；确认 diff 极小时可直接 `--with-callers`。未传 `--base` 时默认对比 `HEAD`。具备只读命令执行能力时直接运行上述命令读取索引与定向 diff，无需在 `.scratch/` 额外落盘整票 `review-*.diff` 临时文件（仅无命令权限或需人工留档时导出到文件）。
+获取评审 diff（含未跟踪文件、自动排除 `.scratch/` 与纯生成快照）首选先跑 `bash scripts/export-review-diff.sh [--base <ref>] --index-only` 拿到完整索引（避免直接 `--with-callers` 输出过长被截断），再按路径用 `git diff <base> -- <prod-files>` 读生产改动，并按索引标注的 `src L*` 行号区间定向 `read_file` 测试与调用方文件；确认 diff 极小时可直接 `--with-callers`。未传 `--base` 时默认对比 `HEAD`。本仓只读审查子代理（如 `research`）默认具备只读 `run_command` 能力，应优先直接运行上述命令读取索引与定向 diff，不预先在 `.scratch/` 落盘整票 `review-*.diff` 临时文件（仅在确认无命令权限或需人工留档时回退导出到文件）。
 
 ## 阅读边界与门禁复用
 

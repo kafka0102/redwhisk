@@ -693,12 +693,6 @@
   line-height: 1.4;
 }
 
-.issue-timeline__hint {
-  color: var(--color-text-muted);
-  font-size: 11.5px;
-  white-space: nowrap;
-}
-
 .issue-timeline__empty {
   margin: 0;
   padding: 10px 12px;
@@ -846,6 +840,180 @@
   white-space: nowrap;
 }
 
+.forge-markdown {
+  min-width: 0;
+  font-size: inherit;
+  line-height: 1.58;
+  overflow-wrap: anywhere;
+}
+
+.forge-markdown > :first-child {
+  margin-top: 0;
+}
+
+.forge-markdown > :last-child {
+  margin-bottom: 0;
+}
+
+.forge-markdown p {
+  margin: 0 0 0.6em;
+}
+
+.forge-markdown h1,
+.forge-markdown h2,
+.forge-markdown h3,
+.forge-markdown h4,
+.forge-markdown h5,
+.forge-markdown h6 {
+  margin: 0.7em 0 0.3em;
+  font-weight: 650;
+  line-height: 1.3;
+}
+
+.forge-markdown h1:first-child,
+.forge-markdown h2:first-child,
+.forge-markdown h3:first-child,
+.forge-markdown h4:first-child,
+.forge-markdown h5:first-child,
+.forge-markdown h6:first-child {
+  margin-top: 0;
+}
+
+.forge-markdown h1 {
+  font-size: 1.3em;
+}
+
+.forge-markdown h2 {
+  font-size: 1.2em;
+}
+
+.forge-markdown h3 {
+  font-size: 1.1em;
+}
+
+.forge-markdown h4,
+.forge-markdown h5,
+.forge-markdown h6 {
+  font-size: 1em;
+}
+
+.forge-markdown a {
+  color: var(--color-text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.forge-markdown a:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
+.forge-markdown ul,
+.forge-markdown ol {
+  margin: 0 0 0.6em;
+  padding-left: 1.5em;
+}
+
+.forge-markdown ul {
+  list-style-type: disc;
+}
+
+.forge-markdown ol {
+  list-style-type: decimal;
+}
+
+.forge-markdown li {
+  margin-top: 0.15em;
+}
+
+.forge-markdown li:first-child {
+  margin-top: 0;
+}
+
+.forge-markdown blockquote {
+  margin: 0 0 0.6em;
+  padding-left: 10px;
+  border-left: 3px solid var(--color-border-strong);
+  color: var(--color-text-muted);
+}
+
+.forge-markdown :not(pre) > code {
+  padding: 0 3px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-muted);
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+  white-space: break-spaces;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.forge-markdown pre {
+  max-width: 100%;
+  margin: 6px 0;
+  padding: 8px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-panel);
+  overflow-x: auto;
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+  line-height: 1.45;
+}
+
+.forge-markdown pre code {
+  font-family: inherit;
+}
+
+.forge-markdown hr {
+  margin: 10px 0;
+  border: 0;
+  border-top: 1px solid var(--color-border);
+}
+
+.forge-markdown details {
+  margin: 0 0 0.6em;
+  padding: 6px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface-panel);
+}
+
+.forge-markdown summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.forge-markdown kbd {
+  padding: 1px 4px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-muted);
+  font-family: var(--font-mono);
+  font-size: 0.85em;
+}
+
+.forge-markdown mark {
+  padding: 0 2px;
+  border-radius: var(--radius-control);
+  background: var(--color-warning-muted);
+  color: var(--color-text);
+}
+
+.forge-markdown table {
+  max-width: 100%;
+  margin: 0 0 0.6em;
+  border-collapse: collapse;
+}
+
+.forge-markdown img {
+  max-width: 100%;
+  height: auto;
+  border-radius: var(--radius-control);
+}
+
 .issue-timeline__comment {
   min-width: 0;
   color: var(--color-text);
@@ -854,32 +1022,25 @@
   overflow-wrap: anywhere;
 }
 
-.issue-timeline__comment .agents-message__markdown {
+.issue-timeline__comment .forge-markdown {
   min-width: 0;
 }
 
-.issue-timeline__comment .agents-message__markdown > :first-child {
+.issue-timeline__comment .forge-markdown > :first-child {
   margin-top: 0;
 }
 
-.issue-timeline__comment .agents-message__markdown > :last-child {
+.issue-timeline__comment .forge-markdown > :last-child {
   margin-bottom: 0;
 }
 
-.issue-timeline__comment .agents-message__code-inline {
-  white-space: break-spaces;
-  overflow-wrap: anywhere;
-  word-break: break-word;
-}
-
-.issue-timeline__comment .agents-message__markdown hr {
+.issue-timeline__comment .forge-markdown hr {
   margin: 10px 0;
   border: 0;
   border-top: 1px solid var(--color-border);
 }
 
-.issue-timeline__comment .agents-message__markdown pre,
-.issue-timeline__comment .agents-message__code-block {
+.issue-timeline__comment .forge-markdown pre {
   max-width: 100%;
   overflow-x: auto;
 }

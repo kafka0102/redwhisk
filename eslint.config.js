@@ -12,6 +12,7 @@ import noRawSetInterval from "./eslint-rules/no-raw-set-interval.js";
 import noRawTerminalIssueStatus from "./eslint-rules/no-raw-terminal-issue-status.js";
 import noUnboundedGridFr from "./eslint-rules/no-unbounded-grid-fr.js";
 import noUnknownNegativeI18nText from "./eslint-rules/no-unknown-negative-i18n-text.js";
+import noUnguardedDecodeUriComponent from "./eslint-rules/no-unguarded-decode-uri-component.js";
 import noWaitforMockCallOnly from "./eslint-rules/no-waitfor-mock-call-only.js";
 import openHtmlInBrowserResult from "./eslint-rules/open-html-in-browser-result.js";
 import requireDialogPortal from "./eslint-rules/require-dialog-portal.js";
@@ -45,6 +46,7 @@ export default tseslint.config(
           "no-raw-terminal-issue-status": noRawTerminalIssueStatus,
           "no-unbounded-grid-fr": noUnboundedGridFr,
           "no-unknown-negative-i18n-text": noUnknownNegativeI18nText,
+          "no-unguarded-decode-uri-component": noUnguardedDecodeUriComponent,
           "no-waitfor-mock-call-only": noWaitforMockCallOnly,
           "open-html-in-browser-result": openHtmlInBrowserResult,
           "require-dialog-portal": requireDialogPortal,
@@ -64,6 +66,7 @@ export default tseslint.config(
       "local/no-raw-set-interval": "error",
       "local/no-raw-terminal-issue-status": "error",
       "local/no-unbounded-grid-fr": "error",
+      "local/no-unguarded-decode-uri-component": "error",
       "local/open-html-in-browser-result": "error",
       "local/require-dialog-portal": "error",
       "local/require-truncate-shrink-chain": "error",
@@ -91,6 +94,7 @@ export default tseslint.config(
       "local/no-raw-set-interval": "off",
       "local/no-raw-terminal-issue-status": "off",
       "local/no-unbounded-grid-fr": "off",
+      "local/no-unguarded-decode-uri-component": "off",
       "local/open-html-in-browser-result": "off",
       "local/require-dialog-portal": "off",
       "local/require-truncate-shrink-chain": "off",

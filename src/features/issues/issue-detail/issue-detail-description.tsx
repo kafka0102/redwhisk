@@ -1,13 +1,17 @@
 import { useMemo, type JSX } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
-import remarkGfm from "remark-gfm";
 import type { Components } from "react-markdown";
-import ReactMarkdown from "react-markdown";
 import { Download, Eye, FileText } from "lucide-react";
 
 import type { IssueAttachmentRecord } from "../issue-commands";
 import type { IssueAttachmentDraft } from "../issue-form/issue-description-editor";
+import { safeDecodeURIComponent } from "../../../lib/safe-decode-uri";
 import { useI18n } from "../../../shared/i18n/i18n";
+import { ForgeMarkdown } from "../../../shared/markdown/forge-markdown";
+
+const ATTACHMENT_URL_PREFIX = "https://redwhisk-attachment.invalid/";
+const INLINE_ATTACHMENT_IMAGE_RE =
+  /(!\[[^\]]*]\()(\{\{issue-attachment(?:-temp)?:[^}]+}})\)/g;
 
 // 渲染 Issue 描述为 Markdown，并把图片占位符 ![alt]({{issue-attachment:id}})
 // 解析为真实 asset:// URL。无法解析的 token URL 降级为 alt 文本。
@@ -42,26 +46,28 @@ export function IssueDescriptionMarkdown({
   const components: Components = useMemo(
     () => ({
       img({ src, alt }) {
-        const token = typeof src === "string" ? src : "";
-        if (token.length === 0) {
+        if (typeof src !== "string" || src.length === 0) {
           return <span>{alt ?? ""}</span>;
         }
-        const attachment = attachmentByToken.get(token);
-        if (
-          attachment &&
-          attachment.kind === "image" &&
-          "absolutePath" in attachment &&
-          attachment.absolutePath
-        ) {
-          return (
-            <img
-              alt={alt ?? attachment.displayName}
-              src={convertFileSrc(attachment.absolutePath)}
-            />
+        if (src.startsWith(ATTACHMENT_URL_PREFIX)) {
+          const token = safeDecodeURIComponent(
+            src.slice(ATTACHMENT_URL_PREFIX.length),
           );
-        }
-        // 非 token URL 的普通图片按原样渲染；无法解析的 token 降级为 alt 文本。
-        if (token.startsWith("{{issue-attachment")) {
+          const attachment =
+            token === null ? undefined : attachmentByToken.get(token);
+          if (
+            attachment &&
+            attachment.kind === "image" &&
+            "absolutePath" in attachment &&
+            attachment.absolutePath
+          ) {
+            return (
+              <img
+                alt={alt ?? attachment.displayName}
+                src={convertFileSrc(attachment.absolutePath)}
+              />
+            );
+          }
           return <span>{alt ?? ""}</span>;
         }
         return <img alt={alt ?? ""} src={src} />;
@@ -74,13 +80,9 @@ export function IssueDescriptionMarkdown({
     <>
       {descriptionSegments.map((segment, index) =>
         segment.type === "markdown" ? (
-          <ReactMarkdown
-            key={`markdown-${index}`}
-            remarkPlugins={[remarkGfm]}
-            components={components}
-          >
-            {segment.content}
-          </ReactMarkdown>
+          <ForgeMarkdown key={`markdown-${index}`} components={components}>
+            {encodeInlineAttachmentUrls(segment.content)}
+          </ForgeMarkdown>
         ) : (
           <IssueDescriptionAttachment
             key={`attachment-${segment.token}-${index}`}
@@ -211,6 +213,14 @@ function IssueDescriptionAttachment({
         </button>
       </div>
     </div>
+  );
+}
+
+function encodeInlineAttachmentUrls(markdown: string): string {
+  return markdown.replace(
+    INLINE_ATTACHMENT_IMAGE_RE,
+    (_match, prefix: string, token: string) =>
+      `${prefix}${ATTACHMENT_URL_PREFIX}${encodeURIComponent(token)})`,
   );
 }
 

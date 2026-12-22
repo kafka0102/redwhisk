@@ -25,6 +25,7 @@
 - 测试无 `gh`/`glab` 环境命中 [forge.rs](../../src-tauri/src/git/forge.rs) 的 `cli_is_installed` 时，严禁修改进程级 `PATH`（即使持有 `pty_test_lock()` 仍会与未持锁的并发单测如 `create_link_tests` 发生 `PATH` 竞态）；应改用同文件的线程局部夹具 `pin_test_forge_cli_search_path`（传入 `None` 隔离为无 CLI，或 `Some(path)` 指定自定义路径）并以 `assert!(!cli_is_installed("gh") && !cli_is_installed("glab"))` 自证；范式见 [no_commit_test_support.rs](../../src-tauri/src/features/issue/completion/no_commit_test_support.rs)。
 - 优先复用现有测试夹具，避免重复编写临时库/仓库初始化：跨模块环境锁用 [test_support.rs](../../src-tauri/src/agent/test_support.rs)，工作流运行时夹具用 [runtime_test_fixtures.rs](../../src-tauri/src/features/workflow/engine/runtime_test_fixtures.rs)（`TestRuntimeEnv`），工作流状态机夹具用 [state_machine_test_fixtures.rs](../../src-tauri/src/features/workflow/engine/state_machine_test_fixtures.rs)，DB 仓储夹具参考 [workflow_run_repository_test_fixtures.rs](../../src-tauri/src/db/workflow_run_repository_test_fixtures.rs)。
 - macOS 上 `TempDir` 默认位于 `/var/folders/...`（`/var` 指向 `/private/var`）；与 `git`、工作区解析或 `canonicalize` 输出路径做比较前，需先对 `TempDir` 路径执行 `std::fs::canonicalize`，避免符号链接前缀不一致导致误红。
+- 在终端或脚本中临时复现 `zsh` / `bash` 交互行为时，须隔离 `HOME` / `ZDOTDIR`（或使用 `zsh -f` / `bash --norc --noprofile`）并显式设置超时，避免拉起宿主重型 `~/.zshrc`（如 `nvm`/`pyenv`/`rbenv`/`compinit`）导致探测命令挂起。
 
 ## 真实浏览器 CSS 测量（`*.browser.test.tsx`）
 

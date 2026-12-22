@@ -83,7 +83,7 @@ describe("chrome-react-harness", () => {
     expect(() => readFileSync(join(capturedOutDir, "harness.js"))).toThrow();
   });
 
-  it("runChromeReactMeasurement 支持预构建产物、即时 build、脚本转义与参数透传", async () => {
+  it("runChromeReactMeasurement 支持预构建产物、即时 build、外链资产、脚本/样式转义与参数透传", async () => {
     const runMeasurement = vi.fn(() => ({ passed: true }));
 
     const res = await runChromeReactMeasurement<{ passed: boolean }>({
@@ -92,7 +92,7 @@ describe("chrome-react-harness", () => {
         css: ".x { content: '</style>'; }",
       },
       beforeScript: "window.__SCENARIO__ = '</script>';",
-      extraCss: ".extra { display: block; }",
+      extraCss: ".extra { content: '</style>'; display: block; }",
       tempPrefix: "redwhisk-test-react-",
       windowSize: "1280,800",
       label: "react-case",
@@ -101,15 +101,27 @@ describe("chrome-react-harness", () => {
 
     expect(res).toEqual({ passed: true });
     expect(CHROME_MEASUREMENT_TEST_TIMEOUT_MS).toBe(70_000);
-    const callHtml = (
-      runMeasurement.mock.calls[0] as unknown as [{ html: string }]
-    )[0].html;
-    expect(callHtml).toContain('<div id="root"></div>');
-    expect(callHtml).toContain('<pre id="out"></pre>');
-    expect(callHtml).toContain("\\/script>");
-    expect(callHtml).toContain("\\/style>");
-    expect(callHtml).toContain("window.__SCENARIO__");
-    expect(callHtml).toContain(".extra { display: block; }");
+    const callArg = (
+      runMeasurement.mock.calls[0] as unknown as [
+        { html: string; extraFiles: Record<string, string> },
+      ]
+    )[0];
+    expect(callArg.html).toContain('<div id="root"></div>');
+    expect(callArg.html).toContain('<pre id="out"></pre>');
+    expect(callArg.html).toContain(
+      '<link rel="stylesheet" href="./harness.css" />',
+    );
+    expect(callArg.html).toContain('<script src="./harness.js"></script>');
+    expect(callArg.html).not.toContain("const tag =");
+    expect(callArg.html).not.toContain(".x { content:");
+    expect(callArg.html).toContain("\\/script>");
+    expect(callArg.html).toContain("\\/style>");
+    expect(callArg.html).toContain("window.__SCENARIO__");
+    expect(callArg.html).toContain("display: block;");
+    expect(callArg.extraFiles).toEqual({
+      "harness.css": ".x { content: '</style>'; }",
+      "harness.js": "const tag = '</script>';",
+    });
 
     // 传 build 分支现场构建产物
     const execBuild = vi.fn(

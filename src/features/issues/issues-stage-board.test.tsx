@@ -247,7 +247,12 @@ describe("IssuesActivity 7 阶段看板自适应与迁移刷新", () => {
     ]);
     expect(
       screen.getByRole("heading", { name: "Issues" }).parentElement,
-    ).toHaveTextContent("13");
+    ).toHaveTextContent(/^Issues$/);
+    expect(
+      screen
+        .getByRole("heading", { name: "Issues" })
+        .parentElement?.querySelector(".issue-board-tab__count"),
+    ).toBeNull();
     view7.unmount();
 
     // 6 列：关闭 cancelled，顶栏总数应排除 cancelled 的 4 条 -> 9
@@ -267,7 +272,12 @@ describe("IssuesActivity 7 阶段看板自适应与迁移刷新", () => {
     ).toBeNull();
     expect(
       screen.getByRole("heading", { name: "Issues" }).parentElement,
-    ).toHaveTextContent("9");
+    ).toHaveTextContent(/^Issues$/);
+    expect(
+      screen
+        .getByRole("heading", { name: "Issues" })
+        .parentElement?.querySelector(".issue-board-tab__count"),
+    ).toBeNull();
     view6.unmount();
 
     // 5 列：仅开 planning
@@ -285,7 +295,12 @@ describe("IssuesActivity 7 阶段看板自适应与迁移刷新", () => {
     expect(kanban5).toHaveAttribute("data-lane-count", "5");
     expect(
       screen.getByRole("heading", { name: "Issues" }).parentElement,
-    ).toHaveTextContent("8");
+    ).toHaveTextContent(/^Issues$/);
+    expect(
+      screen
+        .getByRole("heading", { name: "Issues" })
+        .parentElement?.querySelector(".issue-board-tab__count"),
+    ).toBeNull();
     view5.unmount();
 
     // 4 列：可选阶段全关
@@ -309,7 +324,12 @@ describe("IssuesActivity 7 阶段看板自适应与迁移刷新", () => {
     ).toEqual(["待办", "进行中", "待验收", "已完成"]);
     expect(
       screen.getByRole("heading", { name: "Issues" }).parentElement,
-    ).toHaveTextContent("7");
+    ).toHaveTextContent(/^Issues$/);
+    expect(
+      screen
+        .getByRole("heading", { name: "Issues" })
+        .parentElement?.querySelector(".issue-board-tab__count"),
+    ).toBeNull();
   });
 
   it("收到 migratedIssueCount > 0 且包含当前 projectId 的阶段变更事件时静默重载，否则不重刷", async () => {

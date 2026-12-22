@@ -13,6 +13,7 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use super::pty_keepalive::{build_shell_keepalive_command_line, shell_quote};
 use crate::agent::provider_spawn::{collect_leaked_multica_env_keys, is_multica_env_key};
 use crate::agent::pty_restore_buffer::PtyRestoreBuffer;
 pub use crate::agent::pty_restore_buffer::{PtyRestoreDelta, PtyRestoreSnapshot};
@@ -1479,94 +1480,6 @@ pub(crate) fn build_shell_command_line(command: &str, prompt: Option<&str>) -> S
     format!("{command_line} || exit $?")
 }
 
-/// 构造「执行 command 后落到交互式 login shell」的 `-lc` 命令串。
-/// command 为空或就是 shell 本身时，直接进入纯交互式 login shell。
-/// 用 `-lc`（而非 `-lic`）执行 command：zsh 的 `-i -c` 组合在有 `.zshrc`（如
-/// powerlevel10k）时不会可靠执行 `-c` 命令，因此先以非交互 login shell 跑完 command，
-/// 再 `exec $SHELL -li` 进入交互式 login shell，命令退出后保留 shell。
-///
-/// 非交互 `-lc` 包装 shell 不开启作业控制，与前台 command 共处同一前台进程组；
-/// 用户 Ctrl+C 中断 command 时，SIGINT 会同时发给包装 shell 把它一起杀死，导致永远
-/// 到不了 `exec $SHELL -li`，PTY 退出、session 失活。因此运行 command 前给包装 shell
-/// 装一个 no-op INT trap 让它存活（被捕获的信号在派生外部命令子进程时会被复位为默认
-/// 动作，故 command 仍会正常收到 SIGINT 被中断），exec 前再复位。
-///
-/// 启动命令在非交互包装 shell 中执行，不会进入交互 shell 的 history。exec 交互
-/// shell 前按 shell 类型注入 history 种子（zsh: ZDOTDIR + `print -s`；bash:
-/// `--rcfile` + `history -s`），使用户按上箭头时能召回窗口刚运行的启动命令。
-fn build_shell_keepalive_command_line(command: &str, shell: &str) -> String {
-    let trimmed = command.trim();
-    if trimmed.is_empty() || trimmed == shell {
-        format!("exec {shell} -li")
-    } else {
-        let seed_exec = build_interactive_history_seed_exec(shell, trimmed);
-        format!("trap ':' INT; {trimmed}; trap - INT; {seed_exec}")
-    }
-}
-
-/// 构造「将 launch command 写入交互 shell 内存 history 后 exec」的片段。
-///
-/// 通过环境变量 `REDWHISK_LAUNCH_HISTORY_SEED` 传递命令原文，避免把任意用户输入
-/// 再次拼进生成的 rc 文件时出现嵌套引号问题。
-fn build_interactive_history_seed_exec(shell: &str, command: &str) -> String {
-    let quoted = shell_quote(command);
-    let basename = Path::new(shell)
-        .file_name()
-        .and_then(|name| name.to_str())
-        .unwrap_or(shell);
-
-    if basename == "zsh" || basename.starts_with("zsh-") {
-        // ZDOTDIR 代理：在临时 .zshrc 里 `print -s` 写入内存 history，再 source 用户配置。
-        // 不直接改写用户 HISTFILE，避免污染其它终端会话。
-        //
-        // 写入 .zshrc 的 `print -s` / `unset` 行必须用单引号传给 printf，避免外层
-        // `-lc` shell 过早展开 `$REDWHISK_LAUNCH_HISTORY_SEED`。
-        let mut script = String::new();
-        script.push_str("export REDWHISK_LAUNCH_HISTORY_SEED=");
-        script.push_str(&quoted);
-        script.push_str("; _rw_dir=$(mktemp -d \"${TMPDIR:-/tmp}/rw-term-hist.XXXXXX\") || exec ");
-        script.push_str(shell);
-        script.push_str(" -li; _rw_real=\"${ZDOTDIR:-$HOME}\"; ");
-        script.push_str(
-            "printf '%s\\n' \"[[ -r \\\"$_rw_real/.zshenv\\\" ]] && source \\\"$_rw_real/.zshenv\\\"\" \"export ZDOTDIR=\\\"$_rw_dir\\\"\" > \"$_rw_dir/.zshenv\"; ",
-        );
-        script.push_str(
-            "printf '%s\\n' \"[[ -r \\\"$_rw_real/.zprofile\\\" ]] && source \\\"$_rw_real/.zprofile\\\"\" > \"$_rw_dir/.zprofile\"; ",
-        );
-        script.push_str(
-            "printf '%s\\n' 'print -s -- \"$REDWHISK_LAUNCH_HISTORY_SEED\"' 'unset REDWHISK_LAUNCH_HISTORY_SEED' \"[[ -r \\\"$_rw_real/.zshrc\\\" ]] && source \\\"$_rw_real/.zshrc\\\"\" > \"$_rw_dir/.zshrc\"; ",
-        );
-        script.push_str(
-            "printf '%s\\n' \"[[ -r \\\"$_rw_real/.zlogin\\\" ]] && source \\\"$_rw_real/.zlogin\\\"\" \"export ZDOTDIR=\\\"$_rw_real\\\"\" \"command rm -rf \\\"$_rw_dir\\\"\" > \"$_rw_dir/.zlogin\"; ",
-        );
-        script.push_str("ZDOTDIR=\"$_rw_dir\" exec ");
-        script.push_str(shell);
-        script.push_str(" -li");
-        script
-    } else if basename == "bash" || basename.starts_with("bash-") {
-        // bash login 交互不会读 --rcfile；用非 login `-i` + --rcfile，先 history -s 再 source bashrc。
-        // PATH 已由 PTY 层注入完整交互 PATH，通常不依赖 login profile。
-        let mut script = String::new();
-        script.push_str("export REDWHISK_LAUNCH_HISTORY_SEED=");
-        script.push_str(&quoted);
-        script.push_str("; _rw_rc=$(mktemp \"${TMPDIR:-/tmp}/rw-term-hist.XXXXXX\") || exec ");
-        script.push_str(shell);
-        script.push_str(" -li; ");
-        script.push_str(
-            "printf '%s\\n' 'history -s -- \"$REDWHISK_LAUNCH_HISTORY_SEED\"' 'unset REDWHISK_LAUNCH_HISTORY_SEED' '[[ -f \"$HOME/.bashrc\" ]] && . \"$HOME/.bashrc\"' \"command rm -f \\\"$_rw_rc\\\"\" > \"$_rw_rc\"; ",
-        );
-        script.push_str("exec ");
-        script.push_str(shell);
-        script.push_str(" --rcfile \"$_rw_rc\" -i");
-        script
-    } else {
-        let mut script = String::from("exec ");
-        script.push_str(shell);
-        script.push_str(" -li");
-        script
-    }
-}
-
 fn build_command_builder(
     command: &str,
     prompt: Option<&str>,
@@ -1601,10 +1514,6 @@ fn build_command_builder(
         }
         builder
     }
-}
-
-fn shell_quote(value: &str) -> String {
-    format!("'{}'", value.replace('\'', "'\"'\"'"))
 }
 
 #[cfg(test)]
@@ -1643,9 +1552,8 @@ impl Write for CapturingWriter {
 #[cfg(test)]
 mod tests {
     use super::{
-        build_shell_command_line, build_shell_keepalive_command_line, read_terminal_snapshot,
-        reset_terminal_snapshot_bytes, terminal_snapshot_bytes, trim_log_file, PtySessionManager,
-        TerminalBackgroundTheme,
+        build_shell_command_line, read_terminal_snapshot, reset_terminal_snapshot_bytes,
+        terminal_snapshot_bytes, trim_log_file, PtySessionManager, TerminalBackgroundTheme,
     };
     use crate::agent::pty_osc_color_reply::format_theme_osc_color_reports;
     use crate::agent::test_support::{pty_test_lock, wait_for_pty_marker};
@@ -1752,185 +1660,6 @@ mod tests {
                 Some("fix 'bug'")
             ),
             "exec codex --dangerously-bypass-approvals-and-sandbox 'fix '\"'\"'bug'\"'\"'' || exit $?"
-        );
-    }
-
-    #[test]
-    fn build_shell_keepalive_command_line_runs_command_then_interactive_shell() {
-        let zsh_line = build_shell_keepalive_command_line("grok", "/bin/zsh");
-        assert!(
-            zsh_line.starts_with("trap ':' INT; grok; trap - INT; "),
-            "should run command under INT trap first: {zsh_line}"
-        );
-        assert!(
-            zsh_line.contains("export REDWHISK_LAUNCH_HISTORY_SEED='grok'"),
-            "should export launch command for history seed: {zsh_line}"
-        );
-        assert!(
-            zsh_line.contains(r#"print -s -- "$REDWHISK_LAUNCH_HISTORY_SEED""#),
-            "zsh should seed history via print -s: {zsh_line}"
-        );
-        assert!(
-            zsh_line.contains(r#"ZDOTDIR="$_rw_dir" exec /bin/zsh -li"#),
-            "zsh should exec interactive login shell via seeded ZDOTDIR: {zsh_line}"
-        );
-
-        let zsh_args = build_shell_keepalive_command_line("grok --model x", "/bin/zsh");
-        assert!(zsh_args.starts_with("trap ':' INT; grok --model x; trap - INT; "));
-        assert!(zsh_args.contains("export REDWHISK_LAUNCH_HISTORY_SEED='grok --model x'"));
-
-        let bash_line = build_shell_keepalive_command_line("pnpm dev:admin-api", "/bin/bash");
-        assert!(bash_line.starts_with("trap ':' INT; pnpm dev:admin-api; trap - INT; "));
-        assert!(bash_line.contains("export REDWHISK_LAUNCH_HISTORY_SEED='pnpm dev:admin-api'"));
-        assert!(
-            bash_line.contains(r#"history -s -- "$REDWHISK_LAUNCH_HISTORY_SEED""#),
-            "bash should seed history via history -s: {bash_line}"
-        );
-        assert!(
-            bash_line.contains(r#"exec /bin/bash --rcfile "$_rw_rc" -i"#),
-            "bash should exec interactive shell with seed rcfile: {bash_line}"
-        );
-    }
-
-    #[test]
-    fn build_shell_keepalive_command_line_plain_shell_for_empty_or_shell() {
-        assert_eq!(
-            build_shell_keepalive_command_line("", "/bin/zsh"),
-            "exec /bin/zsh -li"
-        );
-        assert_eq!(
-            build_shell_keepalive_command_line("   ", "/bin/zsh"),
-            "exec /bin/zsh -li"
-        );
-        assert_eq!(
-            build_shell_keepalive_command_line("/bin/zsh", "/bin/zsh"),
-            "exec /bin/zsh -li"
-        );
-    }
-
-    #[test]
-    fn build_shell_keepalive_command_line_quotes_history_seed_with_special_chars() {
-        let line = build_shell_keepalive_command_line("echo 'x'", "/bin/zsh");
-        let expected_seed = format!(
-            "export REDWHISK_LAUNCH_HISTORY_SEED={}",
-            super::shell_quote("echo 'x'")
-        );
-        assert!(
-            line.contains(&expected_seed),
-            "history seed must shell-quote single quotes: {line}"
-        );
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn interactive_run_keepalive_seeds_launch_command_into_zsh_history() {
-        use super::{PtyCommandMode, PtySpawnRequest};
-
-        let _env_guard = pty_test_lock();
-        let temp = tempfile::tempdir().expect("temp dir");
-        let user_zdot = temp.path().join("user-zdot");
-        std::fs::create_dir_all(&user_zdot).expect("user zdot");
-        // 隔离用户配置，避免 powerlevel10k 等拖慢/干扰 history 探测。
-        std::fs::write(user_zdot.join(".zshrc"), "PS1='%# '\n").expect("write zshrc");
-        let log_path = temp.path().join("term.log");
-        let launch = "printf '%s' 'LAUNCHED'";
-
-        let original_shell = std::env::var_os("SHELL");
-        let original_zdot = std::env::var_os("ZDOTDIR");
-        let original_home = std::env::var_os("HOME");
-        std::env::set_var("SHELL", "/bin/zsh");
-        std::env::set_var("ZDOTDIR", &user_zdot);
-        std::env::set_var("HOME", temp.path());
-
-        // 交互式 PATH 缓存是全进程共享的，而本测试改了 HOME / ZDOTDIR：按线程固定
-        // 解析结果，避免与并发的 spawn 测试互相覆盖（见 command_detector 测试覆盖）。
-        let _interactive_path_guard =
-            crate::agent::command_detector::pin_test_interactive_shell_path(
-                crate::agent::command_detector::resolve_interactive_shell_path_without_cache(),
-            );
-
-        let manager = PtySessionManager::new();
-        let pending = match manager.spawn_pending(&PtySpawnRequest {
-            mode: PtyCommandMode::InteractiveRun,
-            command: launch.to_string(),
-            working_dir: temp.path().to_string_lossy().to_string(),
-            log_path: log_path.to_string_lossy().to_string(),
-            discard_log: false,
-            initial_prompt: None,
-            rows: 24,
-            cols: 80,
-            startup_check_total_ms: 200,
-            startup_check_interval_ms: 20,
-            extra_env: Vec::new(),
-        }) {
-            Ok(pending) => pending,
-            Err(error) => {
-                restore_env(original_shell, original_zdot, original_home);
-                panic!("spawn pending failed: {error}");
-            }
-        };
-        if let Err(error) = manager.register(9_001, pending, |_| {}) {
-            restore_env(original_shell, original_zdot, original_home);
-            panic!("register failed: {error:?}");
-        }
-
-        // 等待启动命令执行并落入交互 shell。
-        let mut launched = false;
-        for _ in 0..80 {
-            std::thread::sleep(std::time::Duration::from_millis(50));
-            let snapshot = match manager.restore_snapshot(9_001) {
-                Ok(snapshot) => snapshot,
-                Err(_) => continue,
-            };
-            let text = snapshot
-                .chunks
-                .iter()
-                .flat_map(|chunk| chunk.iter().copied())
-                .collect::<Vec<u8>>();
-            if String::from_utf8_lossy(&text).contains("LAUNCHED") {
-                launched = true;
-                break;
-            }
-        }
-        if !launched {
-            let _ = manager.kill(9_001);
-            restore_env(original_shell, original_zdot, original_home);
-            panic!("launch command should run");
-        }
-
-        // 再等一小段时间确保交互 shell 完成 history 初始化。
-        std::thread::sleep(std::time::Duration::from_millis(300));
-        manager
-            .write_input(9_001, "print -r -- LAST=${history[$#history]}\r")
-            .expect("write history probe");
-
-        let mut saw_history = false;
-        let mut last_snapshot = String::new();
-        for _ in 0..80 {
-            std::thread::sleep(std::time::Duration::from_millis(50));
-            let snapshot = match manager.restore_snapshot(9_001) {
-                Ok(snapshot) => snapshot,
-                Err(_) => continue,
-            };
-            let text = snapshot
-                .chunks
-                .iter()
-                .flat_map(|chunk| chunk.iter().copied())
-                .collect::<Vec<u8>>();
-            last_snapshot = String::from_utf8_lossy(&text).into_owned();
-            if last_snapshot.contains(&format!("LAST={launch}")) {
-                saw_history = true;
-                break;
-            }
-        }
-
-        let _ = manager.kill(9_001);
-        restore_env(original_shell, original_zdot, original_home);
-
-        assert!(
-            saw_history,
-            "interactive shell history should recall launch command `{launch}`; snapshot tail:\n{}",
-            tail_chars(&last_snapshot, 1200)
         );
     }
 

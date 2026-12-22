@@ -516,7 +516,7 @@ describe("change request list", () => {
     expect(screen.queryByRole("tablist")).toBeNull();
     expect(screen.queryByRole("tab")).toBeNull();
     expect(screen.getByRole("heading", { name: "Issues" })).toBeInTheDocument();
-    expect(screen.getByText("4")).toBeInTheDocument();
+    expect(screen.queryByText("4")).toBeNull();
     const prBtnNull = screen.getByRole("button", { name: /Pull requests/i });
     expect(prBtnNull.querySelector(".issue-board-pr-btn__count")).toBeNull();
     expect(prBtnNull).not.toHaveTextContent("0");

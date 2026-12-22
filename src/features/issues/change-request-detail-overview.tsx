@@ -1,8 +1,7 @@
 import type { JSX } from "react";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
 
 import { useI18n } from "../../shared/i18n/i18n";
+import { ForgeMarkdown } from "../../shared/markdown/forge-markdown";
 import type { ChangeRequestDetail } from "./change-request-commands";
 
 export function ChangeRequestDetailOverview({
@@ -18,9 +17,7 @@ export function ChangeRequestDetailOverview({
       <section className="change-request-panel">
         <h3>{t("issues.changeRequests.description")}</h3>
         <div className="change-request-markdown">
-          <ReactMarkdown remarkPlugins={[remarkGfm]}>
-            {detail.body}
-          </ReactMarkdown>
+          <ForgeMarkdown>{detail.body}</ForgeMarkdown>
         </div>
       </section>
       {detail.linkedIssues.length === 0 ? null : (

@@ -217,8 +217,7 @@ export async function runChromeReactMeasurement<T>(
     );
   }
 
-  const safeCss = assets.css.replace(/<\/style/gi, "<\\/style");
-  const safeJs = assets.js.replace(/<\/script/gi, "<\\/script");
+  const safeExtraCss = extraCss.replace(/<\/style/gi, "<\\/style");
   const preScriptTag =
     beforeScript !== undefined && beforeScript !== ""
       ? `<script>${beforeScript.replace(/<\/script/gi, "<\\/script")}</script>\n`
@@ -228,24 +227,26 @@ export async function runChromeReactMeasurement<T>(
 <html>
 <head>
 <meta charset="utf-8" />
+<link rel="stylesheet" href="./harness.css" />
 <style>
-${safeCss}
 *, *::before, *::after { animation: none !important; transition: none !important; }
-${extraCss}
+${safeExtraCss}
 </style>
 </head>
 <body>
 <div id="root"></div>
 <pre id="out"></pre>
-${preScriptTag}<script>
-${safeJs}
-</script>
+${preScriptTag}<script src="./harness.js"></script>
 </body>
 </html>`;
 
   return runMeasurement<T>({
     ...chromeOptions,
     html,
+    extraFiles: {
+      "harness.css": assets.css,
+      "harness.js": assets.js,
+    },
   });
 }
 

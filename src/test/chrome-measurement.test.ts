@@ -13,6 +13,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   CHROME_MEASUREMENT_TEST_TIMEOUT_MS,
   chromeBinary,
+  DEFAULT_CHROME_MEASUREMENT_MAX_BUFFER_BYTES,
   DEFAULT_CHROME_MEASUREMENT_TIMEOUT_MS,
   isTransientChromeCodeSignCloneError,
   isTransientChromeEmptyMeasurement,
@@ -246,13 +247,21 @@ describe("chrome-measurement", () => {
 
   it("正常返回 JSON 结果、透传 windowSize/extraArgs 与可选省略分支，并在结束后清理临时目录", () => {
     let capturedHtmlPath = "";
+    let capturedExtraCssPath = "";
+    let capturedExtraJsPath = "";
     const spawnWithArgs = vi.fn(
       (
         _cmd: string,
         args: readonly string[],
-        options: { timeout?: number },
+        options: { timeout?: number; maxBuffer?: number },
       ) => {
         capturedHtmlPath = args[args.length - 1] ?? "";
+        const dir = capturedHtmlPath.slice(
+          0,
+          capturedHtmlPath.lastIndexOf("/"),
+        );
+        capturedExtraCssPath = join(dir, "harness.css");
+        capturedExtraJsPath = join(dir, "harness.js");
         expect(args).toContain("--headless");
         expect(args).toContain("--disable-gpu");
         expect(args).toContain("--no-first-run");
@@ -267,7 +276,17 @@ describe("chrome-measurement", () => {
         expect(args).toContain("--force-device-scale-factor=1");
         expect(args).toContain("--window-size=800,900");
         expect(options.timeout).toBe(45_000);
+        expect(options.maxBuffer).toBe(
+          DEFAULT_CHROME_MEASUREMENT_MAX_BUFFER_BYTES,
+        );
+        expect(DEFAULT_CHROME_MEASUREMENT_MAX_BUFFER_BYTES).toBe(
+          16 * 1024 * 1024,
+        );
         expect(readFileSync(capturedHtmlPath, "utf8")).toBe("<p>ok</p>");
+        expect(readFileSync(capturedExtraCssPath, "utf8")).toBe(
+          ".a{color:red}",
+        );
+        expect(readFileSync(capturedExtraJsPath, "utf8")).toBe("window.ok=1;");
         return makeSpawnResult({
           stdout: '<html><body><pre id="out">{"width":42}</pre></body></html>',
         });
@@ -278,6 +297,10 @@ describe("chrome-measurement", () => {
       html: "<p>ok</p>",
       tempPrefix: "redwhisk-test-chrome-",
       fileName: "probe.html",
+      extraFiles: {
+        "harness.css": ".a{color:red}",
+        "harness.js": "window.ok=1;",
+      },
       windowSize: "800,900",
       extraArgs: ["--force-device-scale-factor=1"],
       timeoutMs: 45_000,
@@ -288,6 +311,8 @@ describe("chrome-measurement", () => {
     expect(data).toEqual({ width: 42 });
     expect(spawnWithArgs).toHaveBeenCalledTimes(1);
     expect(() => readFileSync(capturedHtmlPath, "utf8")).toThrow();
+    expect(() => readFileSync(capturedExtraCssPath, "utf8")).toThrow();
+    expect(() => readFileSync(capturedExtraJsPath, "utf8")).toThrow();
 
     // 省略可选 windowSize / extraArgs / timeoutMs / label / fileName 分支
     const spawnMinimal = vi.fn(
