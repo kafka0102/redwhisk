@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 export const DEFAULT_CHROME_MEASUREMENT_TIMEOUT_MS = 30_000;
+export const DEFAULT_CHROME_MEASUREMENT_MAX_BUFFER_BYTES = 16 * 1024 * 1024;
 export const CHROME_MEASUREMENT_TEST_TIMEOUT_MS = 70_000;
 const CHROME_CANDIDATES = [
   "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
@@ -28,6 +29,7 @@ export interface ChromeMeasurementOptions {
   html: string;
   tempPrefix: string;
   fileName?: string;
+  extraFiles?: Readonly<Record<string, string>>;
   windowSize?: string;
   extraArgs?: readonly string[];
   timeoutMs?: number;
@@ -106,6 +108,7 @@ export function runChromeMeasurement<T>(options: ChromeMeasurementOptions): T {
     html,
     tempPrefix,
     fileName = "measure.html",
+    extraFiles,
     windowSize,
     extraArgs = [],
     timeoutMs = DEFAULT_CHROME_MEASUREMENT_TIMEOUT_MS,
@@ -123,6 +126,11 @@ export function runChromeMeasurement<T>(options: ChromeMeasurementOptions): T {
 
   try {
     writeFileSync(filePath, html);
+    if (extraFiles !== undefined) {
+      for (const [name, content] of Object.entries(extraFiles)) {
+        writeFileSync(join(directory, name), content);
+      }
+    }
     let codeSignRetries = 0;
     let emptyRetries = 0;
     let timeoutRetries = 0;
@@ -145,6 +153,7 @@ export function runChromeMeasurement<T>(options: ChromeMeasurementOptions): T {
       const result = spawn(binary, args, {
         encoding: "utf8",
         timeout: timeoutMs,
+        maxBuffer: DEFAULT_CHROME_MEASUREMENT_MAX_BUFFER_BYTES,
         stdio: ["ignore", "pipe", "pipe"],
       });
       const stderr = result.stderr ?? "";

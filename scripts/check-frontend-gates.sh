@@ -191,8 +191,96 @@ compute_worktree_fingerprint() {
   } | git hash-object --stdin
 }
 
+list_worktree_diff_paths_from_head() {
+  {
+    git diff --name-only HEAD 2>/dev/null || true
+    git diff --cached --name-only 2>/dev/null || true
+    git ls-files --others --exclude-standard 2>/dev/null | grep -v '^\.scratch/' || true
+  } | sed '/^$/d' | LC_ALL=C sort -u
+}
+
+compute_content_tree_fingerprints() {
+  local delta_paths="$1"
+  node - "${REPO_ROOT}" "${delta_paths}" <<'NODE'
+import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { execFileSync } from "node:child_process";
+
+const repoRoot = process.argv[2];
+const deltaRaw = process.argv[3] ?? "";
+const deltaPaths = deltaRaw
+  .split(/\r?\n/)
+  .map((s) => s.trim())
+  .filter((s) => s.length > 0 && !s.startsWith(".scratch/"));
+
+const entries = new Map();
+try {
+  const rawTree = execFileSync("git", ["ls-tree", "-r", "-z", "HEAD"], {
+    cwd: repoRoot,
+    maxBuffer: 64 * 1024 * 1024,
+    stdio: ["ignore", "pipe", "ignore"],
+  });
+  for (const record of rawTree.toString("utf8").split("\0")) {
+    if (!record) continue;
+    const tabIdx = record.indexOf("\t");
+    if (tabIdx === -1) continue;
+    const meta = record.slice(0, tabIdx).split(" ");
+    const filePath = record.slice(tabIdx + 1);
+    if (!filePath || filePath.startsWith(".scratch/")) continue;
+    const blobSha = meta[2];
+    if (blobSha) {
+      entries.set(filePath, blobSha);
+    }
+  }
+} catch {
+  // 无 HEAD 提交时以空树为起点
+}
+
+function hashGitBlob(contentBuf) {
+  const header = Buffer.from(`blob ${contentBuf.length}\0`, "utf8");
+  return crypto.createHash("sha1").update(header).update(contentBuf).digest("hex");
+}
+
+for (const relPath of deltaPaths) {
+  const absPath = path.join(repoRoot, relPath);
+  let stat;
+  try {
+    stat = fs.lstatSync(absPath);
+  } catch {
+    entries.delete(relPath);
+    continue;
+  }
+  if (stat.isSymbolicLink()) {
+    entries.set(relPath, hashGitBlob(Buffer.from(fs.readlinkSync(absPath), "utf8")));
+  } else if (stat.isFile()) {
+    entries.set(relPath, hashGitBlob(fs.readFileSync(absPath)));
+  } else {
+    entries.delete(relPath);
+  }
+}
+
+const sortedPaths = [...entries.keys()].sort((a, b) =>
+  Buffer.compare(Buffer.from(a, "utf8"), Buffer.from(b, "utf8")),
+);
+
+const isTestFile = (rel) => /^src\/.*\.(?:test|spec)\.(?:ts|tsx)$/.test(rel);
+const fullHash = crypto.createHash("sha1");
+const nonTestHash = crypto.createHash("sha1");
+for (const relPath of sortedPaths) {
+  const line = `${relPath}\t${entries.get(relPath)}\n`;
+  fullHash.update(line, "utf8");
+  if (!isTestFile(relPath)) {
+    nonTestHash.update(line, "utf8");
+  }
+}
+process.stdout.write(`${fullHash.digest("hex")}\n${nonTestHash.digest("hex")}\n`);
+NODE
+}
+
 print_gate_stamp() {
   local git_dir stamp_json legacy_stamp changed_paths head_sha wt_fp nt_fp
+  local ct_fps="" ct_fp="" nt_ct_fp=""
   git_dir="$(git rev-parse --git-dir 2>/dev/null || true)"
   if [[ -z "${git_dir}" ]]; then
     echo "错误：当前不在 Git 仓库中，无法读取门禁凭证" >&2
@@ -204,6 +292,9 @@ print_gate_stamp() {
   head_sha="$(git rev-parse HEAD 2>/dev/null || echo 'NO_HEAD')"
   wt_fp="$(compute_worktree_fingerprint "${changed_paths}")"
   nt_fp="$(compute_non_unit_test_fingerprint "${changed_paths}")"
+  ct_fps="$(compute_content_tree_fingerprints "$(list_worktree_diff_paths_from_head)")"
+  ct_fp="$(printf '%s\n' "${ct_fps}" | sed -n '1p')"
+  nt_ct_fp="$(printf '%s\n' "${ct_fps}" | sed -n '2p')"
 
   if [[ ! -f "${stamp_json}" ]]; then
     printf '尚未生成前端门禁综合凭证：%s\n' "${stamp_json}"
@@ -221,6 +312,8 @@ print_gate_stamp() {
       GATE_CUR_HEAD="${head_sha}" \
       GATE_CUR_WT_FP="${wt_fp}" \
       GATE_CUR_NT_FP="${nt_fp}" \
+      GATE_CUR_CT_FP="${ct_fp}" \
+      GATE_CUR_NT_CT_FP="${nt_ct_fp}" \
       python3 - <<'PY'
 import json
 import os
@@ -229,10 +322,18 @@ path = os.environ["GATE_STAMP_PATH"]
 cur_head = os.environ["GATE_CUR_HEAD"]
 cur_wt = os.environ["GATE_CUR_WT_FP"]
 cur_nt = os.environ["GATE_CUR_NT_FP"]
+cur_ct = os.environ["GATE_CUR_CT_FP"]
+cur_nt_ct = os.environ["GATE_CUR_NT_CT_FP"]
 with open(path, "r", encoding="utf-8") as fh:
     data = json.load(fh)
-tree_match = data.get("worktreeFingerprint") == cur_wt and data.get("head") == cur_head
-nt_match = data.get("nonTestFingerprint") == cur_nt and data.get("head") == cur_head
+if "contentTreeFingerprint" in data:
+    tree_match = data.get("contentTreeFingerprint") == cur_ct
+else:
+    tree_match = data.get("worktreeFingerprint") == cur_wt and data.get("head") == cur_head
+if "nonTestContentFingerprint" in data:
+    nt_match = data.get("nonTestContentFingerprint") == cur_nt_ct
+else:
+    nt_match = data.get("nonTestFingerprint") == cur_nt and data.get("head") == cur_head
 print(f"前端门禁凭证: {path}")
 print(
     f"treeMatch={'true' if tree_match else 'false'} "
@@ -723,8 +824,6 @@ else
     bash "${SCRIPT_DIR}/check-changed-branch-coverage.sh" --allow-unmatched
 fi
 
-acquire_heavy_gate_lock "${REPO_ROOT}" "frontend-gates" "frontend"
-
 git_dir_for_stamp="$(git rev-parse --git-dir)"
 stamp_file="${git_dir_for_stamp}/redwhisk-full-frontend-test-stamp"
 gate_stamp_json_file="${git_dir_for_stamp}/redwhisk-frontend-gate-stamp.json"
@@ -750,6 +849,34 @@ if [[ -n "${changed_paths}" ]]; then
   done <<< "${changed_paths}"
 fi
 
+needs_full_unit_tests=1
+current_fp=""
+if (( changed_tests_only )); then
+  if (( ${#changed_unit_tests[@]} == 0 && !has_browser_test_changes )); then
+    needs_full_unit_tests=1
+  elif (( has_non_unit_test_changes == 0 )); then
+    needs_full_unit_tests=0
+  else
+    current_fp="$(compute_non_unit_test_fingerprint "${changed_paths}")"
+    if [[ -f "${stamp_file}" && "$(cat "${stamp_file}")" == "${current_fp}" ]]; then
+      needs_full_unit_tests=0
+    else
+      needs_full_unit_tests=1
+    fi
+  fi
+fi
+
+needs_browser_tests=0
+if (( ! skip_browser )) && (( run_full_browser || ${#changed_browser_tests[@]} > 0 )); then
+  needs_browser_tests=1
+fi
+
+if (( needs_full_unit_tests || needs_browser_tests || with_build )); then
+  acquire_heavy_gate_lock "${REPO_ROOT}" "frontend-gates" "frontend"
+else
+  step "轻量 --changed-tests-only（不触发全量单测、浏览器测量或构建），跳过重型跨 worktree 门禁锁"
+fi
+
 write_full_test_stamp() {
   local fp
   fp="$(compute_non_unit_test_fingerprint "${changed_paths}")"
@@ -760,14 +887,17 @@ write_full_test_stamp() {
 write_gate_stamp_json() {
   local unit_mode="$1"
   local browser_mode="$2"
-  local head_sha wt_fp nt_fp updated_at
+  local head_sha wt_fp nt_fp updated_at ct_fps ct_fp nt_ct_fp
   head_sha="$(git rev-parse HEAD 2>/dev/null || echo 'NO_HEAD')"
   wt_fp="$(compute_worktree_fingerprint "${changed_paths}")"
   nt_fp="$(compute_non_unit_test_fingerprint "${changed_paths}")"
+  ct_fps="$(compute_content_tree_fingerprints "$(list_worktree_diff_paths_from_head)")"
+  ct_fp="$(printf '%s\n' "${ct_fps}" | sed -n '1p')"
+  nt_ct_fp="$(printf '%s\n' "${ct_fps}" | sed -n '2p')"
   updated_at="$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
   mkdir -p "$(dirname "${gate_stamp_json_file}")"
-  printf '{\n  "head": "%s",\n  "worktreeFingerprint": "%s",\n  "nonTestFingerprint": "%s",\n  "updatedAt": "%s",\n  "coverage": "passed",\n  "unit": "%s",\n  "browser": "%s"\n}\n' \
-    "${head_sha}" "${wt_fp}" "${nt_fp}" "${updated_at}" "${unit_mode}" "${browser_mode}" >"${gate_stamp_json_file}"
+  printf '{\n  "head": "%s",\n  "worktreeFingerprint": "%s",\n  "nonTestFingerprint": "%s",\n  "contentTreeFingerprint": "%s",\n  "nonTestContentFingerprint": "%s",\n  "updatedAt": "%s",\n  "coverage": "passed",\n  "unit": "%s",\n  "browser": "%s"\n}\n' \
+    "${head_sha}" "${wt_fp}" "${nt_fp}" "${ct_fp}" "${nt_ct_fp}" "${updated_at}" "${unit_mode}" "${browser_mode}" >"${gate_stamp_json_file}"
 }
 
 filter_uncovered_unit_tests() {
@@ -1011,8 +1141,7 @@ if (( changed_tests_only )); then
       unit_gate_mode="skipped-pure-browser"
     fi
   else
-    current_fp="$(compute_non_unit_test_fingerprint "${changed_paths}")"
-    if [[ -f "${stamp_file}" && "$(cat "${stamp_file}")" == "${current_fp}" ]]; then
+    if (( ! needs_full_unit_tests )); then
       if (( ${#changed_unit_tests[@]} > 0 )); then
         run_incremental_unit_tests_with_dedup \
           "第 5 项：增量单元测试（非测试指纹与上次全量通过一致）" \

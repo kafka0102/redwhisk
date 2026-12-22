@@ -32,6 +32,9 @@ describe("code language definition helpers", () => {
     expect(
       toWorkspaceRelativeFilePath(workspacePath, "../secret.ts"),
     ).toBeNull();
+    expect(
+      toWorkspaceRelativeFilePath(workspacePath, "file:///tmp/redwhisk/%ZZ"),
+    ).toBeNull();
   });
 
   it("selects only in-root definition locations", () => {
@@ -72,6 +75,17 @@ describe("code language definition helpers", () => {
       openCodeLanguageDefinitionMatch({
         workspacePath,
         uri: "file:///tmp/outside/lib.ts",
+        lineNumber: 4,
+        openMatch,
+      }),
+    ).toBe(false);
+    expect(openMatch).not.toHaveBeenCalled();
+
+    openMatch.mockClear();
+    expect(
+      openCodeLanguageDefinitionMatch({
+        workspacePath,
+        uri: "file:///tmp/redwhisk/%ZZ",
         lineNumber: 4,
         openMatch,
       }),

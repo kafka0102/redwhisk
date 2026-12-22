@@ -1,3 +1,4 @@
+import { safeDecodeURIComponent } from "../../lib/safe-decode-uri";
 import { toCodeLanguageFileUri } from "./code-language-uri";
 import type { CodeLanguageLocation } from "./code-language-commands";
 
@@ -28,7 +29,7 @@ export function toWorkspaceRelativeFilePath(
     if (!normalizedUri.startsWith(prefix)) {
       return null;
     }
-    return decodeURIComponent(normalizedUri.slice(prefix.length));
+    return safeDecodeURIComponent(normalizedUri.slice(prefix.length));
   }
 
   const normalizedPath = candidate.replace(/\\/g, "/");

@@ -283,9 +283,6 @@ async function main() {
     out.textContent = JSON.stringify({
       error: String(error && error.message ? error.message : error),
     });
-  } finally {
-    document.head.replaceChildren();
-    document.body.replaceChildren(out);
   }
 }
 

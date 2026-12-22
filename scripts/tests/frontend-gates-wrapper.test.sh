@@ -1244,4 +1244,76 @@ git -C "${sample}" checkout -- src/second.test.ts
 git -C "${sample}" rm -q src/second.test.ts
 git -C "${sample}" -c commit.gpgsign=false commit -q -m "cleanup second unit test"
 
+echo "==> --print-stamp：纯只读内容树指纹在原样 commit 后仍保持 treeMatch=true 与 nonTestMatch=true"
+printf '%s\n' "export const committedStamp = 1;" >"${sample}/src/committed-stamp.ts"
+rm -f "${sample}/.git/redwhisk-frontend-gate-stamp.json" "${sample}/.git/redwhisk-full-frontend-test-stamp"
+PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
+  bash "${sample}/scripts/check-frontend-gates.sh" --with-browser >/dev/null ||
+  fail "commit 前全量门禁应通过"
+git -C "${sample}" add src/committed-stamp.ts
+git -C "${sample}" -c commit.gpgsign=false commit -q -m "commit verified file"
+stamp_after_commit="$(
+  PATH="${bin_dir}:${PATH}" bash "${sample}/scripts/check-frontend-gates.sh" --print-stamp 2>&1
+)" || fail "commit 后 --print-stamp 应退出 0：${stamp_after_commit}"
+[[ "${stamp_after_commit}" == *"treeMatch=true"* && "${stamp_after_commit}" == *"nonTestMatch=true"* ]] ||
+  fail "原样 commit 已验证改动后 --print-stamp 应保持 treeMatch=true 与 nonTestMatch=true：${stamp_after_commit}"
+printf '%s\n' "export const committedStamp = 2;" >"${sample}/src/committed-stamp.ts"
+stamp_after_edit="$(
+  PATH="${bin_dir}:${PATH}" bash "${sample}/scripts/check-frontend-gates.sh" --print-stamp 2>&1
+)" || fail "继续修改后 --print-stamp 应退出 0：${stamp_after_edit}"
+[[ "${stamp_after_edit}" == *"treeMatch=false"* && "${stamp_after_edit}" == *"nonTestMatch=false"* ]] ||
+  fail "文件内容变化后 --print-stamp 应返回 treeMatch=false 与 nonTestMatch=false：${stamp_after_edit}"
+git -C "${sample}" checkout -- src/committed-stamp.ts
+git -C "${sample}" rm -q src/committed-stamp.ts
+git -C "${sample}" -c commit.gpgsign=false commit -q -m "cleanup committed stamp sample"
+
+echo "==> 轻量 --changed-tests-only（纯单测，无浏览器/构建）跳过重型锁，全量门禁仍受锁超时 124"
+printf '%s\n' "it('lock check', () => {});" >"${sample}/src/lock-check.test.ts"
+git -C "${sample}" add src/lock-check.test.ts
+git -C "${sample}" -c commit.gpgsign=false commit -q -m "add lock check test"
+printf '%s\n' "it('lock check updated', () => {});" >"${sample}/src/lock-check.test.ts"
+
+lock_ready="${tmp_dir}/fe-lock-ready"
+rm -f "${lock_ready}"
+bash -c '
+  source "$1"
+  export REDWHISK_GATE_MAX_CONCURRENCY=1
+  acquire_heavy_gate_lock "$2" "fake-holder" "frontend"
+  printf "ready\n" >"$3"
+  sleep 8
+  release_heavy_gate_lock
+' _ "${sample}/scripts/gate-runtime.sh" "${sample}" "${lock_ready}" &
+holder_pid=$!
+extra_bg_pids+=("${holder_pid}")
+for _ in $(seq 1 50); do
+  [[ -f "${lock_ready}" ]] && break
+  sleep 0.05
+done
+[[ -f "${lock_ready}" ]] || fail "重型锁持有者未就绪"
+
+light_out="$(
+  PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
+    REDWHISK_GATE_MAX_CONCURRENCY=1 REDWHISK_GATE_LOCK_TIMEOUT_SECS=1 \
+    bash "${sample}/scripts/check-frontend-gates.sh" --changed-tests-only 2>&1
+)" || fail "轻量 --changed-tests-only 在重型槽位占用时不应阻塞超时：${light_out}"
+[[ "${light_out}" == *"跳过重型跨 worktree 门禁锁"* ]] ||
+  fail "轻量 --changed-tests-only 应输出跳过重型锁提示：${light_out}"
+
+set +e
+full_locked_out="$(
+  PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
+    REDWHISK_GATE_MAX_CONCURRENCY=1 REDWHISK_GATE_LOCK_TIMEOUT_SECS=1 \
+    bash "${sample}/scripts/check-frontend-gates.sh" 2>&1
+)"
+full_locked_rc=$?
+set -e
+kill "${holder_pid}" 2>/dev/null || true
+wait "${holder_pid}" 2>/dev/null || true
+[[ "${full_locked_rc}" == "124" ]] ||
+  fail "全量门禁在重型槽位占用时应超时返回 124，实际为 ${full_locked_rc}：${full_locked_out}"
+
+git -C "${sample}" checkout -- src/lock-check.test.ts
+git -C "${sample}" rm -q src/lock-check.test.ts
+git -C "${sample}" -c commit.gpgsign=false commit -q -m "cleanup lock check test"
+
 echo "PASS: 前端门禁包装器测试全部通过"

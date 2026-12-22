@@ -1,3 +1,5 @@
+import { safeDecodeURIComponent } from "../../../lib/safe-decode-uri";
+
 // 会话消息流里的「本地文件链接」能力与路径解析。
 //
 // 只做「相对化」：把 Markdown 链接目标里能确定指向工作区内文件的部分收成
@@ -133,14 +135,6 @@ function splitHrefLocation(rawHref: string): ResourceLocation {
   return splitResourceLocation(rawHref);
 }
 
-function decodePath(path: string): string | null {
-  try {
-    return decodeURIComponent(path);
-  } catch {
-    return null;
-  }
-}
-
 /**
  * 判断链接目标是不是「可能是本地文件」的语法形状。
  *
@@ -272,7 +266,7 @@ export function resolveWorkspaceRelativePath(
     return null;
   }
 
-  const decodedPath = decodePath(candidate);
+  const decodedPath = safeDecodeURIComponent(candidate);
   if (decodedPath === null) {
     return null;
   }

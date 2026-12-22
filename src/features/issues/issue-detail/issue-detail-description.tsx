@@ -5,6 +5,7 @@ import { Download, Eye, FileText } from "lucide-react";
 
 import type { IssueAttachmentRecord } from "../issue-commands";
 import type { IssueAttachmentDraft } from "../issue-form/issue-description-editor";
+import { safeDecodeURIComponent } from "../../../lib/safe-decode-uri";
 import { useI18n } from "../../../shared/i18n/i18n";
 import { ForgeMarkdown } from "../../../shared/markdown/forge-markdown";
 
@@ -49,7 +50,7 @@ export function IssueDescriptionMarkdown({
           return <span>{alt ?? ""}</span>;
         }
         if (src.startsWith(ATTACHMENT_URL_PREFIX)) {
-          const token = decodeAttachmentToken(
+          const token = safeDecodeURIComponent(
             src.slice(ATTACHMENT_URL_PREFIX.length),
           );
           const attachment =
@@ -213,14 +214,6 @@ function IssueDescriptionAttachment({
       </div>
     </div>
   );
-}
-
-function decodeAttachmentToken(raw: string): string | null {
-  try {
-    return decodeURIComponent(raw);
-  } catch {
-    return null;
-  }
 }
 
 function encodeInlineAttachmentUrls(markdown: string): string {
