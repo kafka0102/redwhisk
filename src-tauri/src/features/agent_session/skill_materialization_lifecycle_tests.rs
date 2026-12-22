@@ -312,6 +312,7 @@ fn issue_shared_worktree_and_seven_stage_cancelled_rollback_preserve_active_sibl
             project_id: 1,
             issue_id: 10,
             target_status: IssueStatus::Cancelled,
+            skip_remote_close: false,
         })
         .unwrap();
     assert!(!Path::new(&wt_path).join(".grok/skills/managed-a").exists());

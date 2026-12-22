@@ -157,7 +157,7 @@ describe("IssueTimeline", () => {
     expect(
       await screen.findByRole("region", { name: "Comments & Activity" }),
     ).toBeVisible();
-    expect(screen.getByText("Alice")).toBeVisible();
+    expect(await screen.findByText("Alice")).toBeVisible();
     expect(screen.getByText("created this Issue")).toBeVisible();
     expect(screen.getByText("2m ago")).toBeVisible();
     const avatarBox = document.querySelector(

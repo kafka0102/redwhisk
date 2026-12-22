@@ -5,12 +5,13 @@ use super::child_issue_commands::sync_child_barrier_if_terminal;
 use super::cross_project_board::{load_issue_board_for_scope_in_data_dir, IssueBoardQuery};
 use super::detail_read::read_issue_detail_in_data_dir;
 use super::github_issue_mirror::IssueBoardListResponse;
+use super::outbox_worker::emit_issue_detail_changed;
 use super::service::IssueService;
 use super::session_runtime_cleanup::{
     cleanup_deleted_issue_runtime, emit_agent_session_list_changed_from_issue,
     shutdown_closed_issue_sessions_in_data_dir,
 };
-use super::stage_transition_sessions::advance_issue_status_with_runtime_cleanup;
+use super::stage_transition_sessions::advance_issue_status_with_runtime_cleanup_with_secrets;
 #[cfg(test)]
 pub use super::sync_service::sync_project_issues_in_data_dir;
 pub use super::sync_service::{
@@ -117,7 +118,7 @@ pub async fn get_issue_sync_status(
     .map_err(|e| issue_join_err("Failed to read GitHub issue sync status.", "queryFailed", e))?
 }
 
-fn emit_issue_sync_changed(app: &tauri::AppHandle, event: &IssueSyncChangedEvent) {
+pub(super) fn emit_issue_sync_changed(app: &tauri::AppHandle, event: &IssueSyncChangedEvent) {
     let _ = app.emit(ISSUE_SYNC_CHANGED_EVENT, event);
 }
 
@@ -256,16 +257,24 @@ pub async fn advance_issue_status(
     let project_terminals = state.project_terminals.clone();
     let workflow_runtime = state.workflow_runtime.clone();
     let broadcaster = state.agent_event_broadcaster.clone();
+    let secret_store = state.secret_store.clone();
+    let outbox_worker = state.outbox_worker.clone();
+    let is_completed_target = input.target_status == IssueStatus::Completed;
     tauri::async_runtime::spawn_blocking(move || {
-        let issue = advance_issue_status_with_runtime_cleanup(
+        let issue = advance_issue_status_with_runtime_cleanup_with_secrets(
             Some(&app),
             &data_dir,
             &pty_sessions,
             &agent_sessions,
             &project_terminals,
             &workflow_runtime,
+            secret_store.as_ref(),
             input,
         )?;
+        if is_completed_target {
+            outbox_worker.notify();
+            emit_issue_detail_changed(&app, issue.id);
+        }
         sync_child_barrier_if_terminal(
             &data_dir,
             &pty_sessions,
@@ -293,14 +302,17 @@ pub async fn complete_issue_manual(
     let outbox_worker = state.outbox_worker.clone();
     let broadcaster = state.agent_event_broadcaster.clone();
     let workflow_runtime = state.workflow_runtime.clone();
+    let secret_store = state.secret_store.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let issue = AgentSessionService::complete_issue_manual_in_data_dir(
+        let issue = AgentSessionService::complete_issue_manual_in_data_dir_with_secrets(
             &data_dir,
             input,
             &pty_sessions,
             &agent_sessions,
+            secret_store.as_ref(),
         )?;
         outbox_worker.notify();
+        emit_issue_detail_changed(&app, issue.id);
         for session_id in shutdown_closed_issue_sessions_in_data_dir(
             &data_dir,
             &pty_sessions,
@@ -343,14 +355,17 @@ pub async fn complete_issue_clean(
     let outbox_worker = state.outbox_worker.clone();
     let broadcaster = state.agent_event_broadcaster.clone();
     let workflow_runtime = state.workflow_runtime.clone();
+    let secret_store = state.secret_store.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let issue = AgentSessionService::complete_issue_clean_in_data_dir(
+        let issue = AgentSessionService::complete_issue_clean_in_data_dir_with_secrets(
             &data_dir,
             input,
             &pty_sessions,
             &agent_sessions,
+            secret_store.as_ref(),
         )?;
         outbox_worker.notify();
+        emit_issue_detail_changed(&app, issue.id);
         for session_id in shutdown_closed_issue_sessions_in_data_dir(
             &data_dir,
             &pty_sessions,
@@ -393,15 +408,18 @@ pub async fn complete_issue_flow(
     let outbox_worker = state.outbox_worker.clone();
     let broadcaster = state.agent_event_broadcaster.clone();
     let workflow_runtime = state.workflow_runtime.clone();
+    let secret_store = state.secret_store.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let result = IssueService::complete_issue_flow_in_data_dir(
+        let result = IssueService::complete_issue_flow_in_data_dir_with_secrets(
             &data_dir,
             input,
             &pty_sessions,
             &agent_sessions,
+            secret_store.as_ref(),
         )?;
         if result.action == crate::types::issue_completion::CompleteIssueFlowAction::Completed {
             outbox_worker.notify();
+            emit_issue_detail_changed(&app, result.issue.id);
             for session_id in shutdown_closed_issue_sessions_in_data_dir(
                 &data_dir,
                 &pty_sessions,

@@ -1,4 +1,5 @@
 import {
+  useCallback,
   type Dispatch,
   type MutableRefObject,
   type SetStateAction,
@@ -9,6 +10,7 @@ import {
   deleteIssue,
   deleteIssueWorktree,
   markIssueReview,
+  type CompleteIssueFlowResult,
   type IssueRecord,
   type IssueStatus,
 } from "./issue-commands";
@@ -39,6 +41,11 @@ import {
   useIssueCompletionResolution,
 } from "./use-issue-completion-resolution";
 import { getCommandErrorMessage } from "../../shared/commands/command-error";
+import {
+  advanceIssueStatusWithRemoteCloseRetry,
+  extractRemoteCloseRetryPromptFromFlowResult,
+  useRemoteCloseRetryPrompt,
+} from "../../shared/issues/use-remote-close-retry-prompt";
 import type { useI18n } from "../../shared/i18n/i18n";
 import type { useAlertDialog } from "@/components/ui/use-alert-dialog";
 import type { useConfirmDialog } from "@/components/ui/use-confirm-dialog";
@@ -124,6 +131,18 @@ export function useIssueCompletionFlow({
   onCloseToParent,
 }: UseIssueCompletionFlowOptions) {
   const {
+    dialogState: remoteCloseRetryDialog,
+    requestDecision: requestRemoteCloseRetryPrompt,
+    resolveDecision: resolveRemoteCloseRetryDecision,
+  } = useRemoteCloseRetryPrompt();
+  const requestRemoteCloseRetryDecision = useCallback(
+    (result: CompleteIssueFlowResult) =>
+      requestRemoteCloseRetryPrompt(
+        extractRemoteCloseRetryPromptFromFlowResult(result, t),
+      ),
+    [requestRemoteCloseRetryPrompt, t],
+  );
+  const {
     completeIssueWithCompletionChecks,
     resolveDirtyWorkspaceDecision,
     closeoutDialog,
@@ -140,6 +159,7 @@ export function useIssueCompletionFlow({
     setIsReadOnlyEditRequested,
     setDirtyWorkspaceDialog,
     confirm,
+    requestRemoteCloseRetryDecision,
     showCompletionLoadingDialog,
     hideCompletionLoadingDialog,
     t,
@@ -276,6 +296,16 @@ export function useIssueCompletionFlow({
           requestProjectId,
           currentIssue.id,
         );
+      } else if (targetStatus === "completed") {
+        updatedIssue = await advanceIssueStatusWithRemoteCloseRetry({
+          projectId: requestProjectId,
+          issueId: currentIssue.id,
+          targetStatus,
+          advance: advanceIssueStatus,
+          requestRemoteCloseRetry: requestRemoteCloseRetryPrompt,
+          t,
+          onLoadingChange: setIsAdvancingStatus,
+        });
       } else {
         setIsAdvancingStatus(true);
         updatedIssue = await advanceIssueStatus({
@@ -442,5 +472,7 @@ export function useIssueCompletionFlow({
     resolveDirtyWorkspaceDecision,
     closeoutDialog,
     resolveCloseoutDecision,
+    remoteCloseRetryDialog,
+    resolveRemoteCloseRetryDecision,
   };
 }

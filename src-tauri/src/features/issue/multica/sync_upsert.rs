@@ -59,8 +59,8 @@ pub(super) fn upsert_multica_issue(
             .linked_session_count(project_id, link.issue_id)
             .map_err(persistence)?
             > 0;
-        let previously_closed =
-            link.remote_lifecycle == "closed" || link.remote_status_raw == "closed";
+        let previously_closed = matches!(link.remote_lifecycle.as_str(), "closed" | "done")
+            || matches!(link.remote_status_raw.as_str(), "closed" | "done");
         let decision = decide(
             local,
             remote.state == RemoteIssueState::Open,

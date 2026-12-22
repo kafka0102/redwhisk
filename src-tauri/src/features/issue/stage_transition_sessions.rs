@@ -18,6 +18,7 @@ use crate::features::project::commands::emit_project_list_changed;
 use crate::features::project_terminal::ProjectTerminalRegistry;
 use crate::features::workflow::engine::runtime_events::emit_workflow_run_updated;
 use crate::features::workflow::engine::runtime_manager::WorkflowRuntimeManager;
+use crate::secret_store::SecretStore;
 use crate::types::agent_session::AgentSessionStatus;
 use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
 use crate::types::issue::{AdvanceIssueStatusInput, IssueRecord};
@@ -395,6 +396,7 @@ fn cancel_runs_after_issue_status_change(
     }
 }
 
+#[cfg(test)]
 pub(crate) fn advance_issue_status_with_runtime_cleanup(
     app: Option<&tauri::AppHandle>,
     data_dir: &Path,
@@ -404,6 +406,29 @@ pub(crate) fn advance_issue_status_with_runtime_cleanup(
     workflow_runtime: &WorkflowRuntimeManager,
     input: AdvanceIssueStatusInput,
 ) -> Result<IssueRecord, CommandError> {
+    advance_issue_status_with_runtime_cleanup_with_secrets(
+        app,
+        data_dir,
+        pty_sessions,
+        agent_sessions,
+        project_terminals,
+        workflow_runtime,
+        &crate::secret_store::InMemorySecretStore::new(),
+        input,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn advance_issue_status_with_runtime_cleanup_with_secrets(
+    app: Option<&tauri::AppHandle>,
+    data_dir: &Path,
+    pty_sessions: &PtySessionManager,
+    agent_sessions: &AgentSessionRegistry,
+    project_terminals: &ProjectTerminalRegistry,
+    workflow_runtime: &WorkflowRuntimeManager,
+    secret_store: &dyn SecretStore,
+    input: AdvanceIssueStatusInput,
+) -> Result<IssueRecord, CommandError> {
     let previous_issue = IssueService::list_issues_in_data_dir(data_dir, input.project_id)?
         .issues
         .into_iter()
@@ -411,7 +436,11 @@ pub(crate) fn advance_issue_status_with_runtime_cleanup(
     let previous_sessions = list_issue_session_snapshots_in_data_dir(data_dir, input.issue_id);
     let previous_active_run_ids =
         list_active_workflow_run_ids_in_data_dir(data_dir, input.issue_id);
-    let issue = IssueService::advance_issue_status_in_data_dir(data_dir.to_path_buf(), input)?;
+    let issue = IssueService::advance_issue_status_in_data_dir_with_secrets(
+        data_dir.to_path_buf(),
+        input,
+        secret_store,
+    )?;
 
     cancel_runs_after_issue_status_change(
         app,

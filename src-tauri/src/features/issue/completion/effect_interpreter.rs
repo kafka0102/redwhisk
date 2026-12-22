@@ -27,11 +27,14 @@ use crate::features::issue::completion::state_machine::{
 use crate::features::issue::time::current_epoch_millis;
 use crate::features::issue::validation::issue_database_error;
 use crate::logging::info_kv;
+use crate::secret_store::SecretStore;
 use crate::types::agent_session::AgentSessionRecord;
 use crate::types::completion_attempt::CompletionAttemptResult;
 use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
 use crate::types::issue::IssueRecord;
-use crate::types::issue_completion::{IssueCompletionFlowRecord, IssueCompletionPhase};
+use crate::types::issue_completion::{
+    IssueCompletionFlowRecord, IssueCompletionPhase, RemoteCloseErrorInfo,
+};
 
 /// effect 解释执行的入参打包（两个完成流程入口各自组装）。
 pub(crate) struct EffectContext<'a> {
@@ -40,6 +43,7 @@ pub(crate) struct EffectContext<'a> {
     pub(crate) session: &'a AgentSessionRecord,
     pub(crate) world: &'a CompletionWorld,
     pub(crate) agent_registry: &'a AgentSessionRegistry,
+    pub(crate) secret_store: Option<&'a dyn SecretStore>,
 }
 
 /// 一次迁移的执行结果。
@@ -56,6 +60,8 @@ pub(crate) struct InterpretationOutcome {
     /// 非 `Completed` 终态 upsert 后的 flow 记录；`Completed` 时为 `None`
     /// （由 `CommitCompletion` 事务内清 flow）。
     pub(crate) flow_record: Option<IssueCompletionFlowRecord>,
+    /// 同步关闭远端失败详情；仅 `PromptingRemoteCloseRetry` 时填充。
+    pub(crate) remote_close_error: Option<RemoteCloseErrorInfo>,
 }
 
 impl<'connection> CompletionFlow<'_, 'connection> {
@@ -68,6 +74,7 @@ impl<'connection> CompletionFlow<'_, 'connection> {
         let mut new_state = transition.new_state;
         let mut completed_issue: Option<IssueRecord> = None;
         let mut merge_block: Option<WorktreeMergeBlockDescription> = None;
+        let mut remote_close_error: Option<RemoteCloseErrorInfo> = None;
         let mut worktree_reconciled = false;
 
         for effect in &transition.effects {
@@ -221,7 +228,29 @@ impl<'connection> CompletionFlow<'_, 'connection> {
                     }
                     worktree_reconciled = true;
                 }
-                Effect::CommitCompletion { snapshot, option } => {
+                Effect::CommitCompletion {
+                    snapshot,
+                    option,
+                    remote_close_mode,
+                    worktree_already_reconciled,
+                } => {
+                    let conn = self.service.issue_repository.connection();
+                    if let Some(info) = super::remote_close::try_close_before_commit_completion(
+                        conn,
+                        ctx.issue.project_id,
+                        ctx.issue.id,
+                        new_state.closeout_action,
+                        *remote_close_mode,
+                        ctx.secret_store,
+                    )? {
+                        remote_close_error =
+                            Some(super::remote_close::apply_remote_close_retry_state(
+                                &mut new_state,
+                                info,
+                            ));
+                        break;
+                    }
+                    let reconciled = worktree_reconciled || *worktree_already_reconciled;
                     let completed = self.complete_issue_flow_transaction(
                         ctx.issue,
                         ctx.session,
@@ -230,7 +259,7 @@ impl<'connection> CompletionFlow<'_, 'connection> {
                         None,
                         None,
                         new_state.dirty_already_skipped(),
-                        worktree_reconciled,
+                        reconciled,
                     )?;
                     completed_issue = Some(completed);
                     self.write_back_completion(ctx, &new_state)?;
@@ -260,6 +289,7 @@ impl<'connection> CompletionFlow<'_, 'connection> {
             completed_issue,
             merge_block,
             flow_record,
+            remote_close_error,
         })
     }
 }
@@ -285,12 +315,13 @@ mod tests {
     use crate::features::issue::completion::effect_interpreter::EffectContext;
     use crate::features::issue::completion::state_machine::{
         CompletionAttemptResultForEffect, CompletionState, CompletionWorld, Effect, FailurePolicy,
-        Transition,
+        RemoteCloseMode, Transition,
     };
     use crate::features::issue::completion::use_case::CompletionFlow;
     use crate::features::issue::service::IssueService;
     use crate::git::operation_state::GitOperationState;
     use crate::git::status::GitSnapshot;
+    use crate::secret_store::InMemorySecretStore;
     use crate::types::agent_session::{
         AgentMessageAttachment, AgentPermissionDecision, AgentSessionRecord, WorkspaceMode,
         WorktreeOwner,
@@ -460,55 +491,58 @@ mod tests {
         }
     }
 
+    fn run_test(
+        connection: &Connection,
+        registry: &AgentSessionRegistry,
+        repo_path: &str,
+        world: &CompletionWorld,
+        transition: Transition,
+    ) -> super::InterpretationOutcome {
+        let service = IssueService::new(
+            IssueRepository::new(connection),
+            ProjectRepository::new(connection),
+        );
+        let (issue, session) = (fetch_issue(connection), fetch_session(connection));
+        let secrets = InMemorySecretStore::new();
+        let ctx = EffectContext {
+            repo_path,
+            issue: &issue,
+            session: &session,
+            world,
+            agent_registry: registry,
+            secret_store: Some(&secrets),
+        };
+        CompletionFlow::new(&service)
+            .interpret_effects(&ctx, transition)
+            .expect("interpret_effects")
+    }
+
     #[test]
     fn inject_commit_prompt_sends_to_registered_handle_and_marks_turn_source() {
         let connection = setup_database();
-        // turn-source UPDATE 仅对 running session 生效（生产中 InjectCommitPrompt 在 session 运行时触发）。
         connection
             .execute(
                 "UPDATE agent_sessions SET status = 'running' WHERE id = 30",
                 [],
             )
             .expect("set running");
-        let service = IssueService::new(
-            IssueRepository::new(&connection),
-            ProjectRepository::new(&connection),
-        );
-        let issue = fetch_issue(&connection);
-        let session = fetch_session(&connection);
-
         let handle = Arc::new(RecordingHandle::new());
         let registry = AgentSessionRegistry::new();
-        registry.register(
-            session.project_id,
-            session.id,
-            handle.clone() as Arc<dyn AgentSessionHandle>,
+        registry.register(1, 30, handle.clone() as Arc<dyn AgentSessionHandle>);
+        let outcome = run_test(
+            &connection,
+            &registry,
+            "/tmp/repo",
+            &world("abc123"),
+            Transition {
+                new_state: state(IssueCompletionPhase::AutoCommitting),
+                effects: vec![Effect::InjectCommitPrompt],
+            },
         );
-        let world = world("abc123");
-        let ctx = EffectContext {
-            repo_path: "/tmp/repo",
-            issue: &issue,
-            session: &session,
-            world: &world,
-            agent_registry: &registry,
-        };
-
-        let outcome = CompletionFlow::new(&service)
-            .interpret_effects(
-                &ctx,
-                Transition {
-                    new_state: state(IssueCompletionPhase::AutoCommitting),
-                    effects: vec![Effect::InjectCommitPrompt],
-                },
-            )
-            .expect("interpret_effects");
-
-        // prompt 已发送，且包含 issue 标题与 head。
         let sent = handle.sent.lock().unwrap().clone();
         assert_eq!(sent.len(), 1);
         assert!(sent[0].contains("Issue 16"));
         assert!(sent[0].contains("abc123"));
-        // current_turn_source 置为 completion。
         let source: String = connection
             .query_row(
                 "SELECT current_turn_source FROM agent_sessions WHERE id = 30",
@@ -517,7 +551,6 @@ mod tests {
             )
             .expect("query turn source");
         assert_eq!(source, "completion");
-        // 无完成事务、未到 Completed → flow upsert。
         assert!(outcome.completed_issue.is_none());
         assert!(outcome.flow_record.is_some());
         assert_eq!(
@@ -535,33 +568,16 @@ mod tests {
                 [],
             )
             .expect("set running");
-        let service = IssueService::new(
-            IssueRepository::new(&connection),
-            ProjectRepository::new(&connection),
+        run_test(
+            &connection,
+            &AgentSessionRegistry::new(),
+            "/tmp/repo",
+            &world("abc123"),
+            Transition {
+                new_state: state(IssueCompletionPhase::AutoCommitting),
+                effects: vec![Effect::InjectCommitPrompt],
+            },
         );
-        let issue = fetch_issue(&connection);
-        let session = fetch_session(&connection);
-        let registry = AgentSessionRegistry::new();
-        let world = world("abc123");
-        let ctx = EffectContext {
-            repo_path: "/tmp/repo",
-            issue: &issue,
-            session: &session,
-            world: &world,
-            agent_registry: &registry,
-        };
-
-        CompletionFlow::new(&service)
-            .interpret_effects(
-                &ctx,
-                Transition {
-                    new_state: state(IssueCompletionPhase::AutoCommitting),
-                    effects: vec![Effect::InjectCommitPrompt],
-                },
-            )
-            .expect("interpret_effects");
-
-        // 无 handle 不应报错；turn source 仍写入。
         let source: String = connection
             .query_row(
                 "SELECT current_turn_source FROM agent_sessions WHERE id = 30",
@@ -575,37 +591,21 @@ mod tests {
     #[test]
     fn record_completion_attempt_prompt_sent_inserts_row() {
         let connection = setup_database();
-        let service = IssueService::new(
-            IssueRepository::new(&connection),
-            ProjectRepository::new(&connection),
+        run_test(
+            &connection,
+            &AgentSessionRegistry::new(),
+            "/tmp/repo",
+            &world("abc123"),
+            Transition {
+                new_state: state(IssueCompletionPhase::AutoCommitting),
+                effects: vec![Effect::RecordCompletionAttempt {
+                    result: CompletionAttemptResultForEffect::PromptSent,
+                    head: "deadbeef".to_string(),
+                    changed_files: vec![],
+                    attempt_id: None,
+                }],
+            },
         );
-        let issue = fetch_issue(&connection);
-        let session = fetch_session(&connection);
-        let registry = AgentSessionRegistry::new();
-        let world = world("abc123");
-        let ctx = EffectContext {
-            repo_path: "/tmp/repo",
-            issue: &issue,
-            session: &session,
-            world: &world,
-            agent_registry: &registry,
-        };
-
-        CompletionFlow::new(&service)
-            .interpret_effects(
-                &ctx,
-                Transition {
-                    new_state: state(IssueCompletionPhase::AutoCommitting),
-                    effects: vec![Effect::RecordCompletionAttempt {
-                        result: CompletionAttemptResultForEffect::PromptSent,
-                        head: "deadbeef".to_string(),
-                        changed_files: vec![],
-                        attempt_id: None,
-                    }],
-                },
-            )
-            .expect("interpret_effects");
-
         let attempts = CompletionAttemptRepository::new(&connection)
             .list_by_issue_id(16)
             .expect("list attempts");
@@ -621,7 +621,6 @@ mod tests {
     #[test]
     fn record_completion_attempt_completed_updates_existing_row() {
         let connection = setup_database();
-        // 预置一条 PromptSent attempt，模拟自动提交流程的挂起记录。
         let pending = {
             let tx = connection.unchecked_transaction().expect("tx");
             let inserted = CompletionAttemptRepository::insert_in_transaction(
@@ -641,38 +640,21 @@ mod tests {
             tx.commit().expect("commit");
             inserted
         };
-
-        let service = IssueService::new(
-            IssueRepository::new(&connection),
-            ProjectRepository::new(&connection),
+        run_test(
+            &connection,
+            &AgentSessionRegistry::new(),
+            "/tmp/repo",
+            &world("abc123"),
+            Transition {
+                new_state: state(IssueCompletionPhase::ConfirmingContinueAfterCommit),
+                effects: vec![Effect::RecordCompletionAttempt {
+                    result: CompletionAttemptResultForEffect::Completed,
+                    head: "newhead".to_string(),
+                    changed_files: vec![],
+                    attempt_id: Some(pending.id),
+                }],
+            },
         );
-        let issue = fetch_issue(&connection);
-        let session = fetch_session(&connection);
-        let registry = AgentSessionRegistry::new();
-        let world = world("abc123");
-        let ctx = EffectContext {
-            repo_path: "/tmp/repo",
-            issue: &issue,
-            session: &session,
-            world: &world,
-            agent_registry: &registry,
-        };
-
-        CompletionFlow::new(&service)
-            .interpret_effects(
-                &ctx,
-                Transition {
-                    new_state: state(IssueCompletionPhase::ConfirmingContinueAfterCommit),
-                    effects: vec![Effect::RecordCompletionAttempt {
-                        result: CompletionAttemptResultForEffect::Completed,
-                        head: "newhead".to_string(),
-                        changed_files: vec![],
-                        attempt_id: Some(pending.id),
-                    }],
-                },
-            )
-            .expect("interpret_effects");
-
         let attempts = CompletionAttemptRepository::new(&connection)
             .list_by_issue_id(16)
             .expect("list attempts");
@@ -688,43 +670,27 @@ mod tests {
     #[test]
     fn commit_completion_completes_issue_and_skips_flow_upsert() {
         let connection = setup_database();
-        let service = IssueService::new(
-            IssueRepository::new(&connection),
-            ProjectRepository::new(&connection),
+        let outcome = run_test(
+            &connection,
+            &AgentSessionRegistry::new(),
+            "/tmp/repo",
+            &world("abc123"),
+            Transition {
+                new_state: state(IssueCompletionPhase::Completed),
+                effects: vec![Effect::CommitCompletion {
+                    snapshot: snapshot("final"),
+                    option: CompletionAttemptOption::CompleteManual,
+                    remote_close_mode: RemoteCloseMode::Attempt,
+                    worktree_already_reconciled: false,
+                }],
+            },
         );
-        let issue = fetch_issue(&connection);
-        let session = fetch_session(&connection);
-        let registry = AgentSessionRegistry::new();
-        let world = world("abc123");
-        let ctx = EffectContext {
-            repo_path: "/tmp/repo",
-            issue: &issue,
-            session: &session,
-            world: &world,
-            agent_registry: &registry,
-        };
-
-        let outcome = CompletionFlow::new(&service)
-            .interpret_effects(
-                &ctx,
-                Transition {
-                    new_state: state(IssueCompletionPhase::Completed),
-                    effects: vec![Effect::CommitCompletion {
-                        snapshot: snapshot("final"),
-                        option: CompletionAttemptOption::CompleteManual,
-                    }],
-                },
-            )
-            .expect("interpret_effects");
-
-        // issue 标记完成。
         let status: String = connection
             .query_row("SELECT status FROM issues WHERE id = 16", [], |row| {
                 row.get(0)
             })
             .expect("query status");
         assert_eq!(status, "completed");
-        // Completed → flow_record 为 None（CommitCompletion 事务内已清 flow）。
         assert!(outcome.completed_issue.is_some());
         assert!(outcome.flow_record.is_none());
         let flow = IssueCompletionFlowRepository::new(&connection)
@@ -736,33 +702,16 @@ mod tests {
     #[test]
     fn non_completed_transition_upserts_flow_record() {
         let connection = setup_database();
-        let service = IssueService::new(
-            IssueRepository::new(&connection),
-            ProjectRepository::new(&connection),
+        let outcome = run_test(
+            &connection,
+            &AgentSessionRegistry::new(),
+            "/tmp/repo",
+            &world("abc123"),
+            Transition {
+                new_state: state(IssueCompletionPhase::PromptingDirtyDecision),
+                effects: vec![],
+            },
         );
-        let issue = fetch_issue(&connection);
-        let session = fetch_session(&connection);
-        let registry = AgentSessionRegistry::new();
-        let world = world("abc123");
-        let ctx = EffectContext {
-            repo_path: "/tmp/repo",
-            issue: &issue,
-            session: &session,
-            world: &world,
-            agent_registry: &registry,
-        };
-
-        // 无 effect、终态非 Completed（如 prompt_dirty）→ 仅 upsert flow。
-        let outcome = CompletionFlow::new(&service)
-            .interpret_effects(
-                &ctx,
-                Transition {
-                    new_state: state(IssueCompletionPhase::PromptingDirtyDecision),
-                    effects: vec![],
-                },
-            )
-            .expect("interpret_effects");
-
         assert!(outcome.flow_record.is_some());
         let flow = IssueCompletionFlowRepository::new(&connection)
             .find_by_issue_id(16)
@@ -773,50 +722,28 @@ mod tests {
 
     #[test]
     fn multi_effect_runs_in_order() {
-        // auto_committing 产出 [InjectCommitPrompt, RecordCompletionAttempt{PromptSent}]：
-        // 两个 effect 都应执行（handle 收到 prompt 且 attempt 行写入）。
         let connection = setup_database();
-        let service = IssueService::new(
-            IssueRepository::new(&connection),
-            ProjectRepository::new(&connection),
-        );
-        let issue = fetch_issue(&connection);
-        let session = fetch_session(&connection);
-
         let handle = Arc::new(RecordingHandle::new());
         let registry = AgentSessionRegistry::new();
-        registry.register(
-            session.project_id,
-            session.id,
-            handle.clone() as Arc<dyn AgentSessionHandle>,
+        registry.register(1, 30, handle.clone() as Arc<dyn AgentSessionHandle>);
+        run_test(
+            &connection,
+            &registry,
+            "/tmp/repo",
+            &world("abc123"),
+            Transition {
+                new_state: state(IssueCompletionPhase::AutoCommitting),
+                effects: vec![
+                    Effect::InjectCommitPrompt,
+                    Effect::RecordCompletionAttempt {
+                        result: CompletionAttemptResultForEffect::PromptSent,
+                        head: "abc123".to_string(),
+                        changed_files: vec![],
+                        attempt_id: None,
+                    },
+                ],
+            },
         );
-        let world = world("abc123");
-        let ctx = EffectContext {
-            repo_path: "/tmp/repo",
-            issue: &issue,
-            session: &session,
-            world: &world,
-            agent_registry: &registry,
-        };
-
-        CompletionFlow::new(&service)
-            .interpret_effects(
-                &ctx,
-                Transition {
-                    new_state: state(IssueCompletionPhase::AutoCommitting),
-                    effects: vec![
-                        Effect::InjectCommitPrompt,
-                        Effect::RecordCompletionAttempt {
-                            result: CompletionAttemptResultForEffect::PromptSent,
-                            head: "abc123".to_string(),
-                            changed_files: vec![],
-                            attempt_id: None,
-                        },
-                    ],
-                },
-            )
-            .expect("interpret_effects");
-
         assert_eq!(handle.sent.lock().unwrap().len(), 1);
         let attempts = CompletionAttemptRepository::new(&connection)
             .list_by_issue_id(16)
@@ -874,14 +801,6 @@ mod tests {
             )
             .expect("update session");
 
-        let service = IssueService::new(
-            IssueRepository::new(&connection),
-            ProjectRepository::new(&connection),
-        );
-        let issue = fetch_issue(&connection);
-        let session = fetch_session(&connection);
-        let registry = AgentSessionRegistry::new();
-
         let repo_path = repo_dir.to_string_lossy().to_string();
         let world = CompletionWorld {
             workspace_mode: WorkspaceMode::Worktree,
@@ -892,31 +811,26 @@ mod tests {
             actual_path: repo_path.clone(),
             ..world("abc123")
         };
-        let ctx = EffectContext {
-            repo_path: repo_path.as_str(),
-            issue: &issue,
-            session: &session,
-            world: &world,
-            agent_registry: &registry,
-        };
-
-        let outcome = CompletionFlow::new(&service)
-            .interpret_effects(
-                &ctx,
-                Transition {
-                    new_state: state(IssueCompletionPhase::Completed),
-                    effects: vec![
-                        Effect::AttemptRebaseAndCleanup {
-                            on_failure: FailurePolicy::Block,
-                        },
-                        Effect::CommitCompletion {
-                            snapshot: snapshot("final"),
-                            option: CompletionAttemptOption::CompleteManual,
-                        },
-                    ],
-                },
-            )
-            .expect("interpret_effects");
+        let outcome = run_test(
+            &connection,
+            &AgentSessionRegistry::new(),
+            repo_path.as_str(),
+            &world,
+            Transition {
+                new_state: state(IssueCompletionPhase::Completed),
+                effects: vec![
+                    Effect::AttemptRebaseAndCleanup {
+                        on_failure: FailurePolicy::Block,
+                    },
+                    Effect::CommitCompletion {
+                        snapshot: snapshot("final"),
+                        option: CompletionAttemptOption::CompleteManual,
+                        remote_close_mode: RemoteCloseMode::Attempt,
+                        worktree_already_reconciled: false,
+                    },
+                ],
+            },
+        );
 
         // rebase 失败 → Blocked、merge_block 填充、CommitCompletion 跳过。
         assert_eq!(outcome.new_state.phase, IssueCompletionPhase::Blocked);

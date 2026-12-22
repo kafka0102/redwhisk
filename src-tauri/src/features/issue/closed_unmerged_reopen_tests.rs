@@ -52,6 +52,7 @@ fn reopening_completed_issue_returns_to_backlog_without_session_or_closing_remot
             project_id,
             issue_id,
             target_status: IssueStatus::Backlog,
+            skip_remote_close: false,
         })
         .expect("reopen to backlog");
 

@@ -184,6 +184,9 @@ pub(crate) fn sync_multica_source(
     let mut updated_count = 0usize;
     let mut timelines_synced = 0usize;
     let label_filter = parse_filter_field(&source.record.sync_filter_json, "label");
+    let project_id = source.record.project_id;
+    let instance = source.record.tracker_instance.to_ascii_lowercase();
+    let links = IssueLinkRepository::new(connection);
 
     for _ in 0..MAX_SYNC_PAGES {
         let page = match client.list_issues_incremental(
@@ -207,7 +210,14 @@ pub(crate) fn sync_multica_source(
         };
 
         for remote in &page.issues {
-            if !matches_scope(source.record.sync_scope, label_filter.as_deref(), remote) {
+            let existing_link = links
+                .find_by_external_id(project_id, "multica", &instance, &remote.external_id)
+                .map_err(persistence)?;
+            let exempt_all_open =
+                source.record.sync_scope == IssueSyncScope::AllOpen && existing_link.is_some();
+            if !exempt_all_open
+                && !matches_scope(source.record.sync_scope, label_filter.as_deref(), remote)
+            {
                 continue;
             }
             let Some((issue_id, link_id, needs_timeline)) = upsert_multica_issue(

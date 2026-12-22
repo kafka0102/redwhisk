@@ -45,6 +45,10 @@ import {
 import { useI18n } from "../../shared/i18n/i18n";
 import { ISSUE_BOARD_STAGE_SETTINGS_CHANGED_EVENT } from "../../shared/issues/issue-board-stage-commands";
 import { isIssueBoardStageSettingsChangedEvent } from "../../shared/issues/use-issue-board-stage-settings";
+import {
+  advanceIssueStatusWithRemoteCloseRetry,
+  useRemoteCloseRetryPrompt,
+} from "../../shared/issues/use-remote-close-retry-prompt";
 import { subscribeTauriEvent } from "../../shared/tauri-event/use-tauri-event";
 
 const GLOBAL_ISSUES_REFRESH_DEBOUNCE_MS = 120;
@@ -56,6 +60,11 @@ export function useGlobalIssuesBoardData(
   const { messages, t } = useI18n();
   const { confirm, confirmationDialog } = useConfirmDialog();
   const { alertDialog, showAlert } = useAlertDialog();
+  const {
+    dialogState: remoteCloseRetryDialog,
+    requestDecision: requestRemoteCloseRetryDecision,
+    resolveDecision: resolveRemoteCloseRetryDecision,
+  } = useRemoteCloseRetryPrompt();
   const [issues, setIssues] = useState<IssueBoardRecord[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -65,6 +74,7 @@ export function useGlobalIssuesBoardData(
   const [laneTotals, setLaneTotals] =
     useState<LaneTotalsMap>(INITIAL_LANE_TOTALS);
   const loadingMoreRef = useRef<Set<IssueStatus>>(new Set());
+  const isMovingIssueRef = useRef(false);
   const isMountedRef = useRef(true);
   const tRef = useRef(t);
   const laneLoadStateRef = useRef(laneLoadState);
@@ -255,7 +265,7 @@ export function useGlobalIssuesBoardData(
     issue: IssueRecord,
     targetStatus: IssueStatus,
   ): Promise<void> {
-    if (issue.status === targetStatus) {
+    if (isMovingIssueRef.current || issue.status === targetStatus) {
       return;
     }
     if (
@@ -274,6 +284,7 @@ export function useGlobalIssuesBoardData(
       onOpenIssue(issue.projectId, { issueId: issue.id });
       return;
     }
+    isMovingIssueRef.current = true;
     try {
       const promptResult = await confirmIssueStatusTransition({
         projectId: issue.projectId,
@@ -283,7 +294,7 @@ export function useGlobalIssuesBoardData(
         t,
         confirm,
       });
-      if (!promptResult.confirmed) {
+      if (!promptResult.confirmed || !isMountedRef.current) {
         return;
       }
       const updated =
@@ -294,11 +305,25 @@ export function useGlobalIssuesBoardData(
               projectId: issue.projectId,
               issueId: issue.id,
             })
-          : await advanceIssueStatus({
-              projectId: issue.projectId,
-              issueId: issue.id,
-              targetStatus,
-            });
+          : targetStatus === "completed"
+            ? await advanceIssueStatusWithRemoteCloseRetry({
+                projectId: issue.projectId,
+                issueId: issue.id,
+                targetStatus,
+                advance: advanceIssueStatus,
+                requestRemoteCloseRetry: (prompt) => {
+                  if (!isMountedRef.current) {
+                    return Promise.reject(new Error("unmounted"));
+                  }
+                  return requestRemoteCloseRetryDecision(prompt);
+                },
+                t: tRef.current,
+              })
+            : await advanceIssueStatus({
+                projectId: issue.projectId,
+                issueId: issue.id,
+                targetStatus,
+              });
       if (!isMountedRef.current) {
         return;
       }
@@ -311,6 +336,8 @@ export function useGlobalIssuesBoardData(
           type: "error",
         });
       }
+    } finally {
+      isMovingIssueRef.current = false;
     }
   }
 
@@ -322,6 +349,8 @@ export function useGlobalIssuesBoardData(
     laneTotals,
     handleLoadMore,
     handleMoveIssueStatus,
+    remoteCloseRetryDialog,
+    resolveRemoteCloseRetryDecision,
     confirmationDialog,
     alertDialog,
   };

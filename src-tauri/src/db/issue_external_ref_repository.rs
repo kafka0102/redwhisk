@@ -117,6 +117,52 @@ impl<'connection> IssueExternalRefRepository<'connection> {
             .optional()
     }
 
+    pub fn list_tracked_open_numbers(
+        &self,
+        project_id: i64,
+        provider: &str,
+        host: &str,
+        repo: &str,
+    ) -> rusqlite::Result<Vec<(i64, i64)>> {
+        let mut statement = self.connection.prepare(
+            "SELECT refs.issue_id, refs.external_number
+             FROM issue_external_refs AS refs
+             INNER JOIN issues ON issues.id = refs.issue_id
+             WHERE refs.project_id = ?1
+               AND refs.provider = ?2
+               AND refs.host = ?3
+               AND refs.repo = ?4
+               AND issues.del = 0
+               AND refs.remote_state = 'open'
+               AND refs.sync_status NOT IN ('kept_local', 'unlinked')
+             ORDER BY refs.issue_id ASC",
+        )?;
+        let rows = statement.query_map(params![project_id, provider, host, repo], |row| {
+            Ok((row.get(0)?, row.get(1)?))
+        })?;
+        rows.collect()
+    }
+
+    pub fn list_closed_ref_active_issues(
+        &self,
+        project_id: i64,
+    ) -> rusqlite::Result<Vec<(i64, String)>> {
+        let mut statement = self.connection.prepare(
+            "SELECT issues.id, issues.status
+             FROM issues
+             INNER JOIN issue_external_refs AS refs ON refs.issue_id = issues.id
+             WHERE issues.project_id = ?1
+               AND issues.del = 0
+               AND issues.status IN ('planning', 'backlog', 'review', 'blocked')
+               AND refs.remote_state = 'closed'
+               AND refs.sync_status NOT IN ('kept_local', 'unlinked')
+             ORDER BY issues.id ASC",
+        )?;
+        let rows =
+            statement.query_map(params![project_id], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        rows.collect()
+    }
+
     pub fn issue_identity(&self, issue_id: i64) -> rusqlite::Result<Option<StoredIssueIdentity>> {
         self.connection
             .query_row(

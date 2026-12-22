@@ -74,6 +74,7 @@ function ports(
       base: "main",
       draft: true,
     })),
+    requestRemoteCloseRetryDecision: vi.fn(async () => "retry" as const),
     messages: {
       gitOperationBlocked: "git blocked",
       noCommitDetected: "no commit",
@@ -393,6 +394,109 @@ describe("runCompletionFlow", () => {
       2,
       expect.objectContaining({ worktreeCleanupDecision: true }),
     );
+  });
+
+  it("retries remote close once and completes when remoteCloseDecision is consumed once", async () => {
+    const events: string[] = [];
+    const retryPromptResult = flowResult("prompt_remote_close_retry", {
+      remoteCloseError: {
+        reason: "offline",
+        detail: "owner/repo#10: offline",
+        failedTargets: ["owner/repo#10"],
+      },
+    });
+    const complete = vi
+      .fn()
+      .mockResolvedValueOnce(retryPromptResult)
+      .mockResolvedValueOnce(flowResult("prompt_dirty_decision"))
+      .mockResolvedValueOnce(flowResult("completed"));
+    const requestRemoteCloseRetryDecision = vi.fn(async () => {
+      events.push("prompt_retry");
+      return "retry" as const;
+    });
+    const onLoadingChange = vi.fn((loading: boolean) => {
+      events.push(`loading:${String(loading)}`);
+    });
+
+    const issue = await runCompletionFlow(
+      { projectId: 1, issueId: 10 },
+      ports({ requestRemoteCloseRetryDecision, onLoadingChange }),
+      {
+        completeIssueFlow: complete,
+        delay: async () => undefined,
+        maxDetectAttempts: 1,
+        detectIntervalMs: 0,
+      },
+    );
+
+    expect(issue.status).toBe("completed");
+    expect(requestRemoteCloseRetryDecision).toHaveBeenCalledTimes(1);
+    expect(requestRemoteCloseRetryDecision).toHaveBeenCalledWith(
+      retryPromptResult,
+    );
+    expect("remoteCloseDecision" in complete.mock.calls[0][0]).toBe(false);
+    expect(complete.mock.calls[1][0]).toMatchObject({
+      remoteCloseDecision: "retry",
+    });
+    expect("remoteCloseDecision" in complete.mock.calls[2][0]).toBe(false);
+    expect(events.slice(0, 4)).toEqual([
+      "loading:true",
+      "loading:false",
+      "prompt_retry",
+      "loading:true",
+    ]);
+  });
+
+  it("sends skip decision after repeated remote close failure", async () => {
+    const retryResult = flowResult("prompt_remote_close_retry");
+    const complete = vi
+      .fn()
+      .mockResolvedValueOnce(retryResult)
+      .mockResolvedValueOnce(retryResult)
+      .mockResolvedValueOnce(flowResult("completed"));
+    const requestRemoteCloseRetryDecision = vi
+      .fn()
+      .mockResolvedValueOnce("retry")
+      .mockResolvedValueOnce("skip");
+
+    const issue = await runCompletionFlow(
+      { projectId: 1, issueId: 10 },
+      ports({ requestRemoteCloseRetryDecision }),
+      {
+        completeIssueFlow: complete,
+        delay: async () => undefined,
+        maxDetectAttempts: 1,
+        detectIntervalMs: 0,
+      },
+    );
+
+    expect(issue.status).toBe("completed");
+    expect(complete).toHaveBeenCalledTimes(3);
+    expect(complete.mock.calls[1][0]).toMatchObject({
+      remoteCloseDecision: "retry",
+    });
+    expect(complete.mock.calls[2][0]).toMatchObject({
+      remoteCloseDecision: "skip",
+    });
+  });
+
+  it("throws when prompt_remote_close_retry is received without handler", async () => {
+    const onLoadingChange = vi.fn();
+    await expect(
+      runCompletionFlow(
+        { projectId: 1, issueId: 10 },
+        ports({ requestRemoteCloseRetryDecision: undefined, onLoadingChange }),
+        {
+          completeIssueFlow: vi
+            .fn()
+            .mockResolvedValueOnce(flowResult("prompt_remote_close_retry")),
+          delay: async () => undefined,
+          maxDetectAttempts: 1,
+          detectIntervalMs: 0,
+        },
+      ),
+    ).rejects.toThrow("Missing requestRemoteCloseRetryDecision handler.");
+    expect(onLoadingChange).toHaveBeenLastCalledWith(false);
   });
 });
 

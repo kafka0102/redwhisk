@@ -30,12 +30,20 @@ GitHub / GitLab Issue 镜像另有一条远端开/关轴，不替代本地工作
 | 远端关闭 | `planning` / `backlog` / `review` / `blocked` | 改为 `completed`，新增一条 `actor_kind=remote` 的 `issue_status_changed` |
 | 远端关闭 | `running` | 状态不变，不写完成动作，列表标记远端已关闭 |
 | 远端关闭 | `completed` / `cancelled` | 状态不变（`cancelled` 不被远端覆盖），不新增状态动作 |
-| 远端重开 | `completed` 且无关联 Session（且此前 `remote_state = 'closed'`） | 改为 `backlog`，新增一条状态动作 |
+| 远端重开 | `completed` 且无关联 Session（且此前 `remote_state = 'closed'` 或 Multica `remote_lifecycle` / `remote_status_raw` 为 `"closed"` / `"done"`） | 改为 `backlog`，新增一条状态动作 |
 | 远端重开 | `completed` 且有关联 Session | 保持 `completed`，列表标记远端已重开 |
 | 远端仍 open 或变为 open | `planning` / `backlog` / `running` / `review` / `blocked` / `cancelled` | 本地状态不变（`cancelled` 不被远端覆盖） |
 | `del=1` | 任意 | 不清除删除标记，不更新可见内容，看板不显示 |
 
-pull request 不导入。仅本地模式跳过同步。凭据过期、命令失败或无法解析时保留已有 Issue。
+pull request 不导入。仅本地模式跳过同步。凭据过期、命令失败或无法解析时保留已有 Issue。Multica 同步的 `remote_lifecycle` 中 `"done"` 与 `"closed"` 等价（关闭迁移与重开 `previously_closed` 判定均同时识别 `"closed"` 与 `"done"`）。
+
+补充对账与存量纠偏规则（区分「已跟踪对账 vs 新导入范围」）：
+
+- **GitHub / GitLab 非 `All` 范围**：增量同步拉取 `[Open, Closed]`，仅对本地已存在的关闭条目应用状态对账，新关闭单跳过不导入；全量同步主列表拉 `Open` 后，经 `src-tauri/src/features/issue/github_issue_mirror/sync_reconcile.rs` 对未见的本地已跟踪 `open` 单（`IssueExternalRefRepository::list_tracked_open_numbers`）逐条调用 `forge.get_issue`（认证失败、CLI 缺失、离线、限流按同步失败返回，单条 `NotFound` / `Gone` / `Forbidden` / `CommandFailed` / `Unparseable` 跳过继续）；同步收尾读取 `IssueExternalRefRepository::list_closed_ref_active_issues` 执行零网络自愈纠偏。`All` 范围新导关闭单仍直接落 `completed`。
+- **Multica `AllOpen` 范围**：`src-tauri/src/features/issue/multica/sync.rs` 仅在 `AllOpen` 范围下对 `IssueLinkRepository::find_by_external_id` 已命中的本地关联豁免范围过滤并进入 `upsert_multica_issue`；`Label` 范围与新关闭单仍按范围过滤。
+- **单条刷新与恢复重试**：`refresh_issue_remote_availability` 与 `apply_issue_recovery`（`Retry`）经 `view_remote_issue`（`src-tauri/src/features/issue/github_issue_mirror/cli.rs`）保留响应文本，再由 `parse_remote_issue_view` 严格按 JSON 解析为有效 `RemoteIssue`（非法 JSON 返回 `Err(ForgeIssueError::Unparseable)`）；由 `apply_probe_remote_issue_if_active`（`src-tauri/src/features/issue/unavailable_recovery_probe.rs`）在未变为 `kept_local` / `unlinked` 时应用状态迁移，并在解析返回 `Err` 时跳过状态迁移、返回 `Ok(false)`（兼容极简非 JSON 输出并保留探测可用结论）。状态变更时广播 `issue-sync-changed`、`issue-detail-changed` 与 `project-list-changed`（`reason="issue_activity"`）。
+- **手动关联**：`link_existing_remote_issue`（命令入口 `src-tauri/src/features/issue/link_commands.rs`，事务实现 `src-tauri/src/features/issue/link_existing_service.rs`）在 `with_savepoint` 内按 `decide` 推进本地状态、更新 `remote_closed_while_running` / `remote_reopened` 并写入 `actor_kind='remote'` 的动作；状态变化时无论 `pull` 或 `manual_push` 均广播 `issue-sync-changed` 与 `project-list-changed`（`reason="issue_activity"`）。
+- **迁移 `0087` 存量纠偏**：`src-tauri/migrations/0087_remote_close_retry_and_closed_sync_backfill.sql` 对 `del = 0 AND status IN ('planning', 'backlog', 'review', 'blocked')` 且关联未 `kept_local` / `unlinked` 的 `issue_external_refs(remote_state = 'closed')` 或 `issue_links(remote_lifecycle IN ('closed', 'done'))` 先写入 `issue_actions(action_type = 'issue_status_changed', actor_kind = 'remote')`（保留原 `from` 至 `completed`）再迁入 `completed` 并单调更新时间戳；`running` 仅置位 `remote_closed_while_running = 1`；排除 `cancelled`、`completed`、`del = 1`、`kept_local` 与 `unlinked`。
 
 ## Turn 与权限
 
@@ -48,9 +56,16 @@ pull request 不导入。仅本地模式跳过同步。凭据过期、命令失�
 
 ## Issue 完成 flow
 
-`issue_completion_flows.phase` 的值为 `detecting_workspace`、`prompting_dirty_decision`、`auto_committing`、`confirming_continue_after_commit`、`reconciling_worktree`、`confirming_worktree_cleanup`、`completed`、`cancelled`、`blocked`。其中 `completed`、`cancelled` 是 flow 终态；`blocked` 需要显示原因并允许业务规定的恢复路径。
+`issue_completion_flows.phase` 的值为 `detecting_workspace`、`prompting_dirty_decision`、`auto_committing`、`confirming_continue_after_commit`、`prompting_closeout_action`、`reconciling_worktree`、`confirming_worktree_cleanup`、`prompting_remote_close_retry`、`completed`、`cancelled`、`blocked`。其中 `completed`、`cancelled` 是 flow 终态；`blocked` 需要显示原因并允许业务规定的恢复路径；`prompting_remote_close_retry` 为同步关闭远端失败后的持久等待态，不接受通用 `Begin` 或 `Cancel`，仅接受重试或跳过决策继续。
 
-完成的对外 action 为 `completed`、`prompt_dirty_decision`、`waiting_auto_commit`、`confirm_continue_after_commit`、`confirm_worktree_cleanup`、`blocked`、`cancelled`。UI 以 action 驱动弹框，不根据局部猜测跳过 flow。
+完成的对外 action 为 `completed`、`prompt_dirty_decision`、`waiting_auto_commit`、`confirm_continue_after_commit`、`prompt_closeout_action`、`confirm_worktree_cleanup`、`prompt_remote_close_retry`、`blocked`、`cancelled`。UI 以 action 驱动弹框，不根据局部猜测跳过 flow。
+
+完成期同步关闭远端与重试不变量（详见 [ADR-0077](../adr/0077-sync-remote-close-retry-on-completion-and-closed-reconciliation.md)）：
+
+- **带 Session `MergeToBase`**：在 Git 合并与 Worktree 清理之后、提交本地完成事务之前同步关闭符合条件且未关闭的远端关联（`src-tauri/src/features/issue/completion/remote_close.rs`）；失败时不提交完成事务，持久化 `phase = prompting_remote_close_retry` 与序列化的 `failure_reason`，返回 `action = prompt_remote_close_retry` 与 `remoteCloseError`。
+- **重试与跳过续接**：从 `prompting_remote_close_retry` 恢复时跳过 git 快照、worktree 缺失报错、dirty 校验与 rebase/清理（不重复合并）；`remoteCloseDecision = "skip"` 对应 `RemoteCloseMode::Skip`，`"retry"` 或 `null`（含重启/刷新续接）对应 `RemoteCloseMode::Attempt`；`worktree_already_reconciled` 仅在工作区已缺失且未选择保留 External worktree 时置为真，避免误标 `cleaned`。`OpenPullRequest` 设 `RemoteCloseMode::Skip`，仍等待 PR/MR 合并后由 Outbox 异步写回关闭。
+- **不双入关闭 Outbox**：本地完成事务提交后调用 `after_local_completion_with_options(..., false)`（不入队关闭 Outbox，仅按需入队交付摘要评论 Outbox）。
+- **无 Session `advance_issue_status`**：目标为 `completed` 且 `skipRemoteClose` 不为 `true` 时，在写事务前同步关远端；失败返回 `ForgeUnavailable`（`reason = "remoteCloseFailed"`）且不修改本地状态。内部自动桥接（`src-tauri/src/features/workflow/engine/runtime_effects.rs`）走 `advance_issue_status_without_remote_close`。
 
 ## 独立 Agent Session 完成 flow
 

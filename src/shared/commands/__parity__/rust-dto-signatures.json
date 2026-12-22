@@ -11,6 +11,7 @@
       "fields": {
         "issueId": "required",
         "projectId": "required",
+        "skipRemoteClose": "optional",
         "targetStatus": "required"
       }
     },
@@ -637,6 +638,7 @@
         "ignoreDirty": "optional",
         "issueId": "required",
         "projectId": "required",
+        "remoteCloseDecision": "optional",
         "worktreeCleanupDecision": "optional"
       }
     },
@@ -649,6 +651,7 @@
         "issue": "required",
         "mergeBlockReason": "required",
         "message": "required",
+        "remoteCloseError": "optional",
         "sessionId": "required",
         "targetBranch": "required",
         "workflowRunId": "optional",
@@ -2284,6 +2287,13 @@
         "action": "required"
       }
     },
+    "RemoteCloseErrorInfo": {
+      "fields": {
+        "detail": "required",
+        "failedTargets": "required",
+        "reason": "required"
+      }
+    },
     "RemoveProjectFromListInput": {
       "fields": {
         "projectId": "required"
@@ -3849,6 +3859,7 @@
         "confirm_continue_after_commit",
         "confirm_worktree_cleanup",
         "prompt_closeout_action",
+        "prompt_remote_close_retry",
         "blocked",
         "cancelled"
       ]
@@ -3969,6 +3980,7 @@
         "prompting_closeout_action",
         "reconciling_worktree",
         "confirming_worktree_cleanup",
+        "prompting_remote_close_retry",
         "completed",
         "cancelled",
         "blocked"
@@ -4175,6 +4187,13 @@
       "variants": [
         "reload",
         "recreate"
+      ]
+    },
+    "RemoteCloseDecision": {
+      "rename": "snake_case",
+      "variants": [
+        "retry",
+        "skip"
       ]
     },
     "RetroDimensionKey": {

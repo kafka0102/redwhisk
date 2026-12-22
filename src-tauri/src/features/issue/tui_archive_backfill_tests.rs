@@ -124,6 +124,7 @@ pub(super) fn complete_input() -> CompleteIssueFlowInput {
         closeout_action: None,
         closeout_base: None,
         closeout_draft: None,
+        remote_close_decision: None,
     }
 }
 

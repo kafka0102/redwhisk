@@ -18,7 +18,7 @@ struct RemoteRepoCtx<'a> {
     repo: &'a str,
 }
 
-pub(super) fn apply_remote(
+pub(in crate::features::issue) fn apply_remote(
     connection: &Connection,
     project_id: i64,
     provider: &str,

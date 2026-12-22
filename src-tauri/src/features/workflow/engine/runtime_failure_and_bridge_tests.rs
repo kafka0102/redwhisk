@@ -306,6 +306,7 @@ fn issue_cancel_and_return_cancel_active_workflow_runs_and_scripts() {
             project_id: 1,
             issue_id: 10,
             target_status: IssueStatus::Backlog,
+            skip_remote_close: false,
         },
     )
     .expect("return issue to backlog");
@@ -338,6 +339,7 @@ fn issue_cancel_and_return_cancel_active_workflow_runs_and_scripts() {
             project_id: 1,
             issue_id: 10,
             target_status: IssueStatus::Cancelled,
+            skip_remote_close: false,
         },
     )
     .expect("cancel issue");

@@ -2050,7 +2050,8 @@
       "syncDeleteHostUnavailable": "暂时无法删除宿主 Issue，本地未删除。",
       "issueLinkRemoteNotFound": "找不到对应的远端 Issue。",
       "issueLinkRemoteUnavailable": "远端 Issue 操作暂时不可用。",
-      "multicaPatMissing": "尚未配置 Multica Personal Access Token。"
+      "multicaPatMissing": "尚未配置 Multica Personal Access Token。",
+      "remoteCloseFailed": "无法关闭远端 Issue，请重试或取消勾选以跳过。"
     },
     "PROJECT_NOT_FOUND": {
       "default": "Project 不存在。"
@@ -2209,6 +2210,23 @@
     "linkExistingMr": "关联已有 MR 并完成",
     "cancel": "取消",
     "loading": "加载中..."
+  },
+  "completionRemoteClose": {
+    "title": "远端 Issue 关闭失败",
+    "description": "完成任务前无法关闭关联的远端 Issue。你可以重试关闭，或取消勾选以跳过远端关闭并直接标记本地完成。",
+    "failedTargetsLabel": "关闭失败的远端 Issue",
+    "retryCheckbox": "重试关闭远端 Issue",
+    "confirm": "确认",
+    "reasons": {
+      "unauthenticated": "远端平台登录状态已失效，请重新登录后重试。",
+      "forbidden": "没有权限关闭该远端 Issue。",
+      "offline": "当前网络不可用，无法连接远端平台。",
+      "rate_limited": "远端平台请求过于频繁，请稍后重试。",
+      "cli_missing": "未检测到所需的远端 CLI 工具（gh / glab）。",
+      "not_found": "未找到对应的远端 Issue。",
+      "gone": "对应的远端 Issue 已被删除或不可访问。",
+      "unavailable": "远端平台暂时不可用。"
+    }
   },
   "changeRequest": {
     "createPullRequest": "创建 Pull Request",

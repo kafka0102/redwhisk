@@ -175,11 +175,15 @@ impl WorkflowEngineService<'_> {
             if let Some((issue_id, target_status)) = target {
                 let issue_svc =
                     IssueService::new(IssueRepository::new(conn), ProjectRepository::new(conn));
-                let _ = issue_svc.advance_issue_status(AdvanceIssueStatusInput {
-                    project_id: run.project_id,
-                    issue_id,
-                    target_status,
-                })?;
+                // 仅推进至 Review / Running，不触发完成前远端关闭或凭证读取。
+                let _ = issue_svc.advance_issue_status_without_remote_close(
+                    AdvanceIssueStatusInput {
+                        project_id: run.project_id,
+                        issue_id,
+                        target_status,
+                        skip_remote_close: true,
+                    },
+                )?;
                 emit_workflow_project_list_changed(
                     self.runtime.app_handle(),
                     run.project_id,

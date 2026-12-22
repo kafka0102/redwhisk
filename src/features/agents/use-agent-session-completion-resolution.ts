@@ -24,6 +24,10 @@ import { useCloseoutPrompt } from "../issues/issue-completion/use-closeout-promp
 import { buildWorktreeMergeConflictPrompt } from "../issues/issue-completion/issue-completion-helpers";
 import { tryDispatchWorkflowMergeConflictDirective } from "../../shared/issues/workflow-merge-conflict-handoff";
 import {
+  extractRemoteCloseRetryPromptFromFlowResult,
+  useRemoteCloseRetryPrompt,
+} from "../../shared/issues/use-remote-close-retry-prompt";
+import {
   type DirtyWorkspaceDecisionResolver,
   type DirtyWorkspaceDialogState,
 } from "../issues/use-issue-completion-resolution";
@@ -105,6 +109,11 @@ export function useAgentSessionCompletionResolution({
   );
   const { closeoutDialog, requestCloseoutDecision, resolveCloseoutDecision } =
     useCloseoutPrompt();
+  const {
+    dialogState: remoteCloseRetryDialog,
+    requestDecision: requestRemoteCloseRetryPrompt,
+    resolveDecision: resolveRemoteCloseRetryDecision,
+  } = useRemoteCloseRetryPrompt();
 
   function clearMergePromptState() {
     setMergePromptSessionId(null);
@@ -262,6 +271,10 @@ export function useAgentSessionCompletionResolution({
           onWaitingAutoCommitChange: setIsDetectingAgentCommitCompletion,
           requestDirtyDecision: requestDirtyWorkspaceDecision,
           requestCloseoutDecision,
+          requestRemoteCloseRetryDecision: (result) =>
+            requestRemoteCloseRetryPrompt(
+              extractRemoteCloseRetryPromptFromFlowResult(result, t),
+            ),
           confirmContinueAfterCommit: () =>
             confirm({
               title: messages.issues.completionContinueAfterCommitTitle,
@@ -431,6 +444,7 @@ export function useAgentSessionCompletionResolution({
     isSubmittingMergePrompt,
     dirtyWorkspaceDialog,
     closeoutDialog,
+    remoteCloseRetryDialog,
     mergePromptSessionId,
     isMergePromptOpen:
       mergePromptSessionId !== null || mergePromptWorkflowRunId !== null,
@@ -438,6 +452,7 @@ export function useAgentSessionCompletionResolution({
     completeLinkedIssueClean,
     resolveDirtyWorkspaceDecision,
     resolveCloseoutDecision,
+    resolveRemoteCloseRetryDecision,
     handleConfirmMergePrompt,
     handleCloseMergePrompt,
   };

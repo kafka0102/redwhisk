@@ -2,9 +2,13 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import typescript from "typescript";
 import { describe, expect, it } from "vitest";
 import rustRaw from "./rust-dto-signatures.json";
-import { extractAllTsSignatures } from "./extract-ts-signatures";
+import {
+  extractAllTsSignatures,
+  extractTsSignatures,
+} from "./extract-ts-signatures";
 import { rustToTsName, rustOnlyAllowlist } from "./name-mapping";
 
 interface RustSig {
@@ -18,15 +22,103 @@ const rust = rustRaw as RustSig;
 const here = path.dirname(fileURLToPath(import.meta.url));
 const srcDir = path.resolve(here, "../../..");
 const EXPLICIT_NON_COMMAND_DTO_FILES: readonly string[] = [
-  "shared/agents/agent-type.ts",
-  "shared/issues/issue-delete-command.ts",
+  // 以下 2 个文件未被任何 *-commands.ts 直接或传递导入，需显式登记纳入 parity 范围。
   "features/issues/issue-delete-input.ts",
   "features/issues/issue-completion/closeout-action.ts",
-  // agent-session DTOs 一部分定义在 agent-stream-types.ts（事件流 / timeline / 权限 /
-  // 模型 / 模式等），agent-session-commands.ts 通过 `import type` 复用。该文件是
-  // agent session surface 的事实镜像，必须纳入 parity 范围。
-  "features/agents/agent-stream-types.ts",
 ];
+
+function isNonTestTsFile(filePath: string): boolean {
+  return filePath.endsWith(".ts") && !/\.(test|spec|d)\.ts$/.test(filePath);
+}
+
+function resolveLocalTsModule(
+  rootDir: string,
+  fromFile: string,
+  specifier: string,
+): string | null {
+  let basePath: string;
+  if (specifier.startsWith("@/")) {
+    basePath = path.resolve(rootDir, specifier.slice(2));
+  } else if (specifier.startsWith("./") || specifier.startsWith("../")) {
+    basePath = path.resolve(path.dirname(fromFile), specifier);
+  } else {
+    return null;
+  }
+  const normalizedRoot = path.resolve(rootDir) + path.sep;
+  const candidates = [
+    basePath,
+    `${basePath}.ts`,
+    path.join(basePath, "index.ts"),
+  ];
+  for (const candidate of candidates) {
+    const resolved = path.resolve(candidate);
+    if (!resolved.startsWith(normalizedRoot)) {
+      continue;
+    }
+    if (
+      isNonTestTsFile(resolved) &&
+      fs.existsSync(resolved) &&
+      fs.statSync(resolved).isFile()
+    ) {
+      return resolved;
+    }
+  }
+  return null;
+}
+
+function collectTransitiveLocalImports(
+  rootDir: string,
+  filePath: string,
+): string[] {
+  const sourceText = fs.readFileSync(filePath, "utf8");
+  const sourceFile = typescript.createSourceFile(
+    filePath,
+    sourceText,
+    typescript.ScriptTarget.Latest,
+    true,
+  );
+  const resolvedDeps: string[] = [];
+  for (const stmt of sourceFile.statements) {
+    if (
+      typescript.isExportDeclaration(stmt) &&
+      stmt.moduleSpecifier &&
+      typescript.isStringLiteral(stmt.moduleSpecifier)
+    ) {
+      const target = resolveLocalTsModule(
+        rootDir,
+        filePath,
+        stmt.moduleSpecifier.text,
+      );
+      if (target) {
+        resolvedDeps.push(target);
+      }
+      continue;
+    }
+    if (
+      typescript.isImportDeclaration(stmt) &&
+      typescript.isStringLiteral(stmt.moduleSpecifier)
+    ) {
+      const clause = stmt.importClause;
+      const isTypeOnlyImport =
+        clause?.isTypeOnly === true ||
+        (clause?.namedBindings !== undefined &&
+          typescript.isNamedImports(clause.namedBindings) &&
+          clause.namedBindings.elements.some((el) => el.isTypeOnly));
+      if (!isTypeOnlyImport) {
+        continue;
+      }
+      const target = resolveLocalTsModule(
+        rootDir,
+        filePath,
+        stmt.moduleSpecifier.text,
+      );
+      if (target) {
+        resolvedDeps.push(target);
+      }
+    }
+  }
+  return resolvedDeps;
+}
 
 function collectCommandFilesRecursive(
   dir: string,
@@ -59,7 +151,18 @@ function discoverTsCommandFiles(
     if (!fs.existsSync(fullPath)) {
       throw new Error(`显式 DTO 补充文件不存在: ${rel}`);
     }
-    discovered.add(fullPath);
+    discovered.add(path.resolve(fullPath));
+  }
+  const queue = Array.from(discovered);
+  while (queue.length > 0) {
+    const current = queue.shift();
+    if (!current) continue;
+    for (const dep of collectTransitiveLocalImports(rootDir, current)) {
+      if (!discovered.has(dep)) {
+        discovered.add(dep);
+        queue.push(dep);
+      }
+    }
   }
   return Array.from(discovered).sort((a, b) => a.localeCompare(b));
 }
@@ -161,7 +264,46 @@ describe("discoverTsCommandFiles（自动发现 *-commands.ts）", () => {
     }
   });
 
-  it("真实 src 目录扫描包含核心 commands 文件", () => {
+  it("多跳传递发现 import type / export type / @/ 别名且处理循环引用与外部包", () => {
+    const tmpRoot = fs.mkdtempSync(
+      path.join(os.tmpdir(), "redwhisk-dto-parity-transitive-"),
+    );
+    try {
+      const cmdDir = path.join(tmpRoot, "features/sample");
+      const sharedDir = path.join(tmpRoot, "shared");
+      fs.mkdirSync(cmdDir, { recursive: true });
+      fs.mkdirSync(sharedDir, { recursive: true });
+
+      const cmdFile = path.join(cmdDir, "sample-commands.ts");
+      const typeA = path.join(sharedDir, "a.ts");
+      const typeB = path.join(sharedDir, "b.ts");
+      const testFile = path.join(sharedDir, "ignored.test.ts");
+
+      fs.writeFileSync(
+        cmdFile,
+        'import type { A } from "@/shared/a";\nimport { something } from "external-pkg";\nimport type { T } from "../shared/ignored.test";\nexport type Out = A;\nvoid something;\nexport type { T };\n',
+        "utf8",
+      );
+      fs.writeFileSync(
+        typeA,
+        'export type { B } from "./b";\nexport interface A { id: string }\n',
+        "utf8",
+      );
+      fs.writeFileSync(
+        typeB,
+        'import type { A } from "./a";\nexport interface B { ref?: A }\n',
+        "utf8",
+      );
+      fs.writeFileSync(testFile, "export type T = string;\n", "utf8");
+
+      const result = discoverTsCommandFiles(tmpRoot, []);
+      expect(result).toEqual([cmdFile, typeA, typeB].sort());
+    } finally {
+      fs.rmSync(tmpRoot, { recursive: true, force: true });
+    }
+  });
+
+  it("真实 src 目录扫描包含核心 commands 与传递引用的 DTO 文件", () => {
     expect(tsFiles).toContain(
       path.join(srcDir, "shared/commands/user-profile-commands.ts"),
     );
@@ -171,5 +313,38 @@ describe("discoverTsCommandFiles（自动发现 *-commands.ts）", () => {
     expect(tsFiles).toContain(
       path.join(srcDir, "features/issues/issue-timeline-commands.ts"),
     );
+    expect(tsFiles).toContain(
+      path.join(srcDir, "shared/issues/remote-close-types.ts"),
+    );
+    expect(tsFiles).toContain(
+      path.join(srcDir, "features/agents/agent-stream-types.ts"),
+    );
+  });
+});
+
+describe("extractAllTsSignatures / extractTsSignatures", () => {
+  it("空文件列表返回空签名，缺失文件抛出错误，单文件委托正常提取", () => {
+    expect(extractAllTsSignatures([])).toEqual({ structs: {}, enums: {} });
+    expect(() =>
+      extractAllTsSignatures(["/nonexistent/redwhisk-missing-dto.ts"]),
+    ).toThrow(/无法从 program 获取 source file/);
+
+    const tmpRoot = fs.mkdtempSync(
+      path.join(os.tmpdir(), "redwhisk-dto-extract-"),
+    );
+    try {
+      const sampleFile = path.join(tmpRoot, "sample.ts");
+      fs.writeFileSync(
+        sampleFile,
+        "export interface Sample { id: number; note?: string }\n",
+        "utf8",
+      );
+      expect(extractTsSignatures(sampleFile)).toEqual({
+        structs: { Sample: { fields: { id: "required", note: "optional" } } },
+        enums: {},
+      });
+    } finally {
+      fs.rmSync(tmpRoot, { recursive: true, force: true });
+    }
   });
 });
