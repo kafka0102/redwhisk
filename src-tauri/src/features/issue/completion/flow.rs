@@ -20,7 +20,7 @@ use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
 use crate::types::issue::IssueRecord;
 use crate::types::issue_completion::{
     CloseoutAction, CompleteIssueFlowAction, CompleteIssueFlowInput, DirtyWorkspaceOption,
-    IssueCompletionFlowRecord, IssueCompletionPhase,
+    IssueCompletionFlowRecord, IssueCompletionPhase, RemoteCloseDecision,
 };
 use crate::types::project::{ProjectCompletionAction, ProjectSummary};
 use crate::types::workflow_run::{WorkflowRunListFilter, WorkflowRunStatus};
@@ -161,6 +161,11 @@ pub(crate) fn derive_completion_event(
     input: &CompleteIssueFlowInput,
     state: &CompletionState,
 ) -> CompletionEvent {
+    if state.phase == IssueCompletionPhase::PromptingRemoteCloseRetry {
+        return CompletionEvent::RemoteCloseDecided {
+            retry: input.remote_close_decision != Some(RemoteCloseDecision::Skip),
+        };
+    }
     if state.phase == IssueCompletionPhase::ConfirmingContinueAfterCommit
         && input.continue_after_commit.is_some()
     {
@@ -214,6 +219,9 @@ pub(crate) fn phase_to_completion_action(phase: IssueCompletionPhase) -> Complet
         }
         IssueCompletionPhase::PromptingCloseoutAction => {
             CompleteIssueFlowAction::PromptCloseoutAction
+        }
+        IssueCompletionPhase::PromptingRemoteCloseRetry => {
+            CompleteIssueFlowAction::PromptRemoteCloseRetry
         }
         // 瞬态：单次 command 内穿越，不应作为终态出现；保守映射为 Completed。
         IssueCompletionPhase::DetectingWorkspace | IssueCompletionPhase::ReconcilingWorktree => {

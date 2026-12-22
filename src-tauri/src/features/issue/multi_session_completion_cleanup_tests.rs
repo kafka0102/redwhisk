@@ -152,6 +152,7 @@ fn complete_issue_flow_blocks_on_external_lease_then_closes_all_and_marks_cleane
         project_id,
         issue_id: issue.id,
         target_status: IssueStatus::Running,
+        skip_remote_close: false,
     })
     .expect("running");
     let s1 = seed_worktree_session_with_lease(
@@ -201,6 +202,7 @@ fn complete_issue_flow_blocks_on_external_lease_then_closes_all_and_marks_cleane
         closeout_action: None,
         closeout_base: None,
         closeout_draft: None,
+        remote_close_decision: None,
     };
     let err = svc
         .complete_issue_flow(flow_input.clone(), &data_dir, &pty, &registry)

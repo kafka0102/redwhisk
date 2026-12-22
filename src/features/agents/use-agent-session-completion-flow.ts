@@ -107,12 +107,14 @@ export function useAgentSessionCompletionFlow({
     isSubmittingMergePrompt,
     dirtyWorkspaceDialog,
     closeoutDialog,
+    remoteCloseRetryDialog,
     mergePromptSessionId,
     isMergePromptOpen,
     mergePromptContent,
     completeLinkedIssueClean,
     resolveDirtyWorkspaceDecision,
     resolveCloseoutDecision,
+    resolveRemoteCloseRetryDecision,
     handleConfirmMergePrompt,
     handleCloseMergePrompt,
   } = useAgentSessionCompletionResolution({
@@ -171,7 +173,9 @@ export function useAgentSessionCompletionFlow({
     isDetectingAgentCommitCompletion ||
     isSubmittingMergePrompt;
   const isCompletionLoadingDialogOpen =
-    isCompletionCheckPending && !isCompletionLoadingDialogDismissed;
+    isCompletionCheckPending &&
+    !isCompletionLoadingDialogDismissed &&
+    remoteCloseRetryDialog === null;
 
   const [prevCompletionCheckPending, setPrevCompletionCheckPending] = useState(
     isCompletionCheckPending,
@@ -396,6 +400,7 @@ export function useAgentSessionCompletionFlow({
     setIsCompletionLoadingDialogDismissed,
     dirtyWorkspaceDialog,
     closeoutDialog,
+    remoteCloseRetryDialog,
     mergePromptSessionId,
     isMergePromptOpen,
     mergePromptContent,
@@ -414,6 +419,7 @@ export function useAgentSessionCompletionFlow({
     handleTransitionMainAction,
     resolveDirtyWorkspaceDecision,
     resolveCloseoutDecision,
+    resolveRemoteCloseRetryDecision,
     handleConfirmMergePrompt,
     handleCloseMergePrompt,
   };

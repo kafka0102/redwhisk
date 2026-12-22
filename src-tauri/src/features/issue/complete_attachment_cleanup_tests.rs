@@ -66,6 +66,7 @@ fn status_menu_completion_removes_tui_attachments_and_keeps_json_attachments() {
             project_id: 1,
             issue_id: 21,
             target_status: IssueStatus::Completed,
+            skip_remote_close: false,
         },
         issue_tui,
     )
@@ -81,6 +82,7 @@ fn status_menu_completion_removes_tui_attachments_and_keeps_json_attachments() {
             project_id: 1,
             issue_id: 22,
             target_status: IssueStatus::Completed,
+            skip_remote_close: false,
         },
         issue_json,
     )
@@ -151,6 +153,7 @@ fn complete_issue_flow_removes_tui_attachments_and_keeps_json_attachments() {
         closeout_action: None,
         closeout_base: None,
         closeout_draft: None,
+        remote_close_decision: None,
     };
 
     let res_tui = svc

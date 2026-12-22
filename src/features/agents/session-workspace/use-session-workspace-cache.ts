@@ -351,7 +351,18 @@ export function useSessionWorkspaceCache({
         if (getChangesRequestSequence(requestSessionId) !== requestSequence) {
           return cache;
         }
+        const nextChanges =
+          isUnavailable && cache.changes.length > 0 ? [] : cache.changes;
+        const nextHasChangesDisplay = isUnavailable
+          ? false
+          : cache.hasChangesDisplay;
+        const nextLastChangesSignature = isUnavailable
+          ? null
+          : cache.lastChangesSignature;
         if (
+          cache.changes === nextChanges &&
+          cache.hasChangesDisplay === nextHasChangesDisplay &&
+          cache.lastChangesSignature === nextLastChangesSignature &&
           cache.changesErrorMessage === errorMessage &&
           cache.isChangesUnavailable === isUnavailable
         ) {
@@ -359,6 +370,9 @@ export function useSessionWorkspaceCache({
         }
         return {
           ...cache,
+          changes: nextChanges,
+          hasChangesDisplay: nextHasChangesDisplay,
+          lastChangesSignature: nextLastChangesSignature,
           isChangesLoading: false,
           changesErrorMessage: errorMessage,
           isChangesUnavailable: isUnavailable,

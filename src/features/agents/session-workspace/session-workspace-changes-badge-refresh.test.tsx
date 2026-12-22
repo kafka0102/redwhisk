@@ -1099,4 +1099,131 @@ describe("session workspace changes badge refresh policy & dock integration", ()
     expect(getChangesRailBadgeText()).toBe("2");
     void rerender;
   });
+
+  it("clears changes badge, hides stale items, and halts polling when worktree is removed (WorkspaceRoot error)", async () => {
+    const session: AgentSessionListItem = makeAgentSession({
+      sessionId: 91,
+      projectId: 2,
+      issueId: 1859,
+      issueNumber: 148,
+      issueTitle: "itremoteservice",
+      issueStatus: "completed",
+      title: "已删除 worktree",
+      status: "running",
+    });
+
+    const sixFiles = Array.from({ length: 6 }, (_, index) =>
+      makeChangedFile(`packages/file-${index + 1}.ts`),
+    );
+    getProjectWorktreeChangesMock.mockResolvedValueOnce({
+      files: sixFiles,
+      signature: "sig-6-ghost-files",
+    });
+
+    render(
+      <I18nProvider fixedLocale="zh">
+        <SingleWindowSessionsPane
+          allSessions={[session]}
+          isActivityVisible={true}
+          refreshSessions={vi.fn().mockResolvedValue([session])}
+          selectedSession={session}
+          setAllSessions={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    await settle();
+    expect(getChangesRailBadgeText()).toBe("6");
+
+    getProjectWorktreeChangesMock.mockRejectedValueOnce(
+      makeWorkspaceRootError(),
+    );
+    act(() => {
+      emitSessionListChanged({
+        projectId: 2,
+        sessionId: 91,
+        reason: "session_closed",
+      });
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(500);
+    });
+    await settle();
+
+    expect(getChangesRailBadgeText()).toBeNull();
+
+    const changesRailButton = document.querySelector<HTMLButtonElement>(
+      '[data-rail-tab="changes"]',
+    );
+    expect(changesRailButton).not.toBeNull();
+    act(() => {
+      changesRailButton?.click();
+    });
+    await settle();
+
+    expect(
+      document.querySelector(".code-workspace__changes-view"),
+    ).not.toBeNull();
+    expect(document.querySelector(".code-workspace__changes-list")).toBeNull();
+    expect(getProjectWorktreeCommitHistoryMock).not.toHaveBeenCalled();
+
+    const changesCallCount = getProjectWorktreeChangesMock.mock.calls.length;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10_000);
+    });
+    expect(getProjectWorktreeChangesMock).toHaveBeenCalledTimes(
+      changesCallCount,
+    );
+    expect(getProjectWorktreeCommitHistoryMock).not.toHaveBeenCalled();
+  });
+
+  it("clears changes, file decorations, and signature on WorkspaceRoot error so same signature recovers cleanly", async () => {
+    const files = [makeChangedFile("src/a.ts"), makeChangedFile("src/b.ts")];
+    getProjectWorktreeChangesMock.mockResolvedValueOnce({
+      files,
+      signature: "sig-same",
+    });
+
+    const { result } = renderHook(
+      () =>
+        useSessionWorkspaceCache({
+          projectId: 1,
+          sessionId: 92,
+          isSidePanelOpen: false,
+          isWorkspaceVisible: true,
+        }),
+      { wrapper },
+    );
+
+    await settle();
+    expect(result.current.changes).toHaveLength(2);
+    expect(result.current.changedFileKinds.size).toBe(2);
+    expect(result.current.directoryKinds.size).toBe(1);
+
+    getProjectWorktreeChangesMock.mockRejectedValueOnce(
+      makeWorkspaceRootError(),
+    );
+    await act(async () => {
+      await result.current.refreshChanges();
+    });
+    await settle();
+
+    expect(result.current.changes).toEqual([]);
+    expect(result.current.changedFileKinds.size).toBe(0);
+    expect(result.current.directoryKinds.size).toBe(0);
+
+    // 恢复时 isChangesUnavailable 从 true 切回 false 会触发轮询补拉，使用持久 mock 模拟工作区稳定恢复
+    getProjectWorktreeChangesMock.mockResolvedValue({
+      files,
+      signature: "sig-same",
+    });
+    await act(async () => {
+      await result.current.refreshChanges();
+    });
+    await settle();
+
+    expect(result.current.changes).toEqual(files);
+    expect(result.current.changedFileKinds.size).toBe(2);
+    expect(result.current.directoryKinds.size).toBe(1);
+  });
 });

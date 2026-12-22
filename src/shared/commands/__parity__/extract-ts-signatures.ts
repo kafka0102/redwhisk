@@ -84,21 +84,12 @@ function collectDiscriminatedUnionVariants(
   return variants.length > 0 ? variants : null;
 }
 
-export function extractTsSignatures(filePath: string): TsSignatures {
-  const structs: Record<string, TsStructSig> = {};
-  const enums: Record<string, TsEnumSig> = {};
-  const program = ts.createProgram({
-    rootNames: [filePath],
-    options: { noEmit: true, strict: true },
-  });
-  // 用 program 自己 parse 的 SourceFile，checker 才能解析 symbol 与 properties；
-  // 单独 createSourceFile 出来的 node 与 program 不在同一张图上，properties 恒为空。
-  const sourceFile = program.getSourceFile(filePath);
-  if (!sourceFile) {
-    throw new Error(`无法从 program 获取 source file: ${filePath}`);
-  }
-  const checker = program.getTypeChecker();
-
+function extractSignaturesFromSourceFile(
+  sourceFile: ts.SourceFile,
+  checker: ts.TypeChecker,
+  structs: Record<string, TsStructSig>,
+  enums: Record<string, TsEnumSig>,
+): void {
   function visit(node: ts.Node) {
     if (ts.isInterfaceDeclaration(node)) {
       structs[node.name.text] = {
@@ -125,17 +116,32 @@ export function extractTsSignatures(filePath: string): TsSignatures {
     ts.forEachChild(node, visit);
   }
   visit(sourceFile);
-  return { structs, enums };
 }
 
-/** 扫描多个 commands.ts 汇总。 */
+/** 扫描多个 commands.ts 汇总（共享单个 ts.Program 避免重复建图）。 */
 export function extractAllTsSignatures(files: string[]): TsSignatures {
   const structs: Record<string, TsStructSig> = {};
   const enums: Record<string, TsEnumSig> = {};
-  for (const f of files) {
-    const sig = extractTsSignatures(f);
-    Object.assign(structs, sig.structs);
-    Object.assign(enums, sig.enums);
+  if (files.length === 0) {
+    return { structs, enums };
+  }
+  const program = ts.createProgram({
+    rootNames: files,
+    options: { noEmit: true, strict: true },
+  });
+  const checker = program.getTypeChecker();
+  // 用 program 自己 parse 的 SourceFile，checker 才能解析 symbol 与 properties；
+  // 单独 createSourceFile 出来的 node 与 program 不在同一张图上，properties 恒为空。
+  for (const filePath of files) {
+    const sourceFile = program.getSourceFile(filePath);
+    if (!sourceFile) {
+      throw new Error(`无法从 program 获取 source file: ${filePath}`);
+    }
+    extractSignaturesFromSourceFile(sourceFile, checker, structs, enums);
   }
   return { structs, enums };
+}
+
+export function extractTsSignatures(filePath: string): TsSignatures {
+  return extractAllTsSignatures([filePath]);
 }

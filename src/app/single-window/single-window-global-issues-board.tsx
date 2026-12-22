@@ -22,6 +22,7 @@ import {
   getEnabledStages,
   getIssueStageLabel,
 } from "../../shared/issues/issue-stages";
+import { RemoteCloseRetryDialog } from "../../shared/issues/remote-close-retry-dialog";
 import { useIssueBoardStageSettings } from "../../shared/issues/use-issue-board-stage-settings";
 import { getProjectIconColor } from "../../shared/project/project-icon-color";
 import type { ProjectSummary } from "../app";
@@ -115,6 +116,8 @@ export function SingleWindowGlobalIssuesBoard({
     laneTotals,
     handleLoadMore,
     handleMoveIssueStatus,
+    remoteCloseRetryDialog,
+    resolveRemoteCloseRetryDecision,
     confirmationDialog,
     alertDialog,
   } = useGlobalIssuesBoardData(onOpenIssue);
@@ -287,6 +290,10 @@ export function SingleWindowGlobalIssuesBoard({
           </p>
         ) : null}
       </div>
+      <RemoteCloseRetryDialog
+        state={remoteCloseRetryDialog}
+        onConfirm={resolveRemoteCloseRetryDecision}
+      />
       {alertDialog}
       {confirmationDialog}
     </section>

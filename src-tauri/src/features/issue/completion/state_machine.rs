@@ -123,6 +123,13 @@ pub struct CompletionWorld {
     pub saved_closeout_draft: bool,
 }
 
+/// `Effect::CommitCompletion` 是否在提交本地事务前同步关闭远端关联。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RemoteCloseMode {
+    Attempt,
+    Skip,
+}
+
 /// 驱动迁移的事件。由 service 侧适配层从 `CompleteIssueFlowInput` 翻译而来
 /// （`CommitDetected` 由 `detect_agent_commit_completion` 轮询产生）。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -144,6 +151,8 @@ pub enum CompletionEvent {
         base: String,
         draft: bool,
     },
+    /// 远端关闭失败弹窗选择（仅 `PromptingRemoteCloseRetry`）。
+    RemoteCloseDecided { retry: bool },
 }
 
 /// 结果相关 effect 的失败策略：machine 声明「失败时怎么办」，执行由 service 完成。
@@ -183,6 +192,8 @@ pub enum Effect {
     CommitCompletion {
         snapshot: GitSnapshot,
         option: CompletionAttemptOption,
+        remote_close_mode: RemoteCloseMode,
+        worktree_already_reconciled: bool,
     },
 }
 
@@ -219,18 +230,26 @@ pub fn advance(
     event: CompletionEvent,
 ) -> Result<Transition, InvalidTransition> {
     match (state.phase, event) {
-        // Begin 可从任意非 Completed phase 触发（含从 Cancelled / Blocked 恢复再检测）；
-        // 仅 Completed 是真正不可重入的终态。
-        (phase, CompletionEvent::Begin) if phase != IssueCompletionPhase::Completed => {
+        // Begin 可从任意非 Completed / PromptingRemoteCloseRetry phase 触发（含从 Cancelled / Blocked 恢复再检测）；
+        // 仅 Completed 是真正不可重入的终态，PromptingRemoteCloseRetry 仅接受 RemoteCloseDecided 专门流转。
+        (phase, CompletionEvent::Begin)
+            if !matches!(
+                phase,
+                IssueCompletionPhase::Completed | IssueCompletionPhase::PromptingRemoteCloseRetry
+            ) =>
+        {
             Ok(begin_detection(state, world))
         }
         (
             IssueCompletionPhase::DetectingWorkspace | IssueCompletionPhase::PromptingDirtyDecision,
             CompletionEvent::DirtyDecided(option),
         ) => Ok(decide_dirty(state, world, option)),
-        // Cancel 是全局取消：从任意非 Completed phase 接受（对齐既有宽松取消语义）。
+        // Cancel 是全局取消：从任意非 Completed / PromptingRemoteCloseRetry phase 接受（对齐既有宽松取消语义）。
         (phase, CompletionEvent::DirtyDecided(DirtyWorkspaceOption::Cancel))
-            if phase != IssueCompletionPhase::Completed =>
+            if !matches!(
+                phase,
+                IssueCompletionPhase::Completed | IssueCompletionPhase::PromptingRemoteCloseRetry
+            ) =>
         {
             Ok(cancelled(state, world, "user_cancelled"))
         }
@@ -260,6 +279,23 @@ pub fn advance(
             next.closeout_draft = draft;
             Ok(after_dirty(&next, world))
         }
+        (
+            IssueCompletionPhase::PromptingRemoteCloseRetry,
+            CompletionEvent::RemoteCloseDecided { retry },
+        ) => Ok(Transition {
+            new_state: state.clone().with_phase(IssueCompletionPhase::Completed),
+            effects: vec![Effect::CommitCompletion {
+                snapshot: world.snapshot.clone(),
+                option: world.attempt_option,
+                remote_close_mode: if retry {
+                    RemoteCloseMode::Attempt
+                } else {
+                    RemoteCloseMode::Skip
+                },
+                worktree_already_reconciled: world.workspace_missing
+                    && state.worktree_cleanup_decision != Some(false),
+            }],
+        }),
         (phase, event) => Err(InvalidTransition { phase, event }),
     }
 }
@@ -423,6 +459,8 @@ fn open_pull_request(state: &CompletionState, world: &CompletionWorld) -> Transi
             Effect::CommitCompletion {
                 snapshot: world.snapshot.clone(),
                 option: world.attempt_option,
+                remote_close_mode: RemoteCloseMode::Skip,
+                worktree_already_reconciled: false,
             },
         ],
     }
@@ -512,6 +550,8 @@ fn rebase_then_complete(state: &CompletionState, world: &CompletionWorld) -> Tra
             Effect::CommitCompletion {
                 snapshot: world.snapshot.clone(),
                 option: world.attempt_option,
+                remote_close_mode: RemoteCloseMode::Attempt,
+                worktree_already_reconciled: false,
             },
         ],
     }
@@ -523,6 +563,8 @@ fn complete(state: &CompletionState, world: &CompletionWorld) -> Transition {
         effects: vec![Effect::CommitCompletion {
             snapshot: world.snapshot.clone(),
             option: world.attempt_option,
+            remote_close_mode: RemoteCloseMode::Attempt,
+            worktree_already_reconciled: false,
         }],
     }
 }

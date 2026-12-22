@@ -665,18 +665,55 @@ impl<'connection> IssueService<'connection> {
         Ok(reviewed_issue)
     }
 
+    #[cfg(test)]
     pub fn advance_issue_status(
         &self,
         input: AdvanceIssueStatusInput,
     ) -> Result<IssueRecord, CommandError> {
-        super::stage_transition::advance_issue_status(self, input)
+        self.advance_issue_status_with_secrets(
+            input,
+            &crate::secret_store::InMemorySecretStore::new(),
+        )
     }
 
+    pub fn advance_issue_status_with_secrets(
+        &self,
+        input: AdvanceIssueStatusInput,
+        secret_store: &dyn crate::secret_store::SecretStore,
+    ) -> Result<IssueRecord, CommandError> {
+        super::stage_transition::advance_issue_status_with_secrets(self, input, Some(secret_store))
+    }
+
+    /// 仅用于跳过完成前远端关闭的状态迁移（如工作流推进至 Review / Running），不读取远端凭证。
+    pub fn advance_issue_status_without_remote_close(
+        &self,
+        mut input: AdvanceIssueStatusInput,
+    ) -> Result<IssueRecord, CommandError> {
+        input.skip_remote_close = true;
+        super::stage_transition::advance_issue_status_with_secrets(self, input, None)
+    }
+
+    #[cfg(test)]
     pub fn complete_issue_manual(
         &self,
         input: CompleteIssueManualInput,
         pty_sessions: &PtySessionManager,
         agent_registry: &AgentSessionRegistry,
+    ) -> Result<IssueRecord, CommandError> {
+        self.complete_issue_manual_with_secrets(
+            input,
+            pty_sessions,
+            agent_registry,
+            &crate::secret_store::InMemorySecretStore::new(),
+        )
+    }
+
+    pub fn complete_issue_manual_with_secrets(
+        &self,
+        input: CompleteIssueManualInput,
+        pty_sessions: &PtySessionManager,
+        agent_registry: &AgentSessionRegistry,
+        secret_store: &dyn crate::secret_store::SecretStore,
     ) -> Result<IssueRecord, CommandError> {
         let result = self.complete_issue_flow_with_option(
             CompleteIssueFlowInput {
@@ -691,11 +728,13 @@ impl<'connection> IssueService<'connection> {
                 closeout_action: None,
                 closeout_base: None,
                 closeout_draft: None,
+                remote_close_decision: None,
             },
             self.data_dir.clone(),
             pty_sessions,
             agent_registry,
             Some(CompletionAttemptOption::CompleteManual),
+            secret_store,
         )?;
         if result.action == CompleteIssueFlowAction::Completed {
             Ok(result.issue)
@@ -885,11 +924,27 @@ impl<'connection> IssueService<'connection> {
         })
     }
 
+    #[cfg(test)]
     pub fn complete_issue_clean(
         &self,
         input: CompleteIssueCleanInput,
         pty_sessions: &PtySessionManager,
         agent_registry: &AgentSessionRegistry,
+    ) -> Result<IssueRecord, CommandError> {
+        self.complete_issue_clean_with_secrets(
+            input,
+            pty_sessions,
+            agent_registry,
+            &crate::secret_store::InMemorySecretStore::new(),
+        )
+    }
+
+    pub fn complete_issue_clean_with_secrets(
+        &self,
+        input: CompleteIssueCleanInput,
+        pty_sessions: &PtySessionManager,
+        agent_registry: &AgentSessionRegistry,
+        secret_store: &dyn crate::secret_store::SecretStore,
     ) -> Result<IssueRecord, CommandError> {
         let result = self.complete_issue_flow_with_option(
             CompleteIssueFlowInput {
@@ -904,11 +959,13 @@ impl<'connection> IssueService<'connection> {
                 closeout_action: None,
                 closeout_base: None,
                 closeout_draft: None,
+                remote_close_decision: None,
             },
             self.data_dir.clone(),
             pty_sessions,
             agent_registry,
             Some(CompletionAttemptOption::CompleteClean),
+            secret_store,
         )?;
         if result.action == CompleteIssueFlowAction::Completed {
             Ok(result.issue)
@@ -978,6 +1035,7 @@ impl<'connection> IssueService<'connection> {
         .with_detail(ErrorDetail::new("CompletionPolicy").with_value("reason", "deprecated")))
     }
 
+    #[cfg(test)]
     pub fn complete_issue_flow(
         &self,
         input: CompleteIssueFlowInput,
@@ -985,7 +1043,31 @@ impl<'connection> IssueService<'connection> {
         pty_sessions: &PtySessionManager,
         agent_registry: &AgentSessionRegistry,
     ) -> Result<CompleteIssueFlowResult, CommandError> {
-        self.complete_issue_flow_with_option(input, data_dir, pty_sessions, agent_registry, None)
+        self.complete_issue_flow_with_secrets(
+            input,
+            data_dir,
+            pty_sessions,
+            agent_registry,
+            &crate::secret_store::InMemorySecretStore::new(),
+        )
+    }
+
+    pub fn complete_issue_flow_with_secrets(
+        &self,
+        input: CompleteIssueFlowInput,
+        data_dir: impl AsRef<Path>,
+        pty_sessions: &PtySessionManager,
+        agent_registry: &AgentSessionRegistry,
+        secret_store: &dyn crate::secret_store::SecretStore,
+    ) -> Result<CompleteIssueFlowResult, CommandError> {
+        self.complete_issue_flow_with_option(
+            input,
+            data_dir,
+            pty_sessions,
+            agent_registry,
+            None,
+            secret_store,
+        )
     }
 
     fn complete_issue_flow_with_option(
@@ -995,6 +1077,7 @@ impl<'connection> IssueService<'connection> {
         pty_sessions: &PtySessionManager,
         agent_registry: &AgentSessionRegistry,
         forced_option: Option<CompletionAttemptOption>,
+        secret_store: &dyn crate::secret_store::SecretStore,
     ) -> Result<CompleteIssueFlowResult, CommandError> {
         info_kv(
             "complete_issue_flow",
@@ -1068,6 +1151,7 @@ impl<'connection> IssueService<'connection> {
                 session,
                 forced_option,
                 agent_registry,
+                secret_store,
             )?;
         if result.action == CompleteIssueFlowAction::Completed {
             self.touch_project_issue_activity(result.issue.project_id)?;
@@ -1175,43 +1259,90 @@ impl<'connection> IssueService<'connection> {
         IssueService::new(issue_repository, project_repository).mark_issue_review(input)
     }
 
+    #[cfg(test)]
     pub fn advance_issue_status_in_data_dir(
         data_dir: impl AsRef<Path>,
         input: AdvanceIssueStatusInput,
+    ) -> Result<IssueRecord, CommandError> {
+        Self::advance_issue_status_in_data_dir_with_secrets(
+            data_dir,
+            input,
+            &crate::secret_store::InMemorySecretStore::new(),
+        )
+    }
+
+    pub fn advance_issue_status_in_data_dir_with_secrets(
+        data_dir: impl AsRef<Path>,
+        input: AdvanceIssueStatusInput,
+        secret_store: &dyn crate::secret_store::SecretStore,
     ) -> Result<IssueRecord, CommandError> {
         let database = open_issue_database(data_dir)?;
         let issue_repository = IssueRepository::new(&database.connection);
         let project_repository = ProjectRepository::new(&database.connection);
         IssueService::new(issue_repository, project_repository)
-            .advance_issue_status(input)
+            .advance_issue_status_with_secrets(input, secret_store)
             .log_if_error("advance_issue_status")
     }
 
+    #[cfg(test)]
     pub fn complete_issue_manual_in_data_dir(
         data_dir: impl AsRef<Path>,
         input: CompleteIssueManualInput,
         pty_sessions: &PtySessionManager,
         agent_registry: &AgentSessionRegistry,
     ) -> Result<IssueRecord, CommandError> {
+        Self::complete_issue_manual_in_data_dir_with_secrets(
+            data_dir,
+            input,
+            pty_sessions,
+            agent_registry,
+            &crate::secret_store::InMemorySecretStore::new(),
+        )
+    }
+
+    pub fn complete_issue_manual_in_data_dir_with_secrets(
+        data_dir: impl AsRef<Path>,
+        input: CompleteIssueManualInput,
+        pty_sessions: &PtySessionManager,
+        agent_registry: &AgentSessionRegistry,
+        secret_store: &dyn crate::secret_store::SecretStore,
+    ) -> Result<IssueRecord, CommandError> {
         let database = open_issue_database(data_dir)?;
         let issue_repository = IssueRepository::new(&database.connection);
         let project_repository = ProjectRepository::new(&database.connection);
         IssueService::new(issue_repository, project_repository)
-            .complete_issue_manual(input, pty_sessions, agent_registry)
+            .complete_issue_manual_with_secrets(input, pty_sessions, agent_registry, secret_store)
             .log_if_error("complete_issue_manual")
     }
 
+    #[cfg(test)]
     pub fn complete_issue_clean_in_data_dir(
         data_dir: impl AsRef<Path>,
         input: CompleteIssueCleanInput,
         pty_sessions: &PtySessionManager,
         agent_registry: &AgentSessionRegistry,
     ) -> Result<IssueRecord, CommandError> {
+        Self::complete_issue_clean_in_data_dir_with_secrets(
+            data_dir,
+            input,
+            pty_sessions,
+            agent_registry,
+            &crate::secret_store::InMemorySecretStore::new(),
+        )
+    }
+
+    pub fn complete_issue_clean_in_data_dir_with_secrets(
+        data_dir: impl AsRef<Path>,
+        input: CompleteIssueCleanInput,
+        pty_sessions: &PtySessionManager,
+        agent_registry: &AgentSessionRegistry,
+        secret_store: &dyn crate::secret_store::SecretStore,
+    ) -> Result<IssueRecord, CommandError> {
         let database = open_issue_database(data_dir)?;
         let issue_repository = IssueRepository::new(&database.connection);
         let project_repository = ProjectRepository::new(&database.connection);
         IssueService::new(issue_repository, project_repository)
-            .complete_issue_clean(input, pty_sessions, agent_registry)
+            .complete_issue_clean_with_secrets(input, pty_sessions, agent_registry, secret_store)
             .log_if_error("complete_issue_clean")
     }
 
@@ -1241,17 +1372,40 @@ impl<'connection> IssueService<'connection> {
             .log_if_error("send_agent_commit_prompt")
     }
 
+    #[cfg(test)]
     pub fn complete_issue_flow_in_data_dir(
         data_dir: impl AsRef<Path>,
         input: CompleteIssueFlowInput,
         pty_sessions: &PtySessionManager,
         agent_registry: &AgentSessionRegistry,
     ) -> Result<CompleteIssueFlowResult, CommandError> {
+        Self::complete_issue_flow_in_data_dir_with_secrets(
+            data_dir,
+            input,
+            pty_sessions,
+            agent_registry,
+            &crate::secret_store::InMemorySecretStore::new(),
+        )
+    }
+
+    pub fn complete_issue_flow_in_data_dir_with_secrets(
+        data_dir: impl AsRef<Path>,
+        input: CompleteIssueFlowInput,
+        pty_sessions: &PtySessionManager,
+        agent_registry: &AgentSessionRegistry,
+        secret_store: &dyn crate::secret_store::SecretStore,
+    ) -> Result<CompleteIssueFlowResult, CommandError> {
         let database = open_issue_database(&data_dir)?;
         let issue_repository = IssueRepository::new(&database.connection);
         let project_repository = ProjectRepository::new(&database.connection);
         IssueService::new(issue_repository, project_repository)
-            .complete_issue_flow(input, data_dir, pty_sessions, agent_registry)
+            .complete_issue_flow_with_secrets(
+                input,
+                data_dir,
+                pty_sessions,
+                agent_registry,
+                secret_store,
+            )
             .log_if_error("complete_issue_flow")
     }
 
@@ -2244,6 +2398,7 @@ mod tests {
                 project_id: 1,
                 issue_id: 16,
                 target_status: IssueStatus::Backlog,
+                skip_remote_close: false,
             })
             .expect("rollback issue to backlog");
 
@@ -2467,6 +2622,7 @@ mod tests {
                     closeout_action: None,
                     closeout_base: None,
                     closeout_draft: None,
+                    remote_close_decision: None,
                 },
                 temp_dir.path().join("data"),
                 &PtySessionManager::new(),
@@ -2599,6 +2755,7 @@ mod tests {
                     closeout_action: None,
                     closeout_base: None,
                     closeout_draft: None,
+                    remote_close_decision: None,
                 },
                 &data_dir,
                 &PtySessionManager::new(),
@@ -2744,6 +2901,7 @@ mod tests {
                     closeout_action: None,
                     closeout_base: None,
                     closeout_draft: None,
+                    remote_close_decision: None,
                 },
                 &data_dir,
                 &PtySessionManager::new(),
@@ -2825,6 +2983,7 @@ mod tests {
                     closeout_action: None,
                     closeout_base: None,
                     closeout_draft: None,
+                    remote_close_decision: None,
                 },
                 &data_dir,
                 &PtySessionManager::new(),
@@ -2918,6 +3077,7 @@ mod tests {
                     closeout_action: None,
                     closeout_base: None,
                     closeout_draft: None,
+                    remote_close_decision: None,
                 },
                 temp_dir.path().join("data"),
                 &PtySessionManager::new(),
@@ -2970,6 +3130,7 @@ mod tests {
                     closeout_action: None,
                     closeout_base: None,
                     closeout_draft: None,
+                    remote_close_decision: None,
                 },
                 temp_dir.path().join("data"),
                 &PtySessionManager::new(),
@@ -3024,6 +3185,7 @@ mod tests {
                     closeout_action: None,
                     closeout_base: None,
                     closeout_draft: None,
+                    remote_close_decision: None,
                 },
                 temp_dir.path().join("data"),
                 &PtySessionManager::new(),
@@ -3100,6 +3262,7 @@ mod tests {
                     closeout_action: None,
                     closeout_base: None,
                     closeout_draft: None,
+                    remote_close_decision: None,
                 },
                 temp_dir.path().join("data"),
                 &PtySessionManager::new(),
@@ -3158,6 +3321,7 @@ mod tests {
                     closeout_action: None,
                     closeout_base: None,
                     closeout_draft: None,
+                    remote_close_decision: None,
                 },
                 temp_dir.path().join("data"),
                 &PtySessionManager::new(),
@@ -3228,6 +3392,7 @@ mod tests {
                     closeout_action: None,
                     closeout_base: None,
                     closeout_draft: None,
+                    remote_close_decision: None,
                 },
                 temp_dir.path().join("data"),
                 &PtySessionManager::new(),
@@ -3291,6 +3456,7 @@ mod tests {
                     closeout_action: None,
                     closeout_base: None,
                     closeout_draft: None,
+                    remote_close_decision: None,
                 },
                 temp_dir.path().join("data"),
                 &PtySessionManager::new(),
@@ -3339,6 +3505,7 @@ mod tests {
                     closeout_action: None,
                     closeout_base: None,
                     closeout_draft: None,
+                    remote_close_decision: None,
                 },
                 temp_dir.path().join("data"),
                 &PtySessionManager::new(),
@@ -3427,6 +3594,7 @@ mod tests {
                     closeout_action: None,
                     closeout_base: None,
                     closeout_draft: None,
+                    remote_close_decision: None,
                 },
                 temp_dir.path().join("data"),
                 &PtySessionManager::new(),
@@ -3492,6 +3660,7 @@ mod tests {
                     closeout_action: None,
                     closeout_base: None,
                     closeout_draft: None,
+                    remote_close_decision: None,
                 },
                 temp_dir.path().join("data"),
                 &PtySessionManager::new(),
@@ -3640,6 +3809,7 @@ mod tests {
                     closeout_action: None,
                     closeout_base: None,
                     closeout_draft: None,
+                    remote_close_decision: None,
                 },
                 temp_dir.path().join("data"),
                 &PtySessionManager::new(),
@@ -3957,6 +4127,7 @@ mod tests {
             closeout_action: None,
             closeout_base: None,
             closeout_draft: None,
+            remote_close_decision: None,
         }
     }
 

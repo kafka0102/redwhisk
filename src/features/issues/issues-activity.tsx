@@ -518,6 +518,8 @@ export function IssuesActivity({
     resolveDirtyWorkspaceDecision,
     closeoutDialog,
     resolveCloseoutDecision,
+    remoteCloseRetryDialog,
+    resolveRemoteCloseRetryDecision,
   } = useIssueCompletionFlow({
     projectId,
     locale,
@@ -752,8 +754,10 @@ export function IssuesActivity({
       <IssueCompletionPrompts
         dirty={dirtyWorkspaceDialog}
         closeout={closeoutDialog}
+        remoteCloseRetry={remoteCloseRetryDialog}
         onDirtyDecision={resolveDirtyWorkspaceDecision}
         onCloseoutDecision={resolveCloseoutDecision}
+        onRemoteCloseRetryDecision={resolveRemoteCloseRetryDecision}
       />
       {alertDialog}
       {confirmationDialog}

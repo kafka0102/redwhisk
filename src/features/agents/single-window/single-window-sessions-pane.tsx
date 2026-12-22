@@ -38,6 +38,7 @@ import { useSplitterDrag } from "../use-splitter-drag";
 import type { ExecutionDisplayMeta } from "./execution-card-model";
 import {
   buildAgentsSessionPaneProps,
+  buildCompletionPromptsRenderProps,
   type MemberTabRenderContext,
   type SingleWindowCompletionPromptsRenderProps,
   type SingleWindowOpenIssueRequest,
@@ -462,12 +463,9 @@ export function SingleWindowSessionsPane(
 
       <SessionActionDialogs
         messages={messages}
-        completionPrompts={renderCompletionPrompts?.({
-          dirty: lifecycle.dirtyWorkspaceDialog,
-          closeout: lifecycle.closeoutDialog,
-          onDirtyDecision: lifecycle.resolveDirtyWorkspaceDecision,
-          onCloseoutDecision: lifecycle.resolveCloseoutDecision,
-        })}
+        completionPrompts={renderCompletionPrompts?.(
+          buildCompletionPromptsRenderProps(lifecycle),
+        )}
         lifecycleDialogs={lifecycle.dialogProps}
         deleteTargetStandaloneSession={actions.deleteTargetSession}
         onDeleteStandaloneOpenChange={(nextOpen) => {

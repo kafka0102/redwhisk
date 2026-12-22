@@ -130,4 +130,56 @@ if out="$(RPS_ROOT="${sample}" bash "${checker}" --from HEAD~1 2>&1)"; then
   fail "--from 模式应拦截新增同步 command：${out}"
 fi
 
+echo "==> 5. 拦截白名单外生产代码实例化 KeyringSecretStore::default / ::new，放行 app_state.rs / secret_store.rs / 测试代码"
+cat >"${sample}/src-tauri/src/app_state.rs" <<'RS'
+pub fn ok_state() {
+    let _s = KeyringSecretStore::default();
+}
+RS
+cat >"${sample}/src-tauri/src/secret_store.rs" <<'RS'
+pub fn ok_store() {
+    let _s = KeyringSecretStore::new();
+}
+RS
+cat >"${sample}/src-tauri/src/features/demo/keyring_in_test.rs" <<'RS'
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn ok_in_cfg_test() {
+        let _s = KeyringSecretStore::default();
+    }
+}
+RS
+cat >"${sample}/src-tauri/src/features/demo/keyring_tests.rs" <<'RS'
+pub fn ok_in_tests_file() {
+    let _s = KeyringSecretStore::new();
+}
+RS
+RPS_ROOT="${sample}" bash "${checker}" >/dev/null ||
+  fail "app_state.rs / secret_store.rs / #[cfg(test)] / *_tests.rs 中的 KeyringSecretStore 应放行"
+
+cat >"${sample}/src-tauri/src/features/demo/bad_keyring.rs" <<'RS'
+pub fn bad_default() {
+    let _s = KeyringSecretStore::default();
+}
+
+pub fn bad_new() {
+    let _s = KeyringSecretStore::new();
+}
+RS
+if out="$(RPS_ROOT="${sample}" bash "${checker}" 2>&1)"; then
+  fail "生产业务代码调用 KeyringSecretStore::default/new 应失败：${out}"
+fi
+[[ "${out}" == *"bad_keyring.rs"* && "${out}" == *"KeyringSecretStore::default"* && "${out}" == *"KeyringSecretStore::new"* ]] ||
+  fail "KeyringSecretStore 报错缺少文件或符号信息：${out}"
+
+git -C "${sample}" add src-tauri
+if out="$(RPS_ROOT="${sample}" bash "${checker}" --cached 2>&1)"; then
+  fail "--cached 模式应拦截 KeyringSecretStore：${out}"
+fi
+git -C "${sample}" commit -q -m "bad keyring"
+if out="$(RPS_ROOT="${sample}" bash "${checker}" --from HEAD~1 2>&1)"; then
+  fail "--from 模式应拦截 KeyringSecretStore：${out}"
+fi
+
 echo "PASS: Rust 生产安全守卫测试全部通过"

@@ -2260,7 +2260,7 @@ fn complete_issue_manual_with_pty_terminates_tracked_session() {
         )
         .expect("set review");
 
-    let completed = AgentSessionService::complete_issue_manual_in_data_dir(
+    let completed = AgentSessionService::complete_issue_manual_in_data_dir_with_secrets(
         temp_dir.path(),
         CompleteIssueManualInput {
             project_id,
@@ -2268,6 +2268,7 @@ fn complete_issue_manual_with_pty_terminates_tracked_session() {
         },
         &manager,
         &AgentSessionRegistry::new(),
+        &redwhisk_lib::secret_store::InMemorySecretStore::new(),
     )
     .expect("complete issue manually");
 

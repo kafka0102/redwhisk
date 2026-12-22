@@ -60,8 +60,23 @@ export interface SingleWindowOpenIssueRequest {
 export interface SingleWindowCompletionPromptsRenderProps {
   dirty: Lifecycle["dirtyWorkspaceDialog"];
   closeout: Lifecycle["closeoutDialog"];
+  remoteCloseRetry: Lifecycle["remoteCloseRetryDialog"];
   onDirtyDecision: Lifecycle["resolveDirtyWorkspaceDecision"];
   onCloseoutDecision: Lifecycle["resolveCloseoutDecision"];
+  onRemoteCloseRetryDecision: Lifecycle["resolveRemoteCloseRetryDecision"];
+}
+
+export function buildCompletionPromptsRenderProps(
+  lifecycle: Lifecycle,
+): SingleWindowCompletionPromptsRenderProps {
+  return {
+    dirty: lifecycle.dirtyWorkspaceDialog,
+    closeout: lifecycle.closeoutDialog,
+    remoteCloseRetry: lifecycle.remoteCloseRetryDialog,
+    onDirtyDecision: lifecycle.resolveDirtyWorkspaceDecision,
+    onCloseoutDecision: lifecycle.resolveCloseoutDecision,
+    onRemoteCloseRetryDecision: lifecycle.resolveRemoteCloseRetryDecision,
+  };
 }
 
 export function resolveMemberTabSwitchMeta(a: {

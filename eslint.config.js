@@ -11,6 +11,7 @@ import noRawIssueStatusJsx from "./eslint-rules/no-raw-issue-status-jsx.js";
 import noRawSetInterval from "./eslint-rules/no-raw-set-interval.js";
 import noRawTerminalIssueStatus from "./eslint-rules/no-raw-terminal-issue-status.js";
 import noUnboundedGridFr from "./eslint-rules/no-unbounded-grid-fr.js";
+import noUnknownNegativeI18nText from "./eslint-rules/no-unknown-negative-i18n-text.js";
 import noUnguardedDecodeUriComponent from "./eslint-rules/no-unguarded-decode-uri-component.js";
 import noWaitforMockCallOnly from "./eslint-rules/no-waitfor-mock-call-only.js";
 import openHtmlInBrowserResult from "./eslint-rules/open-html-in-browser-result.js";
@@ -44,6 +45,7 @@ export default tseslint.config(
           "no-raw-set-interval": noRawSetInterval,
           "no-raw-terminal-issue-status": noRawTerminalIssueStatus,
           "no-unbounded-grid-fr": noUnboundedGridFr,
+          "no-unknown-negative-i18n-text": noUnknownNegativeI18nText,
           "no-unguarded-decode-uri-component": noUnguardedDecodeUriComponent,
           "no-waitfor-mock-call-only": noWaitforMockCallOnly,
           "open-html-in-browser-result": openHtmlInBrowserResult,
@@ -98,6 +100,7 @@ export default tseslint.config(
       "local/require-truncate-shrink-chain": "off",
       "local/require-use-sync-external-store-server-snapshot": "off",
       "@typescript-eslint/no-non-null-assertion": "off",
+      "local/no-unknown-negative-i18n-text": "error",
       "local/no-waitfor-mock-call-only": "error",
     },
   },
@@ -129,6 +132,34 @@ export default tseslint.config(
     ],
     rules: {
       "local/no-waitfor-mock-call-only": "off",
+    },
+  },
+  {
+    name: "ratchet/local/no-unknown-negative-i18n-text",
+    // 19 处既有测试文件存量负向中文断言棘轮豁免（旧 UI 文案改版/移除后未清理）；新增测试文件严格拦截。
+    files: [
+      "src/app/app.test.tsx",
+      "src/app/single-window/single-window-issues-view.test.tsx",
+      "src/app/single-window/single-window-sidebar.test.tsx",
+      "src/app/single-window/single-window-terminals-batch-actions.test.tsx",
+      "src/app/single-window/single-window-terminals-host.test.tsx",
+      "src/app/single-window/single-window-workbench-app.test.tsx",
+      "src/features/agents/composer/agent-model-picker.test.tsx",
+      "src/features/agents/session-side-panel/session-issue-panel.test.tsx",
+      "src/features/agents/session-side-panel/session-subagent-panel.test.tsx",
+      "src/features/agents/single-window/single-window-draft-view.test.tsx",
+      "src/features/issues/change-request-detail.test.tsx",
+      "src/features/issues/issue-detail/issue-create-source.test.tsx",
+      "src/features/issues/issues-activity.test.tsx",
+      "src/features/issues/issues-backlog-detail-routing.test.tsx",
+      "src/features/settings/unified-settings-general-panel.test.tsx",
+      "src/features/studio/studio-activity.test.tsx",
+      "src/features/studio/studio-labels-panel.test.tsx",
+      "src/features/terminals/project-terminals-batch-actions.test.tsx",
+      "src/features/terminals/project-terminals-workspace-layout.test.tsx",
+    ],
+    rules: {
+      "local/no-unknown-negative-i18n-text": "off",
     },
   },
   {

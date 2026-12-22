@@ -264,6 +264,7 @@ fn issue_activity_touches_on_update_review_status_and_completions_and_ignores_no
             project_id: project_b,
             issue_id: issue_b.id,
             target_status: IssueStatus::Running,
+            skip_remote_close: false,
         },
     )
     .expect("advance b");
@@ -279,6 +280,7 @@ fn issue_activity_touches_on_update_review_status_and_completions_and_ignores_no
             project_id: project_b,
             issue_id: issue_b.id,
             target_status: IssueStatus::Running,
+            skip_remote_close: false,
         },
     )
     .expect("noop advance");
@@ -291,6 +293,7 @@ fn issue_activity_touches_on_update_review_status_and_completions_and_ignores_no
             project_id: project_a,
             issue_id: issue_a.id,
             target_status: IssueStatus::Running,
+            skip_remote_close: false,
         },
     )
     .expect("advance a running");
@@ -345,6 +348,7 @@ fn issue_activity_touches_on_update_review_status_and_completions_and_ignores_no
             closeout_action: None,
             closeout_base: None,
             closeout_draft: None,
+            remote_close_decision: None,
         },
         &PtySessionManager::new(),
         &AgentSessionRegistry::new(),
@@ -444,6 +448,7 @@ fn issue_activity_touches_on_update_review_status_and_completions_and_ignores_no
             closeout_action: None,
             closeout_base: None,
             closeout_draft: None,
+            remote_close_decision: None,
         },
         &PtySessionManager::new(),
         &AgentSessionRegistry::new(),

@@ -38,13 +38,24 @@ pub(crate) fn view_remote_issue(
     provider: &str,
     repo_dir: &std::path::Path,
     number: i64,
-) -> Result<(), ForgeIssueError> {
+) -> Result<String, ForgeIssueError> {
     let (program, args) = if provider == "gitlab" {
         ("glab", super::create_cli::gitlab_issue_view_args(number))
     } else {
         ("gh", super::create_cli::github_issue_view_args(number))
     };
-    super::forge_process::capture_forge_stdout(program, &args, repo_dir).map(|_| ())
+    super::forge_process::capture_forge_stdout(program, &args, repo_dir)
+}
+
+pub(crate) fn parse_remote_issue_view(
+    provider: &str,
+    stdout: &str,
+) -> Result<RemoteIssue, ForgeIssueError> {
+    if provider == "gitlab" {
+        super::create_cli::parse_gitlab_issue_view(stdout)
+    } else {
+        super::create_cli::parse_github_issue_view(stdout)
+    }
 }
 
 impl ForgeIssuePort for ProjectIssueForge {

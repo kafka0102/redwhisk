@@ -28,6 +28,7 @@ fn cancelled_transition_closes_running_and_stopped_sessions_and_guards_reopen_an
         project_id,
         issue_id: i1.id,
         target_status: IssueStatus::Running,
+        skip_remote_close: false,
     })
     .expect("running");
     let log1 = temp.path().join("data").join("cancel1.jsonl");
@@ -55,6 +56,7 @@ fn cancelled_transition_closes_running_and_stopped_sessions_and_guards_reopen_an
             project_id,
             issue_id: i1.id,
             target_status: IssueStatus::Cancelled,
+            skip_remote_close: false,
         })
         .expect("running -> cancelled");
     assert_eq!(cancelled1.status, IssueStatus::Cancelled);
@@ -80,6 +82,7 @@ fn cancelled_transition_closes_running_and_stopped_sessions_and_guards_reopen_an
         project_id,
         issue_id: i2.id,
         target_status: IssueStatus::Running,
+        skip_remote_close: false,
     })
     .expect("running");
     let log2 = temp.path().join("data").join("cancel2.jsonl");
@@ -88,6 +91,7 @@ fn cancelled_transition_closes_running_and_stopped_sessions_and_guards_reopen_an
         project_id,
         issue_id: i2.id,
         target_status: IssueStatus::Blocked,
+        skip_remote_close: false,
     })
     .expect("blocked");
     let cancelled2 = svc
@@ -95,6 +99,7 @@ fn cancelled_transition_closes_running_and_stopped_sessions_and_guards_reopen_an
             project_id,
             issue_id: i2.id,
             target_status: IssueStatus::Cancelled,
+            skip_remote_close: false,
         })
         .expect("blocked -> cancelled");
     assert_eq!(cancelled2.status, IssueStatus::Cancelled);
@@ -125,6 +130,7 @@ fn cancelled_transition_closes_running_and_stopped_sessions_and_guards_reopen_an
                 closeout_action: None,
                 closeout_base: None,
                 closeout_draft: None,
+                remote_close_decision: None,
             },
             temp.path().join("data"),
             &pty,
@@ -145,6 +151,7 @@ fn cancelled_transition_closes_running_and_stopped_sessions_and_guards_reopen_an
                 project_id,
                 issue_id: cancelled1.id,
                 target_status: forbidden,
+                skip_remote_close: false,
             })
             .expect_err("cancelled cannot move directly");
         assert_eq!(
@@ -158,6 +165,7 @@ fn cancelled_transition_closes_running_and_stopped_sessions_and_guards_reopen_an
             project_id,
             issue_id: cancelled1.id,
             target_status: IssueStatus::Planning,
+            skip_remote_close: false,
         })
         .expect("cancelled -> planning");
     assert_eq!(replanned.status, IssueStatus::Planning);
@@ -168,6 +176,7 @@ fn cancelled_transition_closes_running_and_stopped_sessions_and_guards_reopen_an
             project_id,
             issue_id: cancelled2.id,
             target_status: IssueStatus::Backlog,
+            skip_remote_close: false,
         })
         .expect("cancelled -> backlog");
     assert_eq!(backlogged.status, IssueStatus::Backlog);
@@ -181,6 +190,7 @@ fn cancelled_transition_closes_running_and_stopped_sessions_and_guards_reopen_an
             project_id,
             issue_id: backlogged.id,
             target_status: IssueStatus::Cancelled,
+            skip_remote_close: false,
         })
         .expect_err("disabled cancelled must reject");
     assert_eq!(err.reason.as_deref(), Some("stageDisabled"));

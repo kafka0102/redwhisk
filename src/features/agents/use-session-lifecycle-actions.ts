@@ -313,8 +313,11 @@ export function useSessionLifecycleActions({
     handleCompleteStandaloneSession,
     dirtyWorkspaceDialog,
     closeoutDialog: issueCompletion.closeoutDialog,
+    remoteCloseRetryDialog: issueCompletion.remoteCloseRetryDialog,
     resolveDirtyWorkspaceDecision,
     resolveCloseoutDecision: issueCompletion.resolveCloseoutDecision,
+    resolveRemoteCloseRetryDecision:
+      issueCompletion.resolveRemoteCloseRetryDecision,
     handleRequestDeleteLinkedIssue:
       linkedIssueDelete.handleRequestDeleteLinkedIssue,
     dialogProps,

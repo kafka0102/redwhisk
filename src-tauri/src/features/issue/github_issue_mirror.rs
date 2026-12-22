@@ -8,6 +8,7 @@ mod parse;
 mod port;
 mod sync;
 mod sync_decision;
+mod sync_reconcile;
 mod sync_upsert;
 mod tracker_github;
 mod tracker_gitlab;
@@ -18,7 +19,7 @@ mod fixed_forge;
 #[cfg(test)]
 mod fixed_forge_tracker;
 
-pub(crate) use cli::view_remote_issue;
+pub(crate) use cli::{parse_remote_issue_view, view_remote_issue};
 pub use cli::{GithubCliForge, ProjectIssueForge};
 pub(crate) use forge_process::capture_forge_output;
 pub(crate) use forge_process::capture_forge_stdout;
@@ -32,6 +33,7 @@ pub use port::{
     TrackerCapabilities, TrackerPort,
 };
 pub(in crate::features::issue) use sync_decision::{decide, json_list};
+pub(in crate::features::issue) use sync_upsert::apply_remote;
 pub(crate) use tracker_github::GithubTrackerClient;
 pub(crate) use tracker_gitlab::GitlabTrackerClient;
 pub(crate) use tracker_port::ConnectedProjectForge;

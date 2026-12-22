@@ -239,6 +239,7 @@ fn transition_issue_to_backlog_cleans_logs_attachments_and_reclaims_pages() {
             project_id: 1,
             issue_id,
             target_status: IssueStatus::Backlog,
+            skip_remote_close: false,
         })
         .expect("rollback to backlog");
     }
