@@ -13,6 +13,7 @@ import {
   type CompletionFlowBlockedResult,
   type WorktreeMergeConflictSessionDetail,
 } from "../../../shared/issues/completion-flow-shared";
+import type { RemoteCloseDecision } from "../../../shared/issues/remote-close-types";
 import { invalidateWorktreeWorkspaceCaches } from "../../../shared/workspace/workspace-cache-invalidation";
 
 export {
@@ -34,6 +35,9 @@ export interface CompletionFlowDecisionPorts {
   requestCloseoutDecision: (
     result: CompleteIssueFlowResult,
   ) => Promise<CloseoutFlowDecision | null>;
+  requestRemoteCloseRetryDecision?: (
+    result: CompleteIssueFlowResult,
+  ) => Promise<RemoteCloseDecision>;
   confirmContinueAfterCommit: () => Promise<boolean>;
   confirmWorktreeCleanup: (targetBranch: string | null) => Promise<boolean>;
   messages: {
@@ -121,6 +125,7 @@ export async function runCompletionFlow(
   let closeoutAction: CloseoutFlowDecision["action"] | null = null;
   let closeoutBase: string | null = null;
   let closeoutDraft: boolean | null = null;
+  let remoteCloseDecision: RemoteCloseDecision | null = null;
   let lastCloseoutAction: CloseoutFlowDecision["action"] | null = null;
   let lastWorktreeCleanupDecision: boolean | null = null;
 
@@ -139,6 +144,7 @@ export async function runCompletionFlow(
       ...(closeoutAction != null
         ? { closeoutAction, closeoutBase, closeoutDraft }
         : {}),
+      ...(remoteCloseDecision != null ? { remoteCloseDecision } : {}),
     });
 
     // 决策一次性消费，下一轮不再重复发送。
@@ -150,6 +156,7 @@ export async function runCompletionFlow(
     closeoutAction = null;
     closeoutBase = null;
     closeoutDraft = null;
+    remoteCloseDecision = null;
 
     if (result.action === "completed") {
       ports.onLoadingChange?.(false);
@@ -250,6 +257,15 @@ export async function runCompletionFlow(
         closeoutDraft = decision.draft;
         lastCloseoutAction = decision.action;
       }
+      continue;
+    }
+
+    if (result.action === "prompt_remote_close_retry") {
+      ports.onLoadingChange?.(false);
+      if (!ports.requestRemoteCloseRetryDecision) {
+        throw new Error("Missing requestRemoteCloseRetryDecision handler.");
+      }
+      remoteCloseDecision = await ports.requestRemoteCloseRetryDecision(result);
       continue;
     }
 

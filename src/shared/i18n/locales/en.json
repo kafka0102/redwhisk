@@ -2211,6 +2211,23 @@
     "cancel": "Cancel",
     "loading": "Loading..."
   },
+  "completionRemoteClose": {
+    "title": "Failed to close remote issue",
+    "description": "The linked remote issue could not be closed before completing this task. Retry closing it, or uncheck to skip remote closing and mark the local issue completed.",
+    "failedTargetsLabel": "Failed remote issues",
+    "retryCheckbox": "Retry closing remote issue",
+    "confirm": "Confirm",
+    "reasons": {
+      "unauthenticated": "Your remote platform sign-in has expired. Sign in again and retry.",
+      "forbidden": "You do not have permission to close this remote issue.",
+      "offline": "The network is unavailable and the remote platform could not be reached.",
+      "rate_limited": "Too many requests to the remote platform. Try again shortly.",
+      "cli_missing": "The required remote CLI tool (gh / glab) was not found.",
+      "not_found": "The linked remote issue was not found.",
+      "gone": "The linked remote issue has been deleted or is no longer accessible.",
+      "unavailable": "The remote platform is temporarily unavailable."
+    }
+  },
   "changeRequest": {
     "createPullRequest": "Create Pull Request",
     "createMergeRequest": "Create Merge Request",
