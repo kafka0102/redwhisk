@@ -263,6 +263,7 @@ pub fn cleanup_worktree(
     workspace_branch: &str,
 ) -> Result<(), GitWorktreeError> {
     let repo_path = ensure_repo_dir(repo_path.as_ref())?;
+    let _cleanup_guard = super::worktree_cleanup_state::begin_worktree_cleanup(workspace_path);
     run_git(
         &repo_path,
         &["worktree", "remove", "--force", workspace_path],

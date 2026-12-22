@@ -285,6 +285,8 @@ mod workflow_launch_edge_tests;
 #[cfg(test)]
 mod workflow_launch_tests;
 #[cfg(test)]
+mod workspace_cleanup_changes_tests;
+#[cfg(test)]
 mod workspace_commit_avatars_github_tests;
 #[cfg(test)]
 mod workspace_commit_avatars_gitlab_tests;

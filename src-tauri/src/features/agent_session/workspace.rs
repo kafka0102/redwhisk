@@ -344,6 +344,16 @@ pub(super) fn canonical_workspace_root(path: &str) -> Result<PathBuf, CommandErr
 }
 
 fn read_workspace_changes(root: &Path) -> Result<ProjectWorktreeChangesResponse, CommandError> {
+    if crate::git::worktree_cleanup_state::is_worktree_cleaning(root) {
+        let files = Vec::new();
+        let branch_sync = None;
+        let signature = hash_string(&format!("{files:?}:{branch_sync:?}"));
+        return Ok(ProjectWorktreeChangesResponse {
+            files,
+            signature,
+            branch_sync,
+        });
+    }
     // `--untracked-files=all` 让 git 递归展开未跟踪目录，逐个列出叶子文件，
     // 而不是把整个新增目录折叠成单条 `?? newdir/`。这样未提交变更面板才能
     // 展示新增目录下的全部文件（含多层级叶子文件），且点击单文件 diff 时

@@ -444,6 +444,141 @@ describe("useSessionWorkspaceCache idle poll no-rerender", () => {
     ).toBe(1);
   });
 
+  it("changes: clears stale changes, display flag, and signature on WorkspaceRoot error without rerendering repeats or clearing transient errors", async () => {
+    const file = makeChangedFile("src/stale.ts");
+    const sameRootErr = "Workspace directory does not exist";
+    const workspaceRootError = {
+      code: "AGENT_SESSION_VALIDATION_FAILED",
+      message: sameRootErr,
+      details: [{ "@type": "WorkspaceRoot", path: "/missing-worktree" }],
+    };
+    const hook = renderTrackedCacheHook();
+
+    const runWorkspaceErrorCase = async (
+      midFlightPatch: Partial<ReturnType<typeof defaultWorkspaceCache>>,
+      error: unknown,
+    ) => {
+      const deferred = createDeferred<{
+        signature: string;
+        files: WorkspaceChangedFile[];
+      }>();
+      writeSessionWorkspaceCache(
+        1,
+        {
+          ...defaultWorkspaceCache(1),
+          hasChangesDisplay: true,
+          isChangesLoading: false,
+          changesErrorMessage: null,
+          isChangesUnavailable: false,
+        },
+        1,
+      );
+      changesMock.mockReturnValueOnce(deferred.promise);
+      let pending!: Promise<void>;
+      await act(async () => {
+        pending = hook.result.current.refreshChanges();
+        await Promise.resolve();
+      });
+      writeSessionWorkspaceCache(
+        1,
+        {
+          ...(peekSessionWorkspaceCache(1) ?? defaultWorkspaceCache(1)),
+          ...midFlightPatch,
+        },
+        1,
+      );
+      hook.rerender({
+        projectId: 1,
+        sessionId: 1,
+        isSidePanelOpen: false,
+        isWorkspaceVisible: false,
+      });
+      hook.resetRenderCount();
+      await act(async () => {
+        deferred.reject(error);
+        await pending;
+      });
+      return {
+        renderCount: hook.getRenderCount(),
+        cache: peekSessionWorkspaceCache(1),
+      };
+    };
+
+    // 同一 WorkspaceRoot 错误下，changes 非空仍触发 1 次更新并清空
+    const withChanges = await runWorkspaceErrorCase(
+      {
+        changes: [file],
+        hasChangesDisplay: false,
+        lastChangesSignature: null,
+        changesErrorMessage: sameRootErr,
+        isChangesUnavailable: true,
+      },
+      workspaceRootError,
+    );
+    expect(withChanges.renderCount).toBe(1);
+    expect(withChanges.cache?.changes).toEqual([]);
+    expect(withChanges.cache?.hasChangesDisplay).toBe(false);
+    expect(withChanges.cache?.lastChangesSignature).toBeNull();
+
+    // 同一 WorkspaceRoot 错误下，hasChangesDisplay 为 true 仍触发 1 次更新并复位
+    const withDisplay = await runWorkspaceErrorCase(
+      {
+        changes: [],
+        hasChangesDisplay: true,
+        lastChangesSignature: null,
+        changesErrorMessage: sameRootErr,
+        isChangesUnavailable: true,
+      },
+      workspaceRootError,
+    );
+    expect(withDisplay.renderCount).toBe(1);
+    expect(withDisplay.cache?.hasChangesDisplay).toBe(false);
+
+    // 同一 WorkspaceRoot 错误下，lastChangesSignature 非空仍触发 1 次更新并清空
+    const withSignature = await runWorkspaceErrorCase(
+      {
+        changes: [],
+        hasChangesDisplay: false,
+        lastChangesSignature: "sig-stale",
+        changesErrorMessage: sameRootErr,
+        isChangesUnavailable: true,
+      },
+      workspaceRootError,
+    );
+    expect(withSignature.renderCount).toBe(1);
+    expect(withSignature.cache?.lastChangesSignature).toBeNull();
+
+    // 已处于清空且相同的 WorkspaceRoot 错误态时，重复触发保持 0 次重渲染
+    const repeated = await runWorkspaceErrorCase(
+      {
+        changes: [],
+        hasChangesDisplay: false,
+        lastChangesSignature: null,
+        changesErrorMessage: sameRootErr,
+        isChangesUnavailable: true,
+      },
+      workspaceRootError,
+    );
+    expect(repeated.renderCount).toBe(0);
+
+    // 非 WorkspaceRoot 临时错误保留已有 changes、hasChangesDisplay 与 lastChangesSignature
+    const transient = await runWorkspaceErrorCase(
+      {
+        changes: [file],
+        hasChangesDisplay: true,
+        lastChangesSignature: "sig-keep",
+        changesErrorMessage: null,
+        isChangesUnavailable: false,
+      },
+      new Error("transient network error"),
+    );
+    expect(transient.renderCount).toBe(1);
+    expect(transient.cache?.changes).toEqual([file]);
+    expect(transient.cache?.hasChangesDisplay).toBe(true);
+    expect(transient.cache?.lastChangesSignature).toBe("sig-keep");
+    expect(transient.cache?.isChangesUnavailable).toBe(false);
+  });
+
   it("changes: discards out-of-order stale resolve and reject arriving after newer response", async () => {
     const staleResolveDeferred = createDeferred<{
       signature: string;
