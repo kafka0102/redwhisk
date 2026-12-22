@@ -54,12 +54,6 @@ vi.mock("../../../shared/agents/agent-visuals", async (importOriginal) => {
   };
 });
 
-vi.mock("../../agents/message-stream/agent-markdown", () => ({
-  AgentMarkdown: (props: { children: string }) => (
-    <div data-testid="agent-markdown">{props.children}</div>
-  ),
-}));
-
 vi.mock("@tauri-apps/api/event", () => ({
   listen: (...args: unknown[]) => eventState.listenMock(...args),
 }));
@@ -121,23 +115,28 @@ describe("IssueTimeline", () => {
 
     renderTimeline();
 
-    await waitFor(() => {
-      expect(getIssueTimelineMock).toHaveBeenCalledWith({
-        issueId: 2,
-        projectId: 1,
-      });
-    });
     const region = screen.getByRole("region", { name: "Comments & Activity" });
     expect(region).toBeVisible();
     expect(
-      within(region).getByRole("heading", { name: "Comments & Activity (0)" }),
+      await within(region).findByRole("heading", {
+        name: "Comments & Activity (0)",
+      }),
     ).toBeVisible();
     expect(
-      within(region).getByText("Append in chronological order"),
+      await within(region).findByText("No comments or activity yet"),
     ).toBeVisible();
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(getIssueTimelineMock).toHaveBeenCalledWith({
+      issueId: 2,
+      projectId: 1,
+    });
     expect(
-      within(region).getByText("No comments or activity yet"),
-    ).toBeVisible();
+      within(region).queryByText("Append in chronological order"),
+    ).toBeNull();
+    expect(within(region).queryByText("按时间正序追加")).toBeNull();
+    expect(region.querySelector(".issue-timeline__hint")).toBeNull();
     expect(within(region).getByPlaceholderText("Add a comment…")).toBeVisible();
   });
 
@@ -231,7 +230,9 @@ describe("IssueTimeline", () => {
     renderTimeline();
 
     expect(await screen.findByText("已完成提交并验证通过")).toBeVisible();
-    expect(screen.getByTestId("agent-markdown")).toBeVisible();
+    expect(
+      document.querySelector(".issue-timeline__comment .forge-markdown"),
+    ).toBeVisible();
   });
 
   it("lays out multi-line comments below the meta row, not inline with the avatar", async () => {
@@ -988,13 +989,19 @@ describe("IssueTimeline", () => {
 
     expect(entries[0]).toHaveClass("issue-timeline__entry--progress");
     expect(
-      within(entries[0] as HTMLElement).getByTestId("agent-markdown"),
-    ).toHaveTextContent("### 阶段进展");
+      within(entries[0] as HTMLElement).getByRole("heading", {
+        level: 3,
+        name: "阶段进展",
+      }),
+    ).toBeVisible();
 
     expect(entries[1]).toHaveClass("issue-timeline__entry--progress");
     expect(
-      within(entries[1] as HTMLElement).getByTestId("agent-markdown"),
-    ).toHaveTextContent("**交付摘要**：已通过全部门禁");
+      within(entries[1] as HTMLElement).getByText("交付摘要").tagName,
+    ).toBe("STRONG");
+    expect(
+      within(entries[1] as HTMLElement).getByText(/已通过全部门禁/),
+    ).toBeVisible();
 
     expect(entries[2]).toHaveClass("issue-timeline__entry--progress");
     expect(entries[2]?.querySelector(".issue-timeline__comment")).toBeNull();
@@ -1101,5 +1108,39 @@ describe("IssueTimeline", () => {
       "远程",
       "本地",
     ]);
+  });
+
+  it("renders Linear HTML linkback comment as a clickable link without exposing comments or raw HTML", async () => {
+    const linkUrl =
+      "https://linear.app/kafka1989/issue/KAF-52/治理已上架古典电子书抽取异常分级重抽清单并推进未上架-278-本筛选与候选上架";
+    getIssueTimelineMock.mockResolvedValue({
+      entries: [
+        {
+          actionType: "remote_comment",
+          actor: { name: "Linear", avatarPath: null, actorKind: "remote" },
+          commentBody: `<!-- linear-linkback --> <p><a href="${linkUrl}">KAF-52</a></p>`,
+          sourceLabel: "Linear",
+          createdAt: Date.now() - 10_000,
+          source: "remote",
+        },
+      ],
+    });
+
+    const { container } = render(
+      <I18nProvider fixedLocale="zh">
+        <IssueTimeline issueId={2} projectId={1} />
+      </I18nProvider>,
+    );
+
+    const link = await screen.findByRole("link", { name: "KAF-52" });
+    expect(link).toHaveAttribute("href", linkUrl);
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link).toHaveAttribute("rel", "noreferrer");
+    expect(container.textContent).not.toContain("linear-linkback");
+    expect(container.textContent).not.toContain("<!--");
+    expect(container.textContent).not.toContain("<p>");
+    expect(container.textContent).not.toContain("</a>");
+    expect(container.textContent).not.toContain("按时间正序追加");
+    expect(container.querySelector(".issue-timeline__hint")).toBeNull();
   });
 });

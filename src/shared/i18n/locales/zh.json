@@ -715,7 +715,6 @@
     "timelineStatusChanged": "变更了状态",
     "timelineTitle": "动态",
     "timelineCommentsTitle": "评论与动态",
-    "timelineChronologicalHint": "按时间正序追加",
     "timelineEmpty": "暂无评论与动态记录",
     "commentPlaceholder": "追加评论…",
     "commentInputLabel": "追加评论",

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { AgentMarkdown } from "../../agents/message-stream/agent-markdown";
+import { ForgeMarkdown } from "../../../shared/markdown/forge-markdown";
 import { USER_PROFILE_CHANGED_EVENT } from "../../../shared/commands/user-profile-commands";
 import { useI18n } from "../../../shared/i18n/i18n";
 import { formatRelativeTime } from "../../../shared/time/relative-time";
@@ -83,9 +83,6 @@ export function IssueTimeline({ projectId, issueId }: IssueTimelineProps) {
         <h2 className="issue-timeline__title">
           {`${sectionTitle} (${visibleEntries.length})`}
         </h2>
-        <span className="issue-timeline__hint">
-          {t("issues.timelineChronologicalHint")}
-        </span>
       </div>
       {visibleEntries.length === 0 ? (
         <p className="issue-timeline__empty">{t("issues.timelineEmpty")}</p>
@@ -188,7 +185,7 @@ function IssueTimelineEntryRow({
         </div>
         {isComment && entry.commentBody ? (
           <div className="issue-timeline__comment">
-            <AgentMarkdown>{entry.commentBody}</AgentMarkdown>
+            <ForgeMarkdown>{entry.commentBody}</ForgeMarkdown>
           </div>
         ) : null}
       </div>

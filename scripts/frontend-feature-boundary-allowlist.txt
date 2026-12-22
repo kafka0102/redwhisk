@@ -52,7 +52,6 @@ src/features/issues/issue-detail/issue-readonly-session-panel.tsx -> ../../agent
 src/features/issues/issue-detail/issue-readonly-session-panel.tsx -> ../../agents/agent-session-events
 src/features/issues/issue-detail/issue-readonly-session-panel.tsx -> ../../agents/agent-session-formatters
 src/features/issues/issue-detail/issue-summary-change-request.tsx -> ../../project/project-forge-commands
-src/features/issues/issue-detail/issue-timeline.tsx -> ../../agents/message-stream/agent-markdown
 src/features/issues/issue-mirror-board.test.tsx -> ../settings/issue-source-commands
 src/features/issues/issue-open-request.ts -> ../agents/session-workspace/session-workspace-types
 src/features/issues/issue-run/issue-run-dialog.tsx -> ../../agents/agent-launch-eligibility
