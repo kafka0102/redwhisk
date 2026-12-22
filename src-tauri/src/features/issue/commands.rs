@@ -302,14 +302,17 @@ pub async fn complete_issue_manual(
     let outbox_worker = state.outbox_worker.clone();
     let broadcaster = state.agent_event_broadcaster.clone();
     let workflow_runtime = state.workflow_runtime.clone();
+    let secret_store = state.secret_store.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let issue = AgentSessionService::complete_issue_manual_in_data_dir(
+        let issue = AgentSessionService::complete_issue_manual_in_data_dir_with_secrets(
             &data_dir,
             input,
             &pty_sessions,
             &agent_sessions,
+            secret_store.as_ref(),
         )?;
         outbox_worker.notify();
+        emit_issue_detail_changed(&app, issue.id);
         for session_id in shutdown_closed_issue_sessions_in_data_dir(
             &data_dir,
             &pty_sessions,
@@ -352,14 +355,17 @@ pub async fn complete_issue_clean(
     let outbox_worker = state.outbox_worker.clone();
     let broadcaster = state.agent_event_broadcaster.clone();
     let workflow_runtime = state.workflow_runtime.clone();
+    let secret_store = state.secret_store.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let issue = AgentSessionService::complete_issue_clean_in_data_dir(
+        let issue = AgentSessionService::complete_issue_clean_in_data_dir_with_secrets(
             &data_dir,
             input,
             &pty_sessions,
             &agent_sessions,
+            secret_store.as_ref(),
         )?;
         outbox_worker.notify();
+        emit_issue_detail_changed(&app, issue.id);
         for session_id in shutdown_closed_issue_sessions_in_data_dir(
             &data_dir,
             &pty_sessions,
@@ -402,15 +408,18 @@ pub async fn complete_issue_flow(
     let outbox_worker = state.outbox_worker.clone();
     let broadcaster = state.agent_event_broadcaster.clone();
     let workflow_runtime = state.workflow_runtime.clone();
+    let secret_store = state.secret_store.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let result = IssueService::complete_issue_flow_in_data_dir(
+        let result = IssueService::complete_issue_flow_in_data_dir_with_secrets(
             &data_dir,
             input,
             &pty_sessions,
             &agent_sessions,
+            secret_store.as_ref(),
         )?;
         if result.action == crate::types::issue_completion::CompleteIssueFlowAction::Completed {
             outbox_worker.notify();
+            emit_issue_detail_changed(&app, result.issue.id);
             for session_id in shutdown_closed_issue_sessions_in_data_dir(
                 &data_dir,
                 &pty_sessions,

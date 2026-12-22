@@ -29,16 +29,18 @@ impl<'service, 'connection> CompletionFlow<'service, 'connection> {
         ctx: &EffectContext<'_>,
         state: &CompletionState,
     ) -> Result<(), CommandError> {
-        after_local_completion(
+        after_local_completion_with_options(
             self.service.issue_repository.connection(),
             ctx.issue.id,
             &ctx.session.working_dir,
             ctx.world.current_branch.as_deref(),
             state.closeout_action,
+            false,
         )
     }
 }
 
+#[cfg(test)]
 pub(crate) fn after_local_completion(
     connection: &Connection,
     issue_id: i64,

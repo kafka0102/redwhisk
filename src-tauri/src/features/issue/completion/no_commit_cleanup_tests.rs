@@ -14,6 +14,7 @@ use crate::db::agent_session_repository::AgentSessionRepository;
 use crate::db::issue_repository::IssueRepository;
 use crate::db::project_repository::ProjectRepository;
 use crate::db::worktree_refcount_repository::WorktreeRefcountRepository;
+use crate::features::issue::github_issue_mirror::with_scripted_forge_output;
 use crate::features::issue::service::IssueService;
 use crate::git::operation_state::GitOperationState;
 use crate::git::status::GitSnapshot;
@@ -178,16 +179,18 @@ fn github_zero_commit_worktree_skips_closeout_prompt_cleans_and_enqueues_writeba
     seed_remote_writeback_fixtures(&conn);
     let svc = IssueService::new(IssueRepository::new(&conn), ProjectRepository::new(&conn));
 
-    let res = svc
-        .complete_issue_flow(
+    let (res, inv) = with_scripted_forge_output(vec![Ok(String::new())], || {
+        svc.complete_issue_flow(
             default_input(16),
             temp.path().join("data"),
             &PtySessionManager::new(),
             &AgentSessionRegistry::new(),
         )
-        .expect("complete issue flow");
+    });
+    let res = res.expect("complete issue flow");
 
     assert_eq!(res.action, CompleteIssueFlowAction::Completed);
+    assert_eq!(inv.len(), 1);
     assert!(!worktree_dir.exists());
     assert!(!branch_exists(&repo_dir, "issue-16").unwrap());
     assert_eq!(current_branch(&repo_dir).unwrap(), "other");
@@ -293,23 +296,26 @@ fn prompting_closeout_open_pr_downgraded_by_no_new_commits_enqueues_remote_close
     seed_prompting_closeout_flow(&conn);
     let svc = IssueService::new(IssueRepository::new(&conn), ProjectRepository::new(&conn));
 
-    let res = {
+    let (res, inv) = {
         let _no_forge = NoForgeCliEnvGuard::enter();
-        svc.complete_issue_flow(
-            CompleteIssueFlowInput {
-                closeout_action: Some(CloseoutAction::OpenPullRequest),
-                closeout_base: Some("main".to_string()),
-                closeout_draft: Some(false),
-                ..default_input(16)
-            },
-            temp.path().join("data"),
-            &PtySessionManager::new(),
-            &AgentSessionRegistry::new(),
-        )
-        .expect("complete downgraded open pr")
+        with_scripted_forge_output(vec![Ok(String::new())], || {
+            svc.complete_issue_flow(
+                CompleteIssueFlowInput {
+                    closeout_action: Some(CloseoutAction::OpenPullRequest),
+                    closeout_base: Some("main".to_string()),
+                    closeout_draft: Some(false),
+                    ..default_input(16)
+                },
+                temp.path().join("data"),
+                &PtySessionManager::new(),
+                &AgentSessionRegistry::new(),
+            )
+        })
     };
+    let res = res.expect("complete downgraded open pr");
 
     assert_eq!(res.action, CompleteIssueFlowAction::Completed);
+    assert_eq!(inv.len(), 1);
     assert!(!worktree_dir.exists());
     assert!(!branch_exists(&repo_dir, "issue-16").unwrap());
     let pr_count: i64 = conn
@@ -439,18 +445,22 @@ fn seed_prompting_closeout_flow(conn: &Connection) {
 }
 
 fn assert_remote_close_writeback_enqueued(conn: &Connection, issue_id: i64) {
-    let mut ops: Vec<String> = conn
+    let ops: Vec<String> = conn
         .prepare("SELECT op FROM issue_sync_outbox WHERE issue_id = ?1 ORDER BY op")
         .unwrap()
         .query_map([issue_id], |row| row.get(0))
         .unwrap()
         .map(|r| r.unwrap())
         .collect();
-    ops.sort();
-    assert_eq!(
-        ops,
-        vec!["post_comment".to_string(), "set_state".to_string()]
-    );
+    assert_eq!(ops, vec!["post_comment".to_string()]);
+    let remote_state: String = conn
+        .query_row(
+            "SELECT remote_state FROM issue_external_refs WHERE issue_id = ?1",
+            [issue_id],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(remote_state, "closed");
 }
 
 fn seed_remote_writeback_fixtures(conn: &Connection) {

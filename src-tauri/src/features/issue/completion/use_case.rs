@@ -31,6 +31,7 @@ use crate::git::operation_state::{
     GitOperationState,
 };
 use crate::git::status::read_git_snapshot;
+use crate::secret_store::SecretStore;
 use crate::types::agent_session::{AgentSessionRecord, WorkspaceMode};
 use crate::types::completion_attempt::{CompletionAttemptOption, CompletionAttemptResult};
 use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
@@ -40,7 +41,7 @@ use crate::types::issue::{
 };
 use crate::types::issue_completion::{
     CloseoutAction, CompleteIssueFlowAction, CompleteIssueFlowInput, CompleteIssueFlowResult,
-    IssueCompletionFlowRecord, IssueCompletionPhase,
+    IssueCompletionFlowRecord, IssueCompletionPhase, RemoteCloseErrorInfo,
 };
 use crate::types::project::ProjectSummary;
 
@@ -54,6 +55,7 @@ impl<'service, 'connection> CompletionFlow<'service, 'connection> {
         Self { service }
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn drive(
         &self,
         input: CompleteIssueFlowInput,
@@ -62,10 +64,13 @@ impl<'service, 'connection> CompletionFlow<'service, 'connection> {
         session: AgentSessionRecord,
         forced_option: Option<CompletionAttemptOption>,
         agent_registry: &AgentSessionRegistry,
+        secret_store: &dyn SecretStore,
     ) -> Result<CompleteIssueFlowResult, CommandError> {
         let actual = resolve_actual_execution_path(&input, &session, agent_registry);
         let detection_repo_path = completion_detection_repo_path(&project.repo_path, &session);
         let mut state = self.load_completion_state(issue.id)?;
+        let awaiting_remote_close_retry =
+            state.phase == IssueCompletionPhase::PromptingRemoteCloseRetry;
         if input.ignore_dirty == Some(true) {
             state.ignore_dirty = true;
         }
@@ -84,10 +89,11 @@ impl<'service, 'connection> CompletionFlow<'service, 'connection> {
         );
         // closed 快速完成路径仅对 Begin 生效；非 Begin（ContinueConfirmed / CleanupDecided 等）
         // 仍读真实快照，与既有 continue_after_commit 路径一致。
-        let closed_fast_path = matches!(event, CompletionEvent::Begin)
-            && is_session_closed_out(&session)
-            && matches!(issue.status, IssueStatus::Review | IssueStatus::Running)
-            && session.workspace_mode != WorkspaceMode::Worktree;
+        let closed_fast_path = awaiting_remote_close_retry
+            || (matches!(event, CompletionEvent::Begin)
+                && is_session_closed_out(&session)
+                && matches!(issue.status, IssueStatus::Review | IssueStatus::Running)
+                && session.workspace_mode != WorkspaceMode::Worktree);
         let snapshot = if closed_fast_path {
             closed_session_completion_snapshot()
         } else {
@@ -132,12 +138,13 @@ impl<'service, 'connection> CompletionFlow<'service, 'connection> {
                 None,
                 blocked_message,
                 Some("git_operation".to_string()),
+                None,
                 &actual,
                 &session,
             );
         }
 
-        let world = gather_completion_world(
+        let mut world = gather_completion_world(
             &project.repo_path,
             &issue,
             &session,
@@ -146,6 +153,10 @@ impl<'service, 'connection> CompletionFlow<'service, 'connection> {
             forced_option,
             project,
         );
+        if awaiting_remote_close_retry {
+            // 上一轮可能已删 RedWhisk worktree；续接只重试/跳过远端关闭，绝不被缺失阻断。
+            world.missing_worktree_error = None;
+        }
         let transition = state_machine::advance(&state, &world, event).map_err(|_| {
             CommandError::new(
                 CommandErrorCode::IssueValidationFailed,
@@ -186,9 +197,11 @@ impl<'service, 'connection> CompletionFlow<'service, 'connection> {
             &world,
             transition,
             agent_registry,
+            secret_store,
         )
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn apply_transition(
         &self,
         repo_path: &str,
@@ -198,6 +211,7 @@ impl<'service, 'connection> CompletionFlow<'service, 'connection> {
         world: &CompletionWorld,
         transition: Transition,
         agent_registry: &AgentSessionRegistry,
+        secret_store: &dyn SecretStore,
     ) -> Result<CompleteIssueFlowResult, CommandError> {
         let ctx = EffectContext {
             repo_path,
@@ -205,6 +219,7 @@ impl<'service, 'connection> CompletionFlow<'service, 'connection> {
             session: &session,
             world,
             agent_registry,
+            secret_store: Some(secret_store),
         };
         let outcome = self.interpret_effects(&ctx, transition)?;
 
@@ -221,6 +236,7 @@ impl<'service, 'connection> CompletionFlow<'service, 'connection> {
             outcome.flow_record,
             message,
             merge_block_reason,
+            outcome.remote_close_error,
             actual,
             &session,
         )
@@ -238,6 +254,7 @@ impl<'service, 'connection> CompletionFlow<'service, 'connection> {
         })
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn project_result(
         &self,
         action: CompleteIssueFlowAction,
@@ -245,6 +262,7 @@ impl<'service, 'connection> CompletionFlow<'service, 'connection> {
         flow: Option<IssueCompletionFlowRecord>,
         message: String,
         merge_block_reason: Option<String>,
+        remote_close_error: Option<RemoteCloseErrorInfo>,
         actual: &ActualExecutionPath,
         session: &AgentSessionRecord,
     ) -> Result<CompleteIssueFlowResult, CommandError> {
@@ -273,7 +291,7 @@ impl<'service, 'connection> CompletionFlow<'service, 'connection> {
             drifted: actual.drifted,
             session_id: Some(session.id),
             workflow_run_id,
-            remote_close_error: None,
+            remote_close_error,
         })
     }
     pub(crate) fn detect_commit(
@@ -424,6 +442,7 @@ impl<'service, 'connection> CompletionFlow<'service, 'connection> {
                     session: &session,
                     world: &world,
                     agent_registry: &detect_registry,
+                    secret_store: None,
                 };
                 self.interpret_effects(&ctx, transition)?;
             }

@@ -7,7 +7,9 @@ use tempfile::TempDir;
 
 use super::effect_interpreter::EffectContext;
 use super::publish::publish_issue_change_request;
-use super::state_machine::{CompletionState, CompletionWorld, Effect, FailurePolicy, Transition};
+use super::state_machine::{
+    CompletionState, CompletionWorld, Effect, FailurePolicy, RemoteCloseMode, Transition,
+};
 use super::use_case::CompletionFlow;
 use crate::agent::session_registry::AgentSessionRegistry;
 use crate::db::agent_session_repository::AgentSessionRepository;
@@ -19,6 +21,7 @@ use crate::features::issue::service::IssueService;
 use crate::git::command::with_interactive_path;
 use crate::git::operation_state::GitOperationState;
 use crate::git::status::GitSnapshot;
+use crate::secret_store::InMemorySecretStore;
 use crate::types::agent_session::{WorkspaceMode, WorktreeOwner};
 use crate::types::completion_attempt::CompletionAttemptOption;
 use crate::types::issue::IssueStatus;
@@ -86,12 +89,14 @@ fn failed_publish_keeps_review_and_does_not_merge_to_base() {
     let repo_path = fixture.repo_path.clone();
     let command_path = fixture.command_path.clone();
     with_interactive_path(Some(command_path), || {
+        let secrets = InMemorySecretStore::new();
         let ctx = EffectContext {
             repo_path: repo_path.as_str(),
             issue: &issue,
             session: &session,
             world: &world,
             agent_registry: &registry,
+            secret_store: Some(&secrets),
         };
         CompletionFlow::new(&service)
             .interpret_effects(
@@ -110,6 +115,8 @@ fn failed_publish_keeps_review_and_does_not_merge_to_base() {
                         Effect::CommitCompletion {
                             snapshot: world.snapshot.clone(),
                             option: CompletionAttemptOption::CompleteManual,
+                            remote_close_mode: RemoteCloseMode::Skip,
+                            worktree_already_reconciled: false,
                         },
                     ],
                 },
@@ -266,12 +273,14 @@ impl PublishFixture {
         let repo_path = self.repo_path.clone();
         let command_path = self.command_path.clone();
         with_interactive_path(Some(command_path), || {
+            let secrets = InMemorySecretStore::new();
             let ctx = EffectContext {
                 repo_path: repo_path.as_str(),
                 issue: &issue,
                 session: &session,
                 world: &world,
                 agent_registry: &registry,
+                secret_store: Some(&secrets),
             };
             publish_issue_change_request(&self.connection, &ctx, "main", false)
         })

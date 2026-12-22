@@ -20,7 +20,7 @@ use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
 use crate::types::issue::IssueRecord;
 use crate::types::issue_completion::{
     CloseoutAction, CompleteIssueFlowAction, CompleteIssueFlowInput, DirtyWorkspaceOption,
-    IssueCompletionFlowRecord, IssueCompletionPhase,
+    IssueCompletionFlowRecord, IssueCompletionPhase, RemoteCloseDecision,
 };
 use crate::types::project::{ProjectCompletionAction, ProjectSummary};
 use crate::types::workflow_run::{WorkflowRunListFilter, WorkflowRunStatus};
@@ -161,6 +161,11 @@ pub(crate) fn derive_completion_event(
     input: &CompleteIssueFlowInput,
     state: &CompletionState,
 ) -> CompletionEvent {
+    if state.phase == IssueCompletionPhase::PromptingRemoteCloseRetry {
+        return CompletionEvent::RemoteCloseDecided {
+            retry: input.remote_close_decision != Some(RemoteCloseDecision::Skip),
+        };
+    }
     if state.phase == IssueCompletionPhase::ConfirmingContinueAfterCommit
         && input.continue_after_commit.is_some()
     {

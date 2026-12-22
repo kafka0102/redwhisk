@@ -2410,17 +2410,19 @@ impl AgentSessionService<'_> {
         .get_project_git_branches(input)
     }
 
-    pub fn complete_issue_manual_in_data_dir(
+    pub fn complete_issue_manual_in_data_dir_with_secrets(
         data_dir: impl AsRef<Path>,
         input: CompleteIssueManualInput,
         pty_sessions: &PtySessionManager,
         agent_registry: &AgentSessionRegistry,
+        secret_store: &dyn crate::secret_store::SecretStore,
     ) -> Result<IssueRecord, CommandError> {
-        let completed_issue = IssueService::complete_issue_manual_in_data_dir(
+        let completed_issue = IssueService::complete_issue_manual_in_data_dir_with_secrets(
             &data_dir,
             input,
             pty_sessions,
             agent_registry,
+            secret_store,
         )?;
 
         if let Some(session_id) = completed_issue.linked_session_id {
@@ -2444,17 +2446,19 @@ impl AgentSessionService<'_> {
         Ok(completed_issue)
     }
 
-    pub fn complete_issue_clean_in_data_dir(
+    pub fn complete_issue_clean_in_data_dir_with_secrets(
         data_dir: impl AsRef<Path>,
         input: CompleteIssueCleanInput,
         pty_sessions: &PtySessionManager,
         agent_registry: &AgentSessionRegistry,
+        secret_store: &dyn crate::secret_store::SecretStore,
     ) -> Result<IssueRecord, CommandError> {
-        let completed_issue = IssueService::complete_issue_clean_in_data_dir(
+        let completed_issue = IssueService::complete_issue_clean_in_data_dir_with_secrets(
             &data_dir,
             input,
             pty_sessions,
             agent_registry,
+            secret_store,
         )?;
 
         if let Some(session_id) = completed_issue.linked_session_id {

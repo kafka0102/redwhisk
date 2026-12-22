@@ -27,6 +27,10 @@ mod no_commit_guard_tests;
 #[cfg(test)]
 mod no_commit_test_support;
 #[cfg(test)]
+mod remote_close_flow_guards_tests;
+#[cfg(test)]
+mod remote_close_flow_tests;
+#[cfg(test)]
 mod remote_close_tests;
 #[cfg(test)]
 mod state_machine_advance_tests;

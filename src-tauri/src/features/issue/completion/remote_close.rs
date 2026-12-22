@@ -9,8 +9,9 @@ use crate::features::issue::outbox_tracker::resolve_tracker_port_for_link_with_s
 use crate::features::issue::time::current_epoch_millis;
 use crate::secret_store::SecretStore;
 use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
-use crate::types::issue_completion::{CloseoutAction, RemoteCloseErrorInfo};
+use crate::types::issue_completion::{CloseoutAction, IssueCompletionPhase, RemoteCloseErrorInfo};
 
+use super::state_machine::{CompletionState, RemoteCloseMode};
 use super::writeback_legacy::ensure_links_backfilled_from_legacy_ref;
 use super::writeback_store::{
     active_writeback_links, is_link_closed, load_switches, resolve_link_writeback_flags,
@@ -114,6 +115,46 @@ where
         }));
     }
     Ok(RemoteCloseOutcome::Closed { closed_count })
+}
+
+pub(crate) fn try_close_before_commit_completion(
+    conn: &Connection,
+    project_id: i64,
+    issue_id: i64,
+    closeout: Option<CloseoutAction>,
+    mode: RemoteCloseMode,
+    secret_store: Option<&dyn SecretStore>,
+) -> Result<Option<RemoteCloseErrorInfo>, CommandError> {
+    if mode == RemoteCloseMode::Skip {
+        return Ok(None);
+    }
+    let secret_store = secret_store.ok_or_else(|| {
+        CommandError::new(
+            CommandErrorCode::IssueValidationFailed,
+            "Secret store is required to close remote links before completion.",
+        )
+    })?;
+    match close_remote_links_before_completion(conn, project_id, issue_id, closeout, secret_store)?
+    {
+        RemoteCloseOutcome::Failed(info) => Ok(Some(info)),
+        RemoteCloseOutcome::NoTargets
+        | RemoteCloseOutcome::Skipped
+        | RemoteCloseOutcome::Closed { .. } => Ok(None),
+    }
+}
+
+pub(crate) fn serialize_remote_close_error(info: &RemoteCloseErrorInfo) -> String {
+    // RemoteCloseErrorInfo 仅含 String 与 Vec<String>，此分支为不可达防御回退。
+    serde_json::to_string(info).unwrap_or_else(|_| info.detail.clone())
+}
+
+pub(crate) fn apply_remote_close_retry_state(
+    state: &mut CompletionState,
+    info: RemoteCloseErrorInfo,
+) -> RemoteCloseErrorInfo {
+    state.phase = IssueCompletionPhase::PromptingRemoteCloseRetry;
+    state.failure_reason = Some(serialize_remote_close_error(&info));
+    info
 }
 
 pub(crate) fn remote_close_failed_command_error(info: &RemoteCloseErrorInfo) -> CommandError {

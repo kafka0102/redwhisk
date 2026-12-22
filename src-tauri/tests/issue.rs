@@ -1357,13 +1357,14 @@ fn complete_issue_manual_closes_running_session_and_records_audit() {
     );
 
     let completed = service
-        .complete_issue_manual(
+        .complete_issue_manual_with_secrets(
             CompleteIssueManualInput {
                 project_id,
                 issue_id: issue.id,
             },
             &PtySessionManager::new(),
             &AgentSessionRegistry::new(),
+            &InMemorySecretStore::new(),
         )
         .expect("complete manually");
 
@@ -1449,13 +1450,14 @@ fn complete_issue_manual_allows_running_issue_without_review_gate() {
     );
 
     let completed = service
-        .complete_issue_manual(
+        .complete_issue_manual_with_secrets(
             CompleteIssueManualInput {
                 project_id,
                 issue_id: issue.id,
             },
             &PtySessionManager::new(),
             &AgentSessionRegistry::new(),
+            &InMemorySecretStore::new(),
         )
         .expect("complete running issue manually");
 
@@ -1505,13 +1507,14 @@ fn complete_issue_manual_finishes_when_project_git_status_is_unavailable() {
     fs::remove_dir_all(&repo_dir).expect("delete project worktree");
 
     let completed = service
-        .complete_issue_manual(
+        .complete_issue_manual_with_secrets(
             CompleteIssueManualInput {
                 project_id,
                 issue_id: issue.id,
             },
             &PtySessionManager::new(),
             &AgentSessionRegistry::new(),
+            &InMemorySecretStore::new(),
         )
         .expect("complete when git status is unavailable");
 
@@ -1609,13 +1612,14 @@ fn complete_issue_manual_merges_and_cleans_up_worktree_session() {
     );
 
     let completed = service
-        .complete_issue_manual(
+        .complete_issue_manual_with_secrets(
             CompleteIssueManualInput {
                 project_id,
                 issue_id: issue.id,
             },
             &PtySessionManager::new(),
             &AgentSessionRegistry::new(),
+            &InMemorySecretStore::new(),
         )
         .expect("complete manually");
 
@@ -1650,13 +1654,14 @@ fn complete_issue_manual_rejects_issue_without_session_without_partial_write() {
         .expect("created issue");
 
     let error = service
-        .complete_issue_manual(
+        .complete_issue_manual_with_secrets(
             CompleteIssueManualInput {
                 project_id,
                 issue_id: issue.id,
             },
             &PtySessionManager::new(),
             &AgentSessionRegistry::new(),
+            &InMemorySecretStore::new(),
         )
         .expect_err("issue without session should be rejected");
 
@@ -1717,13 +1722,14 @@ fn get_issue_summary_falls_back_to_issue_completed_action_for_manual_completion(
     );
 
     service
-        .complete_issue_manual(
+        .complete_issue_manual_with_secrets(
             CompleteIssueManualInput {
                 project_id,
                 issue_id: issue.id,
             },
             &PtySessionManager::new(),
             &AgentSessionRegistry::new(),
+            &InMemorySecretStore::new(),
         )
         .expect("complete manually");
 
@@ -1804,13 +1810,14 @@ fn complete_issue_clean_closes_running_session_and_records_audit() {
     );
 
     let completed = service
-        .complete_issue_clean(
+        .complete_issue_clean_with_secrets(
             CompleteIssueCleanInput {
                 project_id,
                 issue_id: issue.id,
             },
             &PtySessionManager::new(),
             &AgentSessionRegistry::new(),
+            &InMemorySecretStore::new(),
         )
         .expect("complete clean");
 
@@ -1908,13 +1915,14 @@ fn complete_issue_clean_allows_closed_linked_session() {
     );
 
     let completed = service
-        .complete_issue_clean(
+        .complete_issue_clean_with_secrets(
             CompleteIssueCleanInput {
                 project_id,
                 issue_id: issue.id,
             },
             &PtySessionManager::new(),
             &AgentSessionRegistry::new(),
+            &InMemorySecretStore::new(),
         )
         .expect("complete clean");
 
@@ -1982,13 +1990,14 @@ fn complete_issue_clean_rejects_dirty_worktree_without_partial_write() {
     );
 
     let error = service
-        .complete_issue_clean(
+        .complete_issue_clean_with_secrets(
             CompleteIssueCleanInput {
                 project_id,
                 issue_id: issue.id,
             },
             &PtySessionManager::new(),
             &AgentSessionRegistry::new(),
+            &InMemorySecretStore::new(),
         )
         .expect_err("dirty worktree should be rejected");
 
@@ -2087,13 +2096,14 @@ fn complete_issue_clean_records_blocked_attempt_when_git_operation_is_in_progres
     );
 
     let error = service
-        .complete_issue_clean(
+        .complete_issue_clean_with_secrets(
             CompleteIssueCleanInput {
                 project_id,
                 issue_id: issue.id,
             },
             &PtySessionManager::new(),
             &AgentSessionRegistry::new(),
+            &InMemorySecretStore::new(),
         )
         .expect_err("git operation should block complete");
 
@@ -2292,7 +2302,7 @@ fn detect_agent_commit_completion_keeps_review_when_no_commit_detected() {
 
     // 推进到 AutoCommitting（注入 commit 指令，但 agent 尚未提交）。
     service
-        .complete_issue_flow(
+        .complete_issue_flow_with_secrets(
             CompleteIssueFlowInput {
                 project_id,
                 issue_id: issue.id,
@@ -2310,6 +2320,7 @@ fn detect_agent_commit_completion_keeps_review_when_no_commit_detected() {
             temp_dir.path(),
             &redwhisk_lib::agent::pty_session_manager::PtySessionManager::new(),
             &registry,
+            &InMemorySecretStore::new(),
         )
         .expect("auto commit waits");
 
@@ -2368,7 +2379,7 @@ fn detect_agent_commit_completion_reports_dirty_when_turn_ends_without_new_commi
     registry.register(project_id, session_id, Arc::new(handle));
 
     service
-        .complete_issue_flow(
+        .complete_issue_flow_with_secrets(
             CompleteIssueFlowInput {
                 project_id,
                 issue_id: issue.id,
@@ -2386,6 +2397,7 @@ fn detect_agent_commit_completion_reports_dirty_when_turn_ends_without_new_commi
             temp_dir.path(),
             &redwhisk_lib::agent::pty_session_manager::PtySessionManager::new(),
             &registry,
+            &InMemorySecretStore::new(),
         )
         .expect("auto commit waits");
 
@@ -2451,7 +2463,7 @@ fn detect_agent_commit_completion_returns_blocked_outcome_when_git_operation_sta
 
     // 推进到 AutoCommitting。
     service
-        .complete_issue_flow(
+        .complete_issue_flow_with_secrets(
             CompleteIssueFlowInput {
                 project_id,
                 issue_id: issue.id,
@@ -2469,6 +2481,7 @@ fn detect_agent_commit_completion_returns_blocked_outcome_when_git_operation_sta
             temp_dir.path(),
             &redwhisk_lib::agent::pty_session_manager::PtySessionManager::new(),
             &registry,
+            &InMemorySecretStore::new(),
         )
         .expect("auto commit waits");
 
@@ -2549,7 +2562,7 @@ fn complete_issue_flow_allows_running_issue_before_review() {
         .expect("update session workspace");
 
     let result = service
-        .complete_issue_flow(
+        .complete_issue_flow_with_secrets(
             CompleteIssueFlowInput {
                 project_id,
                 issue_id: issue.id,
@@ -2567,6 +2580,7 @@ fn complete_issue_flow_allows_running_issue_before_review() {
             temp_dir.path(),
             &redwhisk_lib::agent::pty_session_manager::PtySessionManager::new(),
             &AgentSessionRegistry::new(),
+            &InMemorySecretStore::new(),
         )
         .expect("running issue should complete");
 
@@ -2645,7 +2659,7 @@ fn complete_issue_flow_allows_running_issue_even_when_session_is_inactive() {
         .expect("update session workspace");
 
     let result = service
-        .complete_issue_flow(
+        .complete_issue_flow_with_secrets(
             CompleteIssueFlowInput {
                 project_id,
                 issue_id: issue.id,
@@ -2663,6 +2677,7 @@ fn complete_issue_flow_allows_running_issue_even_when_session_is_inactive() {
             temp_dir.path(),
             &redwhisk_lib::agent::pty_session_manager::PtySessionManager::new(),
             &AgentSessionRegistry::new(),
+            &InMemorySecretStore::new(),
         )
         .expect("running issue should complete with inactive session");
 
@@ -2705,7 +2720,7 @@ fn complete_issue_flow_completes_review_issue_with_closed_linked_session() {
     );
 
     let result = service
-        .complete_issue_flow(
+        .complete_issue_flow_with_secrets(
             CompleteIssueFlowInput {
                 project_id,
                 issue_id: issue.id,
@@ -2723,6 +2738,7 @@ fn complete_issue_flow_completes_review_issue_with_closed_linked_session() {
             temp_dir.path(),
             &redwhisk_lib::agent::pty_session_manager::PtySessionManager::new(),
             &AgentSessionRegistry::new(),
+            &InMemorySecretStore::new(),
         )
         .expect("complete issue flow");
 
@@ -2762,7 +2778,7 @@ fn complete_issue_flow_manual_dirty_blocks_and_persists_flow() {
     );
 
     let result = service
-        .complete_issue_flow(
+        .complete_issue_flow_with_secrets(
             CompleteIssueFlowInput {
                 project_id,
                 issue_id: issue.id,
@@ -2780,6 +2796,7 @@ fn complete_issue_flow_manual_dirty_blocks_and_persists_flow() {
             temp_dir.path(),
             &redwhisk_lib::agent::pty_session_manager::PtySessionManager::new(),
             &AgentSessionRegistry::new(),
+            &InMemorySecretStore::new(),
         )
         .expect("manual dirty blocks");
 
@@ -2817,7 +2834,7 @@ fn complete_issue_flow_manual_dirty_ignore_continues_to_current_branch_completio
     );
 
     let result = service
-        .complete_issue_flow(
+        .complete_issue_flow_with_secrets(
             CompleteIssueFlowInput {
                 project_id,
                 issue_id: issue.id,
@@ -2835,6 +2852,7 @@ fn complete_issue_flow_manual_dirty_ignore_continues_to_current_branch_completio
             temp_dir.path(),
             &redwhisk_lib::agent::pty_session_manager::PtySessionManager::new(),
             &AgentSessionRegistry::new(),
+            &InMemorySecretStore::new(),
         )
         .expect("manual ignore dirty completes");
 
@@ -2895,7 +2913,7 @@ fn complete_issue_flow_redwhisk_worktree_rebases_fast_forwards_and_cleans_up() {
     git(&workspace_path, &["commit", "-am", "worktree completion"]);
 
     let result = service
-        .complete_issue_flow(
+        .complete_issue_flow_with_secrets(
             CompleteIssueFlowInput {
                 project_id,
                 issue_id: issue.id,
@@ -2913,6 +2931,7 @@ fn complete_issue_flow_redwhisk_worktree_rebases_fast_forwards_and_cleans_up() {
             temp_dir.path(),
             &redwhisk_lib::agent::pty_session_manager::PtySessionManager::new(),
             &AgentSessionRegistry::new(),
+            &InMemorySecretStore::new(),
         )
         .expect("complete worktree");
 
@@ -2992,7 +3011,7 @@ fn complete_issue_flow_redwhisk_worktree_skip_discards_dirty_then_reconciles() {
     );
 
     let result = service
-        .complete_issue_flow(
+        .complete_issue_flow_with_secrets(
             CompleteIssueFlowInput {
                 project_id,
                 issue_id: issue.id,
@@ -3010,6 +3029,7 @@ fn complete_issue_flow_redwhisk_worktree_skip_discards_dirty_then_reconciles() {
             temp_dir.path(),
             &redwhisk_lib::agent::pty_session_manager::PtySessionManager::new(),
             &AgentSessionRegistry::new(),
+            &InMemorySecretStore::new(),
         )
         .expect("skip dirty completes");
 
@@ -3084,7 +3104,7 @@ fn complete_issue_flow_blocks_missing_redwhisk_worktree_with_unmerged_branch() {
     fs::remove_dir_all(&workspace_path).expect("delete worktree path");
 
     let result = service
-        .complete_issue_flow(
+        .complete_issue_flow_with_secrets(
             CompleteIssueFlowInput {
                 project_id,
                 issue_id: issue.id,
@@ -3102,6 +3122,7 @@ fn complete_issue_flow_blocks_missing_redwhisk_worktree_with_unmerged_branch() {
             temp_dir.path(),
             &redwhisk_lib::agent::pty_session_manager::PtySessionManager::new(),
             &AgentSessionRegistry::new(),
+            &InMemorySecretStore::new(),
         )
         .expect("missing worktree should return blocked flow");
 
@@ -3179,7 +3200,7 @@ fn complete_issue_flow_rebase_conflict_persists_merge_block_and_keeps_worktree()
     git(&repo_dir, &["commit", "-am", "main side"]);
 
     let result = service
-        .complete_issue_flow(
+        .complete_issue_flow_with_secrets(
             CompleteIssueFlowInput {
                 project_id,
                 issue_id: issue.id,
@@ -3197,6 +3218,7 @@ fn complete_issue_flow_rebase_conflict_persists_merge_block_and_keeps_worktree()
             temp_dir.path(),
             &redwhisk_lib::agent::pty_session_manager::PtySessionManager::new(),
             &AgentSessionRegistry::new(),
+            &InMemorySecretStore::new(),
         )
         .expect("merge blocked");
 
@@ -3269,7 +3291,7 @@ fn complete_issue_flow_rebase_conflict_does_not_inject_prompt_before_user_confir
     registry.register(project_id, session_id, Arc::new(handle));
 
     let result = service
-        .complete_issue_flow(
+        .complete_issue_flow_with_secrets(
             CompleteIssueFlowInput {
                 project_id,
                 issue_id: issue.id,
@@ -3287,6 +3309,7 @@ fn complete_issue_flow_rebase_conflict_does_not_inject_prompt_before_user_confir
             temp_dir.path(),
             &redwhisk_lib::agent::pty_session_manager::PtySessionManager::new(),
             &registry,
+            &InMemorySecretStore::new(),
         )
         .expect("merge blocked");
 
@@ -3330,7 +3353,7 @@ fn complete_issue_flow_auto_commit_injects_detects_and_confirms_completion() {
 
     // 1) dirty + AutoCommit → 注入 commit 指令，phase AutoCommitting。
     let wait = service
-        .complete_issue_flow(
+        .complete_issue_flow_with_secrets(
             CompleteIssueFlowInput {
                 project_id,
                 issue_id: issue.id,
@@ -3348,6 +3371,7 @@ fn complete_issue_flow_auto_commit_injects_detects_and_confirms_completion() {
             temp_dir.path(),
             &redwhisk_lib::agent::pty_session_manager::PtySessionManager::new(),
             &registry,
+            &InMemorySecretStore::new(),
         )
         .expect("auto dirty waits");
     assert_eq!(wait.action, CompleteIssueFlowAction::WaitingAutoCommit);
@@ -3398,7 +3422,7 @@ fn complete_issue_flow_auto_commit_injects_detects_and_confirms_completion() {
 
     // 3) 用户确认继续 → Completed。
     let confirmed = service
-        .complete_issue_flow(
+        .complete_issue_flow_with_secrets(
             CompleteIssueFlowInput {
                 project_id,
                 issue_id: issue.id,
@@ -3416,6 +3440,7 @@ fn complete_issue_flow_auto_commit_injects_detects_and_confirms_completion() {
             temp_dir.path(),
             &redwhisk_lib::agent::pty_session_manager::PtySessionManager::new(),
             &registry,
+            &InMemorySecretStore::new(),
         )
         .expect("confirm completes");
     assert_eq!(confirmed.action, CompleteIssueFlowAction::Completed);
@@ -3452,7 +3477,7 @@ fn complete_issue_flow_auto_commit_confirm_false_cancels() {
 
     // 推进到 ConfirmingContinueAfterCommit。
     service
-        .complete_issue_flow(
+        .complete_issue_flow_with_secrets(
             CompleteIssueFlowInput {
                 project_id,
                 issue_id: issue.id,
@@ -3470,6 +3495,7 @@ fn complete_issue_flow_auto_commit_confirm_false_cancels() {
             temp_dir.path(),
             &redwhisk_lib::agent::pty_session_manager::PtySessionManager::new(),
             &registry,
+            &InMemorySecretStore::new(),
         )
         .expect("wait");
     git(&repo_dir, &["commit", "-am", "agent completion"]);
@@ -3482,7 +3508,7 @@ fn complete_issue_flow_auto_commit_confirm_false_cancels() {
 
     // 用户拒绝继续 → Cancelled，Issue 保持待验收。
     let cancelled = service
-        .complete_issue_flow(
+        .complete_issue_flow_with_secrets(
             CompleteIssueFlowInput {
                 project_id,
                 issue_id: issue.id,
@@ -3500,6 +3526,7 @@ fn complete_issue_flow_auto_commit_confirm_false_cancels() {
             temp_dir.path(),
             &redwhisk_lib::agent::pty_session_manager::PtySessionManager::new(),
             &registry,
+            &InMemorySecretStore::new(),
         )
         .expect("cancel");
     assert_eq!(cancelled.action, CompleteIssueFlowAction::Cancelled);
@@ -3554,7 +3581,7 @@ fn complete_issue_flow_external_worktree_confirms_skip_and_cancel_decisions() {
     git(&workspace_path, &["commit", "-am", "external completion"]);
 
     let confirm = service
-        .complete_issue_flow(
+        .complete_issue_flow_with_secrets(
             CompleteIssueFlowInput {
                 project_id,
                 issue_id: issue.id,
@@ -3572,6 +3599,7 @@ fn complete_issue_flow_external_worktree_confirms_skip_and_cancel_decisions() {
             temp_dir.path(),
             &redwhisk_lib::agent::pty_session_manager::PtySessionManager::new(),
             &AgentSessionRegistry::new(),
+            &InMemorySecretStore::new(),
         )
         .expect("confirm external");
     assert_eq!(
@@ -3581,7 +3609,7 @@ fn complete_issue_flow_external_worktree_confirms_skip_and_cancel_decisions() {
     assert_eq!(confirm.issue.status, IssueStatus::Review);
 
     let cancel = service
-        .complete_issue_flow(
+        .complete_issue_flow_with_secrets(
             CompleteIssueFlowInput {
                 project_id,
                 issue_id: issue.id,
@@ -3599,13 +3627,14 @@ fn complete_issue_flow_external_worktree_confirms_skip_and_cancel_decisions() {
             temp_dir.path(),
             &redwhisk_lib::agent::pty_session_manager::PtySessionManager::new(),
             &AgentSessionRegistry::new(),
+            &InMemorySecretStore::new(),
         )
         .expect("cancel pauses external");
     assert_eq!(cancel.action, CompleteIssueFlowAction::Cancelled);
     assert_eq!(cancel.issue.status, IssueStatus::Review);
 
     let skip = service
-        .complete_issue_flow(
+        .complete_issue_flow_with_secrets(
             CompleteIssueFlowInput {
                 project_id,
                 issue_id: issue.id,
@@ -3623,6 +3652,7 @@ fn complete_issue_flow_external_worktree_confirms_skip_and_cancel_decisions() {
             temp_dir.path(),
             &redwhisk_lib::agent::pty_session_manager::PtySessionManager::new(),
             &AgentSessionRegistry::new(),
+            &InMemorySecretStore::new(),
         )
         .expect("skip completes external");
     assert_eq!(skip.action, CompleteIssueFlowAction::Completed);
@@ -3655,13 +3685,14 @@ fn legacy_completion_entries_delegate_without_bypassing_flow_audit() {
     );
 
     let manual = service
-        .complete_issue_manual(
+        .complete_issue_manual_with_secrets(
             CompleteIssueManualInput {
                 project_id,
                 issue_id: manual_issue.id,
             },
             &PtySessionManager::new(),
             &AgentSessionRegistry::new(),
+            &InMemorySecretStore::new(),
         )
         .expect("manual legacy entry delegates");
     assert_eq!(manual.status, IssueStatus::Completed);
@@ -3687,13 +3718,14 @@ fn legacy_completion_entries_delegate_without_bypassing_flow_audit() {
     );
 
     let clean = service
-        .complete_issue_clean(
+        .complete_issue_clean_with_secrets(
             CompleteIssueCleanInput {
                 project_id,
                 issue_id: clean_issue.id,
             },
             &PtySessionManager::new(),
             &AgentSessionRegistry::new(),
+            &InMemorySecretStore::new(),
         )
         .expect("clean legacy entry delegates");
     assert_eq!(clean.status, IssueStatus::Completed);
@@ -3738,13 +3770,14 @@ fn legacy_completion_entries_delegate_without_bypassing_flow_audit() {
     git(&workspace_path, &["commit", "-am", "legacy external"]);
 
     let external_error = service
-        .complete_issue_manual(
+        .complete_issue_manual_with_secrets(
             CompleteIssueManualInput {
                 project_id,
                 issue_id: external_issue.id,
             },
             &PtySessionManager::new(),
             &AgentSessionRegistry::new(),
+            &InMemorySecretStore::new(),
         )
         .expect_err("legacy entry should not auto-confirm external worktree");
     assert_eq!(external_error.code, CommandErrorCode::IssueValidationFailed);
