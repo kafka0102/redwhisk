@@ -1244,4 +1244,125 @@ git -C "${sample}" checkout -- src/second.test.ts
 git -C "${sample}" rm -q src/second.test.ts
 git -C "${sample}" -c commit.gpgsign=false commit -q -m "cleanup second unit test"
 
+echo "==> 懒加锁、--changed-tests-only 浏览器凭证复用与纯类型 TS 快车道"
+lazy_ready="${tmp_dir}/lazy-holder.ready"
+lazy_stop="${tmp_dir}/lazy-holder.stop"
+rm -f "${lazy_ready}" "${lazy_stop}"
+
+# 先生成同态浏览器 full 凭证（含 CSS 改动），验证 --changed-tests-only 在满锁下复用 browser 凭证且不取锁
+mkdir -p "${sample}/src/shared/styles"
+printf '%s\n' ".lazy-reuse-probe { display: block; }" >"${sample}/src/shared/styles/lazy-reuse.css"
+printf '%s\n' "it('lazy unit', () => {});" >"${sample}/src/lazy-unit.test.ts"
+git -C "${sample}" add src/shared/styles/lazy-reuse.css src/lazy-unit.test.ts
+git -C "${sample}" -c commit.gpgsign=false commit -q -m "add lazy reuse css and test"
+
+printf '%s\n' ".lazy-reuse-probe { display: flex; }" >"${sample}/src/shared/styles/lazy-reuse.css"
+: >"${calls_file}"
+PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
+  bash "${sample}/scripts/check-frontend-gates.sh" >/dev/null ||
+  fail "写入 browser=full 凭证前的全量门禁应通过"
+grep -Fqx -- 'pnpm test:browser --reporter=dot' "${calls_file}" ||
+  fail "改动共享样式时应执行全量 pnpm test:browser：$(cat "${calls_file}")"
+
+# 占满 1/1 重门禁锁
+REDWHISK_GATE_MAX_CONCURRENCY=1 \
+  /usr/bin/env bash -c '
+    set -euo pipefail
+    source "$1"
+    acquire_heavy_gate_lock "$2" "lazy-holder" "frontend"
+    : >"$3"
+    for _ in $(seq 1 2400); do
+      [[ -f "$4" ]] && break
+      sleep 0.05
+    done
+    release_heavy_gate_lock
+  ' _ "${sample}/scripts/gate-runtime.sh" "${sample}" "${lazy_ready}" "${lazy_stop}" &
+lazy_pid=$!
+extra_bg_pids+=("${lazy_pid}")
+for _ in $(seq 1 100); do
+  [[ -f "${lazy_ready}" ]] && break
+  sleep 0.05
+done
+[[ -f "${lazy_ready}" ]] || fail "懒加锁持锁进程未就绪"
+
+# 1) 非测试指纹命中且仅改单测 -> --changed-tests-only 不取锁通过，并自动复用 browser=full
+printf '%s\n' "it('lazy unit updated', () => {});" >"${sample}/src/lazy-unit.test.ts"
+: >"${calls_file}"
+reuse_out="$(
+  PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" REDWHISK_GATE_MAX_CONCURRENCY=1 REDWHISK_GATE_LOCK_TIMEOUT_SECS=0.3 \
+    bash "${sample}/scripts/check-frontend-gates.sh" --changed-tests-only 2>&1
+)" || fail "满锁期间指纹命中的 --changed-tests-only 不应取锁或超时：${reuse_out}"
+if grep -Fq -- 'pnpm test:browser' "${calls_file}"; then
+  fail "--changed-tests-only 命中同态浏览器凭证时不应重跑 pnpm test:browser：$(cat "${calls_file}")"
+fi
+if grep -Fq -- 'pnpm test --reporter=dot' "${calls_file}"; then
+  fail "--changed-tests-only 命中同态非测试指纹时不应重跑全量 pnpm test：$(cat "${calls_file}")"
+fi
+[[ "${reuse_out}" == *"命中同态浏览器凭证 browser=full"* ]] ||
+  fail "缺少浏览器凭证复用提示：${reuse_out}"
+grep -Fq '"browser": "full"' "${sample}/.git/redwhisk-frontend-gate-stamp.json" ||
+  fail "复用浏览器凭证后 stamp 应保留 browser=full：$(cat "${sample}/.git/redwhisk-frontend-gate-stamp.json")"
+
+# 2) 纯类型 TS 改动快车道（满锁期间跳过全量单测且不取锁）
+git -C "${sample}" checkout -- src/shared/styles/lazy-reuse.css src/lazy-unit.test.ts
+mkdir -p "${sample}/src/shared/commands/__parity__"
+printf '%s\n' "it('parity', () => {});" >"${sample}/src/shared/commands/__parity__/dto-parity.test.ts"
+git -C "${sample}" add src/shared/commands/__parity__/dto-parity.test.ts
+git -C "${sample}" -c commit.gpgsign=false commit -q -m "add parity test stub"
+
+cat >"${sample}/src/pure-types.ts" <<'TS'
+export interface PureSampleDto {
+  id: number;
+  label?: string;
+}
+export type PureSampleId = string;
+TS
+: >"${calls_file}"
+ts_module_path="${repo_root}/node_modules/typescript/lib/typescript.js"
+type_only_out="$(
+  PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
+    REDWHISK_TS_MODULE_PATH="${ts_module_path}" \
+    REDWHISK_GATE_MAX_CONCURRENCY=1 REDWHISK_GATE_LOCK_TIMEOUT_SECS=0.3 \
+    bash "${sample}/scripts/check-frontend-gates.sh" 2>&1
+)" || fail "满锁期间纯类型 TS 改动应走快车道且不取锁：${type_only_out}"
+[[ "${type_only_out}" == *"纯类型 TS 改动快车道"* ]] ||
+  fail "缺少纯类型快车道提示：${type_only_out}"
+if grep -Eq '^pnpm test --reporter=dot' "${calls_file}"; then
+  fail "纯类型快车道不应跑全量 pnpm test：$(cat "${calls_file}")"
+fi
+grep -Eq '^pnpm exec vitest run --reporter=dot --reporter=json --outputFile=[^ ]+ src/shared/commands/__parity__/dto-parity\.test\.ts$' "${calls_file}" ||
+  fail "纯类型快车道应跑 dto-parity.test.ts：$(cat "${calls_file}")"
+grep -Fq '"unit": "type-only"' "${sample}/.git/redwhisk-frontend-gate-stamp.json" ||
+  fail "纯类型快车道应写入 unit=type-only：$(cat "${sample}/.git/redwhisk-frontend-gate-stamp.json")"
+
+# 3) 运行时值变更 / const enum 必须退出快车道并尝试取锁（满锁下超时 124）
+rm -f "${sample}/src/pure-types.ts"
+printf '%s\n' "export const enum Kind { A = 1 }" >"${sample}/src/runtime-enum.ts"
+: >"${calls_file}"
+set +e
+PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
+  REDWHISK_TS_MODULE_PATH="${ts_module_path}" \
+  REDWHISK_GATE_MAX_CONCURRENCY=1 REDWHISK_GATE_LOCK_TIMEOUT_SECS=0.3 \
+  bash "${sample}/scripts/check-frontend-gates.sh" >/dev/null 2>&1
+enum_locked_rc=$?
+set -e
+[[ "${enum_locked_rc}" == "124" ]] ||
+  fail "const enum 变更不应走纯类型快车道，满锁下应退出 124，实际 ${enum_locked_rc}"
+
+: >"${lazy_stop}"
+wait "${lazy_pid}"
+
+# 释放锁后验证 const enum 回落全量 pnpm test
+: >"${calls_file}"
+PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
+  REDWHISK_TS_MODULE_PATH="${ts_module_path}" \
+  bash "${sample}/scripts/check-frontend-gates.sh" >/dev/null ||
+  fail "释放锁后 const enum 变更回落全量门禁应通过"
+grep -Eq '^pnpm test --reporter=dot --reporter=json --outputFile=[^ ]+$' "${calls_file}" ||
+  fail "const enum 变更应回落全量 pnpm test：$(cat "${calls_file}")"
+
+rm -f "${sample}/src/runtime-enum.ts"
+git -C "${sample}" rm -rf -q src/shared/styles src/shared/commands src/lazy-unit.test.ts
+git -C "${sample}" -c commit.gpgsign=false commit -q -m "cleanup lazy reuse sample"
+
 echo "PASS: 前端门禁包装器测试全部通过"

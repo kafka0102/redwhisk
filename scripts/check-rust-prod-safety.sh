@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# 拦截 Rust 生产代码三类机械反模式：
+# 拦截 Rust 生产代码四类机械反模式：
 # 1. 在非测试代码中实例化测试替身（InMemorySecretStore::new / FixedForge::new）；
 # 2. 对常见字符串/文本变量或字面量偏移直接做不安全的字节切片（[..N] / [.."...".len()]），易在非 ASCII 边界 panic；
-# 3. 新增同步 #[tauri::command] pub fn（阻塞型命令须改用 pub async fn + spawn_blocking，纯内存命令需显式 // allow-sync-tauri-command:）。
+# 3. 新增同步 #[tauri::command] pub fn（阻塞型命令须改用 pub async fn + spawn_blocking，纯内存命令需显式 // allow-sync-tauri-command:）；
+# 4. 在白名单外的生产业务代码中直接实例化 KeyringSecretStore（集成测试下 cfg(test) 为 false 会误触宿主钥匙串）。
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -72,6 +73,11 @@ mode = os.environ["RPS_MODE"]
 from_ref = os.environ.get("RPS_FROM_REF", "")
 
 TEST_DOUBLE_RE = re.compile(r"\b(?:InMemorySecretStore|FixedForge)::new\s*\(")
+KEYRING_STORE_RE = re.compile(r"\bKeyringSecretStore::(?:default|new)\s*\(")
+KEYRING_STORE_ALLOWLIST = {
+    "src-tauri/src/app_state.rs",
+    "src-tauri/src/secret_store.rs",
+}
 STR_LITERAL_SLICE_RE = re.compile(
     r'\[(?:\s*\d+\s*)?\.\.(?:=|(?:\s*))?"[^"]*"\s*\.len\s*\(\s*\)\s*\]'
 )
@@ -225,6 +231,10 @@ for rel_path, touched in sorted(added_by_file.items()):
         if TEST_DOUBLE_RE.search(code):
             violations.append(
                 f"{rel_path}:{ln}: 禁止在生产代码中实例化测试替身 ({code.strip()})；请通过注入真实 trait / SecretStore 依赖处理。"
+            )
+        if rel_path not in KEYRING_STORE_ALLOWLIST and KEYRING_STORE_RE.search(code):
+            violations.append(
+                f"{rel_path}:{ln}: 禁止在生产业务代码中直接实例化 KeyringSecretStore ({code.strip()})；集成测试下 cfg(test) 为 false 会误触宿主钥匙串，请通过 &dyn SecretStore 或 Option<&dyn SecretStore> 参数注入。"
             )
         if not ALLOW_SLICE_COMMENT_RE.search(raw):
             if STR_LITERAL_SLICE_RE.search(code) or STR_IDENT_SLICE_RE.search(code):

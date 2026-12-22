@@ -60,6 +60,9 @@ const_decl_re = re.compile(
 )
 coded_error_re = re.compile(r"\bcoded_error\s*\(")
 quoted_re = re.compile(r'"([a-z][A-Za-z0-9]*)"')
+completion_bare_reason_re = re.compile(
+    r'(?:\bErr\s*\(\s*(?:String::from\s*\(\s*)?|\bok_or\s*\(\s*(?:String::from\s*\(\s*)?|\bok_or_else\s*\(\s*\|\|\s*(?:String::from\s*\(\s*)?)"([a-z][A-Za-z0-9]*)"'
+)
 reason_param_re = re.compile(r"\.with_reason\s*\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*\)")
 
 
@@ -254,8 +257,8 @@ def requirements_in_window(path, window, file_text):
             continue
         helper = helper_code(file_text, "coded_error")
         found.append((screaming(helper) if helper else None, quoted.group(1), path))
-    if completion and not commandish and ("Err(" in window or "ok_or" in window):
-        for match in quoted_re.finditer(window):
+    if completion and not commandish:
+        for match in completion_bare_reason_re.finditer(window):
             token = match.group(1)
             if is_reason(token):
                 found.append(("ISSUE_VALIDATION_FAILED", token, path))
@@ -396,6 +399,42 @@ fn publish() -> Result<(), String> {
         "changeRequestNumberMissing",
         "src-tauri/src/features/issue/completion/publish.rs",
     ) in completion_hits
+    completion_json_fp = """
+fn close_payload() -> Result<(), String> {
+    let payload = serde_json::json!({ "targetState": "completed" });
+    let _ = payload.with_value("failedTargets", 1);
+    Err(err)
+}
+"""
+    assert (
+        requirements_in_window(
+            "src-tauri/src/features/issue/completion/remote_close.rs",
+            completion_json_fp,
+            completion_json_fp,
+        )
+        == []
+    )
+    completion_forms = """
+fn forms(opt: Option<String>) -> Result<(), String> {
+    let _ = Err("bareErrToString".to_string());
+    let _ = Err(String::from("bareErrStringFrom"));
+    let _ = opt.ok_or("bareOkOr");
+    let _ = opt.ok_or_else(|| "bareOkOrElse".to_string());
+    Ok(())
+}
+"""
+    forms_hits = requirements_in_window(
+        "src-tauri/src/features/issue/completion/remote_close.rs",
+        completion_forms,
+        completion_forms,
+    )
+    form_tokens = {token for _code, token, _path in forms_hits}
+    assert form_tokens == {
+        "bareErrToString",
+        "bareErrStringFrom",
+        "bareOkOr",
+        "bareOkOrElse",
+    }, f"unexpected forms_hits: {forms_hits}"
     locales = {
         "zh": {"errors": {"PROJECT_VALIDATION_FAILED": {"changeRequestLinkMissing": "选一个"}, "ISSUE_VALIDATION_FAILED": {}}},
         "en": {"errors": {"PROJECT_VALIDATION_FAILED": {"changeRequestLinkMissing": "Choose"}, "ISSUE_VALIDATION_FAILED": {}}},

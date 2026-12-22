@@ -26,7 +26,7 @@
 #   - 第 5–6 项重型阶段自动获取 `<git-common-dir>/redwhisk-heavy-gate-frontend.lock` 分域多槽并发信号量（槽位 1..N，默认按核数自适应 `min(3, max(1, ncpu / 8))`，与 `run-cargo-filter.sh` 的 `...-rust.lock` 分域并发互不阻塞；设为 `REDWHISK_GATE_LOCK_SCOPE=shared` 可回退跨域共享池），兼顾多 worktree 并发吞吐并防止资源过载；第 5a 项改动分支覆盖率快检在取锁前执行，避免快失败阻塞排队。
 #   - 第 5 项全部单元测试调用统一附加 `--reporter=json --outputFile=<tmp.json>` 并校验 JSON 报告（存在、合法、`success === true`、零失败用例且全量文件数不低于 `src/` 实际单元测试文件数），防止 Vitest/Node 异常早退却退出 0 导致静默假绿。
 #   - typecheck / Vitest / browser / build 默认以 `nice -n 10` 执行，保持桌面与前台应用响应。
-#   - 环境变量开关：REDWHISK_GATE_NO_LOCK=1（跳过排队信号量）、REDWHISK_GATE_LOCK_SCOPE=shared（合并前后端信号量池）、REDWHISK_GATE_MAX_CONCURRENCY（覆盖信号量并发槽位数，设 1 严格串行）、REDWHISK_GATE_LOCK_TIMEOUT_SECS（等锁上限秒数，默认 180，设 0 无限等待）、REDWHISK_GATE_LOCK_ON_TIMEOUT=fail|proceed（超时退出 124 或降级无锁继续，默认 fail）、REDWHISK_CARGO_BUILD_JOBS（覆盖 Rust 重型命令本地 CARGO_BUILD_JOBS 上限，0/auto/unlimited 不限）、REDWHISK_GATE_NICE（默认 10，设 0 关闭降权）、REDWHISK_GATE_QOS=background（macOS E-core 后台调度）、REDWHISK_TYPECHECK_NO_INCREMENTAL=1（禁用 tsc 增量缓存）、VITEST_MAX_WORKERS（覆盖默认 worker 上限）。
+#   - 环境变量开关：REDWHISK_GATE_NO_LOCK=1（跳过排队信号量）、REDWHISK_GATE_LOCK_SCOPE=shared（合并前后端信号量池）、REDWHISK_GATE_MAX_CONCURRENCY（覆盖信号量并发槽位数，设 1 严格串行）、REDWHISK_GATE_LOCK_TIMEOUT_SECS（等锁上限秒数，默认 180，设 0 无限等待）、REDWHISK_GATE_LOCK_ON_TIMEOUT=fail|proceed（超时退出 124 或降级无锁继续，默认 fail）、REDWHISK_GATE_NO_TYPE_ONLY_FAST_PATH=1（禁用纯类型 TS 改动快车道）、REDWHISK_CARGO_BUILD_JOBS（覆盖 Rust 重型命令本地 CARGO_BUILD_JOBS 上限，0/auto/unlimited 不限）、REDWHISK_GATE_NICE（默认 10，设 0 关闭降权）、REDWHISK_GATE_QOS=background（macOS E-core 后台调度）、REDWHISK_TYPECHECK_NO_INCREMENTAL=1（禁用 tsc 增量缓存）、VITEST_MAX_WORKERS（覆盖默认 worker 上限）。
 #
 # 用法:
 #   bash scripts/check-frontend-gates.sh                      常规前端改动（按改动文件自动补齐 browser / build）
@@ -58,6 +58,19 @@ cbc_ran_tests_file=""
 entry_budget_cache_dir=""
 vitest_report_dir=""
 vitest_report_seq=0
+heavy_gate_lock_acquired=0
+ensure_heavy_gate_lock() {
+  if (( ! heavy_gate_lock_acquired )); then
+    acquire_heavy_gate_lock "${REPO_ROOT}" "frontend-gates" "frontend"
+    heavy_gate_lock_acquired=1
+  fi
+}
+release_heavy_gate_lock_if_acquired() {
+  if (( heavy_gate_lock_acquired )); then
+    release_heavy_gate_lock
+    heavy_gate_lock_acquired=0
+  fi
+}
 cleanup_frontend_gates() {
   if [[ -n "${cbc_ran_tests_file:-}" ]]; then
     rm -f "${cbc_ran_tests_file}" 2>/dev/null || true
@@ -68,7 +81,7 @@ cleanup_frontend_gates() {
   if [[ -n "${vitest_report_dir:-}" ]]; then
     rm -rf "${vitest_report_dir}" 2>/dev/null || true
   fi
-  release_heavy_gate_lock
+  release_heavy_gate_lock_if_acquired
 }
 trap cleanup_frontend_gates EXIT
 
@@ -83,9 +96,9 @@ from_ref=""
 usage() {
   cat <<'USAGE'
 用法:
-  check-frontend-gates.sh                      跑增量 format / status / 增量 lint / typecheck / 文件大小门禁 / 测试删减检查 / (按需)文档链接检查 / 改动分支覆盖率前置快检 / vitest related 与变更单测快检 / test（按变更文件自动触发 browser / build）
+  check-frontend-gates.sh                      跑增量 format / status / 增量 lint / typecheck / 文件大小门禁 / 测试删减检查 / (按需)文档链接检查 / 改动分支覆盖率前置快检 / vitest related 与变更单测快检 / test（纯类型 TS 改动自动走快车道跳过全量单测；按变更文件自动触发 browser / build；重门禁锁仅在执行全量单测、browser 或 build 时按需申请）
   check-frontend-gates.sh --static-only        仅跑第 1–4d 项静态门禁（跳过 pnpm test/覆盖率/browser/build，不能与 --with-build/--with-browser/--skip-browser/--changed-tests-only 同用）
-  check-frontend-gates.sh --changed-tests-only 纯测试返工：仅在纯单元测试/浏览器测试改动或非测试指纹与上次全量 pnpm test 一致时增量运行变更测试或跳过全量单元测试（否则自动回落全量）
+  check-frontend-gates.sh --changed-tests-only 纯测试返工：仅在纯单元测试/浏览器测试改动或非测试指纹与上次全量 pnpm test 一致时增量运行变更测试或跳过全量单元测试（无浏览器测试改动且 HEAD 与非测试指纹命中同态浏览器凭证时自动复用并跳过重跑 browser；无需全量/browser/build 时不申请重门禁锁；否则自动回落全量）
   check-frontend-gates.sh --with-browser       追加全量 pnpm test:browser（真实浏览器测量；改动 src/shared/styles/*.css、src/app/app.css、src/app/single-window/*.css、session-monitor-surface.css、src/test/{chrome-measurement,browser-stylesheets,chrome-react-harness}.ts 或 vitest.browser.config.ts 时自动全量开启；改动 *.browser.test.tsx、其直接依赖或传递引用含 lazy(/<Suspense 的生产组件时自动增量运行）
   check-frontend-gates.sh --skip-browser       跳过自动触发的 pnpm test:browser（仅限 CSS/DOM/浏览器测试未变且已复用同状态浏览器通过证据的纯单测返工，不能与 --with-browser/--static-only 同用）
   check-frontend-gates.sh --with-build         追加 pnpm build（依赖/构建配置/静态资源变更时自动开启：package.json / pnpm-lock.yaml / vite.config.ts / tsconfig*.json / index.html / src/assets/**）
@@ -109,6 +122,7 @@ usage() {
 
 并发与调度环境变量:
   - REDWHISK_GATE_NO_LOCK=1                    跳过第 5–6 项跨 worktree 重型门禁多槽并发信号量
+  - REDWHISK_GATE_NO_TYPE_ONLY_FAST_PATH=1     禁用纯类型 TS 改动快车道（强制跑全量单测）
   - REDWHISK_GATE_LOCK_SCOPE=shared            合并 frontend 与 rust 重型信号量池为共享池（默认分域互不阻塞）
   - REDWHISK_GATE_MAX_CONCURRENCY=<n>          重型信号量最大并发槽位数（默认按核数自适应 min(3, max(1, ncpu/8))，设 1 严格串行）
   - REDWHISK_GATE_LOCK_TIMEOUT_SECS=<n>        等锁上限秒数（默认 180，设 0 无限等待）
@@ -723,8 +737,6 @@ else
     bash "${SCRIPT_DIR}/check-changed-branch-coverage.sh" --allow-unmatched
 fi
 
-acquire_heavy_gate_lock "${REPO_ROOT}" "frontend-gates" "frontend"
-
 git_dir_for_stamp="$(git rev-parse --git-dir)"
 stamp_file="${git_dir_for_stamp}/redwhisk-full-frontend-test-stamp"
 gate_stamp_json_file="${git_dir_for_stamp}/redwhisk-frontend-gate-stamp.json"
@@ -993,9 +1005,185 @@ run_incremental_unit_tests_with_dedup() {
   fi
 }
 
+can_reuse_browser_stamp() {
+  local need_full="$1"
+  local cur_head cur_nt_fp
+  [[ -f "${gate_stamp_json_file}" ]] || return 1
+  cur_head="$(git rev-parse HEAD 2>/dev/null || echo 'NO_HEAD')"
+  cur_nt_fp="$(compute_non_unit_test_fingerprint "${changed_paths}")"
+  node - "${gate_stamp_json_file}" "${cur_head}" "${cur_nt_fp}" "${need_full}" <<'NODE'
+import fs from "node:fs";
+
+const [stampPath, curHead, curNtFp, needFullRaw] = process.argv.slice(2);
+const needFull = needFullRaw === "1";
+let data;
+try {
+  data = JSON.parse(fs.readFileSync(stampPath, "utf8"));
+} catch {
+  process.exit(1);
+}
+if (data?.head !== curHead || data?.nonTestFingerprint !== curNtFp) {
+  process.exit(1);
+}
+const browser = String(data?.browser ?? "");
+if (needFull ? browser === "full" : browser === "full" || browser === "incremental") {
+  process.stdout.write(browser);
+  process.exit(0);
+}
+process.exit(1);
+NODE
+}
+
+is_type_only_frontend_change() {
+  [[ "${REDWHISK_GATE_NO_TYPE_ONLY_FAST_PATH:-0}" != "1" ]] || return 1
+  [[ -n "${changed_paths}" ]] || return 1
+  node --input-type=module - "${REPO_ROOT}" "${SCRIPT_DIR}" "${from_ref}" "${changed_paths}" <<'NODE'
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import { createRequire } from "node:module";
+import { pathToFileURL } from "node:url";
+
+const [repoRoot, scriptDir, fromRef, rawChanged] = process.argv.slice(2);
+const changedPaths = rawChanged
+  .split(/\r?\n/)
+  .map((s) => s.trim())
+  .filter(Boolean);
+
+if (changedPaths.length === 0) process.exit(1);
+
+const SNAPSHOT_FILE = "src/shared/commands/__parity__/rust-dto-signatures.json";
+const isUnitTest = (p) =>
+  /^src\/.*\.(?:test|spec)\.(?:ts|tsx)$/.test(p) &&
+  !/\.browser\.(?:test|spec)\.(?:ts|tsx)$/.test(p);
+const isBrowserTest = (p) =>
+  /^src\/.*\.browser\.(?:test|spec)\.(?:ts|tsx)$/.test(p);
+const isConfigFile = (p) =>
+  /^(?:package\.json|pnpm-lock\.yaml|vite\.config\.ts|vitest\.config\.ts|vitest\.browser\.config\.ts|tsconfig(?:\.node)?\.json|eslint\.config\.js|eslint-rules\/|prettier\.config\.mjs|index\.html)$/.test(
+    p,
+  );
+
+let hasTypeTarget = false;
+const tsFilesToCheck = [];
+
+for (const rel of changedPaths) {
+  if (isConfigFile(rel) || isBrowserTest(rel)) {
+    process.exit(1);
+  }
+  if (rel === SNAPSHOT_FILE) {
+    hasTypeTarget = true;
+    continue;
+  }
+  if (isUnitTest(rel)) {
+    continue;
+  }
+  if (rel.startsWith("src/")) {
+    if (/\.(?:ts|tsx)$/.test(rel) && !rel.endsWith(".d.ts")) {
+      hasTypeTarget = true;
+      tsFilesToCheck.push(rel);
+      continue;
+    }
+    if (rel.endsWith(".d.ts")) {
+      hasTypeTarget = true;
+      continue;
+    }
+    process.exit(1);
+  }
+}
+
+if (!hasTypeTarget) process.exit(1);
+
+async function loadTypeScript() {
+  const candidates = [];
+  if (process.env.REDWHISK_TS_MODULE_PATH) {
+    candidates.push(process.env.REDWHISK_TS_MODULE_PATH);
+  }
+  candidates.push(
+    path.join(repoRoot, "node_modules/typescript/lib/typescript.js"),
+    path.join(scriptDir, "../node_modules/typescript/lib/typescript.js"),
+  );
+  for (const candidate of candidates) {
+    if (candidate && fs.existsSync(candidate)) {
+      const req = createRequire(import.meta.url);
+      const loaded = req(candidate);
+      if (loaded?.transpileModule) return loaded;
+    }
+  }
+  try {
+    const mod = await import("typescript");
+    const tsObj = mod?.default ?? mod;
+    if (tsObj?.transpileModule) return tsObj;
+  } catch {
+    // fallback handled below
+  }
+  try {
+    const mod = await import(pathToFileURL(path.join(repoRoot, "node_modules/typescript/lib/typescript.js")).href);
+    return mod?.default ?? mod;
+  } catch {
+    return null;
+  }
+}
+
+const ts = tsFilesToCheck.length > 0 ? await loadTypeScript() : null;
+if (tsFilesToCheck.length > 0 && !ts) {
+  process.exit(1);
+}
+
+const runGitShow = (ref, rel) => {
+  try {
+    return execFileSync("git", ["-C", repoRoot, "show", `${ref}:${rel}`], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+  } catch {
+    return null;
+  }
+};
+
+const normalizeEmitted = (code) =>
+  code
+    .replace(/"use strict";\s*/g, "")
+    .replace(/export\s*\{\s*\};?/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+
+const emitJs = (source, fileName) => {
+  if (!source) return "";
+  const out = ts.transpileModule(source, {
+    fileName,
+    compilerOptions: {
+      target: ts.ScriptTarget.ESNext,
+      module: ts.ModuleKind.ESNext,
+      jsx: ts.JsxEmit.Preserve,
+      removeComments: true,
+      preserveConstEnums: true,
+    },
+  });
+  return normalizeEmitted(out.outputText);
+};
+
+const baseRef = fromRef || "HEAD";
+for (const rel of tsFilesToCheck) {
+  const before = runGitShow(baseRef, rel) ?? "";
+  let after = "";
+  if (fromRef) {
+    after = runGitShow("HEAD", rel) ?? "";
+  } else {
+    const abs = path.join(repoRoot, rel);
+    after = fs.existsSync(abs) ? fs.readFileSync(abs, "utf8") : "";
+  }
+  if (emitJs(before, rel) !== emitJs(after, rel)) {
+    process.exit(1);
+  }
+}
+process.exit(0);
+NODE
+}
+
 unit_gate_mode="full"
 if (( changed_tests_only )); then
   if (( ${#changed_unit_tests[@]} == 0 && !has_browser_test_changes )); then
+    ensure_heavy_gate_lock
     step "第 5 项：pnpm test（未检测到单元测试或浏览器测试文件变更，自动回落全量单测）"
     run_verified_vitest "第 5 项：pnpm test（全量单测）" "full" pnpm test
     write_full_test_stamp
@@ -1023,13 +1211,42 @@ if (( changed_tests_only )); then
         unit_gate_mode="skipped-pure-browser"
       fi
     else
+      ensure_heavy_gate_lock
       step "第 5 项：pnpm test（非测试指纹无匹配记录或已变化，自动回落全量单测）"
       run_verified_vitest "第 5 项：pnpm test（全量单测）" "full" pnpm test
       write_full_test_stamp
       unit_gate_mode="full"
     fi
   fi
+elif (( !with_build && !with_browser && !run_full_browser && ${#changed_browser_tests[@]} == 0 )) && is_type_only_frontend_change; then
+  step "第 5 项：纯类型 TS 改动快车道（运行时 JS 输出无变化，跳过全量单测且不申请重门禁锁）"
+  type_only_tests=()
+  if [[ -f "src/shared/commands/__parity__/dto-parity.test.ts" ]]; then
+    type_only_tests+=("src/shared/commands/__parity__/dto-parity.test.ts")
+  fi
+  for tf in "${changed_unit_tests[@]+"${changed_unit_tests[@]}"}"; do
+    [[ -n "${tf}" ]] || continue
+    already_in_to=0
+    for existing_to in "${type_only_tests[@]+"${type_only_tests[@]}"}"; do
+      if [[ "${existing_to}" == "${tf}" ]]; then
+        already_in_to=1
+        break
+      fi
+    done
+    if (( !already_in_to )); then
+      type_only_tests+=("${tf}")
+    fi
+  done
+  if (( ${#type_only_tests[@]} > 0 )); then
+    run_incremental_unit_tests_with_dedup \
+      "第 5 项：纯类型快车道校验（parity 与变更单测）" \
+      "${type_only_tests[@]}"
+  else
+    step "第 5 项：纯类型快车道校验（无 parity 或变更单元测试，跳过）"
+  fi
+  unit_gate_mode="type-only"
 else
+  ensure_heavy_gate_lock
   fast_check_candidates=("${changed_unit_tests[@]+"${changed_unit_tests[@]}"}")
   budget_fast_test="$(collect_entry_budget_trigger)"
   if [[ -n "${budget_fast_test}" ]]; then
@@ -1067,14 +1284,20 @@ else
 fi
 
 browser_gate_mode="skipped"
+reused_browser_mode=""
 if (( skip_browser )); then
   step "第 5b 项：pnpm test:browser（已加 --skip-browser，跳过；仅限 CSS/DOM/浏览器测试未变且已复用同状态浏览器证据）"
   browser_gate_mode="skipped"
+elif (( changed_tests_only && !with_browser && !has_browser_test_changes )) && (( run_full_browser || ${#changed_browser_tests[@]} > 0 )) && reused_browser_mode="$(can_reuse_browser_stamp "${run_full_browser}")"; then
+  step "第 5b 项：pnpm test:browser（命中同态浏览器凭证 browser=${reused_browser_mode}，跳过重复运行）"
+  browser_gate_mode="${reused_browser_mode}"
 elif (( run_full_browser )); then
+  ensure_heavy_gate_lock
   step "第 5b 项：pnpm test:browser（全量真实浏览器测量）"
   run_with_gate_priority env CI=true pnpm test:browser --reporter=dot
   browser_gate_mode="full"
 elif (( ${#changed_browser_tests[@]} > 0 )); then
+  ensure_heavy_gate_lock
   step "第 5b 项：pnpm test:browser（增量 ${#changed_browser_tests[@]} 个变更浏览器测试）"
   run_with_gate_priority env CI=true pnpm test:browser --reporter=dot "${changed_browser_tests[@]}"
   browser_gate_mode="incremental"
@@ -1084,6 +1307,7 @@ else
 fi
 
 if (( with_build )); then
+  ensure_heavy_gate_lock
   step "第 6 项：pnpm build"
   run_with_gate_priority pnpm build
 else
@@ -1091,7 +1315,7 @@ else
 fi
 
 write_gate_stamp_json "${unit_gate_mode}" "${browser_gate_mode}"
-release_heavy_gate_lock
+release_heavy_gate_lock_if_acquired
 
 print_pending_gate_summary
 step "前端门禁通过"

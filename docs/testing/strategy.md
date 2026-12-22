@@ -35,7 +35,7 @@
     - **交审前轻量变异自证（3 步完成判据）**：
       1. 跑 `node scripts/check-diff-gate-checklist.mjs --fail-on-stacking` 拿到本次 diff 待锁清单；
       2. 逐项补齐不被前置守卫或紧随同步 `finally` 遮蔽的正反例测试，清理 V8 不会强迫覆盖左支的不可达防御子条件（如已传 `getServerSnapshot` 时多余的 `typeof document === "undefined" || ...`）；
-      3. 临时注释或反转目标子条件/可选透传/副作用门控 → 跑聚焦单测确认变红 → 还原（确认测试入参未把目标回调误传 `undefined`），交审回报附 1 行自证结果。
+      3. 临时注释或反转目标子条件/可选透传/副作用门控 → 跑聚焦单测确认变红 → 还原（确认测试入参未把目标回调误传 `undefined`），交审回报附 1 行自证结果；对 `[compound-gate]` 须按 `[1/k]`、`[2/k]` 逐子句列出「固定其余子句为真、反转当前子句为假 → 对应单测变红」自证，不得笼统合并核销。负向 DOM 断言中的中文文案须核对目标组件实际引用的 `zh.json` 键（`local/no-unknown-negative-i18n-text` 拦截未登记文案，跨命名空间近似文案仍须人工核对）。
   - **挂载期已触发 spy 的刷新断言**：断言「动作触发刷新/重载」的 spy 若在挂载期已被调用，须先 `mockClear()` 或断言精确刷新参数/增量次数，禁用裸 `toHaveBeenCalled()`。
   - **宿主外部存储与空父路径隔离**：涉及 `src-tauri/src/local_data_path.rs` 的 `user_home_from_data_dir`、`$HOME` 或 `$XDG_DATA_HOME` 的测试，须先设伪环境变量证明命中，再分别覆盖 `None` 与空父目录 `Some("")` 均不泄漏宿主目录；测试不得遗留 `.redwhisk` 或 `src-tauri/.redwhisk`（`run-cargo-filter.sh` 与 `check-rust-gates.sh` 自动拦截）。
   - **静态资源与同值 i18n 键锁定**：锁定 `<img>` `src` 时断言具体文件名（`expect.stringContaining("<filename>")`），不用 `toBeTruthy()`；锁定单值或中英同值 i18n 键时在 `try/finally` 内用 `i18n.addResource(...)` 临时覆写并断言渲染随覆写变化。

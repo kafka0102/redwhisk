@@ -202,4 +202,31 @@ RUS_ROOT="${early_sample}" bash "${contract_gate}" --from HEAD~1 >/dev/null ||
 RRL_ROOT="${early_sample}" bash "${locale_gate}" --from HEAD~1 >/dev/null ||
   fail "--from HEAD~1 仅改非生产源码时 locale 门禁应早退通过"
 
+echo "==> features/issue/completion/ 仅检查直接 Err/ok_or/ok_or_else 裸 reason，不误报 JSON 或 with_value 键"
+completion_file="${sample}/src-tauri/src/features/issue/completion/remote_close.rs"
+mkdir -p "$(dirname "${completion_file}")"
+cat >"${completion_file}" <<'RS'
+pub fn ok_json(err: String) -> Result<(), String> {
+    let payload = serde_json::json!({ "targetState": "completed" });
+    let _ = payload.with_value("failedTargets", 1);
+    Err(err)
+}
+RS
+RRL_ROOT="${sample}" bash "${locale_gate}" >/dev/null ||
+  fail "completion 文件中的 JSON/with_value camelCase 键不应误报缺失 locale"
+
+cat >>"${completion_file}" <<'RS'
+
+pub fn bad_bare(opt: Option<String>) -> Result<(), String> {
+    let _ = Err("bareCompletionErr".to_string());
+    let _ = opt.ok_or_else(|| "bareCompletionOkOrElse".to_string());
+    Ok(())
+}
+RS
+if output="$(RRL_ROOT="${sample}" bash "${locale_gate}" 2>&1)"; then
+  fail "completion 文件真实裸 Err/ok_or_else reason 缺 locale 时应失败：${output}"
+fi
+[[ "${output}" == *"bareCompletionErr"* && "${output}" == *"bareCompletionOkOrElse"* ]] ||
+  fail "locale 门禁应点名真实裸 reason：${output}"
+
 echo "PASS: 间接 reason helper 与 const 常量引用同时受契约与 locale 门禁约束（含空 diff 早退）"
