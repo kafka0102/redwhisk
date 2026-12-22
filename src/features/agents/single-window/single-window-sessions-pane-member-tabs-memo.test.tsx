@@ -26,11 +26,11 @@ import type { SessionWorkspaceMemberTab } from "../session-workspace/session-wor
 import { makeMemberWorkspaceTab } from "../session-workspace/session-workspace-types";
 import { clearSessionWorkspaceCacheForTest } from "../session-workspace/use-session-workspace-cache";
 import { clearSessionToolTabsCacheForTest } from "../use-session-tool-tabs";
-import { SingleWindowSessionsPane } from "./single-window-sessions-pane";
 import {
   resolveMemberTabsForPane,
   type MemberTabRenderContext,
-} from "./single-window-sessions-pane-props";
+} from "./resolve-member-tabs";
+import { SingleWindowSessionsPane } from "./single-window-sessions-pane";
 
 const workflowTestState = vi.hoisted(() => ({
   listeners: [] as Array<{
