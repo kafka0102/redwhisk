@@ -63,6 +63,7 @@ fn prompted_closeout_merge_choice_keeps_saved_open_pull_request() {
                 closeout_action: Some(CloseoutAction::MergeToBase),
                 closeout_base: Some("main".to_string()),
                 closeout_draft: Some(false),
+                remote_close_decision: None,
             },
             temp_dir.path().join("data"),
             &PtySessionManager::new(),

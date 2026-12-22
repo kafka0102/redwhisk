@@ -23,6 +23,8 @@ pub enum IssueCompletionPhase {
     ReconcilingWorktree,
     /// External worktree（含运行中漂移 worktree）的删除确认。
     ConfirmingWorktreeCleanup,
+    /// 同步关闭远端 Issue 失败，等待用户选择重试或跳过。
+    PromptingRemoteCloseRetry,
     /// 终态：全部成功。
     Completed,
     /// 终态：用户取消。
@@ -41,6 +43,7 @@ impl IssueCompletionPhase {
             Self::PromptingCloseoutAction => "prompting_closeout_action",
             Self::ReconcilingWorktree => "reconciling_worktree",
             Self::ConfirmingWorktreeCleanup => "confirming_worktree_cleanup",
+            Self::PromptingRemoteCloseRetry => "prompting_remote_close_retry",
             Self::Completed => "completed",
             Self::Cancelled => "cancelled",
             Self::Blocked => "blocked",
@@ -50,6 +53,26 @@ impl IssueCompletionPhase {
     pub fn is_terminal(self) -> bool {
         matches!(self, Self::Completed | Self::Cancelled)
     }
+}
+
+/// 远端关闭失败弹窗的用户决策。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RemoteCloseDecision {
+    /// 仅重试仍失败的远端关联。
+    Retry,
+    /// 跳过关闭远端，直接完成本地 Issue。
+    Skip,
+}
+
+/// 同步关闭远端 Issue 失败时透传给前端的结构化错误详情。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteCloseErrorInfo {
+    pub reason: String,
+    pub detail: String,
+    #[serde(default)]
+    pub failed_targets: Vec<String>,
 }
 
 /// dirty 工作区三选项。
@@ -132,6 +155,9 @@ pub struct CompleteIssueFlowInput {
     pub closeout_action: Option<CloseoutAction>,
     pub closeout_base: Option<String>,
     pub closeout_draft: Option<bool>,
+    /// 远端关闭失败弹窗决策；仅在 `PromptingRemoteCloseRetry` 继续时使用。
+    #[serde(default)]
+    pub remote_close_decision: Option<RemoteCloseDecision>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -149,6 +175,8 @@ pub enum CompleteIssueFlowAction {
     ConfirmWorktreeCleanup,
     /// 选择合并到 base，或提交 PR/MR。
     PromptCloseoutAction,
+    /// 同步关闭远端 Issue 失败，需用户选择重试或跳过。
+    PromptRemoteCloseRetry,
     /// rebase/合并失败等阻塞（已向 session 发消息或新建 session）。
     Blocked,
     /// 用户取消完成流程。
@@ -175,4 +203,7 @@ pub struct CompleteIssueFlowResult {
     /// 仅在 `action == Blocked` 且该 Issue 存在非 `cancelled` 工作流 Run 时返回主 Run ID。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workflow_run_id: Option<i64>,
+    /// 仅在 `action == PromptRemoteCloseRetry` 时返回远端关闭失败详情。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remote_close_error: Option<RemoteCloseErrorInfo>,
 }

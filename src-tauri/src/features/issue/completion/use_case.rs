@@ -273,6 +273,7 @@ impl<'service, 'connection> CompletionFlow<'service, 'connection> {
             drifted: actual.drifted,
             session_id: Some(session.id),
             workflow_run_id,
+            remote_close_error: None,
         })
     }
     pub(crate) fn detect_commit(

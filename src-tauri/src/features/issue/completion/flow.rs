@@ -215,6 +215,9 @@ pub(crate) fn phase_to_completion_action(phase: IssueCompletionPhase) -> Complet
         IssueCompletionPhase::PromptingCloseoutAction => {
             CompleteIssueFlowAction::PromptCloseoutAction
         }
+        IssueCompletionPhase::PromptingRemoteCloseRetry => {
+            CompleteIssueFlowAction::PromptRemoteCloseRetry
+        }
         // 瞬态：单次 command 内穿越，不应作为终态出现；保守映射为 Completed。
         IssueCompletionPhase::DetectingWorkspace | IssueCompletionPhase::ReconcilingWorktree => {
             CompleteIssueFlowAction::Completed

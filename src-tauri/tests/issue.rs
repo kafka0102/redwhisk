@@ -2304,6 +2304,7 @@ fn detect_agent_commit_completion_keeps_review_when_no_commit_detected() {
                 closeout_action: None,
                 closeout_base: None,
                 closeout_draft: None,
+                remote_close_decision: None,
             },
             temp_dir.path(),
             &redwhisk_lib::agent::pty_session_manager::PtySessionManager::new(),
@@ -2379,6 +2380,7 @@ fn detect_agent_commit_completion_reports_dirty_when_turn_ends_without_new_commi
                 closeout_action: None,
                 closeout_base: None,
                 closeout_draft: None,
+                remote_close_decision: None,
             },
             temp_dir.path(),
             &redwhisk_lib::agent::pty_session_manager::PtySessionManager::new(),
@@ -2461,6 +2463,7 @@ fn detect_agent_commit_completion_returns_blocked_outcome_when_git_operation_sta
                 closeout_action: None,
                 closeout_base: None,
                 closeout_draft: None,
+                remote_close_decision: None,
             },
             temp_dir.path(),
             &redwhisk_lib::agent::pty_session_manager::PtySessionManager::new(),
@@ -2558,6 +2561,7 @@ fn complete_issue_flow_allows_running_issue_before_review() {
                 closeout_action: None,
                 closeout_base: None,
                 closeout_draft: None,
+                remote_close_decision: None,
             },
             temp_dir.path(),
             &redwhisk_lib::agent::pty_session_manager::PtySessionManager::new(),
@@ -2653,6 +2657,7 @@ fn complete_issue_flow_allows_running_issue_even_when_session_is_inactive() {
                 closeout_action: None,
                 closeout_base: None,
                 closeout_draft: None,
+                remote_close_decision: None,
             },
             temp_dir.path(),
             &redwhisk_lib::agent::pty_session_manager::PtySessionManager::new(),
@@ -2712,6 +2717,7 @@ fn complete_issue_flow_completes_review_issue_with_closed_linked_session() {
                 closeout_action: None,
                 closeout_base: None,
                 closeout_draft: None,
+                remote_close_decision: None,
             },
             temp_dir.path(),
             &redwhisk_lib::agent::pty_session_manager::PtySessionManager::new(),
@@ -2768,6 +2774,7 @@ fn complete_issue_flow_manual_dirty_blocks_and_persists_flow() {
                 closeout_action: None,
                 closeout_base: None,
                 closeout_draft: None,
+                remote_close_decision: None,
             },
             temp_dir.path(),
             &redwhisk_lib::agent::pty_session_manager::PtySessionManager::new(),
@@ -2822,6 +2829,7 @@ fn complete_issue_flow_manual_dirty_ignore_continues_to_current_branch_completio
                 closeout_action: None,
                 closeout_base: None,
                 closeout_draft: None,
+                remote_close_decision: None,
             },
             temp_dir.path(),
             &redwhisk_lib::agent::pty_session_manager::PtySessionManager::new(),
@@ -2899,6 +2907,7 @@ fn complete_issue_flow_redwhisk_worktree_rebases_fast_forwards_and_cleans_up() {
                 closeout_action: None,
                 closeout_base: None,
                 closeout_draft: None,
+                remote_close_decision: None,
             },
             temp_dir.path(),
             &redwhisk_lib::agent::pty_session_manager::PtySessionManager::new(),
@@ -2995,6 +3004,7 @@ fn complete_issue_flow_redwhisk_worktree_skip_discards_dirty_then_reconciles() {
                 closeout_action: None,
                 closeout_base: None,
                 closeout_draft: None,
+                remote_close_decision: None,
             },
             temp_dir.path(),
             &redwhisk_lib::agent::pty_session_manager::PtySessionManager::new(),
@@ -3086,6 +3096,7 @@ fn complete_issue_flow_blocks_missing_redwhisk_worktree_with_unmerged_branch() {
                 closeout_action: None,
                 closeout_base: None,
                 closeout_draft: None,
+                remote_close_decision: None,
             },
             temp_dir.path(),
             &redwhisk_lib::agent::pty_session_manager::PtySessionManager::new(),
@@ -3180,6 +3191,7 @@ fn complete_issue_flow_rebase_conflict_persists_merge_block_and_keeps_worktree()
                 closeout_action: None,
                 closeout_base: None,
                 closeout_draft: None,
+                remote_close_decision: None,
             },
             temp_dir.path(),
             &redwhisk_lib::agent::pty_session_manager::PtySessionManager::new(),
@@ -3269,6 +3281,7 @@ fn complete_issue_flow_rebase_conflict_does_not_inject_prompt_before_user_confir
                 closeout_action: None,
                 closeout_base: None,
                 closeout_draft: None,
+                remote_close_decision: None,
             },
             temp_dir.path(),
             &redwhisk_lib::agent::pty_session_manager::PtySessionManager::new(),
@@ -3329,6 +3342,7 @@ fn complete_issue_flow_auto_commit_injects_detects_and_confirms_completion() {
                 closeout_action: None,
                 closeout_base: None,
                 closeout_draft: None,
+                remote_close_decision: None,
             },
             temp_dir.path(),
             &redwhisk_lib::agent::pty_session_manager::PtySessionManager::new(),
@@ -3396,6 +3410,7 @@ fn complete_issue_flow_auto_commit_injects_detects_and_confirms_completion() {
                 closeout_action: None,
                 closeout_base: None,
                 closeout_draft: None,
+                remote_close_decision: None,
             },
             temp_dir.path(),
             &redwhisk_lib::agent::pty_session_manager::PtySessionManager::new(),
@@ -3449,6 +3464,7 @@ fn complete_issue_flow_auto_commit_confirm_false_cancels() {
                 closeout_action: None,
                 closeout_base: None,
                 closeout_draft: None,
+                remote_close_decision: None,
             },
             temp_dir.path(),
             &redwhisk_lib::agent::pty_session_manager::PtySessionManager::new(),
@@ -3478,6 +3494,7 @@ fn complete_issue_flow_auto_commit_confirm_false_cancels() {
                 closeout_action: None,
                 closeout_base: None,
                 closeout_draft: None,
+                remote_close_decision: None,
             },
             temp_dir.path(),
             &redwhisk_lib::agent::pty_session_manager::PtySessionManager::new(),
@@ -3549,6 +3566,7 @@ fn complete_issue_flow_external_worktree_confirms_skip_and_cancel_decisions() {
                 closeout_action: None,
                 closeout_base: None,
                 closeout_draft: None,
+                remote_close_decision: None,
             },
             temp_dir.path(),
             &redwhisk_lib::agent::pty_session_manager::PtySessionManager::new(),
@@ -3575,6 +3593,7 @@ fn complete_issue_flow_external_worktree_confirms_skip_and_cancel_decisions() {
                 closeout_action: None,
                 closeout_base: None,
                 closeout_draft: None,
+                remote_close_decision: None,
             },
             temp_dir.path(),
             &redwhisk_lib::agent::pty_session_manager::PtySessionManager::new(),
@@ -3598,6 +3617,7 @@ fn complete_issue_flow_external_worktree_confirms_skip_and_cancel_decisions() {
                 closeout_action: None,
                 closeout_base: None,
                 closeout_draft: None,
+                remote_close_decision: None,
             },
             temp_dir.path(),
             &redwhisk_lib::agent::pty_session_manager::PtySessionManager::new(),
@@ -4347,6 +4367,7 @@ fn advance_issue_status_completes_running_issue_and_closes_linked_session() {
             project_id,
             issue_id: issue.id,
             target_status: IssueStatus::Completed,
+            skip_remote_close: false,
         })
         .expect_err("linked issue must use completion flow");
 
@@ -4402,6 +4423,7 @@ fn advance_issue_status_allows_backward_transition_to_running() {
             project_id,
             issue_id: issue.id,
             target_status: IssueStatus::Running,
+            skip_remote_close: false,
         })
         .expect("backward transition should succeed");
 
@@ -4440,6 +4462,7 @@ fn advance_issue_status_rejects_completed_to_running_or_review() {
             project_id,
             issue_id: issue.id,
             target_status: IssueStatus::Running,
+            skip_remote_close: false,
         })
         .expect_err("completed -> running should fail");
     assert_eq!(running_error.code, CommandErrorCode::IssueValidationFailed);
@@ -4453,6 +4476,7 @@ fn advance_issue_status_rejects_completed_to_running_or_review() {
             project_id,
             issue_id: issue.id,
             target_status: IssueStatus::Review,
+            skip_remote_close: false,
         })
         .expect_err("completed -> review should fail");
     assert_eq!(review_error.code, CommandErrorCode::IssueValidationFailed);
@@ -4504,6 +4528,7 @@ fn advance_issue_status_allows_completed_to_backlog() {
             project_id,
             issue_id: issue.id,
             target_status: IssueStatus::Backlog,
+            skip_remote_close: false,
         })
         .expect("completed -> backlog should succeed");
 
@@ -4551,6 +4576,7 @@ fn advance_issue_status_returns_running_issue_to_backlog_and_soft_deletes_sessio
             project_id,
             issue_id: issue.id,
             target_status: IssueStatus::Backlog,
+            skip_remote_close: false,
         })
         .expect("return to backlog");
 

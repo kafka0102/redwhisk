@@ -179,6 +179,7 @@ impl WorkflowEngineService<'_> {
                     project_id: run.project_id,
                     issue_id,
                     target_status,
+                    skip_remote_close: false,
                 })?;
                 emit_workflow_project_list_changed(
                     self.runtime.app_handle(),

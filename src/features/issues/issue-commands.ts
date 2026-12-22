@@ -1,5 +1,9 @@
 import { invokeCommand } from "../../shared/commands/command-client";
 import type {
+  RemoteCloseDecision,
+  RemoteCloseErrorInfo,
+} from "../../shared/issues/remote-close-types";
+import type {
   AgentSessionKind,
   AgentType,
 } from "../agents/agent-session-commands";
@@ -163,6 +167,7 @@ export interface AdvanceIssueStatusInput {
   projectId: number;
   issueId: number;
   targetStatus: IssueStatus;
+  skipRemoteClose?: boolean;
 }
 
 export interface CompleteIssueManualInput {
@@ -285,6 +290,7 @@ export type IssueCompletionPhase =
   | "prompting_closeout_action"
   | "reconciling_worktree"
   | "confirming_worktree_cleanup"
+  | "prompting_remote_close_retry"
   | "completed"
   | "cancelled"
   | "blocked";
@@ -296,6 +302,7 @@ export type CompleteIssueFlowAction =
   | "confirm_continue_after_commit"
   | "confirm_worktree_cleanup"
   | "prompt_closeout_action"
+  | "prompt_remote_close_retry"
   | "blocked"
   | "cancelled";
 
@@ -311,6 +318,7 @@ export interface CompleteIssueFlowInput {
   closeoutAction?: "merge_to_base" | "open_pull_request" | null;
   closeoutBase?: string | null;
   closeoutDraft?: boolean | null;
+  remoteCloseDecision?: RemoteCloseDecision | null;
 }
 
 export interface IssueCompletionFlowRecord {
@@ -347,6 +355,8 @@ export interface CompleteIssueFlowResult {
   sessionId: number | null;
   /** 阻塞时命中的主工作流 Run ID（无非取消 Run 或非阻塞态时省略）。 */
   workflowRunId?: number | null;
+  /** 仅在 `action === "prompt_remote_close_retry"` 时返回远端关闭失败详情。 */
+  remoteCloseError?: RemoteCloseErrorInfo | null;
 }
 
 export interface IssueSummaryCompletionInfo {

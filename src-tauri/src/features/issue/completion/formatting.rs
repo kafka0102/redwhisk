@@ -33,6 +33,7 @@ pub(crate) fn completion_message(
             "代码已提交成功。确定继续标记完成吗？".to_string()
         }
         IssueCompletionPhase::PromptingCloseoutAction => "promptCloseout".to_string(),
+        IssueCompletionPhase::PromptingRemoteCloseRetry => "promptRemoteCloseRetry".to_string(),
         IssueCompletionPhase::DetectingWorkspace | IssueCompletionPhase::ReconcilingWorktree => {
             "Issue 已完成。".to_string()
         }

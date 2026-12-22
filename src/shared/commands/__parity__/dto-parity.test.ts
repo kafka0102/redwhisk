@@ -20,6 +20,7 @@ const srcDir = path.resolve(here, "../../..");
 const EXPLICIT_NON_COMMAND_DTO_FILES: readonly string[] = [
   "shared/agents/agent-type.ts",
   "shared/issues/issue-delete-command.ts",
+  "shared/issues/remote-close-types.ts",
   "features/issues/issue-delete-input.ts",
   "features/issues/issue-completion/closeout-action.ts",
   // agent-session DTOs 一部分定义在 agent-stream-types.ts（事件流 / timeline / 权限 /

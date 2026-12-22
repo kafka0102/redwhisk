@@ -161,6 +161,7 @@ fn issue_completion_phase_from_str(value: &str) -> rusqlite::Result<IssueComplet
         "prompting_closeout_action" => Ok(IssueCompletionPhase::PromptingCloseoutAction),
         "reconciling_worktree" => Ok(IssueCompletionPhase::ReconcilingWorktree),
         "confirming_worktree_cleanup" => Ok(IssueCompletionPhase::ConfirmingWorktreeCleanup),
+        "prompting_remote_close_retry" => Ok(IssueCompletionPhase::PromptingRemoteCloseRetry),
         "completed" => Ok(IssueCompletionPhase::Completed),
         "cancelled" => Ok(IssueCompletionPhase::Cancelled),
         "blocked" => Ok(IssueCompletionPhase::Blocked),

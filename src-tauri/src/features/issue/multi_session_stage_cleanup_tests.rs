@@ -107,6 +107,7 @@ fn blocked_transition_pauses_all_running_sessions_and_preserves_logs_and_leases(
         project_id,
         issue_id: issue.id,
         target_status: IssueStatus::Running,
+        skip_remote_close: false,
     })
     .expect("to running");
 
@@ -140,6 +141,7 @@ fn blocked_transition_pauses_all_running_sessions_and_preserves_logs_and_leases(
             project_id,
             issue_id: issue.id,
             target_status: IssueStatus::Blocked,
+            skip_remote_close: false,
         })
         .expect("running -> blocked");
     assert_eq!(blocked.status, IssueStatus::Blocked);
@@ -179,6 +181,7 @@ fn cancelled_transition_closes_all_sessions_and_releases_leases_without_deleting
         project_id,
         issue_id: issue.id,
         target_status: IssueStatus::Running,
+        skip_remote_close: false,
     })
     .expect("to running");
 
@@ -221,6 +224,7 @@ fn cancelled_transition_closes_all_sessions_and_releases_leases_without_deleting
             project_id,
             issue_id: issue.id,
             target_status: IssueStatus::Cancelled,
+            skip_remote_close: false,
         })
         .expect("to cancelled");
     assert_eq!(cancelled.status, IssueStatus::Cancelled);
@@ -264,6 +268,7 @@ fn return_to_backlog_and_migrate_disabled_stages_soft_delete_all_sessions_and_re
         project_id,
         issue_id: i_ret.id,
         target_status: IssueStatus::Running,
+        skip_remote_close: false,
     })
     .expect("running");
     let log_r1 = temp.path().join("data").join("r1.jsonl");
@@ -294,6 +299,7 @@ fn return_to_backlog_and_migrate_disabled_stages_soft_delete_all_sessions_and_re
         project_id,
         issue_id: i_ret.id,
         target_status: IssueStatus::Backlog,
+        skip_remote_close: false,
     })
     .expect("return to backlog");
     assert!(!log_r1.exists() && !log_r2.exists());
@@ -315,6 +321,7 @@ fn return_to_backlog_and_migrate_disabled_stages_soft_delete_all_sessions_and_re
         project_id,
         issue_id: i_mig.id,
         target_status: IssueStatus::Blocked,
+        skip_remote_close: false,
     })
     .expect("blocked");
     let m1 = seed_worktree_session_with_lease(

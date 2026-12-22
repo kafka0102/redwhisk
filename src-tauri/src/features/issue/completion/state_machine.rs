@@ -219,18 +219,26 @@ pub fn advance(
     event: CompletionEvent,
 ) -> Result<Transition, InvalidTransition> {
     match (state.phase, event) {
-        // Begin 可从任意非 Completed phase 触发（含从 Cancelled / Blocked 恢复再检测）；
-        // 仅 Completed 是真正不可重入的终态。
-        (phase, CompletionEvent::Begin) if phase != IssueCompletionPhase::Completed => {
+        // Begin 可从任意非 Completed / PromptingRemoteCloseRetry phase 触发（含从 Cancelled / Blocked 恢复再检测）；
+        // 仅 Completed 是真正不可重入的终态，PromptingRemoteCloseRetry 由后续票据实现专门流转。
+        (phase, CompletionEvent::Begin)
+            if !matches!(
+                phase,
+                IssueCompletionPhase::Completed | IssueCompletionPhase::PromptingRemoteCloseRetry
+            ) =>
+        {
             Ok(begin_detection(state, world))
         }
         (
             IssueCompletionPhase::DetectingWorkspace | IssueCompletionPhase::PromptingDirtyDecision,
             CompletionEvent::DirtyDecided(option),
         ) => Ok(decide_dirty(state, world, option)),
-        // Cancel 是全局取消：从任意非 Completed phase 接受（对齐既有宽松取消语义）。
+        // Cancel 是全局取消：从任意非 Completed / PromptingRemoteCloseRetry phase 接受（对齐既有宽松取消语义）。
         (phase, CompletionEvent::DirtyDecided(DirtyWorkspaceOption::Cancel))
-            if phase != IssueCompletionPhase::Completed =>
+            if !matches!(
+                phase,
+                IssueCompletionPhase::Completed | IssueCompletionPhase::PromptingRemoteCloseRetry
+            ) =>
         {
             Ok(cancelled(state, world, "user_cancelled"))
         }

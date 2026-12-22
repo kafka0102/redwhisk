@@ -63,6 +63,9 @@ pub struct AdvanceIssueStatusInput {
     pub project_id: i64,
     pub issue_id: i64,
     pub target_status: IssueStatus,
+    /// 用户在远端关闭失败弹窗中取消勾选重试时置为 true；默认 false。
+    #[serde(default)]
+    pub skip_remote_close: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]

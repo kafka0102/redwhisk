@@ -63,6 +63,7 @@ pub(super) fn default_input(issue_id: i64) -> CompleteIssueFlowInput {
         closeout_action: None,
         closeout_base: None,
         closeout_draft: None,
+        remote_close_decision: None,
     }
 }
 

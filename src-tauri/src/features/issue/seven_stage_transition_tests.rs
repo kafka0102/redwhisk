@@ -144,6 +144,7 @@ fn planning_transition_closes_and_soft_deletes_session_and_rejects_when_disabled
             project_id,
             issue_id: issue.id,
             target_status: IssueStatus::Running,
+            skip_remote_close: false,
         })
         .expect("to running");
     let log_path = temp.path().join("data").join("plan-return.jsonl");
@@ -172,6 +173,7 @@ fn planning_transition_closes_and_soft_deletes_session_and_rejects_when_disabled
             project_id,
             issue_id: prev_issue.id,
             target_status: IssueStatus::Planning,
+            skip_remote_close: false,
         })
         .expect("running -> planning");
     assert_eq!(planned.status, IssueStatus::Planning);
@@ -215,6 +217,7 @@ fn planning_transition_closes_and_soft_deletes_session_and_rejects_when_disabled
             project_id,
             issue_id: planned.id,
             target_status: IssueStatus::Backlog,
+            skip_remote_close: false,
         })
         .expect("to backlog");
     let err = svc
@@ -222,6 +225,7 @@ fn planning_transition_closes_and_soft_deletes_session_and_rejects_when_disabled
             project_id,
             issue_id: backlog.id,
             target_status: IssueStatus::Planning,
+            skip_remote_close: false,
         })
         .expect_err("disabled planning must reject");
     assert_eq!(err.code, CommandErrorCode::IssueValidationFailed);
@@ -239,6 +243,7 @@ fn blocked_transition_stops_running_session_keeps_log_and_allows_forward_to_runn
             project_id,
             issue_id: issue.id,
             target_status: IssueStatus::Running,
+            skip_remote_close: false,
         })
         .expect("running");
     let log_path = temp.path().join("data").join("blocked-keep.jsonl");
@@ -267,6 +272,7 @@ fn blocked_transition_stops_running_session_keeps_log_and_allows_forward_to_runn
             project_id,
             issue_id: running.id,
             target_status: IssueStatus::Blocked,
+            skip_remote_close: false,
         })
         .expect("running -> blocked");
     assert_eq!(blocked.status, IssueStatus::Blocked);
@@ -303,6 +309,7 @@ fn blocked_transition_stops_running_session_keeps_log_and_allows_forward_to_runn
             project_id,
             issue_id: blocked.id,
             target_status: IssueStatus::Running,
+            skip_remote_close: false,
         })
         .expect("blocked -> running");
     assert_eq!(resumed_running.status, IssueStatus::Running);
@@ -311,6 +318,7 @@ fn blocked_transition_stops_running_session_keeps_log_and_allows_forward_to_runn
             project_id,
             issue_id: resumed_running.id,
             target_status: IssueStatus::Blocked,
+            skip_remote_close: false,
         })
         .expect("running -> blocked again");
     let reviewed = svc
@@ -318,6 +326,7 @@ fn blocked_transition_stops_running_session_keeps_log_and_allows_forward_to_runn
             project_id,
             issue_id: reblocked.id,
             target_status: IssueStatus::Review,
+            skip_remote_close: false,
         })
         .expect("blocked -> review");
     assert_eq!(reviewed.status, IssueStatus::Review);
@@ -327,6 +336,7 @@ fn blocked_transition_stops_running_session_keeps_log_and_allows_forward_to_runn
         project_id,
         issue_id: done_issue.id,
         target_status: IssueStatus::Completed,
+        skip_remote_close: false,
     })
     .expect("complete");
     let err = svc
@@ -334,6 +344,7 @@ fn blocked_transition_stops_running_session_keeps_log_and_allows_forward_to_runn
             project_id,
             issue_id: done_issue.id,
             target_status: IssueStatus::Blocked,
+            skip_remote_close: false,
         })
         .expect_err("completed cannot move to blocked");
     assert_eq!(
@@ -349,6 +360,7 @@ fn blocked_transition_stops_running_session_keeps_log_and_allows_forward_to_runn
             project_id,
             issue_id: reviewed.id,
             target_status: IssueStatus::Blocked,
+            skip_remote_close: false,
         })
         .expect_err("disabled blocked must reject");
     assert_eq!(err.reason.as_deref(), Some("stageDisabled"));

@@ -134,6 +134,7 @@ fn issue_completion_stages_antigravity_fallback_and_completes_without_ignore_dir
             closeout_action: None,
             closeout_base: None,
             closeout_draft: None,
+            remote_close_decision: None,
         },
         &pty,
         &reg,

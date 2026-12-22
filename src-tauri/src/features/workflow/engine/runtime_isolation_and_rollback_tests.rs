@@ -290,6 +290,7 @@ fn issue_cancel_does_not_reemit_workflow_run_updated_for_previously_cancelled_ru
             project_id: 1,
             issue_id: 10,
             target_status: IssueStatus::Backlog,
+            skip_remote_close: false,
         },
     )
     .unwrap();
@@ -312,6 +313,7 @@ fn issue_cancel_does_not_reemit_workflow_run_updated_for_previously_cancelled_ru
             project_id: 1,
             issue_id: 10,
             target_status: IssueStatus::Cancelled,
+            skip_remote_close: false,
         },
     )
     .unwrap();

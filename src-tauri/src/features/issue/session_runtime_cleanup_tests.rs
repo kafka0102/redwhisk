@@ -165,6 +165,7 @@ fn complete_issue_flow_then_shutdown_closes_associated_temporary_terminal() {
                 closeout_action: None,
                 closeout_base: None,
                 closeout_draft: None,
+                remote_close_decision: None,
             },
             &data_dir,
             &pty_sessions,
