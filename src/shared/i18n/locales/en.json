@@ -2050,7 +2050,8 @@
       "syncDeleteHostUnavailable": "The host issue could not be deleted right now. The local copy was not deleted.",
       "issueLinkRemoteNotFound": "The remote issue was not found.",
       "issueLinkRemoteUnavailable": "The remote issue operation failed.",
-      "multicaPatMissing": "Multica Personal Access Token is not configured."
+      "multicaPatMissing": "Multica Personal Access Token is not configured.",
+      "remoteCloseFailed": "Could not close the remote issue. Retry or uncheck to skip."
     },
     "PROJECT_NOT_FOUND": {
       "default": "Project not found."

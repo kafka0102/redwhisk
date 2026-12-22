@@ -46,6 +46,17 @@ pub(crate) fn after_local_completion(
     branch: Option<&str>,
     closeout: Option<CloseoutAction>,
 ) -> Result<(), CommandError> {
+    after_local_completion_with_options(connection, issue_id, working_dir, branch, closeout, true)
+}
+
+pub(crate) fn after_local_completion_with_options(
+    connection: &Connection,
+    issue_id: i64,
+    working_dir: &str,
+    branch: Option<&str>,
+    closeout: Option<CloseoutAction>,
+    enqueue_close: bool,
+) -> Result<(), CommandError> {
     if !issue_is_completed(connection, issue_id)? {
         return Ok(());
     }
@@ -97,7 +108,7 @@ pub(crate) fn after_local_completion(
         project_id,
         issue_id,
         &links,
-        method == CompletionMethod::MergeToBase && close_on_complete,
+        enqueue_close && method == CompletionMethod::MergeToBase && close_on_complete,
         false,
         comment_switch,
         &summary,
@@ -162,7 +173,7 @@ fn enqueue_writeback_for_links(
             is_pr_merge,
             project_comment_enabled,
         )?;
-        let is_closed = link.remote_lifecycle == "closed" || link.remote_status_raw == "closed";
+        let is_closed = is_link_closed(link);
         if allow_close && !is_closed {
             outbox
                 .enqueue_idempotent(&NewOutboxItem {
@@ -195,7 +206,12 @@ fn enqueue_writeback_for_links(
     Ok(())
 }
 
-fn resolve_link_writeback_flags(
+pub(super) fn is_link_closed(link: &IssueLinkRecord) -> bool {
+    matches!(link.remote_lifecycle.as_str(), "closed" | "done")
+        || matches!(link.remote_status_raw.as_str(), "closed" | "done")
+}
+
+pub(super) fn resolve_link_writeback_flags(
     connection: &Connection,
     project_id: i64,
     link: &IssueLinkRecord,
@@ -324,7 +340,7 @@ fn map_outbox_error_to_writeback_reason(last_error: Option<&str>) -> &'static st
     }
 }
 
-fn active_writeback_links(
+pub(super) fn active_writeback_links(
     connection: &Connection,
     issue_id: i64,
 ) -> Result<Vec<IssueLinkRecord>, CommandError> {
@@ -360,7 +376,7 @@ fn issue_is_completed(connection: &Connection, issue_id: i64) -> Result<bool, Co
     Ok(status.as_deref() == Some("completed"))
 }
 
-fn load_switches(
+pub(super) fn load_switches(
     connection: &Connection,
     project_id: i64,
 ) -> Result<(bool, bool, bool), CommandError> {

@@ -2050,7 +2050,8 @@
       "syncDeleteHostUnavailable": "暂时无法删除宿主 Issue，本地未删除。",
       "issueLinkRemoteNotFound": "找不到对应的远端 Issue。",
       "issueLinkRemoteUnavailable": "远端 Issue 操作暂时不可用。",
-      "multicaPatMissing": "尚未配置 Multica Personal Access Token。"
+      "multicaPatMissing": "尚未配置 Multica Personal Access Token。",
+      "remoteCloseFailed": "无法关闭远端 Issue，请重试或取消勾选以跳过。"
     },
     "PROJECT_NOT_FOUND": {
       "default": "Project 不存在。"

@@ -8,7 +8,7 @@ use super::outbox_ops::link_issue_ref;
 use super::validation::issue_database_error;
 use crate::types::errors::CommandError;
 
-pub(super) enum StateOpError {
+pub(in crate::features::issue) enum StateOpError {
     Forge(ForgeIssueError),
     Db(CommandError),
 }
@@ -19,7 +19,11 @@ impl From<ForgeIssueError> for StateOpError {
     }
 }
 
-pub(super) fn handle_set_state(
+pub(in crate::features::issue) fn close_completed_payload() -> Value {
+    serde_json::json!({ "targetState": "closed_completed" })
+}
+
+pub(in crate::features::issue) fn handle_set_state(
     conn: &Connection,
     link: &IssueLinkRecord,
     payload: &Value,

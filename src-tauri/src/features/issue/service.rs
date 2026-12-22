@@ -665,11 +665,32 @@ impl<'connection> IssueService<'connection> {
         Ok(reviewed_issue)
     }
 
+    #[cfg(test)]
     pub fn advance_issue_status(
         &self,
         input: AdvanceIssueStatusInput,
     ) -> Result<IssueRecord, CommandError> {
-        super::stage_transition::advance_issue_status(self, input)
+        self.advance_issue_status_with_secrets(
+            input,
+            &crate::secret_store::InMemorySecretStore::new(),
+        )
+    }
+
+    pub fn advance_issue_status_with_secrets(
+        &self,
+        input: AdvanceIssueStatusInput,
+        secret_store: &dyn crate::secret_store::SecretStore,
+    ) -> Result<IssueRecord, CommandError> {
+        super::stage_transition::advance_issue_status_with_secrets(self, input, Some(secret_store))
+    }
+
+    /// 仅用于跳过完成前远端关闭的状态迁移（如工作流推进至 Review / Running），不读取远端凭证。
+    pub fn advance_issue_status_without_remote_close(
+        &self,
+        mut input: AdvanceIssueStatusInput,
+    ) -> Result<IssueRecord, CommandError> {
+        input.skip_remote_close = true;
+        super::stage_transition::advance_issue_status_with_secrets(self, input, None)
     }
 
     pub fn complete_issue_manual(
@@ -1177,15 +1198,28 @@ impl<'connection> IssueService<'connection> {
         IssueService::new(issue_repository, project_repository).mark_issue_review(input)
     }
 
+    #[cfg(test)]
     pub fn advance_issue_status_in_data_dir(
         data_dir: impl AsRef<Path>,
         input: AdvanceIssueStatusInput,
+    ) -> Result<IssueRecord, CommandError> {
+        Self::advance_issue_status_in_data_dir_with_secrets(
+            data_dir,
+            input,
+            &crate::secret_store::InMemorySecretStore::new(),
+        )
+    }
+
+    pub fn advance_issue_status_in_data_dir_with_secrets(
+        data_dir: impl AsRef<Path>,
+        input: AdvanceIssueStatusInput,
+        secret_store: &dyn crate::secret_store::SecretStore,
     ) -> Result<IssueRecord, CommandError> {
         let database = open_issue_database(data_dir)?;
         let issue_repository = IssueRepository::new(&database.connection);
         let project_repository = ProjectRepository::new(&database.connection);
         IssueService::new(issue_repository, project_repository)
-            .advance_issue_status(input)
+            .advance_issue_status_with_secrets(input, secret_store)
             .log_if_error("advance_issue_status")
     }
 

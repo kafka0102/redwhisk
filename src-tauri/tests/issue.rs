@@ -16,6 +16,7 @@ use redwhisk_lib::db::issue_repository::IssueRepository;
 use redwhisk_lib::db::migrations::MigrationRunner;
 use redwhisk_lib::db::project_repository::ProjectRepository;
 use redwhisk_lib::features::issue::IssueService;
+use redwhisk_lib::secret_store::InMemorySecretStore;
 use redwhisk_lib::types::agent_profile::{AgentScope, AgentType};
 use redwhisk_lib::types::agent_session::{
     AgentSessionAttention, AgentSessionStatus, WorktreeOwner,
@@ -4363,12 +4364,15 @@ fn advance_issue_status_completes_running_issue_and_closes_linked_session() {
     );
 
     let error = service
-        .advance_issue_status(AdvanceIssueStatusInput {
-            project_id,
-            issue_id: issue.id,
-            target_status: IssueStatus::Completed,
-            skip_remote_close: false,
-        })
+        .advance_issue_status_with_secrets(
+            AdvanceIssueStatusInput {
+                project_id,
+                issue_id: issue.id,
+                target_status: IssueStatus::Completed,
+                skip_remote_close: false,
+            },
+            &InMemorySecretStore::new(),
+        )
         .expect_err("linked issue must use completion flow");
 
     assert_eq!(error.code, CommandErrorCode::IssueValidationFailed);
@@ -4419,12 +4423,15 @@ fn advance_issue_status_allows_backward_transition_to_running() {
         .expect("set review");
 
     let updated = service
-        .advance_issue_status(AdvanceIssueStatusInput {
-            project_id,
-            issue_id: issue.id,
-            target_status: IssueStatus::Running,
-            skip_remote_close: false,
-        })
+        .advance_issue_status_with_secrets(
+            AdvanceIssueStatusInput {
+                project_id,
+                issue_id: issue.id,
+                target_status: IssueStatus::Running,
+                skip_remote_close: false,
+            },
+            &InMemorySecretStore::new(),
+        )
         .expect("backward transition should succeed");
 
     assert_eq!(updated.status, IssueStatus::Running);
@@ -4458,12 +4465,15 @@ fn advance_issue_status_rejects_completed_to_running_or_review() {
         .expect("set completed");
 
     let running_error = service
-        .advance_issue_status(AdvanceIssueStatusInput {
-            project_id,
-            issue_id: issue.id,
-            target_status: IssueStatus::Running,
-            skip_remote_close: false,
-        })
+        .advance_issue_status_with_secrets(
+            AdvanceIssueStatusInput {
+                project_id,
+                issue_id: issue.id,
+                target_status: IssueStatus::Running,
+                skip_remote_close: false,
+            },
+            &InMemorySecretStore::new(),
+        )
         .expect_err("completed -> running should fail");
     assert_eq!(running_error.code, CommandErrorCode::IssueValidationFailed);
     assert_eq!(
@@ -4472,12 +4482,15 @@ fn advance_issue_status_rejects_completed_to_running_or_review() {
     );
 
     let review_error = service
-        .advance_issue_status(AdvanceIssueStatusInput {
-            project_id,
-            issue_id: issue.id,
-            target_status: IssueStatus::Review,
-            skip_remote_close: false,
-        })
+        .advance_issue_status_with_secrets(
+            AdvanceIssueStatusInput {
+                project_id,
+                issue_id: issue.id,
+                target_status: IssueStatus::Review,
+                skip_remote_close: false,
+            },
+            &InMemorySecretStore::new(),
+        )
         .expect_err("completed -> review should fail");
     assert_eq!(review_error.code, CommandErrorCode::IssueValidationFailed);
     assert_eq!(
@@ -4524,12 +4537,15 @@ fn advance_issue_status_allows_completed_to_backlog() {
         .expect("set completed");
 
     let updated = service
-        .advance_issue_status(AdvanceIssueStatusInput {
-            project_id,
-            issue_id: issue.id,
-            target_status: IssueStatus::Backlog,
-            skip_remote_close: false,
-        })
+        .advance_issue_status_with_secrets(
+            AdvanceIssueStatusInput {
+                project_id,
+                issue_id: issue.id,
+                target_status: IssueStatus::Backlog,
+                skip_remote_close: false,
+            },
+            &InMemorySecretStore::new(),
+        )
         .expect("completed -> backlog should succeed");
 
     assert_eq!(updated.status, IssueStatus::Backlog);
@@ -4572,12 +4588,15 @@ fn advance_issue_status_returns_running_issue_to_backlog_and_soft_deletes_sessio
     );
 
     let updated = service
-        .advance_issue_status(AdvanceIssueStatusInput {
-            project_id,
-            issue_id: issue.id,
-            target_status: IssueStatus::Backlog,
-            skip_remote_close: false,
-        })
+        .advance_issue_status_with_secrets(
+            AdvanceIssueStatusInput {
+                project_id,
+                issue_id: issue.id,
+                target_status: IssueStatus::Backlog,
+                skip_remote_close: false,
+            },
+            &InMemorySecretStore::new(),
+        )
         .expect("return to backlog");
 
     assert_eq!(updated.status, IssueStatus::Backlog);
