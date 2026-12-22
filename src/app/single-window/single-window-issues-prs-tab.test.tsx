@@ -1389,16 +1389,14 @@ describe("SingleWindowIssuesView PR 图标入口与全宽 PR 列表→独立详�
     });
     boardView.unmount();
 
-    // 2. SingleWindowIssuesView All 态顶部 Issues 标题渲染真实聚合总数 10，切至 PR 列表后再返回仍保留该计数
+    // 2. SingleWindowIssuesView All 态顶部 Issues 标题不再渲染总数角标，切至 PR 列表后再返回仍保持无角标
     renderUnifiedView({ projectScope: "all" });
     expect(screen.queryByRole("tab")).toBeNull();
     const header = document.querySelector(
       ".sw-global-issues-shell > .issue-surface-header",
     ) as HTMLElement;
     await waitFor(() => {
-      expect(header.querySelector(".issue-board-tab__count")).toHaveTextContent(
-        "10",
-      );
+      expect(header.querySelector(".issue-board-tab__count")).toBeNull();
     });
 
     await user.click(screen.getByRole("button", { name: /Pull requests/i }));
@@ -1413,6 +1411,6 @@ describe("SingleWindowIssuesView PR 图标入口与全宽 PR 列表→独立详�
       document
         .querySelector(".sw-global-issues-shell > .issue-surface-header")
         ?.querySelector(".issue-board-tab__count"),
-    ).toHaveTextContent("10");
+    ).toBeNull();
   });
 });

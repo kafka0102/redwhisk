@@ -14,7 +14,7 @@ import {
   issueExecutionBadgeLabel,
 } from "./issue-board-list-model";
 import { issueHasVisibleLabels } from "./issue-label-partition";
-import { IssueLabelRow } from "./issue-label-row";
+import { IssueCardLabelRow } from "./issue-card-label-row";
 import { IssueSourceMark } from "./issue-source-mark";
 import { useI18n } from "../../shared/i18n/i18n";
 import { CenteredLoading } from "@/components/ui/centered-loading";
@@ -246,7 +246,8 @@ function IssueCard({
   const requestLabel = linkedRequestLabel(mirror);
   const execLabel = issueExecutionBadgeLabel(issue, t);
   const showLaunch = issue.status === "backlog" && isRunnable;
-  const hasFoot = showLaunch || execLabel != null || requestLabel != null;
+  const hasRightFoot = showLaunch || execLabel != null || requestLabel != null;
+  const hasFoot = hasLabels || hasRightFoot;
   const issueIdentity = (
     <>
       <IssueSourceMark mirror={mirror} />
@@ -351,54 +352,55 @@ function IssueCard({
                 {toDescriptionExcerpt(issue.description)}
               </span>
             ) : null}
-            <IssueLabelRow id={labelsId} issue={issue} />
           </div>
         </div>
         {hasFoot ? (
-          <div
-            className="issue-card__foot"
-            onClick={(event) => event.stopPropagation()}
-          >
-            <span className="issue-card__foot-badges">
-              {execLabel ? (
-                <span
-                  className="issue-card__foot-badge"
-                  data-exec-status={issue.linkedSessionStatus ?? undefined}
-                >
-                  <Bot aria-hidden="true" size={11} strokeWidth={2} />
-                  <span>{execLabel}</span>
-                </span>
-              ) : null}
-              {requestLabel ? (
-                <span className="issue-card__foot-badge">
-                  <GitPullRequest
-                    aria-hidden="true"
-                    size={11}
-                    strokeWidth={2}
-                  />
-                  <span>{requestLabel}</span>
-                </span>
-              ) : null}
-            </span>
-            {showLaunch ? (
-              <button
-                aria-label={`${messages.issues.run} ${issue.title}`}
-                className="issue-card__run"
-                type="button"
-                onClick={(event) => {
-                  event.stopPropagation();
-                  onRunIssue(issue, event.currentTarget);
-                }}
-              >
-                <Play
-                  aria-hidden="true"
-                  fill="none"
-                  size={12}
-                  stroke="currentColor"
-                  strokeWidth={2}
-                />
-                <span>{t("issues.launch")}</span>
-              </button>
+          <div className="issue-card__foot">
+            {hasLabels ? (
+              <IssueCardLabelRow id={labelsId} issue={issue} />
+            ) : null}
+            {hasRightFoot ? (
+              <span className="issue-card__foot-right">
+                {requestLabel ? (
+                  <span className="issue-card__foot-badge">
+                    <GitPullRequest
+                      aria-hidden="true"
+                      size={11}
+                      strokeWidth={2}
+                    />
+                    <span>{requestLabel}</span>
+                  </span>
+                ) : null}
+                {execLabel ? (
+                  <span
+                    className="issue-card__foot-badge"
+                    data-exec-status={issue.linkedSessionStatus ?? undefined}
+                  >
+                    <Bot aria-hidden="true" size={11} strokeWidth={2} />
+                    <span>{execLabel}</span>
+                  </span>
+                ) : null}
+                {showLaunch ? (
+                  <button
+                    aria-label={`${messages.issues.run} ${issue.title}`}
+                    className="issue-card__run"
+                    type="button"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      onRunIssue(issue, event.currentTarget);
+                    }}
+                  >
+                    <Play
+                      aria-hidden="true"
+                      fill="none"
+                      size={12}
+                      stroke="currentColor"
+                      strokeWidth={2}
+                    />
+                    <span>{t("issues.launch")}</span>
+                  </button>
+                ) : null}
+              </span>
             ) : null}
           </div>
         ) : null}

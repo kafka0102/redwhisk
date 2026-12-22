@@ -465,6 +465,7 @@
     "loadingMore": "正在加载更多 issues...",
     "loadingSummary": "正在加载总结...",
     "moreActions": "更多 issue 操作",
+    "moreLabelsAria": "另外 {{count}} 个标签：{{labels}}",
     "newIssue": "新建 Issue",
     "noDiagnostics": "暂无诊断信息。",
     "noLabels": "暂无标签。",

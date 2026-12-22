@@ -549,9 +549,11 @@ describe("SingleWindow 全局态下钻退出与 Issue 计数保持", () => {
     await screen.findByRole("region", { name: "全局 Issues 看板" });
     await screen.findByText("Alpha 待办任务");
     await waitFor(() => {
-      expect(
-        screen.getByRole("heading", { name: "Issues" }).parentElement,
-      ).toHaveTextContent("Issues2");
+      const titleGroup = screen.getByRole("heading", {
+        name: "Issues",
+      }).parentElement;
+      expect(titleGroup).toHaveTextContent(/^Issues$/);
+      expect(titleGroup?.querySelector(".issue-board-tab__count")).toBeNull();
     });
 
     await user.click(screen.getByRole("button", { name: "Alpha 待办任务" }));
@@ -1053,9 +1055,11 @@ describe("SingleWindow 全局态下钻退出与 Issue 计数保持", () => {
 
     await screen.findByRole("region", { name: "全局 Issues 看板" });
     await waitFor(() => {
-      expect(
-        screen.getByRole("heading", { name: "Issues" }).parentElement,
-      ).toHaveTextContent("Issues2");
+      const titleGroup = screen.getByRole("heading", {
+        name: "Issues",
+      }).parentElement;
+      expect(titleGroup).toHaveTextContent(/^Issues$/);
+      expect(titleGroup?.querySelector(".issue-board-tab__count")).toBeNull();
     });
   });
 });

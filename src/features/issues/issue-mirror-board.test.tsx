@@ -719,7 +719,7 @@ describe("GitHub issue mirror board", () => {
     renderBoard();
     expect(
       (await screen.findByRole("heading", { name: "Issues" })).parentElement,
-    ).toHaveTextContent("3");
+    ).toHaveTextContent(/^Issues$/);
     expect(screen.getByText("#12")).toBeInTheDocument();
     expect(screen.getByText("#128")).toBeInTheDocument();
     expect(screen.getByText("#130")).toBeInTheDocument();
@@ -776,7 +776,7 @@ describe("GitHub issue mirror board", () => {
     expect(backlog.querySelectorAll(".issue-card")).toHaveLength(5);
     expect(
       screen.getByRole("heading", { name: "Issues" }).parentElement,
-    ).toHaveTextContent("6");
+    ).toHaveTextContent(/^Issues$/);
   });
 
   it("hides source chrome until the source mode is known", async () => {

@@ -465,6 +465,7 @@
     "loadingMore": "Loading more issues...",
     "loadingSummary": "Loading summary...",
     "moreActions": "More issue actions",
+    "moreLabelsAria": "{{count}} more labels: {{labels}}",
     "newIssue": "New Issue",
     "noDiagnostics": "No diagnostics.",
     "noLabels": "No labels.",
