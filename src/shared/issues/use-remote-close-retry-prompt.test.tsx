@@ -302,6 +302,35 @@ describe("extractRemoteCloseRetryPromptFromFlowResult", () => {
       detail: "missing info",
       failedTargets: [],
     });
+
+    expect(
+      extractRemoteCloseRetryPromptFromFlowResult(
+        {
+          message: "promptRemoteCloseRetry",
+          remoteCloseError: {
+            reason: "offline",
+            detail: "promptRemoteCloseRetry",
+            failedTargets: ["owner/repo#11", "  "],
+          },
+        },
+        fakeT,
+      ),
+    ).toEqual({
+      reasonMessage: "msg:offline",
+      detail: "",
+      failedTargets: ["owner/repo#11"],
+    });
+
+    expect(
+      extractRemoteCloseRetryPromptFromFlowResult(
+        { message: "promptRemoteCloseRetry", remoteCloseError: null },
+        fakeT,
+      ),
+    ).toEqual({
+      reasonMessage: "msg:unavailable",
+      detail: "",
+      failedTargets: [],
+    });
   });
 });
 

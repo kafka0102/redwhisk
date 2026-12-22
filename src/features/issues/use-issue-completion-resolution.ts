@@ -17,6 +17,7 @@ import {
   type WorktreeMergeConflictSessionDetail,
 } from "../../shared/issues/completion-flow-shared";
 import { tryDispatchWorkflowMergeConflictDirective } from "../../shared/issues/workflow-merge-conflict-handoff";
+import type { RemoteCloseDecision } from "../../shared/issues/remote-close-types";
 import { runCompletionFlow } from "./issue-completion/completion-flow-client";
 import { useCloseoutPrompt } from "./issue-completion/use-closeout-prompt";
 import { buildWorktreeMergeConflictPrompt } from "./issue-completion/issue-completion-helpers";
@@ -58,6 +59,9 @@ interface UseIssueCompletionResolutionOptions {
     SetStateAction<DirtyWorkspaceDialogState | null>
   >;
   confirm: Confirm;
+  requestRemoteCloseRetryDecision: (
+    result: CompleteIssueFlowResult,
+  ) => Promise<RemoteCloseDecision>;
   showCompletionLoadingDialog: () => void;
   hideCompletionLoadingDialog: () => void;
   t: Translate;
@@ -76,6 +80,7 @@ export function useIssueCompletionResolution({
   setIsReadOnlyEditRequested,
   setDirtyWorkspaceDialog,
   confirm,
+  requestRemoteCloseRetryDecision,
   showCompletionLoadingDialog,
   hideCompletionLoadingDialog,
   t,
@@ -126,6 +131,7 @@ export function useIssueCompletionResolution({
         },
         requestDirtyDecision: requestDirtyWorkspaceDecision,
         requestCloseoutDecision,
+        requestRemoteCloseRetryDecision,
         confirmContinueAfterCommit: () =>
           confirm({
             title: messages.issues.completionContinueAfterCommitTitle,

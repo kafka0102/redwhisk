@@ -53,6 +53,7 @@ function renderResolution(activeProjectId = 1) {
         setIsReadOnlyEditRequested,
         setDirtyWorkspaceDialog,
         confirm: vi.fn().mockResolvedValue(true),
+        requestRemoteCloseRetryDecision: vi.fn().mockResolvedValue("skip"),
         showCompletionLoadingDialog: vi.fn(),
         hideCompletionLoadingDialog: vi.fn(),
         t,

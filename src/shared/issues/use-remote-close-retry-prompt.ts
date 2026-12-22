@@ -72,6 +72,21 @@ function unavailablePrompt(
   };
 }
 
+const PLACEHOLDER_FLOW_MESSAGE = "promptRemoteCloseRetry";
+
+function sanitizeFailedTargets(targets: unknown): string[] {
+  return Array.isArray(targets)
+    ? targets.filter(
+        (item): item is string =>
+          typeof item === "string" && item.trim().length > 0,
+      )
+    : [];
+}
+
+function stripFlowPlaceholder(message: string): string {
+  return message.trim() === PLACEHOLDER_FLOW_MESSAGE ? "" : message;
+}
+
 export function extractRemoteCloseRetryPromptFromError(
   error: unknown,
   t: TFunction,
@@ -81,16 +96,10 @@ export function extractRemoteCloseRetryPromptFromError(
     (entry) => entry["@type"] === "RemoteClose",
   );
   if (!remoteDetail) return unavailablePrompt(error.message, t);
-  const failedTargets = Array.isArray(remoteDetail.failedTargets)
-    ? remoteDetail.failedTargets.filter(
-        (item): item is string =>
-          typeof item === "string" && item.trim().length > 0,
-      )
-    : [];
   return {
     reasonMessage: resolveReason(remoteDetail.reason, t),
     detail: typeof remoteDetail.detail === "string" ? remoteDetail.detail : "",
-    failedTargets,
+    failedTargets: sanitizeFailedTargets(remoteDetail.failedTargets),
   };
 }
 
@@ -99,11 +108,13 @@ export function extractRemoteCloseRetryPromptFromFlowResult(
   t: TFunction,
 ): RemoteCloseRetryPromptPayload {
   const info = result.remoteCloseError;
-  if (!info) return unavailablePrompt(result.message, t);
+  const fallbackMessage = stripFlowPlaceholder(result.message);
+  if (!info) return unavailablePrompt(fallbackMessage, t);
+  const detail = stripFlowPlaceholder(info.detail);
   return {
     reasonMessage: resolveReason(info.reason, t),
-    detail: info.detail.trim().length > 0 ? info.detail : result.message,
-    failedTargets: info.failedTargets,
+    detail: detail.trim().length > 0 ? detail : fallbackMessage,
+    failedTargets: sanitizeFailedTargets(info.failedTargets),
   };
 }
 

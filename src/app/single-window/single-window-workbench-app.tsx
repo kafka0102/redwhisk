@@ -69,8 +69,10 @@ function renderCompletionPrompts(
     <IssueCompletionPrompts
       dirty={promptProps.dirty}
       closeout={promptProps.closeout}
+      remoteCloseRetry={promptProps.remoteCloseRetry}
       onDirtyDecision={promptProps.onDirtyDecision}
       onCloseoutDecision={promptProps.onCloseoutDecision}
+      onRemoteCloseRetryDecision={promptProps.onRemoteCloseRetryDecision}
     />
   );
 }

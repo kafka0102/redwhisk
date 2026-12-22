@@ -50,8 +50,8 @@ function RemoteCloseRetryDialogContent({
                 {t("completionRemoteClose.failedTargetsLabel")}
               </p>
               <ul className="list-inside list-disc space-y-0.5 text-xs break-words text-foreground">
-                {state.failedTargets.map((target) => (
-                  <li key={target}>{target}</li>
+                {state.failedTargets.map((target, index) => (
+                  <li key={`${index}:${target}`}>{target}</li>
                 ))}
               </ul>
             </div>
