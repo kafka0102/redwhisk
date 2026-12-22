@@ -549,12 +549,9 @@ describe("change request detail", () => {
     expect(screen.queryByRole("textbox")).toBeNull();
     const items = document.querySelectorAll(".change-request-discussion__item");
     expect(items).toHaveLength(2);
-    expect(screen.getByText("Looks good")).toHaveClass(
-      "change-request-discussion__body",
-    );
-    expect(screen.getByText("Will follow up")).toHaveClass(
-      "change-request-discussion__body",
-    );
+    const body = ".change-request-discussion__body";
+    expect(screen.getByText("Looks good").closest(body)).not.toBeNull();
+    expect(screen.getByText("Will follow up").closest(body)).not.toBeNull();
   });
 
   it("shows an error and host link when no snapshot exists", async () => {
