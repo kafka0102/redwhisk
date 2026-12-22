@@ -27,7 +27,7 @@
 | 场景 | 命令（选项、`REDWHISK_GATE_*` / `VITEST_*` / `REDWHISK_CARGO_*` 环境变量见各脚本 `--help` 与 `docs/testing/strategy.md`） |
 | --- | --- |
 | 前端总门禁 | `bash scripts/check-frontend-gates.sh`（常用：`--static-only` / `--changed-tests-only` / `--skip-browser` / `--with-browser` / `--from <ref>`；含 Vitest JSON 防早退假绿校验，选项与并发参数见 `--help`） |
-| 聚焦单测 / 单文件覆盖率 | `pnpm exec vitest run <file>`（不用 `pnpm test -- <file>`，避免 pnpm 传递 `--` 误跑全量）/ `pnpm exec vitest related --run <prod>` / `bash scripts/check-changed-branch-coverage.sh --files <prod> --tests <test>` / `pnpm test:browser <file>` / `pnpm build` |
+| 聚焦单测 / 单文件覆盖率 | `pnpm exec vitest run <file>`（不用 `pnpm test -- <file>`，避免 pnpm 传递 `--` 误跑全量）/ `pnpm exec vitest related --run <prod>` / `node scripts/run-diff-mutations.mjs --tests <test>` / `bash scripts/check-changed-branch-coverage.sh --files <prod> --tests <test>` / `pnpm test:browser <file>` / `pnpm build` |
 | Rust 门禁与测试 | `bash scripts/check-rust-gates.sh` / `bash scripts/run-cargo-filter.sh --changed`（或 `--lib <f1> [f2 ...]` 空格多 filter / `--lib-all`；负载自适应 `--test-threads` 与选项见 `--help`） |
 | 脚本测试与信号量状态 | `pnpm test:scripts --changed`（或 `--all`，不加 `--`；调用 `scripts/run-script-tests.sh` 并行执行）/ `bash scripts/check-shell-scripts.sh`（`pre-commit` 已启用）/ `bash scripts/gate-runtime.sh --status` |
 | 纯文档检查 | `node scripts/check-doc-links.mjs`（校验相对链接、现行文档代码路径、显式路径+符号归属及新增裸文件名/未导出符号；提交后复查加 `--from <ref>`） |
@@ -52,7 +52,7 @@ src-tauri/src/
 
 先读 `docs/README.md` 与本文件，再按改动类型叠加：
 
-- TypeScript / TSX：`docs/standards/{engineering-spec,coding-style}.md` 与 `docs/testing/strategy.md`（「验收重点」+ `scripts/check-diff-gate-checklist.mjs` 删掉即红隔离测试）；仅新增源码、拆分或接近/超过 400 行时再读 `docs/architecture-design/frontend-large-component-splitting-rules.md`。调试期先跑聚焦单测、`--static-only`、`node scripts/check-diff-gate-checklist.mjs --scope frontend --fail-on-stacking` 与 `bash scripts/check-changed-branch-coverage.sh --files <prod> --tests <test>` 归零未覆盖分支后再跑总门禁；向既有大测试文件追加用例前先查 `scripts/frontend-test-file-size-allowlist.txt`（余量不足 30 行直接新建聚焦单测文件）。
+- TypeScript / TSX：`docs/standards/{engineering-spec,coding-style}.md` 与 `docs/testing/strategy.md`（「验收重点」+ `scripts/check-diff-gate-checklist.mjs` 删掉即红隔离测试）；仅新增源码、拆分或接近/超过 400 行时再读 `docs/architecture-design/frontend-large-component-splitting-rules.md`。调试期依次跑聚焦单测、`pnpm exec vitest related --run <prod>`（提前暴露跨文件既有单测回归，避免持重型门禁锁后才失败）、`--static-only`、`node scripts/check-diff-gate-checklist.mjs --scope frontend --fail-on-stacking`、`node scripts/run-diff-mutations.mjs --tests <test>` 与 `bash scripts/check-changed-branch-coverage.sh --files <prod> --tests <test>` 归零未覆盖分支后再跑总门禁；向既有大测试文件追加用例前先查 `scripts/frontend-test-file-size-allowlist.txt`（余量不足 30 行直接新建聚焦单测文件）。
 - Rust（`src-tauri/src/**/*.rs`）：`docs/architecture-design/backend-large-file-splitting-rules.md`、`agent-development-rules.md`（「后端 Rust 文件复杂度」与错误/locale 规则）、`tauri-contract.md`（DTO / `CommandErrorCode` / reason 与 `pnpm parity:update`）及 `docs/testing/strategy.md`（「验收重点」+ `scripts/check-diff-gate-checklist.mjs` 失败路径与碰撞/回退隔离测试）；改动 `issue` / `agent_session` 时先查 `docs/architecture-design/project-map.md`「存量超大模块命令入口索引」。调试期先用 `bash scripts/check-rust-file-size.sh --files <file>` 与 `bash scripts/check-rust-gates.sh --static-only` 排清契约再跑完整门禁。
 - 子进程环境注入（`PATH` / PTY / Git spawn）：`docs/architecture-design/agent-development-rules.md`「交互式 PATH 三条不变量」。
 - UI / 页面 / 组件：`docs/architecture-design/design-guide.md`；涉及 Settings 加读 `settings-page-layout.md`。
