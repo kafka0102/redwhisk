@@ -1693,4 +1693,105 @@ if grep -Fq -- 'REDWHISK_CARGO_TEST_THREADS=1' "${hint_err}"; then
   fail "单线程 --lib-all 失败不应打印复跑提示：$(cat "${hint_err}")"
 fi
 
+echo "==> --changed --dry-run（共享层联动、lib-all、changed-tests-only 与空变更）"
+dry_run_repo="${tmp_dir}/dry-run-repo"
+mkdir -p "${dry_run_repo}/src-tauri/src/agent" "${dry_run_repo}/src-tauri/src/features/project_terminal"
+git -C "${dry_run_repo}" init -q
+git -C "${dry_run_repo}" config user.name "Test"
+git -C "${dry_run_repo}" config user.email "test@example.com"
+printf '[package]\nname = "demo"\nversion = "0.1.0"\n' >"${dry_run_repo}/src-tauri/Cargo.toml"
+printf 'pub fn keepalive() {}\n' >"${dry_run_repo}/src-tauri/src/agent/pty_keepalive.rs"
+printf 'pub fn run() { crate::agent::pty_keepalive::keepalive(); }\n' >"${dry_run_repo}/src-tauri/src/features/project_terminal/service.rs"
+printf '#[test] fn smoke() {}\n' >"${dry_run_repo}/src-tauri/src/agent/pty_keepalive_tests.rs"
+git -C "${dry_run_repo}" add .
+git -C "${dry_run_repo}" commit -q -m "init"
+
+dry_run_out="${tmp_dir}/dry-run.out"
+reset_logs
+CARGO_FILTER_REPO_ROOT="${dry_run_repo}" \
+  CARGO_ROOT="${dry_run_repo}/src-tauri" \
+  CARGO_BIN="${fake_cargo}" \
+  CARGO_CALLS="${calls_file}" \
+  BIN_CALLS="${bin_calls_file}" \
+  bash "${runner}" --changed --dry-run >"${dry_run_out}" ||
+  fail "无变更 --changed --dry-run 应退出 0"
+printf '%s\n' 'mode: skip' 'reason: no-src-tauri-changes' >"${expected_bin_calls}"
+diff -u "${expected_bin_calls}" "${dry_run_out}" ||
+  fail "无变更 --dry-run 输出不符：$(cat "${dry_run_out}")"
+[[ ! -s "${calls_file}" && ! -s "${bin_calls_file}" ]] ||
+  fail "无变更 --dry-run 不应调用 cargo 或测试二进制"
+
+printf 'pub fn keepalive() { /* changed */ }\n' >"${dry_run_repo}/src-tauri/src/agent/pty_keepalive.rs"
+dry_lock_file="${tmp_dir}/dry-run-busy.lock"
+dry_lock_ready="${tmp_dir}/dry-run-busy.ready"
+dry_lock_stop="${tmp_dir}/dry-run-busy.stop"
+python3 - "${dry_lock_file}" "${dry_lock_ready}" "${dry_lock_stop}" <<'PY' &
+import fcntl, os, sys, time
+lock_path, ready_path, stop_path = sys.argv[1:4]
+with open(lock_path, "a+") as fh:
+    fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+    open(ready_path, "w").close()
+    while not os.path.exists(stop_path):
+        time.sleep(0.05)
+PY
+dry_holder_pid=$!
+while [[ ! -f "${dry_lock_ready}" ]]; do sleep 0.02; done
+reset_logs
+REDWHISK_GATE_LOCK_FILE="${dry_lock_file}" \
+  CARGO_FILTER_REPO_ROOT="${dry_run_repo}" \
+  CARGO_ROOT="${dry_run_repo}/src-tauri" \
+  CARGO_BIN="${fake_cargo}" \
+  CARGO_CALLS="${calls_file}" \
+  BIN_CALLS="${bin_calls_file}" \
+  bash "${runner}" --changed --dry-run >"${dry_run_out}" || {
+    : >"${dry_lock_stop}"
+    wait "${dry_holder_pid}" 2>/dev/null || true
+    fail "持锁下共享层改动 --changed --dry-run 应立即退出 0"
+  }
+: >"${dry_lock_stop}"
+wait "${dry_holder_pid}" 2>/dev/null || true
+grep -Fqx 'mode: filtered' "${dry_run_out}" ||
+  fail "共享层改动 --dry-run 应输出 mode: filtered：$(cat "${dry_run_out}")"
+grep -Fqx 'lib_filters: agent:: features::project_terminal::' "${dry_run_out}" ||
+  fail "共享层改动 --dry-run 应包含下游 features::project_terminal::：$(cat "${dry_run_out}")"
+grep -Fqx 'integration_tests: (none)' "${dry_run_out}" ||
+  fail "无集成测试目标时 --dry-run 应输出 integration_tests: (none)：$(cat "${dry_run_out}")"
+[[ ! -s "${calls_file}" && ! -s "${bin_calls_file}" ]] ||
+  fail "共享层改动 --dry-run 不应调用 cargo 或测试二进制"
+[[ ! -f "${dry_run_repo}/.git/redwhisk-changed-rust-stamp" ]] ||
+  fail "--dry-run 不应写入 changed stamp"
+git -C "${dry_run_repo}" checkout -q -- src-tauri/
+
+printf '[package]\nname = "demo"\nversion = "0.2.0"\n' >"${dry_run_repo}/src-tauri/Cargo.toml"
+reset_logs
+CARGO_FILTER_REPO_ROOT="${dry_run_repo}" \
+  CARGO_ROOT="${dry_run_repo}/src-tauri" \
+  CARGO_BIN="${fake_cargo}" \
+  CARGO_CALLS="${calls_file}" \
+  BIN_CALLS="${bin_calls_file}" \
+  bash "${runner}" --changed --dry-run >"${dry_run_out}" ||
+  fail "根配置改动 --changed --dry-run 应退出 0"
+printf '%s\n' 'mode: lib-all' 'lib_filters: (none)' 'integration_tests: (none)' >"${expected_bin_calls}"
+diff -u "${expected_bin_calls}" "${dry_run_out}" ||
+  fail "Cargo.toml 改动 --dry-run 输出不符：$(cat "${dry_run_out}")"
+[[ ! -s "${calls_file}" && ! -s "${bin_calls_file}" ]] ||
+  fail "Cargo.toml 改动 --dry-run 不应调用 cargo 或测试二进制"
+git -C "${dry_run_repo}" checkout -q -- src-tauri/
+
+printf '#[test] fn smoke_v2() {}\n' >"${dry_run_repo}/src-tauri/src/agent/pty_keepalive_tests.rs"
+reset_logs
+CARGO_FILTER_REPO_ROOT="${dry_run_repo}" \
+  CARGO_ROOT="${dry_run_repo}/src-tauri" \
+  CARGO_BIN="${fake_cargo}" \
+  CARGO_CALLS="${calls_file}" \
+  BIN_CALLS="${bin_calls_file}" \
+  bash "${runner}" --changed --changed-tests-only --dry-run >"${dry_run_out}" ||
+  fail "纯测试改动 --changed --changed-tests-only --dry-run 应退出 0"
+grep -Fqx 'mode: filtered' "${dry_run_out}" ||
+  fail "纯测试改动 --dry-run 应输出 mode: filtered：$(cat "${dry_run_out}")"
+grep -Fqx 'lib_filters: agent::pty_keepalive_tests::' "${dry_run_out}" ||
+  fail "纯测试改动 --changed-tests-only --dry-run 应收敛到 pty_keepalive_tests::：$(cat "${dry_run_out}")"
+[[ ! -s "${calls_file}" && ! -s "${bin_calls_file}" ]] ||
+  fail "纯测试改动 --dry-run 不应调用 cargo 或测试二进制"
+
 echo "PASS: Rust 测试包装器（单次编译直调二进制、多目标合并与并发信号量）全部通过"

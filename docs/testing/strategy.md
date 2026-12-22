@@ -63,8 +63,8 @@
 
 Rust 行为测试按影响范围分级执行（过滤一律通过 `bash scripts/run-cargo-filter.sh`，禁止用裸过滤零命中当作通过；`run-cargo-filter.sh` 与 `check-rust-gates.sh` 均会在收尾拦截工作区 `.redwhisk` / `src-tauri/.redwhisk` 残留）：
 
-- **单票 / 局部改动**：跑 `bash scripts/check-rust-gates.sh` + `bash scripts/run-cargo-filter.sh --changed`（自动推导并串行执行全部受影响模块与集成测试，防止跨模块修改漏跑；改动共享层 `git`/`agent_skill`/`db`/`agent`/`types` 非测试源码时自动反查并追加下游 `features::<name>::` 切片，`src-tauri/src/*/mod.rs` 纯 `#[cfg(test)]` 模块注册变更按测试处理；指定单个过滤时用 `--lib <filter>`）。
-- **系列收尾或改动跨模块公共层**（如 `db`、共享运行时、通用事件分发或状态机）：直接跑一次 `bash scripts/check-rust-gates.sh && bash scripts/run-cargo-filter.sh --lib-all`（不再同树态下先串联跑单模块 `--lib` 子集重复耗时；涉及集成测试目标时按目标补跑 `--test <target>` 或 `cargo test`）。
+- **单票 / 局部改动（含 `src-tauri/src/agent/<子模块>` 等叶模块修复）**：优先跑 `bash scripts/check-rust-gates.sh` + `bash scripts/run-cargo-filter.sh --changed`（可先跑 `--changed --dry-run` 秒级核对推导出的 `--lib` / `--test` 与下游 `features::*::` 切片；`src-tauri/src/*/mod.rs` 纯 `#[cfg(test)]` 模块注册变更按测试处理；PR CI [release.yml](../../.github/workflows/release.yml) 兜底全量 `--lib-all`；指定单个过滤时用 `--lib <filter>`）。
+- **底座级变更或跨多模块系列收尾**（`src-tauri/src/db/`、`src-tauri/migrations/`、`src-tauri/src/lib.rs`、`src-tauri/src/app_state.rs`、通用事件广播/状态机主循环，或跨 3+ 模块的多票系列收尾）：直接跑一次 `bash scripts/check-rust-gates.sh && bash scripts/run-cargo-filter.sh --lib-all`（不再同树态下先串联跑单模块 `--lib` 子集重复耗时；涉及集成测试目标时按目标补跑 `--test <target>` 或 `cargo test`）。
 
 ## 完成前
 
@@ -75,7 +75,7 @@ Rust 行为测试按影响范围分级执行（过滤一律通过 `bash scripts/
 Rust 定向、改动联动与受控并发测试必须使用包装器：
 
 ```bash
-bash scripts/run-cargo-filter.sh --changed [--from <ref>] [cargo-args...] [-- <test-args...>]
+bash scripts/run-cargo-filter.sh --changed [--from <ref>] [--dry-run] [cargo-args...] [-- <test-args...>]
 bash scripts/run-cargo-filter.sh --lib <filter1> [filter2 ...] [cargo-args...] [-- <test-args...>]
 bash scripts/run-cargo-filter.sh --lib-all [cargo-args...]
 bash scripts/run-cargo-filter.sh --test <test-target> [filter] [cargo-args...] [-- <test-args...>]
