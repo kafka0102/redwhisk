@@ -123,8 +123,18 @@ describe("workflow-run-projection", () => {
       activeNodeStatus: "running",
     });
     expect(res.teamMembersBySessionId[101]).toMatchObject([
-      { nodeId: "design", durationLabel: "1m 05s", summary: "完成设计" },
-      { nodeId: "impl", durationLabel: "30s", summary: "继续推进" },
+      {
+        nodeId: "design",
+        memberName: undefined,
+        durationLabel: "1m 05s",
+        summary: "完成设计",
+      },
+      {
+        nodeId: "impl",
+        memberName: undefined,
+        durationLabel: "30s",
+        summary: "继续推进",
+      },
     ]);
     expect(res.runsByDisplaySessionId[101]).toBe(run7);
     expect(res.resolveDisplaySessionId(102)).toMatchObject({
@@ -345,6 +355,9 @@ describe("workflow-run-projection", () => {
       expect(res.externalWaitingConfirmSessionIds.has(displayId)).toBe(confirm);
       expect(res.executionMetaBySessionId[displayId]?.activeNodeStatus).toBe(
         activeSt,
+      );
+      expect(res.teamMembersBySessionId[displayId][0].memberName).toBe(
+        "架构师",
       );
       if (rSt === "failed") {
         expect(res.teamMembersBySessionId[displayId][0].status).toBe("failed");

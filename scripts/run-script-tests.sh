@@ -167,7 +167,7 @@ map_changed_to_tests() {
       scripts/run-cargo-filter.sh)
         add_if_exists cargo-filter.test.sh
         ;;
-      scripts/check-frontend-gates.sh)
+      scripts/check-frontend-gates.sh|vitest.config.ts)
         add_if_exists frontend-gates-wrapper.test.sh
         ;;
       scripts/check-changed-branch-coverage.sh)
@@ -184,6 +184,10 @@ map_changed_to_tests() {
         ;;
       scripts/check-diff-gate-checklist.mjs)
         add_if_exists diff-gate-checklist.test.sh
+        add_if_exists run-diff-mutations.test.sh
+        ;;
+      scripts/run-diff-mutations.mjs)
+        add_if_exists run-diff-mutations.test.sh
         ;;
       scripts/check-frontend-feature-boundaries.mjs)
         add_if_exists frontend-feature-boundary-gate.test.sh

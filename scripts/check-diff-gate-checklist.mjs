@@ -13,6 +13,7 @@
 //   node scripts/check-diff-gate-checklist.mjs --files f1 ...  显式指定相对路径列表
 //   node scripts/check-diff-gate-checklist.mjs --scope <all|frontend|rust> 限制检查范围（默认 all）
 //   node scripts/check-diff-gate-checklist.mjs --fail-on-stacking 发现 stacked-gate 或 duplicate-prop-default 时返回非 0
+//   node scripts/check-diff-gate-checklist.mjs --json          以 JSON 格式输出清单（含精确 AST 位置元数据，供自动化变异脚本消费）
 
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -29,13 +30,14 @@ function printHelp() {
   console.log(
     [
       "用法:",
-      "  node scripts/check-diff-gate-checklist.mjs [--cached | --from <ref> | --base <ref> | --files f1 ...] [--scope <all|frontend|rust>] [--fail-on-stacking]",
+      "  node scripts/check-diff-gate-checklist.mjs [--cached | --from <ref> | --base <ref> | --files f1 ...] [--scope <all|frontend|rust>] [--fail-on-stacking] [--json]",
       "",
       "模式:",
       "  默认（无参数）      扫描工作区相对 HEAD 的未提交/未跟踪改动（脏工作区请省略 --from/--base）",
       "  --cached           仅扫描暂存区改动",
       "  --from / --base    仅扫描已提交 <ref>..HEAD；脏工作区误传当前 HEAD 会报错退出 2（应省略 --from/--base）",
       "  --files f1 ...     扫描指定文件的全部目标语法",
+      "  --json             输出机器可读 JSON 清单（含 AST 偏移元数据，供 scripts/run-diff-mutations.mjs 消费）",
       "",
       "说明:",
       "  扫描 diff 新增/改动行中的可选默认值/属性（含 JSX 调用点透传 optional-prop-wiring 与跨调用透传重复默认值 duplicate-prop-default）、复合 &&/|| 门控、空集合守卫预警、React 19 仅守卫 setState 的不可测红卸载守卫（untestable-unmount-setstate）、TS 多级 ?? 与 Rust 回退链及同作用域叠层重复门控，输出逐行核对清单。",
@@ -47,6 +49,7 @@ function parseArgs(argv) {
   let mode = "worktree";
   let fromRef = "";
   let failOnStacking = false;
+  let json = false;
   let scope = "all";
   const files = [];
 
@@ -77,6 +80,8 @@ function parseArgs(argv) {
       }
     } else if (arg === "--fail-on-stacking") {
       failOnStacking = true;
+    } else if (arg === "--json") {
+      json = true;
     } else if (arg === "-h" || arg === "--help") {
       printHelp();
       process.exit(0);
@@ -99,7 +104,7 @@ function parseArgs(argv) {
     process.exit(2);
   }
 
-  return { mode, fromRef, failOnStacking, scope, files };
+  return { mode, fromRef, failOnStacking, json, scope, files };
 }
 
 function runGit(args, { allowFailure = false } = {}) {
@@ -740,6 +745,7 @@ function inspectTsSource(
   changedLines,
   lineOffset = 0,
   declaredOptionalPropNames = null,
+  charOffset = 0,
 ) {
   const sourceFile = ts.createSourceFile(
     relPath,
@@ -752,11 +758,18 @@ function inspectTsSource(
   const findings = [];
   const seenKeys = new Set();
 
-  function addFinding(kind, line, snippet, subClauses = null, extraKey = "") {
+  function addFinding(
+    kind,
+    line,
+    snippet,
+    subClauses = null,
+    extraKey = "",
+    meta = null,
+  ) {
     const key = extraKey ? `${kind}:${line}:${extraKey}` : `${kind}:${line}`;
     if (seenKeys.has(key)) return;
     seenKeys.add(key);
-    findings.push({ kind, line, snippet, subClauses });
+    findings.push({ kind, line, snippet, subClauses, meta });
   }
 
   function collectClosureAssignedIds(fnNode) {
@@ -919,6 +932,15 @@ function inspectTsSource(
         "optional-default",
         startLine,
         compactSnippet(node.getText(sourceFile)),
+        null,
+        "",
+        {
+          start: node.getStart(sourceFile) + charOffset,
+          end: node.getEnd() + charOffset,
+          initializerStart: node.initializer.getStart(sourceFile) + charOffset,
+          initializerEnd: node.initializer.getEnd() + charOffset,
+          defaultText: node.initializer.getText(sourceFile).trim(),
+        },
       );
       if (declaredOptionalPropNames && isReactComponentPropsBinding(node)) {
         const propName = getDeclaredBindingPropName(node);
@@ -988,6 +1010,19 @@ function inspectTsSource(
             startLine,
             compactSnippet(node.getText(sourceFile)),
             subClauses,
+            "",
+            {
+              operator:
+                opKind === ts.SyntaxKind.AmpersandAmpersandToken ? "&&" : "||",
+              start: node.getStart(sourceFile) + charOffset,
+              end: node.getEnd() + charOffset,
+              clauses: operands.map((op, idx) => ({
+                index: idx + 1,
+                text: subClauses[idx],
+                start: op.getStart(sourceFile) + charOffset,
+                end: op.getEnd() + charOffset,
+              })),
+            },
           );
           if (opKind === ts.SyntaxKind.BarBarToken) {
             const opTexts = operands.map((op) =>
@@ -1054,6 +1089,18 @@ function inspectTsSource(
             startLine,
             compactSnippet(node.getText(sourceFile)),
             subClauses,
+            "",
+            {
+              operator: "??",
+              start: node.getStart(sourceFile) + charOffset,
+              end: node.getEnd() + charOffset,
+              clauses: operands.map((op, idx) => ({
+                index: idx + 1,
+                text: subClauses[idx],
+                start: op.getStart(sourceFile) + charOffset,
+                end: op.getEnd() + charOffset,
+              })),
+            },
           );
         }
       }
@@ -1199,6 +1246,12 @@ function inspectJsxOptionalPropWiring(
             line: attrLine,
             snippet: `<${tagText} ${propName}={...}>（新增可选 prop 调用点透传，须真实渲染调用方锁定删掉即红）`,
             subClauses: null,
+            meta: {
+              tagName: tagText,
+              propName,
+              start: attr.getStart(sourceFile),
+              end: attr.getEnd(),
+            },
           });
         }
       }
@@ -1363,6 +1416,7 @@ function inspectDuplicatePropDefaults(frontendEntries) {
       line: outerDefault.line,
       snippet: `透传参数 "${outerDefault.propName}" 在 ${caller.fnName}（= ${outerDefault.defaultText}）与被调方 ${calleeName}（${calleeDefault.relPath}:${calleeDefault.line}，= ${calleeDefault.defaultText}）重复声明默认值，请收口为单一默认值真源`,
       subClauses: null,
+      meta: null,
     });
     findingsByPath.set(caller.relPath, list);
   }
@@ -1504,6 +1558,8 @@ function inspectHtmlFile(relPath, changedLines) {
         ts.ScriptKind.JS,
         changedLines,
         lineOffset,
+        null,
+        bodyStartOffset,
       ),
     );
   }
@@ -2206,7 +2262,7 @@ function inspectRustFile(relPath, changedLines) {
     const key = `${kind}:${line}`;
     if (seenKeys.has(key)) return;
     seenKeys.add(key);
-    findings.push({ kind, line, snippet, subClauses });
+    findings.push({ kind, line, snippet, subClauses, meta: null });
   }
 
   // 1. 回退链与表达式级二元 && / || 门控扫描
@@ -2399,6 +2455,20 @@ function main() {
   const opts = parseArgs(process.argv.slice(2));
   const targets = resolveTargets(opts);
   if (targets.size === 0) {
+    if (opts.json) {
+      console.log(
+        JSON.stringify(
+          {
+            totalFindings: 0,
+            stackedCount: 0,
+            duplicateDefaultCount: 0,
+            files: [],
+          },
+          null,
+          2,
+        ),
+      );
+    }
     process.exit(0);
   }
 
@@ -2489,6 +2559,55 @@ function main() {
   }
 
   if (totalFindings === 0) {
+    if (opts.json) {
+      console.log(
+        JSON.stringify(
+          {
+            totalFindings: 0,
+            stackedCount: 0,
+            duplicateDefaultCount: 0,
+            files: [],
+          },
+          null,
+          2,
+        ),
+      );
+    }
+    process.exit(0);
+  }
+
+  if (opts.json) {
+    console.log(
+      JSON.stringify(
+        {
+          totalFindings,
+          stackedCount,
+          duplicateDefaultCount,
+          files: grouped,
+        },
+        null,
+        2,
+      ),
+    );
+    if (stackedCount > 0 || duplicateDefaultCount > 0) {
+      const prefix = opts.failOnStacking ? "错误" : "警告";
+      const msgs = [];
+      if (stackedCount > 0) {
+        msgs.push(
+          `${prefix}：检测到 ${stackedCount} 处同作用域嵌套叠层重复门控（stacked-gate），请收口为单一真源或确认独立作用域必要性。`,
+        );
+      }
+      if (duplicateDefaultCount > 0) {
+        msgs.push(
+          `${prefix}：检测到 ${duplicateDefaultCount} 处跨调用透传重复可选默认值（duplicate-prop-default），请收口为单一默认值真源。`,
+        );
+      }
+      if (opts.failOnStacking) {
+        for (const msg of msgs) console.error(msg);
+        process.exit(1);
+      }
+      for (const msg of msgs) console.warn(msg);
+    }
     process.exit(0);
   }
 

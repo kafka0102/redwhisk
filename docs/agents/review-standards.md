@@ -51,6 +51,7 @@ diff 里每个改动文件都要能对上本票验收。对不上的，Standards
 - 主从详情组件须传 `key={selectedId}` 隔离草稿与错态，并在卸载清理中失效挂起写/测请求，防止 `A -> B -> A` 回魂与跨项串台；
 - 异步详情加载 hook 须按递增选中代际（`epoch`）判定命中而非仅比对 `id`，防止 `A -> B(pending) -> A` 回显旧态；
 - 同 `id` 原地覆盖/更新后须同步重拉最新正文并递增版本。
+- 多 keep-alive 宿主对同一 `sessionId` 并行挂载 `useAgentMessageStream` 时，核对向上汇总回调（如 `onSessionSubagentsChange`）是否收口为唯一写者（活跃槽位托管期间向同 `sessionId` 另一宿主传 `undefined`）并同时守卫 `state.isInitialized` 与引用去重，防止未水合空态或 `isActive: false -> true` 重激活当帧旧快照覆写活跃流状态。
 
 ## 多语相邻文案拼接
 

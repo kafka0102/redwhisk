@@ -48,7 +48,36 @@ export type SessionWorkspaceTabKind =
   | SessionWorkspaceToolTabKind
   | SessionWorkspaceSubagentTabKind
   | SessionWorkspaceMemberTabKind;
-export type SessionSidePanelTab = "issue" | "changes" | "files" | "subagent";
+export type SessionSidePanelTab =
+  | "issue"
+  | "changes"
+  | "files"
+  | "members"
+  | "subagent";
+
+export interface SidePanelTabAvailability {
+  hasMembersPanel: boolean;
+  hasSubagentsPanel: boolean;
+}
+
+/**
+ * 右侧栏有效 Tab 回落唯一真源：
+ * - `members` 无成员面板时回落 `issue`；
+ * - `subagent` 无 Subagent 面板时优先回落 `members`，否则回落 `issue`；
+ * - 其余原样返回。
+ */
+export function resolveEffectiveSidePanelTab(
+  tab: SessionSidePanelTab,
+  availability: SidePanelTabAvailability,
+): SessionSidePanelTab {
+  if (tab === "members" && !availability.hasMembersPanel) {
+    return "issue";
+  }
+  if (tab === "subagent" && !availability.hasSubagentsPanel) {
+    return availability.hasMembersPanel ? "members" : "issue";
+  }
+  return tab;
+}
 
 const SUBAGENT_TAB_PREFIX = "subagent:";
 const MEMBER_TAB_PREFIX = "member:";
@@ -77,6 +106,34 @@ export function parseMemberTabSessionId(
   }
   const parsed = Number(tab.slice(MEMBER_TAB_PREFIX.length));
   return Number.isSafeInteger(parsed) ? parsed : null;
+}
+
+const TEAM_SUBAGENT_KEY_RE = /^session:([1-9]\d*):(.+)$/;
+
+export interface ParsedSubagentTabTarget {
+  sourceSessionId: number | null;
+  subagentId: string;
+}
+
+export function makeTeamSubagentKey(
+  sourceSessionId: number,
+  subagentId: string,
+): string {
+  return `session:${sourceSessionId}:${subagentId}`;
+}
+
+export function parseSubagentTabTarget(
+  rawKey: string,
+): ParsedSubagentTabTarget {
+  const match = TEAM_SUBAGENT_KEY_RE.exec(rawKey);
+  if (!match) {
+    return { sourceSessionId: null, subagentId: rawKey };
+  }
+  const parsedId = Number(match[1]);
+  if (!Number.isSafeInteger(parsedId)) {
+    return { sourceSessionId: null, subagentId: rawKey };
+  }
+  return { sourceSessionId: parsedId, subagentId: match[2] };
 }
 
 export function toSubagentWorkspaceTab(

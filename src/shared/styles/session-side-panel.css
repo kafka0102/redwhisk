@@ -78,12 +78,39 @@
   font-size: 12.5px;
 }
 
-.exec-right-drawer__title {
+.exec-right-drawer__head-main {
+  display: flex;
+  align-items: center;
+  gap: 7px;
   min-width: 0;
-  overflow: hidden;
+}
+
+.exec-right-drawer__title {
+  flex-shrink: 0;
   color: var(--color-text);
   font-size: 12.5px;
   font-weight: 600;
+  white-space: nowrap;
+}
+
+.exec-right-drawer__agent-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  height: 20px;
+  padding: 0 6px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: var(--color-app);
+  color: var(--color-text-muted);
+  font-size: 11px;
+  line-height: 1;
+}
+
+.exec-right-drawer__agent-chip__name {
+  min-width: 0;
+  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -1143,6 +1170,83 @@
   min-width: 0;
   min-height: 0;
   height: 100%;
+  overflow: auto;
+  padding: 12px;
+}
+
+.session-subagent-panel--tabbed {
+  gap: 0;
+  overflow: hidden;
+  padding: 0;
+}
+
+.session-subagent-panel__tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  flex-shrink: 0;
+  height: 34px;
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-surface);
+}
+
+.session-subagent-panel__tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-width: 0;
+  height: 34px;
+  padding: 0 3px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--color-text-muted);
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.session-subagent-panel__tab:hover {
+  background: var(--color-surface-muted);
+  color: var(--color-text);
+}
+
+.session-subagent-panel__tab:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: -2px;
+}
+
+.session-subagent-panel__tab[aria-selected="true"] {
+  border-bottom-color: var(--color-accent);
+  color: var(--color-text);
+  font-weight: 600;
+}
+
+.session-subagent-panel__tab svg {
+  flex-shrink: 0;
+}
+
+.session-subagent-panel__tab-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.session-subagent-panel__tab-icon--running {
+  color: var(--color-lane-running-marker);
+}
+
+.session-subagent-panel__tab-icon--completed {
+  color: var(--color-lane-review-marker);
+}
+
+.session-subagent-panel__scroll {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
   overflow: auto;
   padding: 12px;
 }

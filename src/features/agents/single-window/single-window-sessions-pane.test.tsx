@@ -212,7 +212,7 @@ vi.mock("../session-side-panel/session-side-panel", () => ({
     onOpenSubagentTab,
     onToggleCommit,
   }: {
-    activeTab: "issue" | "changes" | "files" | "subagent";
+    activeTab: "issue" | "changes" | "files" | "members" | "subagent";
     activeSubagentId?: string | null;
     dragRegion?: boolean;
     expandedCommitHashes?: ReadonlySet<string>;
@@ -221,7 +221,7 @@ vi.mock("../session-side-panel/session-side-panel", () => ({
     session: AgentSessionListItem | null;
     subagents?: Array<{ subagentId: string }>;
     onActiveTabChange: (
-      tab: "issue" | "changes" | "files" | "subagent",
+      tab: "issue" | "changes" | "files" | "members" | "subagent",
     ) => void;
     onFileTreeOpenFoldersChange?: (
       openFolders: Record<string, boolean>,

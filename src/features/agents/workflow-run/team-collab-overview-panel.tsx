@@ -15,6 +15,7 @@ import type {
 import { useI18n } from "../../../shared/i18n/i18n";
 import type { AgentSessionListItem } from "../agent-session-commands";
 import type { SessionFileLinks } from "../message-stream/session-file-links";
+import type { SubagentDisplayItem } from "../message-stream/subagent-roster";
 import { RetroReportDialog } from "./retro-report-dialog";
 import { assembleTeamCollabFeed } from "./team-collab/team-collab-assembler";
 import { TeamCollabComposer } from "./team-collab/team-collab-composer";
@@ -61,6 +62,10 @@ export interface TeamCollabOverviewPanelProps {
   onOpenChildIssue?: (issueId: number) => void;
   onOpenRetroDeepDiveSession?: (sessionId: number) => void;
   onNoticeError?: (message: string) => void;
+  onSessionSubagentsChange?: (
+    sessionId: number,
+    subagents: SubagentDisplayItem[],
+  ) => void;
 }
 
 const EMPTY_SESSIONS: readonly AgentSessionListItem[] = [];
@@ -127,6 +132,7 @@ export function TeamCollabOverviewPanel(
     onOpenChildIssue,
     onOpenRetroDeepDiveSession,
     onNoticeError,
+    onSessionSubagentsChange,
   } = props;
   const { t } = useI18n();
   const [retroOpen, setRetroOpen] = useState(false);
@@ -426,6 +432,7 @@ export function TeamCollabOverviewPanel(
                   onRejectToUpstream={onRejectToUpstream}
                   onRerunNode={onRerunNode}
                   onRetryFoldTrace={retrySlot}
+                  onSessionSubagentsChange={onSessionSubagentsChange}
                   onToggleFold={toggleSlot}
                 />
               );

@@ -55,6 +55,9 @@ set -euo pipefail
 printf 'pnpm %s\n' "$*" >>"${GATES_CALLS}"
 if [[ "${1:-}" == "test" ]]; then
   printf 'ENTRY_CACHE=%s\n' "${REDWHISK_ENTRY_BUDGET_SUMMARY_FILE:-}" >>"${GATES_CALLS}"
+  if [[ -n "${GATES_META_CAPTURE:-}" && -n "${REDWHISK_GATE_LOCK_FILE:-}" && -f "${REDWHISK_GATE_LOCK_FILE}.meta" ]]; then
+    cp "${REDWHISK_GATE_LOCK_FILE}.meta" "${GATES_META_CAPTURE}"
+  fi
 fi
 if [[ "${1:-}" == "lint" && "${FAKE_LINT_FAIL:-0}" == "1" ]]; then
   exit 1
@@ -1436,5 +1439,96 @@ grep -Eq '^pnpm test --reporter=dot --reporter=json --outputFile=[^ ]+$' "${call
 rm -f "${sample}/src/runtime-enum.ts"
 git -C "${sample}" rm -rf -q src/shared/styles src/shared/commands src/lazy-unit.test.ts
 git -C "${sample}" -c commit.gpgsign=false commit -q -m "cleanup lazy reuse sample"
+
+echo "==> vitest-runtime 输出有效 VITEST_MAX_WORKERS 与 loadavg，且持锁 .meta 记录 step=5-full-unit-test"
+meta_capture="${tmp_dir}/captured-step.meta"
+runtime_lock="${tmp_dir}/runtime-step.lock"
+rm -f "${meta_capture}"
+runtime_out="$(
+  PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
+    REDWHISK_GATE_LOCK_FILE="${runtime_lock}" \
+    GATES_META_CAPTURE="${meta_capture}" \
+    REDWHISK_GATE_LOAD_1M=3.5 \
+    bash "${sample}/scripts/check-frontend-gates.sh" 2>&1
+)" || fail "带 step 记录的全量门禁应通过：${runtime_out}"
+[[ "${runtime_out}" == *"==> [vitest-runtime]"* && "${runtime_out}" == *"VITEST_MAX_WORKERS="* && "${runtime_out}" == *"loadavg=3.5 (override)"* ]] ||
+  fail "输出缺少 [vitest-runtime] / VITEST_MAX_WORKERS / loadavg：${runtime_out}"
+[[ -f "${meta_capture}" ]] || fail "执行 pnpm test 期间应已创建锁 .meta 文件"
+grep -Fq '"step": "5-full-unit-test"' "${meta_capture}" ||
+  fail "执行 pnpm test 期间锁 .meta 应记录 step=5-full-unit-test：$(cat "${meta_capture}")"
+
+echo "==> vitest.config.ts resolveDefaultMaxWorkers 负载自适应与显式覆盖"
+node --input-type=module - "${repo_root}/vitest.config.ts" <<'NODE'
+import assert from "node:assert/strict";
+import { pathToFileURL } from "node:url";
+
+const mod = await import(pathToFileURL(process.argv[2]).href);
+const { resolveDefaultMaxWorkers } = mod;
+assert.equal(typeof resolveDefaultMaxWorkers, "function");
+
+assert.equal(
+  resolveDefaultMaxWorkers({
+    env: { VITEST_MAX_WORKERS: "4" },
+    hostParallelism: 10,
+    load1m: 99,
+  }),
+  4,
+);
+assert.equal(
+  resolveDefaultMaxWorkers({
+    env: { REDWHISK_VITEST_MAX_WORKERS: "3" },
+    hostParallelism: 10,
+    load1m: 99,
+  }),
+  3,
+);
+assert.equal(
+  resolveDefaultMaxWorkers({
+    env: { GITHUB_ACTIONS: "true" },
+    hostParallelism: 8,
+    load1m: 99,
+  }),
+  8,
+);
+assert.equal(
+  resolveDefaultMaxWorkers({
+    env: {},
+    hostParallelism: 10,
+    load1m: 2,
+  }),
+  2,
+);
+assert.equal(
+  resolveDefaultMaxWorkers({
+    env: {},
+    hostParallelism: 10,
+    load1m: 15,
+  }),
+  1,
+);
+assert.equal(
+  resolveDefaultMaxWorkers({
+    env: { REDWHISK_GATE_LOAD_1M: "90" },
+    hostParallelism: 10,
+  }),
+  1,
+);
+assert.equal(
+  resolveDefaultMaxWorkers({
+    env: { VITEST_MAX_WORKERS: "abc" },
+    hostParallelism: 10,
+    load1m: 20,
+  }),
+  1,
+);
+assert.equal(
+  resolveDefaultMaxWorkers({
+    env: { VITEST_MAX_WORKERS: "abc" },
+    hostParallelism: 10,
+    load1m: 1,
+  }),
+  2,
+);
+NODE
 
 echo "PASS: 前端门禁包装器测试全部通过"

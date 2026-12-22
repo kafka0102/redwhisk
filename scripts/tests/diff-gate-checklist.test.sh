@@ -699,4 +699,90 @@ if grep -Fq '[duplicate-prop-default]' <<<"${diff_name_out}"; then
 fi
 rm -f "${sample}/src/demo/use-draft-hook.ts" "${sample}/src/demo/draft-view.tsx" "${sample}/src/demo/inner-panel.tsx" "${sample}/src/demo/outer-panel.tsx" "${sample}/src/demo/diff-inner.tsx" "${sample}/src/demo/diff-outer.tsx"
 
+echo "==> --json 输出结构、精确 AST 位置切片与 --fail-on-stacking 退出码"
+empty_json="$(run_check --scope frontend --json)" || fail "无改动时 --json 应退出 0：${empty_json}"
+node -e '
+  const data = JSON.parse(process.argv[1]);
+  if (data.totalFindings !== 0 || !Array.isArray(data.files) || data.files.length !== 0) {
+    console.error("unexpected empty json:", data);
+    process.exit(1);
+  }
+' "${empty_json}"
+
+cat >"${sample}/src/demo/json-child.tsx" <<'TSX'
+export function JsonChild({ showIcon = true }: { showIcon?: boolean }) {
+  return showIcon ? <span /> : null;
+}
+TSX
+cat >"${sample}/src/demo/json-parent.tsx" <<'TSX'
+import { JsonChild } from "./json-child";
+export function JsonParent(a: boolean, b: boolean, x?: string, y?: string) {
+  const label = x ?? y ?? "fallback";
+  return a && b ? <JsonChild showIcon={a} /> : <span>{label}</span>;
+}
+TSX
+json_out="$(run_check --scope frontend --json)" || fail "--json 模式应退出 0：${json_out}"
+node - "${sample}" "${json_out}" <<'NODE'
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+
+const [sampleRoot, rawJson] = process.argv.slice(2);
+const data = JSON.parse(rawJson);
+assert.ok(data.totalFindings >= 4);
+const byKind = new Map();
+for (const file of data.files) {
+  const text = fs.readFileSync(path.join(sampleRoot, file.relPath), "utf8");
+  for (const item of file.findings) {
+    if (!byKind.has(item.kind)) byKind.set(item.kind, { item, text });
+  }
+}
+
+const optDef = byKind.get("optional-default");
+assert.ok(optDef?.item.meta);
+assert.equal(
+  optDef.text.slice(optDef.item.meta.initializerStart, optDef.item.meta.initializerEnd),
+  "true",
+);
+
+const comp = byKind.get("compound-gate");
+assert.ok(comp?.item.meta);
+assert.equal(comp.item.meta.operator, "&&");
+assert.equal(comp.item.meta.clauses.length, 2);
+assert.equal(comp.text.slice(comp.item.meta.clauses[0].start, comp.item.meta.clauses[0].end), "a");
+assert.equal(comp.text.slice(comp.item.meta.clauses[1].start, comp.item.meta.clauses[1].end), "b");
+
+const fb = byKind.get("fallback-chain");
+assert.ok(fb?.item.meta);
+assert.equal(fb.item.meta.operator, "??");
+assert.equal(fb.item.meta.clauses.length, 3);
+assert.equal(fb.text.slice(fb.item.meta.clauses[2].start, fb.item.meta.clauses[2].end), '"fallback"');
+
+const wiring = byKind.get("optional-prop-wiring");
+assert.ok(wiring?.item.meta);
+assert.equal(wiring.text.slice(wiring.item.meta.start, wiring.item.meta.end), "showIcon={a}");
+NODE
+
+cat >"${sample}/src/demo/json-stacked.ts" <<'TS'
+export function jsonStacked(a: boolean, b: boolean): boolean {
+  if (a && b) {
+    if (a) return true;
+  }
+  return false;
+}
+TS
+set +e
+json_stack_stdout="$(DIFF_GATE_CHECKLIST_REPO_ROOT="${sample}" node "${script}" --scope frontend --json --fail-on-stacking 2>/dev/null)"
+json_stack_rc=$?
+set -e
+[[ "${json_stack_rc}" == "1" ]] || fail "--json --fail-on-stacking 存在叠层时应退出 1，实际 ${json_stack_rc}"
+node -e '
+  const data = JSON.parse(process.argv[1]);
+  if (data.stackedCount < 1) {
+    console.error("expected stackedCount >= 1:", data);
+    process.exit(1);
+  }
+' "${json_stack_stdout}"
+rm -f "${sample}/src/demo/json-child.tsx" "${sample}/src/demo/json-parent.tsx" "${sample}/src/demo/json-stacked.ts"
+
 echo "PASS: diff 静态核对清单脚本符合预期"

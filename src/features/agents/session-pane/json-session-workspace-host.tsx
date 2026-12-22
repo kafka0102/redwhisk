@@ -22,6 +22,7 @@ import {
 import {
   getSubagentIdFromWorkspaceTab,
   isSubagentWorkspaceTab,
+  parseSubagentTabTarget,
   toSubagentWorkspaceTab,
   type SessionWorkspaceTabKind,
 } from "../session-workspace/session-workspace-types";
@@ -39,6 +40,7 @@ export interface JsonSessionWorkspaceHostProps {
   executionKind?: ExecutionKind;
   teamCollabContent?: ReactNode;
   memberTabs?: SessionWorkspaceMemberTab[];
+  extraSubagentTabs?: SessionWorkspaceSubagentTab[];
   onCloseWorkspaceTab: (
     sessionId: number,
     tab: Exclude<SessionWorkspaceTabKind, "session">,
@@ -66,6 +68,7 @@ export interface JsonSessionWorkspaceHostProps {
 export function JsonSessionWorkspaceHost({
   completed,
   executionKind,
+  extraSubagentTabs,
   isCurrent,
   memberTabs,
   singleRowTopbar = false,
@@ -200,11 +203,17 @@ export function JsonSessionWorkspaceHost({
     [sortedSubagents],
   );
   const openSubagentIds = workspace.openSubagentIds;
-  const subagentTabs = useMemo<SessionWorkspaceSubagentTab[]>(() => {
+  const ownSubagentTabs = useMemo<SessionWorkspaceSubagentTab[]>(() => {
     if (!openSubagentIds || openSubagentIds.length === 0) {
       return EMPTY_SUBAGENT_TABS;
     }
-    return openSubagentIds.map((subagentId) => {
+    const ownIds = openSubagentIds.filter(
+      (rawKey) => parseSubagentTabTarget(rawKey).sourceSessionId === null,
+    );
+    if (ownIds.length === 0) {
+      return EMPTY_SUBAGENT_TABS;
+    }
+    return ownIds.map((subagentId) => {
       const subagent = subagentsById.get(subagentId) ?? null;
       const tabId = toSubagentWorkspaceTab(subagentId);
       return {
@@ -240,6 +249,14 @@ export function JsonSessionWorkspaceHost({
     workspace.activeWorkspaceTab,
     workspace.agentType,
   ]);
+  const subagentTabs = useMemo<SessionWorkspaceSubagentTab[]>(() => {
+    if (!extraSubagentTabs || extraSubagentTabs.length === 0) {
+      return ownSubagentTabs;
+    }
+    return ownSubagentTabs.length === 0
+      ? extraSubagentTabs
+      : [...ownSubagentTabs, ...extraSubagentTabs];
+  }, [extraSubagentTabs, ownSubagentTabs]);
 
   const sessionContent = (
     <AgentSessionView

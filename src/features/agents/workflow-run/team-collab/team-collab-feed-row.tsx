@@ -3,6 +3,7 @@ import { memo, useMemo, type ReactElement } from "react";
 import type { WorkflowSnapshotMember } from "../../../../shared/commands/workflow-commands";
 import type { WorkflowRunNodeRecord } from "../../../../shared/commands/workflow-run-commands";
 import type { SessionFileLinks } from "../../message-stream/session-file-links";
+import type { SubagentDisplayItem } from "../../message-stream/subagent-roster";
 import { TeamCollabChildBarrierCard } from "./team-collab-child-barrier-card";
 import { TeamCollabDirectiveCard } from "./team-collab-directive-card";
 import { TeamCollabEngineRow } from "./team-collab-engine-row";
@@ -48,6 +49,10 @@ export interface TeamCollabFeedRowProps {
   onLiveActivityChange: (
     nodeId: string,
     activity: TeamCollabLiveActivity,
+  ) => void;
+  onSessionSubagentsChange?: (
+    sessionId: number,
+    subagents: SubagentDisplayItem[],
   ) => void;
   onToggleFold: (slot: TeamCollabMemberSlotItem) => void;
 }
@@ -113,6 +118,7 @@ export const TeamCollabFeedRow = memo(function TeamCollabFeedRow({
   onRejectRevision,
   onRetryFoldTrace,
   onLiveActivityChange,
+  onSessionSubagentsChange,
   onToggleFold,
 }: TeamCollabFeedRowProps): ReactElement {
   const handleOpenDirectiveSessionTab = useMemo(
@@ -193,6 +199,7 @@ export const TeamCollabFeedRow = memo(function TeamCollabFeedRow({
       onRejectToUpstream={onRejectToUpstream}
       onRerunNode={onRerunNode}
       onRetryFoldTrace={onRetryFoldTrace}
+      onSessionSubagentsChange={onSessionSubagentsChange}
       onToggleFold={onToggleFold}
     />
   );

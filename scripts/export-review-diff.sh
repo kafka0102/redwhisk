@@ -142,6 +142,18 @@ emit_output() {
   fi
 }
 
+validate_base_ref() {
+  if ! git -C "${REPO_ROOT}" rev-parse --verify --quiet "${base_ref}^{commit}" >/dev/null 2>&1; then
+    local head_sha
+    head_sha="$(git -C "${REPO_ROOT}" rev-parse HEAD 2>/dev/null || echo 'UNAVAILABLE')"
+    printf '错误：无效的 --base 基线引用 "%s"（当前仓库 HEAD 为 %s；审查未提交改动请传 --base HEAD，或使用完整 40 位 SHA / 有效分支名）。\n' \
+      "${base_ref}" "${head_sha}" >&2
+    exit 2
+  fi
+}
+
+validate_base_ref
+
 if [[ -n "${out_path}" ]]; then
   mkdir -p "$(dirname "${out_path}")"
   emit_output >"${out_path}"

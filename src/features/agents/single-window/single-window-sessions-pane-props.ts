@@ -1,18 +1,21 @@
-import {
-  useMemo,
-  type ComponentProps,
-  type Dispatch,
-  type ReactNode,
-  type SetStateAction,
+import type {
+  ComponentProps,
+  Dispatch,
+  ReactNode,
+  SetStateAction,
 } from "react";
 
 import { getDisplayModeDefaults } from "../../../shared/agents/agent-display-mode";
 import type { useI18n } from "../../../shared/i18n/i18n";
 import { isTerminalIssueStatus } from "../../../shared/issues/issue-stages";
 import type { AgentSessionListItem } from "../agent-session-commands";
+import type { SubagentDisplayItem } from "../message-stream/subagent-roster";
 import type { AgentsSessionPane } from "../session-pane/agents-session-pane";
 import type { useSessionSubagentsState } from "../session-pane/use-session-subagents-state";
-import type { SessionWorkspaceMemberTab } from "../session-workspace/session-workspace-tabs";
+import type {
+  SessionWorkspaceMemberTab,
+  SessionWorkspaceSubagentTab,
+} from "../session-workspace/session-workspace-tabs";
 import {
   parseMemberTabSessionId,
   type SessionSidePanelTab,
@@ -22,13 +25,27 @@ import type { useSessionWorkspaceCache } from "../session-workspace/use-session-
 import type { useSessionLifecycleActions } from "../use-session-lifecycle-actions";
 import type { useSessionToolTabs } from "../use-session-tool-tabs";
 import type { ExecutionDisplayMeta } from "./execution-card-model";
+import {
+  resolveMemberTabsForPane,
+  useResolvedMemberTabs,
+  type MemberTabRenderer,
+  type ResolveMemberTabsOptions,
+} from "./resolve-member-tabs";
 import type { useSingleWindowSessionActions } from "./use-single-window-session-actions";
+
+export type {
+  MemberTabRenderContext,
+  MemberTabRenderer,
+} from "./resolve-member-tabs";
 
 type Lifecycle = ReturnType<typeof useSessionLifecycleActions>;
 type ToolTabs = ReturnType<typeof useSessionToolTabs>;
 type Actions = ReturnType<typeof useSingleWindowSessionActions>;
 type WorkspaceCache = ReturnType<typeof useSessionWorkspaceCache>;
-type Subagents = ReturnType<typeof useSessionSubagentsState>;
+type Subagents = Omit<
+  ReturnType<typeof useSessionSubagentsState>,
+  "subagentsBySessionId"
+>;
 type PaneProps = ComponentProps<typeof AgentsSessionPane>;
 type Translate = ReturnType<typeof useI18n>["t"];
 
@@ -109,11 +126,10 @@ export interface TeamCollabWorkspaceActions {
   onOpenFilePath: (filePath: string, sourceSessionId?: number | null) => void;
   onOpenDiffPath: (filePath: string, sourceSessionId?: number | null) => void;
   onOpenChangesDrawer: () => void;
-}
-
-export interface MemberTabRenderContext {
-  isActive: boolean;
-  onOpenFilePath: (sessionId: number, filePath: string) => void;
+  onSessionSubagentsChange?: (
+    sessionId: number,
+    subagents: SubagentDisplayItem[],
+  ) => void;
 }
 
 function openSessionWorkspacePath(
@@ -141,11 +157,18 @@ function buildTeamCollabWorkspaceActions(input: {
     "openFilePathForSession" | "openChangePathForSession" | "setSidePanelTab"
   >;
   setIsSidePanelOpen: Dispatch<SetStateAction<boolean>>;
+  onSessionSubagentsChange?: TeamCollabWorkspaceActions["onSessionSubagentsChange"];
 }): TeamCollabWorkspaceActions {
-  const { selectedSessionId, isActive, workspaceCache, setIsSidePanelOpen } =
-    input;
+  const {
+    selectedSessionId,
+    isActive,
+    workspaceCache,
+    setIsSidePanelOpen,
+    onSessionSubagentsChange,
+  } = input;
   return {
     isActive,
+    onSessionSubagentsChange,
     onOpenFilePath: (filePath, sourceSessionId) =>
       openSessionWorkspacePath(
         workspaceCache.openFilePathForSession,
@@ -170,168 +193,23 @@ function buildTeamCollabWorkspaceActions(input: {
   };
 }
 
-type OpenFilePathForSessionFn = (
-  targetSessionId: number,
-  filePath: string,
-  readSessionId?: number | null,
-) => void;
-
-interface CachedResolvedMemberTab {
-  isActive: boolean;
-  onOpenFilePath: MemberTabRenderContext["onOpenFilePath"];
-  renderMemberTabContent: (
-    memberSessionId: number,
-    context: MemberTabRenderContext,
-  ) => ReactNode;
-  resolvedTab: SessionWorkspaceMemberTab;
-}
-
-const resolvedMemberTabCache = new WeakMap<
-  SessionWorkspaceMemberTab,
-  CachedResolvedMemberTab
->();
-
-const openFilePathCallbackCache = new WeakMap<
-  OpenFilePathForSessionFn,
-  Map<number, MemberTabRenderContext["onOpenFilePath"]>
->();
-
-function getStableMemberOpenFilePath(
-  openFilePathForSession: OpenFilePathForSessionFn,
-  selectedSessionId: number,
-): MemberTabRenderContext["onOpenFilePath"] {
-  let bySessionId = openFilePathCallbackCache.get(openFilePathForSession);
-  if (!bySessionId) {
-    bySessionId = new Map();
-    openFilePathCallbackCache.set(openFilePathForSession, bySessionId);
-  }
-  let callback = bySessionId.get(selectedSessionId);
-  if (!callback) {
-    callback = (memberSessionId: number, filePath: string) => {
-      openFilePathForSession(selectedSessionId, filePath, memberSessionId);
-    };
-    bySessionId.set(selectedSessionId, callback);
-  }
-  return callback;
-}
-
-export function resolveMemberTabsForPane(input: {
-  selectedSessionId: number | null;
-  memberTabs: SessionWorkspaceMemberTab[] | undefined;
-  activeMemberSessionId: number | null;
-  isActivityVisible: boolean;
-  renderMemberTabContent?: (
-    memberSessionId: number,
-    context: MemberTabRenderContext,
-  ) => ReactNode;
-  openFilePathForSession: OpenFilePathForSessionFn;
-}): SessionWorkspaceMemberTab[] | undefined {
-  const { memberTabs, renderMemberTabContent, selectedSessionId } = input;
-  if (selectedSessionId === null || !memberTabs || !renderMemberTabContent) {
-    return memberTabs;
-  }
-  const onOpenFilePath = getStableMemberOpenFilePath(
-    input.openFilePathForSession,
-    selectedSessionId,
-  );
-  return memberTabs.map((tab) => {
-    const isActive =
-      input.isActivityVisible && input.activeMemberSessionId === tab.sessionId;
-    const cached = resolvedMemberTabCache.get(tab);
-    if (
-      cached &&
-      cached.isActive === isActive &&
-      cached.onOpenFilePath === onOpenFilePath &&
-      cached.renderMemberTabContent === renderMemberTabContent
-    ) {
-      return cached.resolvedTab;
-    }
-    const resolvedTab: SessionWorkspaceMemberTab = {
-      ...tab,
-      content: renderMemberTabContent(tab.sessionId, {
-        isActive,
-        onOpenFilePath,
-      }),
-    };
-    resolvedMemberTabCache.set(tab, {
-      isActive,
-      onOpenFilePath,
-      renderMemberTabContent,
-      resolvedTab,
-    });
-    return resolvedTab;
-  });
-}
-
-function useResolvedMemberTabs(input: {
-  selectedSessionId: number | null;
-  memberTabsBySessionId?: Readonly<Record<number, SessionWorkspaceMemberTab[]>>;
-  activeMemberSessionId: number | null;
-  isActivityVisible: boolean;
-  renderMemberTabContent?: (
-    memberSessionId: number,
-    context: MemberTabRenderContext,
-  ) => ReactNode;
-  openFilePathForSession: OpenFilePathForSessionFn;
-}): SessionWorkspaceMemberTab[] | undefined {
-  const {
-    selectedSessionId,
-    memberTabsBySessionId,
-    activeMemberSessionId,
-    isActivityVisible,
-    renderMemberTabContent,
-    openFilePathForSession,
-  } = input;
-  const rawMemberTabs =
-    selectedSessionId !== null
-      ? memberTabsBySessionId?.[selectedSessionId]
-      : undefined;
-
-  return useMemo(
-    () =>
-      resolveMemberTabsForPane({
-        selectedSessionId,
-        memberTabs: rawMemberTabs,
-        activeMemberSessionId,
-        isActivityVisible,
-        renderMemberTabContent,
-        openFilePathForSession,
-      }),
-    [
-      activeMemberSessionId,
-      isActivityVisible,
-      openFilePathForSession,
-      rawMemberTabs,
-      renderMemberTabContent,
-      selectedSessionId,
-    ],
-  );
-}
-
-export function useSingleWindowMemberTabState(input: {
-  selectedSessionId: number | null;
-  activeWorkspaceTab: SessionWorkspaceTabKind;
-  isActivityVisible: boolean;
-  explicitSwitchLabel: string | null | undefined;
-  memberTabsBySessionId?: Readonly<Record<number, SessionWorkspaceMemberTab[]>>;
-  renderMemberTabContent?: (
-    memberSessionId: number,
-    context: MemberTabRenderContext,
-  ) => ReactNode;
-  openFilePathForSession: OpenFilePathForSessionFn;
-  sessionsById: ReadonlyMap<number, AgentSessionListItem>;
-  t: Translate;
-}) {
+export function useSingleWindowMemberTabState(
+  input: Omit<ResolveMemberTabsOptions, "activeMemberSessionId"> & {
+    activeWorkspaceTab: SessionWorkspaceTabKind;
+    explicitSwitchLabel: string | null | undefined;
+    memberTabsBySessionId?: Readonly<
+      Record<number, SessionWorkspaceMemberTab[]>
+    >;
+    sessionsById: ReadonlyMap<number, AgentSessionListItem>;
+    t: Translate;
+  },
+) {
   const activeMemberSessionId = parseMemberTabSessionId(
     input.activeWorkspaceTab,
   );
   const memberTabs = useResolvedMemberTabs({
-    selectedSessionId: input.selectedSessionId,
-    memberTabsBySessionId: input.memberTabsBySessionId,
+    ...input,
     activeMemberSessionId,
-    isActivityVisible: input.isActivityVisible,
-    renderMemberTabContent: input.renderMemberTabContent,
-    openFilePathForSession: input.openFilePathForSession,
   });
   const memberSwitchMeta = resolveMemberTabSwitchMeta({
     activeMemberSessionId,
@@ -360,11 +238,9 @@ interface BuildPanePropsInput {
   teamCollabContent: ReactNode;
   renderTeamCollabContent?: (actions: TeamCollabWorkspaceActions) => ReactNode;
   memberTabs: SessionWorkspaceMemberTab[] | undefined;
+  extraSubagentTabs?: SessionWorkspaceSubagentTab[];
   activeMemberSessionId: number | null;
-  renderMemberTabContent?: (
-    memberSessionId: number,
-    context: MemberTabRenderContext,
-  ) => ReactNode;
+  renderMemberTabContent?: MemberTabRenderer;
   activeMemberTabSwitchLabel: string | null;
   transitionButtonLabel: string | null;
   subagents: Subagents;
@@ -394,6 +270,7 @@ export function buildAgentsSessionPaneProps(a: BuildPanePropsInput): PaneProps {
             (a.activeWorkspaceTab ?? "session") === "session",
           workspaceCache: a.workspaceCache,
           setIsSidePanelOpen: a.setIsSidePanelOpen,
+          onSessionSubagentsChange: a.subagents.handleSessionSubagentsChange,
         }),
       )
     : a.teamCollabContent;
@@ -415,6 +292,7 @@ export function buildAgentsSessionPaneProps(a: BuildPanePropsInput): PaneProps {
     activeMemberTabSwitchLabel: a.activeMemberTabSwitchLabel,
     teamCollabContent,
     memberTabs,
+    extraSubagentTabs: a.extraSubagentTabs,
     canRenderSidePanelToggle: false,
     canRenderTransitionButton: a.lifecycle.canRenderTransitionButton,
     canRenderTransitionMenu: a.lifecycle.canRenderTransitionMenu,

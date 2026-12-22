@@ -1,6 +1,5 @@
 import {
   useCallback,
-  useEffect,
   useMemo,
   useRef,
   useState,
@@ -24,10 +23,8 @@ import {
   type LinkedSessionIssue,
 } from "../session-pane/agents-session-pane";
 import { SessionActionDialogs } from "../session-pane/session-action-dialogs";
-import { useSessionSubagentsState } from "../session-pane/use-session-subagents-state";
 import type { SessionWorkspaceMemberTab } from "../session-workspace/session-workspace-tabs";
 import {
-  makeMemberWorkspaceTab,
   parseMemberTabSessionId,
   type SessionWorkspaceTabKind,
 } from "../session-workspace/session-workspace-types";
@@ -42,12 +39,12 @@ import type { ExecutionDisplayMeta } from "./execution-card-model";
 import {
   buildAgentsSessionPaneProps,
   buildCompletionPromptsRenderProps,
-  useSingleWindowMemberTabState,
   type MemberTabRenderContext,
   type SingleWindowCompletionPromptsRenderProps,
   type SingleWindowOpenIssueRequest,
   type TeamCollabWorkspaceActions,
 } from "./single-window-sessions-pane-props";
+import { useTeamSubagentWorkspace } from "./use-team-subagent-workspace";
 import { useSingleWindowSessionActions } from "./use-single-window-session-actions";
 import "./single-window-draft.css";
 
@@ -207,17 +204,7 @@ export function SingleWindowSessionsPane(
       !isSyntheticSession && isActivityVisible && selectedSession !== null,
     resolveProjectIdForSession,
   });
-  const { sidePanelTab, selectWorkspaceTabForSession } = workspaceCache;
-
-  useEffect(() => {
-    if (!requestedMemberTab) {
-      return;
-    }
-    selectWorkspaceTabForSession(
-      requestedMemberTab.displaySessionId,
-      makeMemberWorkspaceTab(requestedMemberTab.memberSessionId),
-    );
-  }, [requestedMemberTab, selectWorkspaceTabForSession]);
+  const { selectWorkspaceTabForSession } = workspaceCache;
 
   const toolTabs = useSessionToolTabs({
     projectId: activeProjectId,
@@ -228,12 +215,28 @@ export function SingleWindowSessionsPane(
     resolveProjectIdForSession,
   });
 
-  const subagents = useSessionSubagentsState({
+  const {
+    teamSubagentContext,
+    subagents,
+    extraSubagentTabs,
+    activeMemberSessionId,
+    memberTabs,
+    memberSwitchMeta,
+    handleOpenDockMemberTab,
+    handleOpenDrawerSubagentTab,
+  } = useTeamSubagentWorkspace({
+    isTeamMode: hasTeamAgentsPanel,
     currentSessionId,
-    activeWorkspaceTab: workspaceCache.activeWorkspaceTab,
-    sidePanelTab,
-    openSubagentTabForSession: workspaceCache.openSubagentTabForSession,
-    hasTeamAgentsPanel,
+    explicitSwitchLabel: props.activeMemberTabSwitchLabel,
+    memberTabsBySessionId: props.memberTabsBySessionId,
+    renderMemberTabContent: props.renderMemberTabContent,
+    teamMembers: selectedTeamMembers,
+    requestedMemberTab,
+    onOpenMemberTab,
+    sessionsById,
+    isActivityVisible,
+    workspaceCache,
+    t,
   });
 
   const { openOriginalSessionTab, handleCloseWorkspaceTab: closeTab } =
@@ -303,18 +306,6 @@ export function SingleWindowSessionsPane(
         ? messages.agentsFeature.completionMarkDone
         : null;
 
-  const { activeMemberSessionId, memberTabs, memberSwitchMeta } =
-    useSingleWindowMemberTabState({
-      selectedSessionId: currentSessionId,
-      activeWorkspaceTab: workspaceCache.activeWorkspaceTab,
-      isActivityVisible,
-      explicitSwitchLabel: props.activeMemberTabSwitchLabel,
-      memberTabsBySessionId: props.memberTabsBySessionId,
-      renderMemberTabContent: props.renderMemberTabContent,
-      openFilePathForSession: workspaceCache.openFilePathForSession,
-      sessionsById,
-      t,
-    });
   const handleClosePaneWorkspaceTab = useCallback(
     (sessionId: number, tab: Exclude<SessionWorkspaceTabKind, "session">) => {
       closeTab(sessionId, tab);
@@ -392,6 +383,7 @@ export function SingleWindowSessionsPane(
     teamCollabContent: props.teamCollabContent,
     renderTeamCollabContent: props.renderTeamCollabContent,
     memberTabs,
+    extraSubagentTabs,
     activeMemberSessionId,
     activeMemberTabSwitchLabel: memberSwitchMeta.label,
     transitionButtonLabel: singleWindowTransitionButtonLabel,
@@ -440,7 +432,7 @@ export function SingleWindowSessionsPane(
       />
       <ExecutionRightDock
         activeMemberSessionId={activeMemberSessionId}
-        activeSubagentId={subagents.activeSubagentId}
+        activeSubagentId={teamSubagentContext.activeSubagentId}
         activeSubagents={subagents.activeSubagents}
         effectiveSidePanelTab={subagents.effectiveSidePanelTab}
         executionKind={selectedExecutionMeta?.kind}
@@ -452,24 +444,18 @@ export function SingleWindowSessionsPane(
         resizeAriaLabel={messages.agentsFeature.resizeSessionSidePanel}
         selectedSession={selectedSession}
         sidePanelWidth={sessionSidePanelWidth}
+        subagentContextKey={teamSubagentContext.contextKey}
+        subagentOwnerLabel={teamSubagentContext.ownerLabel}
+        subagentOwnerStatus={teamSubagentContext.ownerStatus}
+        subagentOwnerTitle={teamSubagentContext.ownerTitle}
         teamMembers={selectedTeamMembers}
         workspaceCache={workspaceCache}
         onClose={() => setIsSessionSidePanelOpen(false)}
         onOpenChange={setIsSessionSidePanelOpen}
         onOpenIssue={handleOpenIssueForSelectedSession}
-        onOpenMemberTab={(member) => {
-          if (member.sessionId != null) {
-            onOpenMemberTab?.(selectedSession.sessionId, member.sessionId);
-            workspaceCache.selectWorkspaceTabForSession(
-              selectedSession.sessionId,
-              makeMemberWorkspaceTab(member.sessionId),
-            );
-          }
-        }}
+        onOpenMemberTab={handleOpenDockMemberTab}
         onOpenOriginalSession={handleOpenOriginalSession}
-        onOpenSubagentTab={(subagentId) =>
-          subagents.handleOpenSubagentTab(selectedSession.sessionId, subagentId)
-        }
+        onOpenSubagentTab={handleOpenDrawerSubagentTab}
         onPromoteToWorkflow={paneProps.onPromoteToWorkflow}
         onSplitterKeyDown={handleSidePanelSplitterKeyDown}
         onSplitterMouseDown={handleSidePanelSplitterMouseDown}

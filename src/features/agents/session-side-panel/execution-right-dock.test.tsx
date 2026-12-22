@@ -225,7 +225,7 @@ describe("ExecutionRightRail & ExecutionRightDock", () => {
       document.querySelector(".exec-right-drawer__title")?.textContent,
     ).toBe("Subagent");
 
-    // 当 subagents 清空且未传 teamMembers/team 时，从 subagent 自动回落到执行信息抽屉
+    // 先切到 Subagent 抽屉并验证 4 按钮；当 subagents 清空且未传 teamMembers/team 时自动回落到执行信息抽屉
     rerender(
       <I18nProvider initialLocale="zh">
         <ExecutionRightDock
@@ -299,6 +299,10 @@ describe("ExecutionRightRail & ExecutionRightDock", () => {
     expect(
       screen.getByRole("button", { name: "小队成员" }),
     ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "小队成员" })).toHaveAttribute(
+      "data-rail-tab",
+      "members",
+    );
     expect(
       screen
         .getByRole("button", { name: "变更" })
@@ -329,6 +333,10 @@ describe("ExecutionRightRail & ExecutionRightDock", () => {
     );
 
     expect(container.querySelectorAll(".right-rail__btn")).toHaveLength(4);
+    expect(screen.getByRole("button", { name: "Subagent" })).toHaveAttribute(
+      "data-rail-tab",
+      "subagent",
+    );
     expect(
       screen
         .getByRole("button", { name: "Subagent" })
@@ -364,11 +372,67 @@ describe("ExecutionRightRail & ExecutionRightDock", () => {
     );
 
     expect(container.querySelectorAll(".right-rail__btn")).toHaveLength(4);
+    expect(screen.getByRole("button", { name: "小队成员" })).toHaveAttribute(
+      "data-rail-tab",
+      "members",
+    );
+    expect(
+      screen
+        .getByRole("button", { name: "小队成员" })
+        .querySelector(".right-rail__badge")?.textContent,
+    ).toBe("1");
+
+    // 小队且存在 Subagent 时，5 个按钮共存且各自独立统计角标
+    rerender(
+      <I18nProvider initialLocale="zh">
+        <ExecutionRightRail
+          activeTab={null}
+          changesCount={0}
+          executionKind="team"
+          isOpen={false}
+          subagents={[
+            makeSubagentItem({ subagentId: "s1", status: "running" }),
+            makeSubagentItem({ subagentId: "s2", status: "running" }),
+            makeSubagentItem({ subagentId: "s3", status: "completed" }),
+          ]}
+          teamMembers={[
+            makeTeamMember({
+              nodeId: "n1",
+              name: "审校者",
+              status: "waiting_approval",
+              sessionId: 801,
+            }),
+            makeTeamMember({
+              nodeId: "n2",
+              name: "完成者",
+              status: "succeeded",
+              sessionId: 802,
+            }),
+          ]}
+          onSelectTab={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    expect(container.querySelectorAll(".right-rail__btn")).toHaveLength(5);
+    expect(screen.getByRole("button", { name: "小队成员" })).toHaveAttribute(
+      "data-rail-tab",
+      "members",
+    );
+    expect(
+      screen
+        .getByRole("button", { name: "小队成员" })
+        .querySelector(".right-rail__badge")?.textContent,
+    ).toBe("1");
+    expect(screen.getByRole("button", { name: "Subagent" })).toHaveAttribute(
+      "data-rail-tab",
+      "subagent",
+    );
     expect(
       screen
         .getByRole("button", { name: "Subagent" })
         .querySelector(".right-rail__badge")?.textContent,
-    ).toBe("1");
+    ).toBe("2");
   });
 
   it("forwards all optional ExecutionRightDock props when provided and handles controlled close & callbacks", async () => {
@@ -506,7 +570,12 @@ describe("ExecutionRightRail & ExecutionRightDock", () => {
       </I18nProvider>,
     );
 
-    expect(screen.getByRole("tablist")).toBeInTheDocument();
+    expect(
+      container.querySelector('.session-side-panel__tabs[role="tablist"]'),
+    ).toBeInTheDocument();
+    expect(
+      container.querySelector(".exec-right-drawer__agent-chip"),
+    ).toBeNull();
     expect(container.querySelector(".exec-right-drawer__head")).toBeNull();
 
     rerender(
@@ -548,13 +617,57 @@ describe("ExecutionRightRail & ExecutionRightDock", () => {
       </I18nProvider>,
     );
 
-    expect(screen.queryByRole("tablist")).toBeNull();
+    expect(
+      container.querySelector('.session-side-panel__tabs[role="tablist"]'),
+    ).toBeNull();
     expect(container.querySelector(".exec-right-drawer__head")).not.toBeNull();
     expect(
       document.querySelector(".exec-right-drawer__title")?.textContent,
-    ).toBe("小队成员");
+    ).toBe("Subagent");
     await user.click(screen.getByRole("button", { name: "收起面板" }));
     expect(onClose).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <I18nProvider initialLocale="zh">
+        <SessionSidePanel
+          activeTab="members"
+          changes={[]}
+          changesErrorMessage={null}
+          commitHistory={[]}
+          commitHistoryErrorMessage={null}
+          executionKind="team"
+          fileTree={[]}
+          fileTreeErrorMessage={null}
+          isChangesLoading={false}
+          isCommitFromWorktree={false}
+          isCommitHistoryLoading={false}
+          isCommittedChangesExpanded={false}
+          isFileTreeLoading={false}
+          isUncommittedChangesExpanded={false}
+          linkedIssue={{
+            issueId: 12,
+            issueNumber: 12,
+            issueStatus: "running",
+            issueTitle: "Linked Issue",
+          }}
+          projectId={1}
+          session={session}
+          subagents={[makeSubagentItem({ subagentId: "s1" })]}
+          variant="drawer"
+          onActiveTabChange={vi.fn()}
+          onClose={onClose}
+          onOpenChangedFile={vi.fn()}
+          onOpenCommittedChangedFile={vi.fn()}
+          onOpenFile={vi.fn()}
+          onOpenIssue={vi.fn()}
+          onToggleCommittedChangesExpanded={vi.fn()}
+          onToggleUncommittedChangesExpanded={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+    expect(
+      document.querySelector(".exec-right-drawer__title")?.textContent,
+    ).toBe("小队成员");
 
     rerender(
       <I18nProvider initialLocale="zh">
@@ -755,17 +868,17 @@ describe("ExecutionRightRail & ExecutionRightDock", () => {
       </I18nProvider>,
     );
 
-    await user.click(screen.getByRole("button", { name: "Subagent" }));
+    await user.click(screen.getByRole("button", { name: "小队成员" }));
     expect(screen.getByRole("complementary")).toBeInTheDocument();
     expect(
       document.querySelector(".exec-right-drawer__title")?.textContent,
-    ).toBe("Subagent");
+    ).toBe("小队成员");
     expect(
       screen.getByRole("button", { name: /唯一成员/ }),
     ).toBeInTheDocument();
   });
 
-  it("keeps SessionSidePanel on subagent drawer when only executionKind='team' or only non-empty teamMembers is provided", () => {
+  it("keeps SessionSidePanel on members drawer when only executionKind='team' or only non-empty teamMembers is provided", () => {
     const session = makeAgentSession({
       sessionId: 103,
       issueId: null,
@@ -809,7 +922,7 @@ describe("ExecutionRightRail & ExecutionRightDock", () => {
     expect(
       document.querySelector(".exec-right-drawer__title")?.textContent,
     ).toBe("小队成员");
-    expect(screen.getByText("暂无 Subagent")).toBeInTheDocument();
+    expect(screen.getByText("当前无运行中成员")).toBeInTheDocument();
 
     rerender(
       <I18nProvider initialLocale="zh">
@@ -853,10 +966,104 @@ describe("ExecutionRightRail & ExecutionRightDock", () => {
 
     expect(
       document.querySelector(".exec-right-drawer__title")?.textContent,
-    ).toBe("Subagent");
+    ).toBe("小队成员");
     expect(
       screen.getByRole("button", { name: /侧栏成员/ }),
     ).toBeInTheDocument();
+  });
+
+  it("forwards subagentOwnerLabel, subagentOwnerTitle, subagentOwnerStatus, and subagentContextKey through ExecutionRightDock and falls back to members when subagents clear", async () => {
+    const user = userEvent.setup();
+    const session = makeAgentSession({
+      sessionId: 109,
+      issueId: null,
+      issueTitle: null,
+      title: "Team Subagent Forwarding",
+    });
+    const subagents = [
+      makeSubagentItem({
+        subagentId: "s-run",
+        title: "Running Sub",
+        status: "running",
+      }),
+      makeSubagentItem({
+        subagentId: "s-done",
+        title: "Done Sub",
+        status: "completed",
+      }),
+    ];
+
+    const renderDock = (
+      contextKey: string,
+      nextSubagents: SubagentDisplayItem[] = subagents,
+    ) => (
+      <I18nProvider initialLocale="zh">
+        <ExecutionRightDock
+          activeSubagentId={null}
+          activeSubagents={nextSubagents}
+          effectiveSidePanelTab="subagent"
+          executionKind="team"
+          isOpen
+          isOpeningOriginalSession={false}
+          linkedIssue={null}
+          resizeAriaLabel="调整侧栏宽度"
+          selectedSession={session}
+          sidePanelWidth={360}
+          subagentContextKey={contextKey}
+          subagentOwnerLabel="架构专家"
+          subagentOwnerStatus="running"
+          subagentOwnerTitle="设计阶段 · 架构专家"
+          teamMembers={[
+            makeTeamMember({
+              nodeId: "n-1",
+              name: "设计阶段",
+              status: "running",
+              sessionId: 501,
+            }),
+          ]}
+          workspaceCache={makeWorkspaceCacheMock({ sidePanelTab: "subagent" })}
+          onOpenOriginalSession={vi.fn()}
+          onOpenSubagentTab={vi.fn()}
+          onSplitterKeyDown={vi.fn()}
+          onSplitterMouseDown={vi.fn()}
+        />
+      </I18nProvider>
+    );
+
+    const { container, rerender } = render(renderDock("member:501"));
+
+    expect(
+      document.querySelector(".exec-right-drawer__title")?.textContent,
+    ).toBe("Subagent");
+    const chip = container.querySelector(".exec-right-drawer__agent-chip")!;
+    expect(chip).toHaveAttribute("title", "设计阶段 · 架构专家");
+    expect(chip.textContent).toBe("架构专家");
+    expect(chip.querySelector(".exec-dot")).toHaveAttribute(
+      "class",
+      "exec-dot exec-dot--running",
+    );
+
+    await user.click(screen.getByRole("tab", { name: "运行中 (1)" }));
+    expect(screen.getByRole("tab", { name: "运行中 (1)" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+
+    // 切换 subagentContextKey 复位筛选 Tab 回「全部」
+    rerender(renderDock("member:502"));
+    expect(screen.getByRole("tab", { name: "全部 (2)" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+
+    // 小队有成员面板且 subagents 清空时，subagent 抽屉回落至「小队成员」并隐藏芯片
+    rerender(renderDock("member:502", []));
+    expect(
+      document.querySelector(".exec-right-drawer__title")?.textContent,
+    ).toBe("小队成员");
+    expect(
+      container.querySelector(".exec-right-drawer__agent-chip"),
+    ).toBeNull();
   });
 
   it("counts running teamMembers in ExecutionRightRail badge and defaults subagents to empty when omitted", () => {
@@ -933,5 +1140,54 @@ describe("ExecutionRightRail & ExecutionRightDock", () => {
         .getByRole("button", { name: "小队成员" })
         .querySelector(".right-rail__badge")?.textContent,
     ).toBe("2");
+
+    // 隔离锁定 members 按钮 aria-pressed 的 isOpen && activeTab === "members" 双子条件
+    rerender(
+      <I18nProvider initialLocale="zh">
+        <ExecutionRightRail
+          activeTab="members"
+          changesCount={0}
+          executionKind="team"
+          isOpen={false}
+          onSelectTab={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+    expect(screen.getByRole("button", { name: "小队成员" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+
+    rerender(
+      <I18nProvider initialLocale="zh">
+        <ExecutionRightRail
+          activeTab="issue"
+          changesCount={0}
+          executionKind="team"
+          isOpen
+          onSelectTab={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+    expect(screen.getByRole("button", { name: "小队成员" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+
+    rerender(
+      <I18nProvider initialLocale="zh">
+        <ExecutionRightRail
+          activeTab="members"
+          changesCount={0}
+          executionKind="team"
+          isOpen
+          onSelectTab={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+    expect(screen.getByRole("button", { name: "小队成员" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
   });
 });

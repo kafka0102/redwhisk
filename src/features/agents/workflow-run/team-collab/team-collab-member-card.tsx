@@ -15,6 +15,7 @@ import type { WorkflowRunNodeRecord } from "../../../../shared/commands/workflow
 import { useI18n } from "../../../../shared/i18n/i18n";
 import { AgentMarkdown } from "../../message-stream/agent-markdown";
 import type { SessionFileLinks } from "../../message-stream/session-file-links";
+import type { SubagentDisplayItem } from "../../message-stream/subagent-roster";
 import {
   WORKFLOW_NODE_STATUS_I18N_KEY,
   WORKFLOW_REASON_I18N_KEY,
@@ -53,6 +54,10 @@ export interface TeamCollabMemberCardProps {
   onLiveActivityChange?: (
     nodeId: string,
     activity: TeamCollabLiveActivity,
+  ) => void;
+  onSessionSubagentsChange?: (
+    sessionId: number,
+    subagents: SubagentDisplayItem[],
   ) => void;
 }
 
@@ -97,6 +102,7 @@ export const TeamCollabMemberCard = memo(function TeamCollabMemberCard({
   onOpenDiffPath,
   onOpenChangesDrawer,
   onLiveActivityChange,
+  onSessionSubagentsChange,
 }: TeamCollabMemberCardProps): ReactElement {
   const { locale, t } = useI18n();
   const isStreaming = slot.phase === "streaming";
@@ -141,6 +147,7 @@ export const TeamCollabMemberCard = memo(function TeamCollabMemberCard({
         slot={slot}
         onLiveActivityChange={onLiveActivityChange}
         onOpenMemberTab={onOpenMemberTab}
+        onSessionSubagentsChange={onSessionSubagentsChange}
       />
     );
   }

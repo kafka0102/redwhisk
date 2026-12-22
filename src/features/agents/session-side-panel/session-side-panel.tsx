@@ -3,10 +3,12 @@ import { Suspense, lazy } from "react";
 
 import { SessionChangesPanel } from "../session-workspace/session-changes-panel";
 import { SessionIssuePanel } from "./session-issue-panel";
+import { SessionSubagentPanel } from "./session-subagent-panel";
 import {
-  SessionSubagentPanel,
+  SessionTeamMembersPanel,
   type TeamMemberCardItem,
-} from "./session-subagent-panel";
+  type TeamMemberCardStatus,
+} from "./session-team-members-panel";
 import type { LinkedSessionIssue } from "../session-pane/agents-session-pane";
 import type { AgentSessionListItem } from "../agent-session-commands";
 import type { ExecutionKind } from "../single-window/execution-card-model";
@@ -22,7 +24,10 @@ import type {
   WorkspaceChangedFile,
   WorkspaceFileTreeNode,
 } from "../session-workspace/session-workspace-commands";
-import type { SessionSidePanelTab } from "../session-workspace/session-workspace-types";
+import {
+  resolveEffectiveSidePanelTab,
+  type SessionSidePanelTab,
+} from "../session-workspace/session-workspace-types";
 import type { MultiDiffViewMode } from "../../../shared/workspace/multi-diff-types";
 
 const LazySessionFileTreePanel = lazy(async () => {
@@ -83,6 +88,10 @@ interface SessionSidePanelProps {
   workspacePath?: string | null;
   subagents?: readonly SubagentDisplayItem[];
   activeSubagentId?: string | null;
+  subagentOwnerLabel?: string | null;
+  subagentOwnerTitle?: string | null;
+  subagentOwnerStatus?: TeamMemberCardStatus | null;
+  subagentContextKey?: string | null;
   dragRegion?: boolean;
   variant?: "tabs" | "drawer";
   executionKind?: ExecutionKind;
@@ -92,6 +101,19 @@ interface SessionSidePanelProps {
   onOpenMemberTab?: (member: TeamMemberCardItem) => void;
   onPromoteToWorkflow?: () => void;
   onClose?: () => void;
+}
+
+function getOwnerStatusDotClass(status: TeamMemberCardStatus): string {
+  if (status === "waiting_approval" || status === "failed") {
+    return "exec-dot exec-dot--confirm";
+  }
+  if (status === "running") {
+    return "exec-dot exec-dot--running";
+  }
+  if (status === "succeeded") {
+    return "exec-dot exec-dot--done";
+  }
+  return "exec-dot exec-dot--stopped";
 }
 
 export function SessionSidePanel({
@@ -137,6 +159,10 @@ export function SessionSidePanel({
   workspacePath,
   subagents = [],
   activeSubagentId = null,
+  subagentOwnerLabel = null,
+  subagentOwnerTitle = null,
+  subagentOwnerStatus = null,
+  subagentContextKey = null,
   dragRegion = false,
   variant = "tabs",
   executionKind,
@@ -148,16 +174,24 @@ export function SessionSidePanel({
   onClose,
 }: SessionSidePanelProps) {
   const { messages, t } = useI18n();
-  const isTeamExecution = executionKind === "team";
-  const showSubagentTab =
-    isTeamExecution ||
-    shouldShowSubagentSidePanelTab(subagents) ||
-    (teamMembers?.length ?? 0) > 0;
-  const effectiveActiveTab: SessionSidePanelTab =
-    activeTab === "subagent" && !showSubagentTab ? "issue" : activeTab;
+  const hasMembersPanel =
+    executionKind === "team" || (teamMembers?.length ?? 0) > 0;
+  const hasSubagentsPanel = shouldShowSubagentSidePanelTab(subagents);
+  const effectiveActiveTab = resolveEffectiveSidePanelTab(activeTab, {
+    hasMembersPanel,
+    hasSubagentsPanel,
+  });
+  const activeMembersCount = (teamMembers ?? []).filter(
+    (member) =>
+      member.status === "running" || member.status === "waiting_approval",
+  ).length;
   const runningSubagentCount = subagents.filter(
     (item) => item.status === "running",
   ).length;
+  const trimmedOwnerLabel = subagentOwnerLabel?.trim() || null;
+  const trimmedOwnerTitle = subagentOwnerTitle?.trim() || null;
+  const showSubagentOwnerChip =
+    effectiveActiveTab === "subagent" && trimmedOwnerLabel !== null;
 
   const drawerTitle =
     effectiveActiveTab === "issue"
@@ -168,7 +202,7 @@ export function SessionSidePanel({
         ? t("agentsFeature.railFiles")
         : effectiveActiveTab === "changes"
           ? t("agentsFeature.railChanges")
-          : isTeamExecution
+          : effectiveActiveTab === "members"
             ? t("agentsFeature.railTeamMembers")
             : t("agentsFeature.railSubagents");
 
@@ -184,7 +218,25 @@ export function SessionSidePanel({
           className="exec-right-drawer__head"
           data-tauri-drag-region={dragRegion ? "deep" : undefined}
         >
-          <strong className="exec-right-drawer__title">{drawerTitle}</strong>
+          <div className="exec-right-drawer__head-main">
+            <strong className="exec-right-drawer__title">{drawerTitle}</strong>
+            {showSubagentOwnerChip ? (
+              <span
+                className="exec-right-drawer__agent-chip"
+                title={trimmedOwnerTitle ?? trimmedOwnerLabel}
+              >
+                {subagentOwnerStatus != null ? (
+                  <span
+                    aria-hidden="true"
+                    className={getOwnerStatusDotClass(subagentOwnerStatus)}
+                  />
+                ) : null}
+                <span className="exec-right-drawer__agent-chip__name">
+                  {trimmedOwnerLabel}
+                </span>
+              </span>
+            ) : null}
+          </div>
           <button
             aria-label={t("agentsFeature.drawerClose")}
             className="exec-right-drawer__close"
@@ -230,7 +282,23 @@ export function SessionSidePanel({
           >
             {messages.agentsFeature.files}
           </button>
-          {showSubagentTab ? (
+          {hasMembersPanel ? (
+            <button
+              aria-selected={effectiveActiveTab === "members"}
+              className="session-side-panel__tab"
+              role="tab"
+              type="button"
+              onClick={() => onActiveTabChange("members")}
+            >
+              <span>{t("agentsFeature.railTeamMembers")}</span>
+              {activeMembersCount > 0 ? (
+                <span className="session-side-panel__tab-badge">
+                  {activeMembersCount}
+                </span>
+              ) : null}
+            </button>
+          ) : null}
+          {hasSubagentsPanel ? (
             <button
               aria-selected={effectiveActiveTab === "subagent"}
               className="session-side-panel__tab"
@@ -292,13 +360,17 @@ export function SessionSidePanel({
             }
             onLoadMoreCommitHistory={onLoadMoreCommitHistory}
           />
+        ) : effectiveActiveTab === "members" ? (
+          <SessionTeamMembersPanel
+            activeMemberSessionId={activeMemberSessionId}
+            teamMembers={teamMembers ?? []}
+            onOpenMemberTab={onOpenMemberTab}
+          />
         ) : effectiveActiveTab === "subagent" ? (
           <SessionSubagentPanel
-            activeMemberSessionId={activeMemberSessionId}
+            key={subagentContextKey ?? session?.sessionId ?? "none"}
             activeSubagentId={activeSubagentId}
             subagents={subagents}
-            teamMembers={teamMembers}
-            onOpenMemberTab={onOpenMemberTab}
             onOpenSubagentTab={onOpenSubagentTab}
           />
         ) : (

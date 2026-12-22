@@ -5,6 +5,10 @@ import { Button } from "@/components/ui/button";
 import type { WorkflowRunNodeRecord } from "../../../../shared/commands/workflow-run-commands";
 import { useI18n } from "../../../../shared/i18n/i18n";
 import type { SessionFileLinks } from "../../message-stream/session-file-links";
+import {
+  buildSortedSubagentItems,
+  type SubagentDisplayItem,
+} from "../../message-stream/subagent-roster";
 import { useAgentMessageStream } from "../../message-stream/use-agent-message-stream";
 import { buildTeamCollabConversationTurns } from "./team-collab-conversation";
 import { TeamCollabConversationList } from "./team-collab-conversation-list";
@@ -25,6 +29,10 @@ export interface TeamCollabLiveSlotBodyProps {
     nodeId: string,
     activity: TeamCollabLiveActivity,
   ) => void;
+  onSessionSubagentsChange?: (
+    sessionId: number,
+    subagents: SubagentDisplayItem[],
+  ) => void;
 }
 
 interface LiveJsonStreamSlotProps {
@@ -38,6 +46,10 @@ interface LiveJsonStreamSlotProps {
     nodeId: string,
     activity: TeamCollabLiveActivity,
   ) => void;
+  onSessionSubagentsChange?: (
+    sessionId: number,
+    subagents: SubagentDisplayItem[],
+  ) => void;
 }
 
 function LiveJsonStreamSlot({
@@ -48,6 +60,7 @@ function LiveJsonStreamSlot({
   sessionFileLinks,
   onOpenMemberTab,
   onLiveActivityChange,
+  onSessionSubagentsChange,
 }: LiveJsonStreamSlotProps): ReactElement {
   const { locale, t } = useI18n();
   const { state } = useAgentMessageStream({
@@ -75,6 +88,25 @@ function LiveJsonStreamSlot({
   );
 
   const isTurnRunning = state.turnStatus === "running";
+  const sortedSubagents = useMemo(
+    () =>
+      buildSortedSubagentItems(
+        state.subagents ?? [],
+        isTurnRunning,
+        (ordinal) => t("agentsFeature.subagentDefaultName", { ordinal }),
+      ),
+    [isTurnRunning, state.subagents, t],
+  );
+  useEffect(() => {
+    if (state.isInitialized) {
+      onSessionSubagentsChange?.(sessionId, sortedSubagents);
+    }
+  }, [
+    onSessionSubagentsChange,
+    sessionId,
+    state.isInitialized,
+    sortedSubagents,
+  ]);
   useEffect(() => {
     onLiveActivityChange?.(slot.nodeId, {
       isTurnRunning,
@@ -136,6 +168,7 @@ export function TeamCollabLiveSlotBody({
   sessionFileLinks,
   onOpenMemberTab,
   onLiveActivityChange,
+  onSessionSubagentsChange,
 }: TeamCollabLiveSlotBodyProps): ReactElement {
   const { t } = useI18n();
 
@@ -192,6 +225,7 @@ export function TeamCollabLiveSlotBody({
       slot={slot}
       onLiveActivityChange={onLiveActivityChange}
       onOpenMemberTab={onOpenMemberTab}
+      onSessionSubagentsChange={onSessionSubagentsChange}
     />
   );
 }
