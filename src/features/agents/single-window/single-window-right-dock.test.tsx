@@ -323,11 +323,11 @@ describe("SingleWindowSessionsPane right rail & drawer integration", () => {
       </I18nProvider>,
     );
 
-    await user.click(screen.getByRole("button", { name: "Subagent" }));
+    await user.click(screen.getByRole("button", { name: "小队成员" }));
     expect(screen.getByRole("complementary")).toBeInTheDocument();
     expect(
       document.querySelector(".exec-right-drawer__title")?.textContent,
-    ).toBe("Subagent");
+    ).toBe("小队成员");
     expect(
       screen.getByRole("button", { name: /孤立成员/ }),
     ).toBeInTheDocument();

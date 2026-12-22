@@ -10,7 +10,10 @@ import type {
   WorkspaceCommitRecord,
   WorkspaceFileTreeNode,
 } from "../session-workspace/session-workspace-commands";
-import type { SessionSidePanelTab } from "../session-workspace/session-workspace-types";
+import {
+  resolveEffectiveSidePanelTab,
+  type SessionSidePanelTab,
+} from "../session-workspace/session-workspace-types";
 import { SessionSidePanel } from "./session-side-panel";
 
 vi.mock("../../issues/issue-commands", () => ({
@@ -668,5 +671,595 @@ describe("SessionSidePanel controlled expansion state", () => {
     expect(
       isTauriDragRegionTarget(screen.getByRole("tab", { name: "变更" })),
     ).toBe(false);
+  });
+});
+
+describe("resolveEffectiveSidePanelTab", () => {
+  it("resolves every fallback branch for members, subagent, and other tabs", () => {
+    expect(
+      resolveEffectiveSidePanelTab("members", {
+        hasMembersPanel: false,
+        hasSubagentsPanel: false,
+      }),
+    ).toBe("issue");
+    expect(
+      resolveEffectiveSidePanelTab("members", {
+        hasMembersPanel: false,
+        hasSubagentsPanel: true,
+      }),
+    ).toBe("issue");
+    expect(
+      resolveEffectiveSidePanelTab("members", {
+        hasMembersPanel: true,
+        hasSubagentsPanel: false,
+      }),
+    ).toBe("members");
+    expect(
+      resolveEffectiveSidePanelTab("members", {
+        hasMembersPanel: true,
+        hasSubagentsPanel: true,
+      }),
+    ).toBe("members");
+
+    expect(
+      resolveEffectiveSidePanelTab("subagent", {
+        hasMembersPanel: false,
+        hasSubagentsPanel: false,
+      }),
+    ).toBe("issue");
+    expect(
+      resolveEffectiveSidePanelTab("subagent", {
+        hasMembersPanel: true,
+        hasSubagentsPanel: false,
+      }),
+    ).toBe("members");
+    expect(
+      resolveEffectiveSidePanelTab("subagent", {
+        hasMembersPanel: false,
+        hasSubagentsPanel: true,
+      }),
+    ).toBe("subagent");
+    expect(
+      resolveEffectiveSidePanelTab("subagent", {
+        hasMembersPanel: true,
+        hasSubagentsPanel: true,
+      }),
+    ).toBe("subagent");
+
+    for (const tab of ["issue", "changes", "files"] as const) {
+      expect(
+        resolveEffectiveSidePanelTab(tab, {
+          hasMembersPanel: false,
+          hasSubagentsPanel: false,
+        }),
+      ).toBe(tab);
+      expect(
+        resolveEffectiveSidePanelTab(tab, {
+          hasMembersPanel: true,
+          hasSubagentsPanel: true,
+        }),
+      ).toBe(tab);
+    }
+  });
+});
+
+describe("SessionSidePanel members/subagent split & owner chip", () => {
+  it("renders separate members and subagent tabs in variant='tabs' with independent badges and switches cleanly", () => {
+    const onActiveTabChange = vi.fn();
+    const onOpenMemberTab = vi.fn();
+    const { rerender } = renderSidePanel({
+      activeTab: "members",
+      executionKind: "team",
+      teamMembers: [
+        {
+          nodeId: "n1",
+          name: "实现者",
+          status: "running",
+          sessionId: 501,
+        },
+        {
+          nodeId: "n2",
+          name: "审校者",
+          status: "waiting_approval",
+          sessionId: 502,
+        },
+        {
+          nodeId: "n3",
+          name: "归档者",
+          status: "succeeded",
+          sessionId: 503,
+        },
+      ],
+      subagents: [
+        makeSubagentItem({
+          subagentId: "s-1",
+          title: "Scanner",
+          status: "running",
+        }),
+        makeSubagentItem({
+          subagentId: "s-2",
+          title: "Checker",
+          status: "completed",
+        }),
+      ],
+      onActiveTabChange,
+      onOpenMemberTab,
+    });
+
+    const membersTab = screen.getByRole("tab", { name: /^小队成员/ });
+    const subagentTab = screen.getByRole("tab", { name: /^子代理/ });
+    expect(membersTab).toHaveAttribute("aria-selected", "true");
+    expect(within(membersTab).getByText("2")).toBeInTheDocument();
+    expect(within(subagentTab).getByText("1")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /实现者/ }));
+    expect(onOpenMemberTab).toHaveBeenCalledWith(
+      expect.objectContaining({ nodeId: "n1", sessionId: 501 }),
+    );
+    fireEvent.click(subagentTab);
+    expect(onActiveTabChange).toHaveBeenCalledWith("subagent");
+    fireEvent.click(membersTab);
+    expect(onActiveTabChange).toHaveBeenCalledWith("members");
+
+    // 活跃成员归零时隐藏角标；无成员面板时 activeTab='members' 回落至 Issue
+    rerender(
+      <I18nProvider initialLocale="zh">
+        <SessionSidePanel
+          activeTab="members"
+          changes={[]}
+          changesErrorMessage={null}
+          commitHistory={[]}
+          commitHistoryErrorMessage={null}
+          fileTree={[]}
+          fileTreeErrorMessage={null}
+          isChangesLoading={false}
+          isCommitFromWorktree={false}
+          isCommitHistoryLoading={false}
+          isCommittedChangesExpanded={false}
+          isFileTreeLoading={false}
+          isUncommittedChangesExpanded={false}
+          linkedIssue={null}
+          projectId={1}
+          session={makeAgentSession({ sessionId: 7 })}
+          subagents={[]}
+          teamMembers={[
+            {
+              nodeId: "n3",
+              name: "归档者",
+              status: "succeeded",
+              sessionId: 503,
+            },
+          ]}
+          onActiveTabChange={onActiveTabChange}
+          onOpenChangedFile={vi.fn()}
+          onOpenCommittedChangedFile={vi.fn()}
+          onOpenFile={vi.fn()}
+          onOpenIssue={vi.fn()}
+          onToggleCommittedChangesExpanded={vi.fn()}
+          onToggleUncommittedChangesExpanded={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+    expect(screen.getByRole("tab", { name: "小队成员" }).textContent).toBe(
+      "小队成员",
+    );
+    expect(screen.queryByRole("tab", { name: /子代理/ })).toBeNull();
+
+    rerender(
+      <I18nProvider initialLocale="zh">
+        <SessionSidePanel
+          activeTab="members"
+          changes={[]}
+          changesErrorMessage={null}
+          commitHistory={[]}
+          commitHistoryErrorMessage={null}
+          fileTree={[]}
+          fileTreeErrorMessage={null}
+          isChangesLoading={false}
+          isCommitFromWorktree={false}
+          isCommitHistoryLoading={false}
+          isCommittedChangesExpanded={false}
+          isFileTreeLoading={false}
+          isUncommittedChangesExpanded={false}
+          linkedIssue={null}
+          projectId={1}
+          session={makeAgentSession({ sessionId: 7 })}
+          subagents={[]}
+          onActiveTabChange={onActiveTabChange}
+          onOpenChangedFile={vi.fn()}
+          onOpenCommittedChangedFile={vi.fn()}
+          onOpenFile={vi.fn()}
+          onOpenIssue={vi.fn()}
+          onToggleCommittedChangesExpanded={vi.fn()}
+          onToggleUncommittedChangesExpanded={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+    expect(screen.queryByRole("tab", { name: /小队成员/ })).toBeNull();
+    expect(screen.getByRole("tab", { name: "会话" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+  });
+
+  it("renders drawer owner chip only on subagent drawer with non-empty label and maps optional title and status dot", () => {
+    const subagents = [
+      makeSubagentItem({
+        subagentId: "s-1",
+        title: "Scanner",
+        status: "running",
+      }),
+    ];
+
+    const { container, rerender } = renderSidePanel({
+      variant: "drawer",
+      activeTab: "subagent",
+      subagents,
+    });
+    expect(
+      container.querySelector(".exec-right-drawer__agent-chip"),
+    ).toBeNull();
+
+    rerender(
+      <I18nProvider initialLocale="zh">
+        <SessionSidePanel
+          activeTab="subagent"
+          changes={[]}
+          changesErrorMessage={null}
+          commitHistory={[]}
+          commitHistoryErrorMessage={null}
+          fileTree={[]}
+          fileTreeErrorMessage={null}
+          isChangesLoading={false}
+          isCommitFromWorktree={false}
+          isCommitHistoryLoading={false}
+          isCommittedChangesExpanded={false}
+          isFileTreeLoading={false}
+          isUncommittedChangesExpanded={false}
+          linkedIssue={null}
+          projectId={1}
+          session={makeAgentSession({ sessionId: 7 })}
+          subagentOwnerLabel="   "
+          subagents={subagents}
+          variant="drawer"
+          onActiveTabChange={vi.fn()}
+          onOpenChangedFile={vi.fn()}
+          onOpenCommittedChangedFile={vi.fn()}
+          onOpenFile={vi.fn()}
+          onOpenIssue={vi.fn()}
+          onToggleCommittedChangesExpanded={vi.fn()}
+          onToggleUncommittedChangesExpanded={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+    expect(
+      container.querySelector(".exec-right-drawer__agent-chip"),
+    ).toBeNull();
+
+    rerender(
+      <I18nProvider initialLocale="zh">
+        <SessionSidePanel
+          activeTab="members"
+          changes={[]}
+          changesErrorMessage={null}
+          commitHistory={[]}
+          commitHistoryErrorMessage={null}
+          executionKind="team"
+          fileTree={[]}
+          fileTreeErrorMessage={null}
+          isChangesLoading={false}
+          isCommitFromWorktree={false}
+          isCommitHistoryLoading={false}
+          isCommittedChangesExpanded={false}
+          isFileTreeLoading={false}
+          isUncommittedChangesExpanded={false}
+          linkedIssue={null}
+          projectId={1}
+          session={makeAgentSession({ sessionId: 7 })}
+          subagentOwnerLabel="编码专家"
+          subagents={subagents}
+          variant="drawer"
+          onActiveTabChange={vi.fn()}
+          onOpenChangedFile={vi.fn()}
+          onOpenCommittedChangedFile={vi.fn()}
+          onOpenFile={vi.fn()}
+          onOpenIssue={vi.fn()}
+          onToggleCommittedChangesExpanded={vi.fn()}
+          onToggleUncommittedChangesExpanded={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+    expect(
+      container.querySelector(".exec-right-drawer__agent-chip"),
+    ).toBeNull();
+
+    // 非空 label，省略 status 与 title 时默认无状态点且 title 回退为 trimmed label
+    rerender(
+      <I18nProvider initialLocale="zh">
+        <SessionSidePanel
+          activeTab="subagent"
+          changes={[]}
+          changesErrorMessage={null}
+          commitHistory={[]}
+          commitHistoryErrorMessage={null}
+          fileTree={[]}
+          fileTreeErrorMessage={null}
+          isChangesLoading={false}
+          isCommitFromWorktree={false}
+          isCommitHistoryLoading={false}
+          isCommittedChangesExpanded={false}
+          isFileTreeLoading={false}
+          isUncommittedChangesExpanded={false}
+          linkedIssue={null}
+          projectId={1}
+          session={makeAgentSession({ sessionId: 7 })}
+          subagentOwnerLabel="  编码专家  "
+          subagents={subagents}
+          variant="drawer"
+          onActiveTabChange={vi.fn()}
+          onOpenChangedFile={vi.fn()}
+          onOpenCommittedChangedFile={vi.fn()}
+          onOpenFile={vi.fn()}
+          onOpenIssue={vi.fn()}
+          onToggleCommittedChangesExpanded={vi.fn()}
+          onToggleUncommittedChangesExpanded={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+    const chipOmittedMeta = container.querySelector(
+      ".exec-right-drawer__agent-chip",
+    )!;
+    expect(chipOmittedMeta).toHaveAttribute("title", "编码专家");
+    expect(chipOmittedMeta.textContent).toBe("编码专家");
+    expect(chipOmittedMeta.querySelector(".exec-dot")).toBeNull();
+
+    // 显式 null status 与空白 title 同样回退
+    rerender(
+      <I18nProvider initialLocale="zh">
+        <SessionSidePanel
+          activeTab="subagent"
+          changes={[]}
+          changesErrorMessage={null}
+          commitHistory={[]}
+          commitHistoryErrorMessage={null}
+          fileTree={[]}
+          fileTreeErrorMessage={null}
+          isChangesLoading={false}
+          isCommitFromWorktree={false}
+          isCommitHistoryLoading={false}
+          isCommittedChangesExpanded={false}
+          isFileTreeLoading={false}
+          isUncommittedChangesExpanded={false}
+          linkedIssue={null}
+          projectId={1}
+          session={makeAgentSession({ sessionId: 7 })}
+          subagentOwnerLabel="  编码专家  "
+          subagentOwnerStatus={null}
+          subagentOwnerTitle="   "
+          subagents={subagents}
+          variant="drawer"
+          onActiveTabChange={vi.fn()}
+          onOpenChangedFile={vi.fn()}
+          onOpenCommittedChangedFile={vi.fn()}
+          onOpenFile={vi.fn()}
+          onOpenIssue={vi.fn()}
+          onToggleCommittedChangesExpanded={vi.fn()}
+          onToggleUncommittedChangesExpanded={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+    const chipNoStatus = container.querySelector(
+      ".exec-right-drawer__agent-chip",
+    )!;
+    expect(chipNoStatus).toHaveAttribute("title", "编码专家");
+    expect(chipNoStatus.textContent).toBe("编码专家");
+    expect(chipNoStatus.querySelector(".exec-dot")).toBeNull();
+
+    const statusCases: Array<{
+      status:
+        | "running"
+        | "waiting_approval"
+        | "failed"
+        | "succeeded"
+        | "pending";
+      expectedClass: string;
+    }> = [
+      { status: "running", expectedClass: "exec-dot exec-dot--running" },
+      {
+        status: "waiting_approval",
+        expectedClass: "exec-dot exec-dot--confirm",
+      },
+      { status: "failed", expectedClass: "exec-dot exec-dot--confirm" },
+      { status: "succeeded", expectedClass: "exec-dot exec-dot--done" },
+      { status: "pending", expectedClass: "exec-dot exec-dot--stopped" },
+    ];
+    for (const { status, expectedClass } of statusCases) {
+      rerender(
+        <I18nProvider initialLocale="zh">
+          <SessionSidePanel
+            activeTab="subagent"
+            changes={[]}
+            changesErrorMessage={null}
+            commitHistory={[]}
+            commitHistoryErrorMessage={null}
+            fileTree={[]}
+            fileTreeErrorMessage={null}
+            isChangesLoading={false}
+            isCommitFromWorktree={false}
+            isCommitHistoryLoading={false}
+            isCommittedChangesExpanded={false}
+            isFileTreeLoading={false}
+            isUncommittedChangesExpanded={false}
+            linkedIssue={null}
+            projectId={1}
+            session={makeAgentSession({ sessionId: 7 })}
+            subagentOwnerLabel="编码专家"
+            subagentOwnerStatus={status}
+            subagentOwnerTitle="实现节点 · 编码专家"
+            subagents={subagents}
+            variant="drawer"
+            onActiveTabChange={vi.fn()}
+            onOpenChangedFile={vi.fn()}
+            onOpenCommittedChangedFile={vi.fn()}
+            onOpenFile={vi.fn()}
+            onOpenIssue={vi.fn()}
+            onToggleCommittedChangesExpanded={vi.fn()}
+            onToggleUncommittedChangesExpanded={vi.fn()}
+          />
+        </I18nProvider>,
+      );
+      const chip = container.querySelector(".exec-right-drawer__agent-chip")!;
+      expect(chip).toHaveAttribute("title", "实现节点 · 编码专家");
+      expect(chip.querySelector(".exec-dot")).toHaveAttribute(
+        "class",
+        expectedClass,
+      );
+    }
+  });
+
+  it("resets subagent filter tab back to '全部' across subagentContextKey A -> B -> A switches", () => {
+    const subagents = [
+      makeSubagentItem({
+        subagentId: "s-run",
+        title: "Running One",
+        status: "running",
+      }),
+      makeSubagentItem({
+        subagentId: "s-done",
+        title: "Done One",
+        status: "completed",
+      }),
+    ];
+
+    const renderWithContextKey = (contextKey: string | null) => (
+      <I18nProvider initialLocale="zh">
+        <SessionSidePanel
+          activeTab="subagent"
+          changes={[]}
+          changesErrorMessage={null}
+          commitHistory={[]}
+          commitHistoryErrorMessage={null}
+          fileTree={[]}
+          fileTreeErrorMessage={null}
+          isChangesLoading={false}
+          isCommitFromWorktree={false}
+          isCommitHistoryLoading={false}
+          isCommittedChangesExpanded={false}
+          isFileTreeLoading={false}
+          isUncommittedChangesExpanded={false}
+          linkedIssue={null}
+          projectId={1}
+          session={makeAgentSession({ sessionId: 7 })}
+          subagentContextKey={contextKey}
+          subagents={subagents}
+          variant="drawer"
+          onActiveTabChange={vi.fn()}
+          onOpenChangedFile={vi.fn()}
+          onOpenCommittedChangedFile={vi.fn()}
+          onOpenFile={vi.fn()}
+          onOpenIssue={vi.fn()}
+          onToggleCommittedChangesExpanded={vi.fn()}
+          onToggleUncommittedChangesExpanded={vi.fn()}
+        />
+      </I18nProvider>
+    );
+
+    const { rerender } = render(renderWithContextKey("member:10"));
+    expect(screen.getByRole("tab", { name: "全部 (2)" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+
+    fireEvent.click(screen.getByRole("tab", { name: "运行中 (1)" }));
+    expect(screen.getByRole("tab", { name: "运行中 (1)" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+
+    // 切换到 B -> 复位回「全部」
+    rerender(renderWithContextKey("member:20"));
+    expect(screen.getByRole("tab", { name: "全部 (2)" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+
+    fireEvent.click(screen.getByRole("tab", { name: "已完成 (1)" }));
+    expect(screen.getByRole("tab", { name: "已完成 (1)" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+
+    // 切回 A -> 仍复位回「全部」
+    rerender(renderWithContextKey("member:10"));
+    expect(screen.getByRole("tab", { name: "全部 (2)" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+
+    // 省略 subagentContextKey 时默认回退到 session.sessionId（7 -> 8 复位）；session 为 null 时稳定回退到 "none"
+    const renderWithSession = (sessionId: number | null) => (
+      <I18nProvider initialLocale="zh">
+        <SessionSidePanel
+          activeTab="subagent"
+          changes={[]}
+          changesErrorMessage={null}
+          commitHistory={[]}
+          commitHistoryErrorMessage={null}
+          fileTree={[]}
+          fileTreeErrorMessage={null}
+          isChangesLoading={false}
+          isCommitFromWorktree={false}
+          isCommitHistoryLoading={false}
+          isCommittedChangesExpanded={false}
+          isFileTreeLoading={false}
+          isUncommittedChangesExpanded={false}
+          linkedIssue={null}
+          projectId={1}
+          session={sessionId === null ? null : makeAgentSession({ sessionId })}
+          subagents={subagents}
+          variant="drawer"
+          onActiveTabChange={vi.fn()}
+          onOpenChangedFile={vi.fn()}
+          onOpenCommittedChangedFile={vi.fn()}
+          onOpenFile={vi.fn()}
+          onOpenIssue={vi.fn()}
+          onToggleCommittedChangesExpanded={vi.fn()}
+          onToggleUncommittedChangesExpanded={vi.fn()}
+        />
+      </I18nProvider>
+    );
+
+    rerender(renderWithSession(7));
+    fireEvent.click(screen.getByRole("tab", { name: "运行中 (1)" }));
+    expect(screen.getByRole("tab", { name: "运行中 (1)" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+
+    rerender(renderWithSession(8));
+    expect(screen.getByRole("tab", { name: "全部 (2)" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+
+    fireEvent.click(screen.getByRole("tab", { name: "已完成 (1)" }));
+    expect(screen.getByRole("tab", { name: "已完成 (1)" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+
+    rerender(renderWithSession(null));
+    expect(screen.getByRole("tab", { name: "全部 (2)" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+
+    // 连续 null -> null 重渲染保持同一 "none" key，筛选 Tab 不被错误重置
+    fireEvent.click(screen.getByRole("tab", { name: "运行中 (1)" }));
+    rerender(renderWithSession(null));
+    expect(screen.getByRole("tab", { name: "运行中 (1)" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
   });
 });

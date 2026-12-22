@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 import { I18nProvider } from "../../../shared/i18n/i18n";
 import { makeAgentSession } from "../../../test/agent-session-fixture";
 import type { AgentSessionListItem } from "../agent-session-commands";
+import type { SubagentDisplayItem } from "../message-stream/subagent-roster";
 import type { WorkspaceFileTreeNode } from "../session-workspace/session-workspace-commands";
 import type { SessionSidePanelTab } from "../session-workspace/session-workspace-types";
 import { SessionSidePanel } from "./session-side-panel";
@@ -63,6 +64,21 @@ function makeSampleFileTree(): WorkspaceFileTreeNode[] {
   ];
 }
 
+const SAMPLE_SUBAGENTS: readonly SubagentDisplayItem[] = [
+  {
+    subagentId: "sub-1",
+    title: "Explorer",
+    status: "completed",
+    isRunning: false,
+    latestSummary: null,
+    lastActivityOrder: 1,
+    endedOrder: 1,
+    startedAtMs: 1_000,
+    endedAtMs: 2_000,
+    ordinal: 1,
+  },
+];
+
 function SidePanelHarness({
   initialTab = "issue",
   fileTree,
@@ -93,6 +109,7 @@ function SidePanelHarness({
         linkedIssue={null}
         projectId={1}
         session={session}
+        subagents={SAMPLE_SUBAGENTS}
         workspacePath="/repo/wt"
         onActiveTabChange={setActiveTab}
         onOpenChangedFile={vi.fn()}

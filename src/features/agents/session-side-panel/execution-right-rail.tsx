@@ -2,7 +2,10 @@ import { FileText, Folder, GitBranch, Layers, Users } from "lucide-react";
 import type { ReactElement } from "react";
 
 import { useI18n } from "../../../shared/i18n/i18n";
-import type { SubagentDisplayItem } from "../message-stream/subagent-roster";
+import {
+  shouldShowSubagentSidePanelTab,
+  type SubagentDisplayItem,
+} from "../message-stream/subagent-roster";
 import type { SessionSidePanelTab } from "../session-workspace/session-workspace-types";
 import type { ExecutionKind } from "../single-window/execution-card-model";
 import type { TeamMemberCardItem } from "./session-subagent-panel";
@@ -32,25 +35,23 @@ export function ExecutionRightRail({
   onSelectTab,
 }: ExecutionRightRailProps): ReactElement {
   const { t } = useI18n();
-  const isTeam = executionKind === "team";
-  const showAgentsButton =
-    isTeam || subagents.length > 0 || teamMembers.length > 0;
-  const activeAgentsCount =
-    teamMembers.length > 0
-      ? teamMembers.filter(
-          (member) =>
-            member.status === "running" || member.status === "waiting_approval",
-        ).length
-      : subagents.filter((item) => item.status === "running").length;
+  const hasMembersPanel = executionKind === "team" || teamMembers.length > 0;
+  const hasSubagentsPanel = shouldShowSubagentSidePanelTab(subagents);
+  const activeMembersCount = teamMembers.filter(
+    (member) =>
+      member.status === "running" || member.status === "waiting_approval",
+  ).length;
+  const activeSubagentsCount = subagents.filter(
+    (item) => item.status === "running",
+  ).length;
 
   const issueLabel = hasLinkedIssue
     ? t("agentsFeature.railIssueInfo")
     : t("agentsFeature.railExecutionInfo");
   const filesLabel = t("agentsFeature.railFiles");
   const changesLabel = t("agentsFeature.railChanges");
-  const agentsLabel = isTeam
-    ? t("agentsFeature.railTeamMembers")
-    : t("agentsFeature.railSubagents");
+  const membersLabel = t("agentsFeature.railTeamMembers");
+  const subagentsLabel = t("agentsFeature.railSubagents");
 
   return (
     <nav
@@ -93,23 +94,35 @@ export function ExecutionRightRail({
           <span className="right-rail__badge">{changesCount}</span>
         ) : null}
       </button>
-      {showAgentsButton ? (
+      {hasMembersPanel ? (
         <button
-          aria-label={agentsLabel}
+          aria-label={membersLabel}
+          aria-pressed={isOpen && activeTab === "members"}
+          className="right-rail__btn"
+          data-rail-tab="members"
+          title={membersLabel}
+          type="button"
+          onClick={() => onSelectTab("members")}
+        >
+          <Users aria-hidden="true" size={16} strokeWidth={1.8} />
+          {activeMembersCount > 0 ? (
+            <span className="right-rail__badge">{activeMembersCount}</span>
+          ) : null}
+        </button>
+      ) : null}
+      {hasSubagentsPanel ? (
+        <button
+          aria-label={subagentsLabel}
           aria-pressed={isOpen && activeTab === "subagent"}
           className="right-rail__btn"
           data-rail-tab="subagent"
-          title={agentsLabel}
+          title={subagentsLabel}
           type="button"
           onClick={() => onSelectTab("subagent")}
         >
-          {isTeam ? (
-            <Users aria-hidden="true" size={16} strokeWidth={1.8} />
-          ) : (
-            <Layers aria-hidden="true" size={16} strokeWidth={1.8} />
-          )}
-          {activeAgentsCount > 0 ? (
-            <span className="right-rail__badge">{activeAgentsCount}</span>
+          <Layers aria-hidden="true" size={16} strokeWidth={1.8} />
+          {activeSubagentsCount > 0 ? (
+            <span className="right-rail__badge">{activeSubagentsCount}</span>
           ) : null}
         </button>
       ) : null}

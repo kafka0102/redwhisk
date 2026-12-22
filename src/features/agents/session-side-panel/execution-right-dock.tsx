@@ -6,9 +6,15 @@ import {
 } from "react";
 
 import type { AgentSessionListItem } from "../agent-session-commands";
-import type { SubagentDisplayItem } from "../message-stream/subagent-roster";
+import {
+  shouldShowSubagentSidePanelTab,
+  type SubagentDisplayItem,
+} from "../message-stream/subagent-roster";
 import type { LinkedSessionIssue } from "../session-pane/agents-session-pane";
-import type { SessionSidePanelTab } from "../session-workspace/session-workspace-types";
+import {
+  resolveEffectiveSidePanelTab,
+  type SessionSidePanelTab,
+} from "../session-workspace/session-workspace-types";
 import type { useSessionWorkspaceCache } from "../session-workspace/use-session-workspace-cache";
 import type { ExecutionKind } from "../single-window/execution-card-model";
 import {
@@ -17,7 +23,10 @@ import {
 } from "../use-splitter-drag";
 import { ExecutionRightRail } from "./execution-right-rail";
 import { SessionSidePanel } from "./session-side-panel";
-import type { TeamMemberCardItem } from "./session-subagent-panel";
+import type {
+  TeamMemberCardItem,
+  TeamMemberCardStatus,
+} from "./session-team-members-panel";
 
 type WorkspaceCacheResult = ReturnType<typeof useSessionWorkspaceCache>;
 
@@ -28,6 +37,10 @@ export interface ExecutionRightDockProps {
   effectiveSidePanelTab: SessionSidePanelTab;
   activeSubagentId: string | null;
   activeSubagents: readonly SubagentDisplayItem[];
+  subagentOwnerLabel?: string | null;
+  subagentOwnerTitle?: string | null;
+  subagentOwnerStatus?: TeamMemberCardStatus | null;
+  subagentContextKey?: string | null;
   isOpeningOriginalSession: boolean;
   linkedIssue: LinkedSessionIssue | null;
   selectedSession: AgentSessionListItem;
@@ -58,6 +71,10 @@ export function ExecutionRightDock({
   effectiveSidePanelTab,
   activeSubagentId,
   activeSubagents,
+  subagentOwnerLabel,
+  subagentOwnerTitle,
+  subagentOwnerStatus,
+  subagentContextKey,
   isOpeningOriginalSession,
   linkedIssue,
   selectedSession,
@@ -81,15 +98,16 @@ export function ExecutionRightDock({
     null,
   );
   const resolvedIsOpen = isControlledOpen ? isOpen : internalOpen;
-  const hasAgentsPanel =
-    executionKind === "team" ||
-    activeSubagents.length > 0 ||
-    (teamMembers?.length ?? 0) > 0;
+  const hasMembersPanel =
+    executionKind === "team" || (teamMembers?.length ?? 0) > 0;
+  const hasSubagentsPanel = shouldShowSubagentSidePanelTab(activeSubagents);
   const rawTab = isControlledOpen
     ? effectiveSidePanelTab
     : (internalTab ?? effectiveSidePanelTab);
-  const resolvedTab: SessionSidePanelTab =
-    rawTab === "subagent" && !hasAgentsPanel ? "issue" : rawTab;
+  const resolvedTab = resolveEffectiveSidePanelTab(rawTab, {
+    hasMembersPanel,
+    hasSubagentsPanel,
+  });
 
   const handleClose = () => {
     if (!isControlledOpen) {
@@ -166,6 +184,10 @@ export function ExecutionRightDock({
             }
             projectId={selectedSession.projectId}
             session={selectedSession}
+            subagentContextKey={subagentContextKey}
+            subagentOwnerLabel={subagentOwnerLabel}
+            subagentOwnerStatus={subagentOwnerStatus}
+            subagentOwnerTitle={subagentOwnerTitle}
             subagents={activeSubagents}
             teamMembers={teamMembers}
             variant="drawer"

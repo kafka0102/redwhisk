@@ -3,6 +3,7 @@ import { createElement, memo } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { SubagentDisplayItem } from "../message-stream/subagent-roster";
+import type { SessionSidePanelTab } from "../session-workspace/session-workspace-types";
 import { useSessionSubagentsState } from "./use-session-subagents-state";
 
 function makeSubagentItem(
@@ -25,14 +26,14 @@ function makeSubagentItem(
 
 function renderSubagentsHook({
   currentSessionId = 1 as number | null,
-  sidePanelTab = "subagent" as "issue" | "subagent",
+  sidePanelTab = "subagent" as SessionSidePanelTab,
   hasTeamAgentsPanel = false,
   openSubagentTabForSession = vi.fn(),
 } = {}) {
   return renderHook(
     (props: {
       currentSessionId: number | null;
-      sidePanelTab: "issue" | "subagent";
+      sidePanelTab: SessionSidePanelTab;
       hasTeamAgentsPanel: boolean;
     }) =>
       useSessionSubagentsState({
@@ -371,5 +372,36 @@ describe("A4: useSessionSubagentsState 与 areSubagentItemsEqual", () => {
     act(() => {
       vi.advanceTimersByTime(300);
     });
+  });
+
+  it("reuses resolveEffectiveSidePanelTab for members and subagent fallback when hasTeamAgentsPanel toggles", () => {
+    const { result, rerender } = renderSubagentsHook({
+      sidePanelTab: "subagent",
+      hasTeamAgentsPanel: true,
+    });
+
+    // 小队无 Subagent 时，subagent 回落至 members
+    expect(result.current.effectiveSidePanelTab).toBe("members");
+
+    // 小队有 Subagent 时保持 subagent
+    act(() => {
+      result.current.handleSessionSubagentsChange(1, [makeSubagentItem()]);
+    });
+    expect(result.current.effectiveSidePanelTab).toBe("subagent");
+
+    // members 无成员面板时回落至 issue；有成员面板时保持 members
+    rerender({
+      currentSessionId: 1,
+      sidePanelTab: "members",
+      hasTeamAgentsPanel: false,
+    });
+    expect(result.current.effectiveSidePanelTab).toBe("issue");
+
+    rerender({
+      currentSessionId: 1,
+      sidePanelTab: "members",
+      hasTeamAgentsPanel: true,
+    });
+    expect(result.current.effectiveSidePanelTab).toBe("members");
   });
 });

@@ -6,6 +6,7 @@ import {
 } from "../message-stream/subagent-roster";
 import {
   getSubagentIdFromWorkspaceTab,
+  resolveEffectiveSidePanelTab,
   type SessionSidePanelTab,
   type SessionWorkspaceTabKind,
 } from "../session-workspace/session-workspace-types";
@@ -169,12 +170,10 @@ export function useSessionSubagentsState({
   );
 
   const activeSubagentId = getSubagentIdFromWorkspaceTab(activeWorkspaceTab);
-  const effectiveSidePanelTab: SessionSidePanelTab =
-    sidePanelTab === "subagent" &&
-    !hasTeamAgentsPanel &&
-    !shouldShowSubagentSidePanelTab(activeSubagents)
-      ? "issue"
-      : sidePanelTab;
+  const effectiveSidePanelTab = resolveEffectiveSidePanelTab(sidePanelTab, {
+    hasMembersPanel: hasTeamAgentsPanel,
+    hasSubagentsPanel: shouldShowSubagentSidePanelTab(activeSubagents),
+  });
 
   return {
     activeSubagents,
