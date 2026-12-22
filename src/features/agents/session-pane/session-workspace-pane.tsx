@@ -62,6 +62,7 @@ interface SessionWorkspacePaneProps {
   executionKind?: ExecutionKind;
   teamCollabContent?: ReactNode;
   memberTabs?: SessionWorkspaceMemberTab[];
+  extraSubagentTabs?: SessionWorkspaceSubagentTab[];
   onCloseWorkspaceTab: (
     sessionId: number,
     tab: Exclude<SessionWorkspaceTabKind, "session">,
@@ -95,6 +96,7 @@ export const SessionWorkspacePane = memo(function SessionWorkspacePane({
   executionKind,
   teamCollabContent,
   memberTabs,
+  extraSubagentTabs,
   onCloseWorkspaceTab,
   onCreateBrowserTab,
   onCreateTerminalTab,
@@ -149,7 +151,7 @@ export const SessionWorkspacePane = memo(function SessionWorkspacePane({
           sessionContent={null}
           sessionId={workspace.sessionId}
           singleRowTopbar={singleRowTopbar}
-          subagentTabs={EMPTY_SUBAGENT_TABS}
+          subagentTabs={extraSubagentTabs ?? EMPTY_SUBAGENT_TABS}
           teamCollabContent={teamCollabContent}
           toolTabs={workspace.toolTabs}
           workspacePath={workspace.workspacePath}
@@ -167,6 +169,7 @@ export const SessionWorkspacePane = memo(function SessionWorkspacePane({
       <JsonSessionWorkspaceHost
         completed={completed}
         executionKind={executionKind}
+        extraSubagentTabs={extraSubagentTabs}
         isCurrent={isCurrent}
         memberTabs={memberTabs}
         singleRowTopbar={singleRowTopbar}
@@ -232,7 +235,7 @@ export const SessionWorkspacePane = memo(function SessionWorkspacePane({
         sessionContent={sessionContent}
         sessionId={workspace.sessionId}
         singleRowTopbar={singleRowTopbar}
-        subagentTabs={EMPTY_SUBAGENT_TABS}
+        subagentTabs={extraSubagentTabs ?? EMPTY_SUBAGENT_TABS}
         teamCollabContent={teamCollabContent ?? workspace.teamCollabContent}
         toolTabs={workspace.toolTabs}
         workspacePath={workspace.workspacePath}

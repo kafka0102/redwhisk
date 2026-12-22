@@ -70,6 +70,8 @@ describe("WorkflowMemberTabHost", () => {
 
   it("displayMode=json 时透传 AgentSessionView 并按终态切换只读", () => {
     const onOpenFilePath = vi.fn();
+    const onOpenSubagentTab = vi.fn();
+    const onSessionSubagentsChange = vi.fn();
     const activeJson = makeAgentSession({
       sessionId: 301,
       projectId: 7,
@@ -86,8 +88,11 @@ describe("WorkflowMemberTabHost", () => {
     const { rerender } = render(
       <I18nProvider fixedLocale="zh">
         <WorkflowMemberTabHost
+          activeSubagentId="sub-9"
           session={activeJson}
           onOpenFilePath={onOpenFilePath}
+          onOpenSubagentTab={onOpenSubagentTab}
+          onSessionSubagentsChange={onSessionSubagentsChange}
         />
       </I18nProvider>,
     );
@@ -109,9 +114,18 @@ describe("WorkflowMemberTabHost", () => {
         readOnly: false,
         isTurnRunning: true,
         workspacePath: "/repo/wt-301",
+        activeSubagentId: "sub-9",
         onOpenFilePath,
+        onSessionSubagentsChange,
+        onOpenSubagentTab: expect.any(Function),
       }),
     );
+    const wrappedOpen = agentSessionViewSpy.mock.calls[0][0]
+      .onOpenSubagentTab as (subagentId: string) => void;
+    wrappedOpen("sub-9");
+    expect(onOpenSubagentTab).toHaveBeenCalledWith(301, "sub-9");
+    // JSON 模式不由 WorkflowMemberTabHost 清空 Subagent 花名册（交给 AgentSessionView）
+    expect(onSessionSubagentsChange).not.toHaveBeenCalled();
 
     rerender(
       <I18nProvider fixedLocale="zh">
@@ -133,6 +147,7 @@ describe("WorkflowMemberTabHost", () => {
         isTurnRunning: true,
         readOnly: false,
         sessionStatus: "running",
+        onOpenSubagentTab: undefined,
       }),
     );
 
@@ -172,11 +187,19 @@ describe("WorkflowMemberTabHost", () => {
       logPath: "/tmp/runtime/session-401.log",
     });
 
+    const onSessionSubagentsChange = vi.fn();
     const { rerender } = render(
       <I18nProvider fixedLocale="zh">
-        <WorkflowMemberTabHost isActive={false} session={liveTui} />
+        <WorkflowMemberTabHost
+          isActive={false}
+          session={liveTui}
+          onSessionSubagentsChange={onSessionSubagentsChange}
+        />
       </I18nProvider>,
     );
+
+    expect(onSessionSubagentsChange).toHaveBeenCalledTimes(1);
+    expect(onSessionSubagentsChange).toHaveBeenCalledWith(401, []);
 
     expect(await screen.findByTestId("mock-tui-live-view")).toBeInTheDocument();
     expect(agentTuiSessionViewSpy).toHaveBeenCalledWith({
@@ -191,6 +214,19 @@ describe("WorkflowMemberTabHost", () => {
       sessionId: 401,
       sessionStatus: "running",
     });
+
+    // 非 JSON 且 sessionId <= 0 时不上报清空
+    onSessionSubagentsChange.mockClear();
+    rerender(
+      <I18nProvider fixedLocale="zh">
+        <WorkflowMemberTabHost
+          isActive={false}
+          session={{ ...liveTui, sessionId: 0 }}
+          onSessionSubagentsChange={onSessionSubagentsChange}
+        />
+      </I18nProvider>,
+    );
+    expect(onSessionSubagentsChange).not.toHaveBeenCalled();
 
     rerender(
       <I18nProvider fixedLocale="zh">

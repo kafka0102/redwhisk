@@ -15,6 +15,7 @@ export type TeamMemberCardStatus =
 export interface TeamMemberCardItem {
   nodeId: string;
   name: string;
+  memberName?: string | null;
   status: TeamMemberCardStatus;
   sessionId: number | null;
   startedAtLabel?: string | null;

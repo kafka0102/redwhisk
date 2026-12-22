@@ -133,6 +133,34 @@ export function useWorkflowBridgeActions({
 
   const sessions = useMemo(() => [...sessionsById.values()], [sessionsById]);
 
+  const streamingJsonSessionKey = useMemo(() => {
+    if (!selectedRun) return "";
+    const ids: number[] = [];
+    for (const node of selectedRun.nodes) {
+      const session =
+        node.sessionId != null ? sessionsById.get(node.sessionId) : undefined;
+      if (
+        node.status === "running" &&
+        node.nodeType !== "script" &&
+        session?.displayMode === "json"
+      ) {
+        ids.push(session.sessionId);
+      }
+    }
+    ids.sort((a, b) => a - b);
+    return ids.join(",");
+  }, [selectedRun, sessionsById]);
+
+  const streamingJsonSessionIds = useMemo(
+    () =>
+      new Set(
+        streamingJsonSessionKey
+          ? streamingJsonSessionKey.split(",").map(Number)
+          : [],
+      ),
+    [streamingJsonSessionKey],
+  );
+
   const renderTeamCollabContent = useMemo(
     () =>
       selectedRun && selectedDisplaySessionId !== null
@@ -165,6 +193,7 @@ export function useWorkflowBridgeActions({
                 onOpenChangesDrawer={actions.onOpenChangesDrawer}
                 onOpenDiffPath={actions.onOpenDiffPath}
                 onOpenFilePath={actions.onOpenFilePath}
+                onSessionSubagentsChange={actions.onSessionSubagentsChange}
                 onRefreshRun={() => {
                   void refreshRuns();
                   void refreshSessions();
@@ -369,13 +398,20 @@ export function useWorkflowBridgeActions({
     (memberSessionId: number, context: MemberTabRenderContext) => (
       <Suspense fallback={null}>
         <WorkflowMemberTabHost
+          activeSubagentId={context.activeSubagentId}
           isActive={context.isActive}
           session={sessionsById.get(memberSessionId) ?? null}
           onOpenFilePath={context.onOpenFilePath}
+          onOpenSubagentTab={context.onOpenSubagentTab}
+          onSessionSubagentsChange={
+            streamingJsonSessionIds.has(memberSessionId)
+              ? undefined
+              : context.onSessionSubagentsChange
+          }
         />
       </Suspense>
     ),
-    [sessionsById],
+    [sessionsById, streamingJsonSessionIds],
   );
 
   return {

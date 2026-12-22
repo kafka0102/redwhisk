@@ -319,6 +319,65 @@ describe("resolveMemberTabsForPane 与 SingleWindowSessionsPane 渲染隔离", (
     })!;
     expect(nextRenderMember).toHaveBeenCalledTimes(3);
     expect(rendererChangedResolved[0]).not.toBe(openFnChangedResolved[0]);
+
+    // 8. activeSubagentTarget 仅影响命中的成员 501，其他成员 502/503 复用原对象
+    const sub1Resolved = resolveMemberTabsForPane({
+      selectedSessionId: 20,
+      memberTabs: initialTabs,
+      activeMemberSessionId: 502,
+      activeSubagentTarget: { sourceSessionId: 501, subagentId: "sub-1" },
+      isActivityVisible: false,
+      renderMemberTabContent: nextRenderMember,
+      openFilePathForSession: nextOpenFn,
+    })!;
+    expect(nextRenderMember).toHaveBeenCalledTimes(4);
+    expect(sub1Resolved[0]).not.toBe(rendererChangedResolved[0]);
+    expect(sub1Resolved[1]).toBe(rendererChangedResolved[1]);
+    expect(sub1Resolved[2]).toBe(rendererChangedResolved[2]);
+
+    const sub2Resolved = resolveMemberTabsForPane({
+      selectedSessionId: 20,
+      memberTabs: initialTabs,
+      activeMemberSessionId: 502,
+      activeSubagentTarget: { sourceSessionId: 501, subagentId: "sub-2" },
+      isActivityVisible: false,
+      renderMemberTabContent: nextRenderMember,
+      openFilePathForSession: nextOpenFn,
+    })!;
+    expect(nextRenderMember).toHaveBeenCalledTimes(5);
+    expect(sub2Resolved[0]).not.toBe(sub1Resolved[0]);
+    expect(sub2Resolved[1]).toBe(sub1Resolved[1]);
+    expect(sub2Resolved[2]).toBe(sub1Resolved[2]);
+
+    // 9. onOpenSubagentTab / onSessionSubagentsChange 引用变更触发重建
+    const onOpenSubagentTab = vi.fn();
+    const openSubChanged = resolveMemberTabsForPane({
+      selectedSessionId: 20,
+      memberTabs: initialTabs,
+      activeMemberSessionId: 502,
+      activeSubagentTarget: { sourceSessionId: 501, subagentId: "sub-2" },
+      isActivityVisible: false,
+      renderMemberTabContent: nextRenderMember,
+      openFilePathForSession: nextOpenFn,
+      onOpenSubagentTab,
+    })!;
+    expect(nextRenderMember).toHaveBeenCalledTimes(8);
+    expect(openSubChanged[0]).not.toBe(sub2Resolved[0]);
+
+    const onSessionSubagentsChange = vi.fn();
+    const reportChanged = resolveMemberTabsForPane({
+      selectedSessionId: 20,
+      memberTabs: initialTabs,
+      activeMemberSessionId: 502,
+      activeSubagentTarget: { sourceSessionId: 501, subagentId: "sub-2" },
+      isActivityVisible: false,
+      renderMemberTabContent: nextRenderMember,
+      openFilePathForSession: nextOpenFn,
+      onOpenSubagentTab,
+      onSessionSubagentsChange,
+    })!;
+    expect(nextRenderMember).toHaveBeenCalledTimes(11);
+    expect(reportChanged[0]).not.toBe(openSubChanged[0]);
   });
 
   it("SingleWindowSessionsPane 在分栏拖拽提交与无关重渲染时保持 memberTabs 与下游 MemberTabPane 不重渲染，切 tab 不击穿其他成员", async () => {

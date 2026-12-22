@@ -108,6 +108,34 @@ export function parseMemberTabSessionId(
   return Number.isSafeInteger(parsed) ? parsed : null;
 }
 
+const TEAM_SUBAGENT_KEY_RE = /^session:([1-9]\d*):(.+)$/;
+
+export interface ParsedSubagentTabTarget {
+  sourceSessionId: number | null;
+  subagentId: string;
+}
+
+export function makeTeamSubagentKey(
+  sourceSessionId: number,
+  subagentId: string,
+): string {
+  return `session:${sourceSessionId}:${subagentId}`;
+}
+
+export function parseSubagentTabTarget(
+  rawKey: string,
+): ParsedSubagentTabTarget {
+  const match = TEAM_SUBAGENT_KEY_RE.exec(rawKey);
+  if (!match) {
+    return { sourceSessionId: null, subagentId: rawKey };
+  }
+  const parsedId = Number(match[1]);
+  if (!Number.isSafeInteger(parsedId)) {
+    return { sourceSessionId: null, subagentId: rawKey };
+  }
+  return { sourceSessionId: parsedId, subagentId: match[2] };
+}
+
 export function toSubagentWorkspaceTab(
   subagentId: string,
 ): SessionWorkspaceSubagentTabKind {

@@ -13,6 +13,8 @@ import {
 
 interface UseSessionSubagentsStateOptions {
   currentSessionId: number | null;
+  /** 可选：覆写右侧 Subagent 面板读取的目标 Session ID；未传时回退 currentSessionId。 */
+  targetSessionId?: number | null;
   activeWorkspaceTab: SessionWorkspaceTabKind;
   sidePanelTab: SessionSidePanelTab;
   openSubagentTabForSession: (sessionId: number, subagentId: string) => void;
@@ -61,6 +63,7 @@ function diffSubagentItems(
  */
 export function useSessionSubagentsState({
   currentSessionId,
+  targetSessionId,
   activeWorkspaceTab,
   sidePanelTab,
   openSubagentTabForSession,
@@ -161,12 +164,14 @@ export function useSessionSubagentsState({
     [clearPendingTimer],
   );
 
+  const resolvedTargetId =
+    targetSessionId !== undefined ? targetSessionId : currentSessionId;
   const activeSubagents = useMemo(
     () =>
-      currentSessionId != null
-        ? (subagentsBySessionId[currentSessionId] ?? EMPTY_SUBAGENTS)
+      resolvedTargetId != null
+        ? (subagentsBySessionId[resolvedTargetId] ?? EMPTY_SUBAGENTS)
         : EMPTY_SUBAGENTS,
-    [currentSessionId, subagentsBySessionId],
+    [resolvedTargetId, subagentsBySessionId],
   );
 
   const activeSubagentId = getSubagentIdFromWorkspaceTab(activeWorkspaceTab);
@@ -176,6 +181,7 @@ export function useSessionSubagentsState({
   });
 
   return {
+    subagentsBySessionId,
     activeSubagents,
     activeSubagentId,
     effectiveSidePanelTab,

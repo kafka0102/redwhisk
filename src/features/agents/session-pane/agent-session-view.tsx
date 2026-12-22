@@ -15,7 +15,14 @@
 // - L188：composer 是 Codex Session View 底部固定输入框
 // - L214：上下文窗口用量来自 usage_updated 事件 → state.usage
 
-import { useCallback, memo, useMemo, type Dispatch } from "react";
+import {
+  useCallback,
+  useEffect,
+  memo,
+  useMemo,
+  useRef,
+  type Dispatch,
+} from "react";
 
 import { AgentComposer } from "../composer/agent-composer";
 import { canSteerRunningTurnForAgent } from "../composer/steer-running-turn";
@@ -29,7 +36,10 @@ import {
   projectMessageStream,
   turnStatusForComposer,
 } from "../message-stream/output-source";
-import { buildSortedSubagentItems } from "../message-stream/subagent-roster";
+import {
+  buildSortedSubagentItems,
+  type SubagentDisplayItem,
+} from "../message-stream/subagent-roster";
 import { useI18n } from "../../../shared/i18n/i18n";
 import { isTerminalIssueStatus } from "../../../shared/issues/issue-stages";
 import {
@@ -84,6 +94,11 @@ interface AgentSessionViewProps {
   activeSubagentId?: string | null;
   /** 点击主消息流中的 Subagent 行时回调，由工作区宿主打开独立 Tab。 */
   onOpenSubagentTab?: (subagentId: string) => void;
+  /** 可选：仅用于未由 `JsonSessionWorkspaceHost` 托管的场景（如小队成员 Tab）上报花名册。 */
+  onSessionSubagentsChange?: (
+    sessionId: number,
+    subagents: SubagentDisplayItem[],
+  ) => void;
 }
 
 // memo 化：props 均为 primitive（projectId/sessionId/agentType/sessionStatus/
@@ -151,6 +166,7 @@ function AgentSessionViewInner({
   stream,
   activeSubagentId = null,
   onOpenSubagentTab,
+  onSessionSubagentsChange,
 }: AgentSessionViewInnerProps) {
   const { messages, t } = useI18n();
   const homePath = useHomePath();
@@ -192,6 +208,31 @@ function AgentSessionViewInner({
       ),
     [effectiveTurnStatus, state.subagents, t],
   );
+  const lastReportedSubagentsRef = useRef<{
+    sessionId: number;
+    subagents: SubagentDisplayItem[];
+  } | null>(null);
+  useEffect(() => {
+    if (sessionId <= 0 || !isActive || !state.isInitialized) {
+      return;
+    }
+    const last = lastReportedSubagentsRef.current;
+    if (
+      last !== null &&
+      last.sessionId === sessionId &&
+      last.subagents === subagents
+    ) {
+      return;
+    }
+    lastReportedSubagentsRef.current = { sessionId, subagents };
+    onSessionSubagentsChange?.(sessionId, subagents);
+  }, [
+    isActive,
+    onSessionSubagentsChange,
+    sessionId,
+    state.isInitialized,
+    subagents,
+  ]);
   const agentLabel =
     agentProfileName?.trim() || formatAgentTypeLabel(agentType);
 

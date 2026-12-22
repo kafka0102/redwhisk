@@ -1,12 +1,15 @@
-import { Suspense, lazy, type ReactElement } from "react";
+import { Suspense, lazy, useEffect, useMemo, type ReactElement } from "react";
 
 import { useI18n } from "../../../shared/i18n/i18n";
 import { isTerminalIssueStatus } from "../../../shared/issues/issue-stages";
 import type { AgentSessionListItem } from "../agent-session-commands";
+import type { SubagentDisplayItem } from "../message-stream/subagent-roster";
 import { AgentSessionView } from "../session-pane/agent-session-view";
 import { isTuiArchiveLogPath } from "../session-pane/agent-tui-archive-path";
 import { AgentTuiArchiveMarkdownView } from "../session-pane/agent-tui-archive-markdown-view";
 import "./workflow-run.css";
+
+const EMPTY_SUBAGENTS: SubagentDisplayItem[] = [];
 
 const LazyAgentTuiSessionView = lazy(async () => {
   const module = await import("../session-pane/agent-tui-session-view");
@@ -16,7 +19,13 @@ const LazyAgentTuiSessionView = lazy(async () => {
 export interface WorkflowMemberTabHostProps {
   session: AgentSessionListItem | null;
   isActive?: boolean;
+  activeSubagentId?: string | null;
   onOpenFilePath?: (sessionId: number, filePath: string) => void;
+  onOpenSubagentTab?: (sourceSessionId: number, subagentId: string) => void;
+  onSessionSubagentsChange?: (
+    sessionId: number,
+    subagents: SubagentDisplayItem[],
+  ) => void;
 }
 
 /**
@@ -25,9 +34,31 @@ export interface WorkflowMemberTabHostProps {
 export function WorkflowMemberTabHost({
   session,
   isActive = true,
+  activeSubagentId = null,
   onOpenFilePath,
+  onOpenSubagentTab,
+  onSessionSubagentsChange,
 }: WorkflowMemberTabHostProps): ReactElement {
   const { t } = useI18n();
+  const sessionId = session?.sessionId ?? null;
+  const nonJsonSessionId =
+    session && session.displayMode !== "json" && session.sessionId > 0
+      ? session.sessionId
+      : null;
+
+  useEffect(() => {
+    if (nonJsonSessionId !== null) {
+      onSessionSubagentsChange?.(nonJsonSessionId, EMPTY_SUBAGENTS);
+    }
+  }, [nonJsonSessionId, onSessionSubagentsChange]);
+
+  const handleOpenSubagentTab = useMemo(
+    () =>
+      onOpenSubagentTab && sessionId !== null
+        ? (subagentId: string) => onOpenSubagentTab(sessionId, subagentId)
+        : undefined,
+    [onOpenSubagentTab, sessionId],
+  );
 
   if (!session) {
     return (
@@ -45,6 +76,7 @@ export function WorkflowMemberTabHost({
   if (session.displayMode === "json") {
     return (
       <AgentSessionView
+        activeSubagentId={activeSubagentId}
         agentProfileId={session.agentProfileId}
         agentProfileName={session.agentProfileName}
         agentType={session.agentType}
@@ -59,6 +91,8 @@ export function WorkflowMemberTabHost({
         sessionStatus={session.status}
         workspacePath={session.workspacePath}
         onOpenFilePath={onOpenFilePath}
+        onOpenSubagentTab={handleOpenSubagentTab}
+        onSessionSubagentsChange={onSessionSubagentsChange}
       />
     );
   }

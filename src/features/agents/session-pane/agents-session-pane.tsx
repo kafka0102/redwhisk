@@ -7,7 +7,10 @@ import type { AgentSessionListItem } from "../agent-session-commands";
 import { isCompletedStandaloneSession } from "../agent-session-completed";
 import { formatSessionTitle } from "../agent-session-formatters";
 import type { SubagentDisplayItem } from "../message-stream/subagent-roster";
-import type { SessionWorkspaceMemberTab } from "../session-workspace/session-workspace-tabs";
+import type {
+  SessionWorkspaceMemberTab,
+  SessionWorkspaceSubagentTab,
+} from "../session-workspace/session-workspace-tabs";
 import type { SessionWorkspaceTabKind } from "../session-workspace/session-workspace-types";
 import {
   resolveExecutionKind,
@@ -47,6 +50,7 @@ interface AgentsSessionPaneProps {
   activeMemberTabSwitchLabel?: string | null;
   teamCollabContent?: ReactNode;
   memberTabs?: SessionWorkspaceMemberTab[];
+  extraSubagentTabs?: SessionWorkspaceSubagentTab[];
   canRenderSidePanelToggle?: boolean;
   canRenderTransitionButton: boolean;
   canRenderTransitionMenu: boolean;
@@ -117,6 +121,7 @@ export function AgentsSessionPane({
   activeMemberTabSwitchLabel = null,
   teamCollabContent,
   memberTabs,
+  extraSubagentTabs,
   canRenderSidePanelToggle = true,
   canRenderTransitionButton,
   canRenderTransitionMenu,
@@ -402,6 +407,11 @@ export function AgentsSessionPane({
                 executionKind={
                   workspace.sessionId === currentSessionId
                     ? resolvedExecutionKind
+                    : undefined
+                }
+                extraSubagentTabs={
+                  workspace.sessionId === currentSessionId
+                    ? extraSubagentTabs
                     : undefined
                 }
                 isCurrent={isCurrent}
