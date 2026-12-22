@@ -324,6 +324,9 @@ def format_slot_holder(idx, now):
             parts.append(f"pid={holder_pid}")
         if holder_label:
             parts.append(str(holder_label))
+        holder_step = meta.get("step")
+        if holder_step:
+            parts.append(f"step={holder_step}")
         if isinstance(started_at, (int, float)):
             elapsed = max(0, int(now - started_at))
             parts.append(f"已占用 {elapsed}s")
@@ -505,6 +508,73 @@ PY
   _REDWHISK_GATE_LOCK_META="${meta_file}"
   export REDWHISK_HEAVY_GATE_LOCK_HELD="${base_lock_file}"
   export REDWHISK_HEAVY_GATE_LOCK_OWNER_PID="$$"
+  return 0
+}
+
+gate_format_loadavg() {
+  local raw_load="${REDWHISK_GATE_LOAD_1M:-}"
+  if [[ -n "${raw_load}" ]] && [[ "${raw_load}" =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
+    printf '%s (override)\n' "${raw_load}"
+    return 0
+  fi
+  if command -v python3 >/dev/null 2>&1; then
+    python3 - <<'PY' 2>/dev/null || printf 'unavailable\n'
+import os
+
+try:
+    l1, l5, l15 = os.getloadavg()
+    print(f"{l1:.2f} {l5:.2f} {l15:.2f}")
+except OSError:
+    print("unavailable")
+PY
+    return 0
+  fi
+  printf 'unavailable\n'
+}
+
+gate_update_lock_step() {
+  local step_name="${1:-}"
+  if (( ${_REDWHISK_GATE_LOCK_OWNED:-0} != 1 )); then
+    return 0
+  fi
+  if [[ -z "${_REDWHISK_GATE_LOCK_META:-}" || -z "${step_name}" ]]; then
+    return 0
+  fi
+  if [[ ! -f "${_REDWHISK_GATE_LOCK_META}" ]]; then
+    return 0
+  fi
+  if ! command -v python3 >/dev/null 2>&1; then
+    return 0
+  fi
+  GATE_LOCK_META="${_REDWHISK_GATE_LOCK_META}" \
+    GATE_LOCK_PID="$$" \
+    GATE_LOCK_STEP="${step_name}" \
+    python3 - <<'PY' 2>/dev/null || true
+import json
+import os
+import time
+
+meta_path = os.environ["GATE_LOCK_META"]
+my_pid = int(os.environ["GATE_LOCK_PID"])
+step_name = os.environ["GATE_LOCK_STEP"]
+try:
+    with open(meta_path, "r", encoding="utf-8") as fh:
+        data = json.load(fh)
+    if not isinstance(data, dict) or data.get("pid") != my_pid:
+        raise SystemExit(0)
+    data["step"] = step_name
+    data["step_updated_at"] = int(time.time())
+    tmp_meta = f"{meta_path}.{my_pid}.tmp"
+    with open(tmp_meta, "w", encoding="utf-8") as fh:
+        json.dump(data, fh, ensure_ascii=False)
+    os.replace(tmp_meta, meta_path)
+except (OSError, ValueError):
+    tmp_meta = f"{meta_path}.{my_pid}.tmp"
+    try:
+        os.unlink(tmp_meta)
+    except OSError:
+        pass
+PY
   return 0
 }
 
@@ -755,6 +825,7 @@ import errno
 import fcntl
 import json
 import os
+import subprocess
 import time
 
 status_mode = os.environ.get("GATE_STATUS_MODE", "single")
@@ -765,11 +836,25 @@ max_slots = int(os.environ.get("GATE_STATUS_MAX_SLOTS", "2"))
 ncpu = os.environ.get("GATE_STATUS_NCPU", "?")
 build_jobs = os.environ.get("GATE_STATUS_BUILD_JOBS", "unlimited")
 
-try:
-    l1, l5, l15 = os.getloadavg()
-    load_str = f"{l1:.2f} {l5:.2f} {l15:.2f}"
-except OSError:
-    load_str = "unavailable"
+l1_val = None
+raw_load = os.environ.get("REDWHISK_GATE_LOAD_1M", "").strip()
+if raw_load:
+    try:
+        parsed_load = float(raw_load)
+        if parsed_load >= 0:
+            l1_val = parsed_load
+    except ValueError:
+        l1_val = None
+
+if l1_val is not None:
+    load_str = f"{l1_val:.2f} (override)"
+else:
+    try:
+        l1, l5, l15 = os.getloadavg()
+        l1_val = l1
+        load_str = f"{l1:.2f} {l5:.2f} {l15:.2f}"
+    except OSError:
+        load_str = "unavailable"
 
 print(
     f"槽位上限：{max_slots} | CPU：{ncpu} | CARGO_BUILD_JOBS：{build_jobs} | load average：{load_str}"
@@ -815,6 +900,25 @@ def probe_slot_locked(base_lock, idx):
         os.close(fd)
 
 
+def read_ps_summary(pid):
+    if not isinstance(pid, int) or pid <= 0:
+        return ""
+    try:
+        proc = subprocess.run(
+            ["ps", "-o", "state=,pcpu=,etime=", "-p", str(pid)],
+            capture_output=True,
+            text=True,
+            timeout=2,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    fields = proc.stdout.strip().split()
+    if len(fields) >= 3:
+        return f"ps={fields[0]} {fields[1]}% etime={fields[2]}"
+    return ""
+
+
 def print_pool_status(prefix, base_lock, now):
     header_prefix = f"[{prefix}] " if prefix else ""
     print(f"{header_prefix}锁文件基准：{base_lock or '（非 Git 仓库或未配置）'}")
@@ -837,16 +941,23 @@ def print_pool_status(prefix, base_lock, now):
         pid = meta.get("pid")
         if pid is not None and not is_pid_alive(pid):
             meta = {}
+            pid = None
         wt = meta.get("worktree") or "unknown"
         label = meta.get("label") or ""
+        step = meta.get("step") or ""
         started = meta.get("started_at")
         parts = []
-        if meta.get("pid") is not None:
-            parts.append(f"pid={meta['pid']}")
+        if pid is not None:
+            parts.append(f"pid={pid}")
         if label:
             parts.append(str(label))
+        if step:
+            parts.append(f"step={step}")
         if isinstance(started, (int, float)):
             parts.append(f"已占用 {max(0, int(now - started))}s")
+        ps_summary = read_ps_summary(pid)
+        if ps_summary:
+            parts.append(ps_summary)
         detail = f" ({', '.join(parts)})" if parts else ""
         print(f"  槽位 {idx}：占用 - {wt}{detail}")
 
@@ -857,6 +968,16 @@ if status_mode == "single":
 else:
     print_pool_status("frontend", fe_lock, now)
     print_pool_status("rust", rust_lock, now)
+
+try:
+    ncpu_int = int(ncpu)
+except (TypeError, ValueError):
+    ncpu_int = None
+if l1_val is not None and ncpu_int is not None and ncpu_int > 0 and l1_val >= ncpu_int * 1.5:
+    print(
+        f"提示：当前宿主负载较高（1m load {l1_val:.2f} >= 1.5×CPU {ncpu_int}），"
+        "建议显式附加 VITEST_MAX_WORKERS=1 或等待重型门禁槽位释放后再跑全量测试。"
+    )
 PY
 }
 

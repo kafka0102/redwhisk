@@ -1352,4 +1352,87 @@ wait "${cfe_pid}" "${crust_pid}"
 [[ "${cargo_multi_slot_threads}" == "2" ]] ||
   fail "检测到跨工作区双域并发时应降档 CARGO_TEST_THREADS=2，实际 '${cargo_multi_slot_threads}'"
 
+echo "==> gate_update_lock_step 写入步骤元数据，--status 与排队心跳展示 step/ps，高负载提示 VITEST_MAX_WORKERS=1"
+step_lock="${tmp_dir}/step-status.lock"
+step_ready="${tmp_dir}/step.ready"
+step_stop="${tmp_dir}/step.stop"
+step_waiter_err="${tmp_dir}/step-waiter.err"
+REDWHISK_GATE_MAX_CONCURRENCY=1 \
+  REDWHISK_GATE_LOCK_FILE="${step_lock}" \
+  /usr/bin/env bash -c '
+    set -euo pipefail
+    source "$1"
+    acquire_heavy_gate_lock "$2" "step-holder"
+    gate_update_lock_step "5-full-unit-test"
+    : >"$3"
+    for _ in $(seq 1 2400); do
+      [[ -f "$4" ]] && break
+      sleep 0.05
+    done
+    release_heavy_gate_lock
+  ' _ "${runtime_sh}" "${main_repo}" "${step_ready}" "${step_stop}" &
+step_pid=$!
+extra_bg_pids+=("${step_pid}")
+for _ in $(seq 1 200); do
+  [[ -f "${step_ready}" ]] && break
+  sleep 0.05
+done
+[[ -f "${step_ready}" ]] || fail "step 测试持锁进程未就绪"
+
+# 未持锁 / REDWHISK_GATE_NO_LOCK=1 时调用 gate_update_lock_step 必须为安全 no-op，不覆写持锁方 .meta
+step_meta_before="$(cat "${step_lock}.meta")"
+REDWHISK_GATE_NO_LOCK=1 \
+  REDWHISK_GATE_LOCK_FILE="${step_lock}" \
+  /usr/bin/env bash -c '
+    set -euo pipefail
+    source "$1"
+    acquire_heavy_gate_lock "$2" "no-lock-caller"
+    gate_update_lock_step "should-not-write"
+    release_heavy_gate_lock
+  ' _ "${runtime_sh}" "${wt_b}"
+step_meta_after="$(cat "${step_lock}.meta")"
+[[ "${step_meta_before}" == "${step_meta_after}" ]] ||
+  fail "未持锁或 REDWHISK_GATE_NO_LOCK=1 时不应修改原持锁方 .meta：before=${step_meta_before}, after=${step_meta_after}"
+
+status_step_high="$(
+  REDWHISK_GATE_MAX_CONCURRENCY=1 \
+    REDWHISK_GATE_CPU_COUNT=8 \
+    REDWHISK_GATE_LOAD_1M=12.5 \
+    REDWHISK_GATE_LOCK_FILE="${step_lock}" \
+    bash "${runtime_sh}" --status "${main_repo}" 2>&1
+)" || fail "高负载 --status 应退出 0：${status_step_high}"
+[[ "${status_step_high}" == *"step=5-full-unit-test"* && "${status_step_high}" == *"ps="* ]] ||
+  fail "--status 应展示 step=5-full-unit-test 与 ps= 进程摘要：${status_step_high}"
+[[ "${status_step_high}" == *"VITEST_MAX_WORKERS=1"* ]] ||
+  fail "1m load 12.5 >= 1.5*8 时 --status 应打印 VITEST_MAX_WORKERS=1 提示：${status_step_high}"
+
+status_step_low="$(
+  REDWHISK_GATE_MAX_CONCURRENCY=1 \
+    REDWHISK_GATE_CPU_COUNT=8 \
+    REDWHISK_GATE_LOAD_1M=2.0 \
+    REDWHISK_GATE_LOCK_FILE="${step_lock}" \
+    bash "${runtime_sh}" --status "${main_repo}" 2>&1
+)" || fail "低负载 --status 应退出 0：${status_step_low}"
+if [[ "${status_step_low}" == *"VITEST_MAX_WORKERS=1"* ]]; then
+  fail "低负载时 --status 不应打印高负载 VITEST_MAX_WORKERS=1 提示：${status_step_low}"
+fi
+
+set +e
+REDWHISK_GATE_MAX_CONCURRENCY=1 \
+  REDWHISK_GATE_LOCK_FILE="${step_lock}" \
+  REDWHISK_GATE_LOCK_HEARTBEAT_SECS=0.1 \
+  REDWHISK_GATE_LOCK_TIMEOUT_SECS=0.3 \
+  /usr/bin/env bash -c '
+    set -euo pipefail
+    source "$1"
+    acquire_heavy_gate_lock "$2" "step-waiter"
+  ' _ "${runtime_sh}" "${wt_b}" 2>"${step_waiter_err}"
+step_waiter_rc=$?
+set -e
+: >"${step_stop}"
+wait "${step_pid}"
+[[ "${step_waiter_rc}" == "124" ]] || fail "step 等待者应超时 124，实际 ${step_waiter_rc}"
+grep -Fq 'step=5-full-unit-test' "${step_waiter_err}" ||
+  fail "排队心跳 stderr 应包含持锁方 step=5-full-unit-test：$(cat "${step_waiter_err}")"
+
 echo "PASS: 跨 worktree 重型门禁运行时测试全部通过"

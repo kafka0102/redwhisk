@@ -324,4 +324,23 @@ widget_start="$(printf '%s\n' "${widget_line_info}" | sed -E 's/.*\(diff L([0-9]
 widget_actual="$(sed -n "${widget_start}p" "${opt_diff_out}")"
 [[ "${widget_actual}" == "diff --git a/src/mod-a/widget.tsx b/src/mod-a/widget.tsx" ]] ||
   fail "新增可选 prop 区块后第 ${widget_start} 行偏移，实际为: ${widget_actual}"
+
+echo "==> 非法 --base 引用报错退出 2，输出当前 40 位 HEAD SHA 与 --base HEAD 提示，且不创建输出文件"
+drepo_head="$(git -C "${drepo}" rev-parse HEAD)"
+bad_out_file="${tmp_dir}/out/should-not-exist.diff"
+set +e
+bad_base_idx_err="$(REVIEW_DIFF_ROOT="${drepo}" bash "${script}" --base deadbeef0000 --index-only 2>&1 >/dev/null)"
+bad_base_idx_rc=$?
+bad_base_file_err="$(REVIEW_DIFF_ROOT="${drepo}" bash "${script}" --base deadbeef0000 "${bad_out_file}" 2>&1 >/dev/null)"
+bad_base_file_rc=$?
+set -e
+[[ "${bad_base_idx_rc}" == "2" && "${bad_base_file_rc}" == "2" ]] ||
+  fail "非法 --base 应退出 2（idx=${bad_base_idx_rc}, file=${bad_base_file_rc}）"
+[[ "${bad_base_idx_err}" == *"${drepo_head}"* && "${bad_base_idx_err}" == *"审查未提交改动请传 --base HEAD"* ]] ||
+  fail "非法 --base --index-only 报错缺少 HEAD SHA 或提示：${bad_base_idx_err}"
+[[ "${bad_base_file_err}" == *"${drepo_head}"* && "${bad_base_file_err}" == *"审查未提交改动请传 --base HEAD"* ]] ||
+  fail "非法 --base out-path 报错缺少 HEAD SHA 或提示：${bad_base_file_err}"
+[[ ! -e "${bad_out_file}" ]] ||
+  fail "非法 --base 时不应创建空输出文件 ${bad_out_file}"
+
 echo "PASS: export review diff"

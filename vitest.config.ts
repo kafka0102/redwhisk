@@ -1,21 +1,43 @@
-import { availableParallelism } from "node:os";
+import { availableParallelism, loadavg } from "node:os";
 import { fileURLToPath, URL } from "node:url";
 import react from "@vitejs/plugin-react";
 import { configDefaults, defineConfig } from "vitest/config";
 
-function resolveDefaultMaxWorkers(): number {
-  const rawOverride =
-    process.env.VITEST_MAX_WORKERS ?? process.env.REDWHISK_VITEST_MAX_WORKERS;
+export interface ResolveVitestMaxWorkersOptions {
+  env?: NodeJS.ProcessEnv;
+  hostParallelism?: number;
+  load1m?: number;
+}
+
+export function resolveDefaultMaxWorkers(
+  options: ResolveVitestMaxWorkersOptions = {},
+): number {
+  const env = options.env ?? process.env;
+  const rawOverride = env.VITEST_MAX_WORKERS ?? env.REDWHISK_VITEST_MAX_WORKERS;
   if (rawOverride !== undefined && rawOverride.trim() !== "") {
     const parsed = Number.parseInt(rawOverride, 10);
     if (Number.isFinite(parsed) && parsed >= 1) {
       return parsed;
     }
   }
-  const hostParallelism = availableParallelism();
+  const hostParallelism = options.hostParallelism ?? availableParallelism();
   // 本地门禁脚本会注入 CI=true，因此仅在真实 GitHub Actions runner 下放开满核并发。
-  if (process.env.GITHUB_ACTIONS === "true") {
+  if (env.GITHUB_ACTIONS === "true") {
     return hostParallelism;
+  }
+  let load1m: number;
+  if (options.load1m !== undefined) {
+    load1m = options.load1m;
+  } else {
+    const rawLoad = env.REDWHISK_GATE_LOAD_1M?.trim() ?? "";
+    const parsedLoad = rawLoad !== "" ? Number.parseFloat(rawLoad) : Number.NaN;
+    load1m =
+      Number.isFinite(parsedLoad) && parsedLoad >= 0
+        ? parsedLoad
+        : loadavg()[0];
+  }
+  if (Number.isFinite(load1m) && load1m >= hostParallelism * 1.5) {
+    return 1;
   }
   return Math.max(1, Math.min(2, Math.floor(hostParallelism / 2)));
 }

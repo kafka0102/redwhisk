@@ -50,6 +50,9 @@ else
   gate_resolve_repo_git_dir() { :; }
   acquire_heavy_gate_lock() { :; }
   release_heavy_gate_lock() { :; }
+  gate_update_lock_step() { :; }
+  gate_resolve_vitest_max_workers() { :; }
+  gate_format_loadavg() { printf 'unavailable\n'; }
   run_with_gate_priority() { "$@"; }
   run_with_vitest_gate_priority() { shift; "$@"; }
 fi
@@ -1015,6 +1018,27 @@ run_verified_vitest() {
     expected_files="$(count_repo_unit_test_files)"
   fi
 
+  local effective_workers=""
+  if [[ -n "${VITEST_MAX_WORKERS:-}" ]]; then
+    effective_workers="${VITEST_MAX_WORKERS} (env:VITEST_MAX_WORKERS)"
+  elif [[ -n "${REDWHISK_VITEST_MAX_WORKERS:-}" ]]; then
+    effective_workers="${REDWHISK_VITEST_MAX_WORKERS} (env:REDWHISK_VITEST_MAX_WORKERS)"
+  elif [[ "${GITHUB_ACTIONS:-}" == "true" ]]; then
+    effective_workers="ci-full"
+  else
+    local auto_workers
+    auto_workers="$(gate_resolve_vitest_max_workers "${REPO_ROOT}")"
+    if [[ -n "${auto_workers}" ]]; then
+      effective_workers="${auto_workers} (auto-pressure)"
+    else
+      effective_workers="default(vitest.config.ts)"
+    fi
+  fi
+  local load_summary
+  load_summary="$(gate_format_loadavg)"
+  printf '==> [vitest-runtime] %s：VITEST_MAX_WORKERS=%s | loadavg=%s\n' \
+    "${label}" "${effective_workers}" "${load_summary}"
+
   local full_cmd=("${prefix[@]}" "--reporter=dot" "--reporter=json" "--outputFile=${report_json}" "${trailing[@]+"${trailing[@]}"}")
   local rc=0
   set +e
@@ -1116,6 +1140,7 @@ run_incremental_unit_tests_with_dedup() {
   done < <(filter_uncovered_unit_tests "$@")
 
   if (( ${#remaining[@]} > 0 )); then
+    gate_update_lock_step "5-changed-unit-test"
     step "${mode_label}（${#remaining[@]} 个变更测试文件）"
     run_verified_vitest "${mode_label}" "explicit" pnpm exec vitest run -- "${remaining[@]}"
   else
@@ -1126,6 +1151,7 @@ run_incremental_unit_tests_with_dedup() {
 unit_gate_mode="full"
 if (( changed_tests_only )); then
   if (( ${#changed_unit_tests[@]} == 0 && !has_browser_test_changes )); then
+    gate_update_lock_step "5-full-unit-test"
     step "第 5 项：pnpm test（未检测到单元测试或浏览器测试文件变更，自动回落全量单测）"
     run_verified_vitest "第 5 项：pnpm test（全量单测）" "full" pnpm test
     write_full_test_stamp
@@ -1152,6 +1178,7 @@ if (( changed_tests_only )); then
         unit_gate_mode="skipped-pure-browser"
       fi
     else
+      gate_update_lock_step "5-full-unit-test"
       step "第 5 项：pnpm test（非测试指纹无匹配记录或已变化，自动回落全量单测）"
       run_verified_vitest "第 5 项：pnpm test（全量单测）" "full" pnpm test
       write_full_test_stamp
@@ -1179,6 +1206,7 @@ else
       [[ -n "${tf}" ]] && fast_check_unit_tests+=("${tf}")
     done < <(filter_uncovered_unit_tests "${fast_check_candidates[@]}")
     if (( ${#fast_check_unit_tests[@]} > 0 )); then
+      gate_update_lock_step "5-fast-unit"
       step "第 5 前置快检：增量单元测试（${#fast_check_unit_tests[@]} 个快检测试文件，快失败）"
       run_verified_vitest "第 5 前置快检：增量单元测试" "explicit" pnpm exec vitest run -- "${fast_check_unit_tests[@]}"
     else
@@ -1186,9 +1214,11 @@ else
     fi
   fi
   if (( ${#changed_prod_files[@]} > 0 )); then
+    gate_update_lock_step "5-vitest-related"
     step "第 5 前置快检：传递受影响单元测试（vitest related，${#changed_prod_files[@]} 个改动生产文件，快失败）"
     run_verified_vitest "第 5 前置快检：vitest related" "related" pnpm exec vitest related --run --exclude '**/*.browser.test.tsx' --exclude '.scratch/**' --passWithNoTests -- "${changed_prod_files[@]}"
   fi
+  gate_update_lock_step "5-full-unit-test"
   step "第 5 项：pnpm test（全量单测）"
   run_verified_vitest "第 5 项：pnpm test（全量单测）" "full" pnpm test
   write_full_test_stamp
@@ -1200,10 +1230,12 @@ if (( skip_browser )); then
   step "第 5b 项：pnpm test:browser（已加 --skip-browser，跳过；仅限 CSS/DOM/浏览器测试未变且已复用同状态浏览器证据）"
   browser_gate_mode="skipped"
 elif (( run_full_browser )); then
+  gate_update_lock_step "5b-browser-test"
   step "第 5b 项：pnpm test:browser（全量真实浏览器测量）"
   run_with_gate_priority env CI=true pnpm test:browser --reporter=dot
   browser_gate_mode="full"
 elif (( ${#changed_browser_tests[@]} > 0 )); then
+  gate_update_lock_step "5b-browser-test"
   step "第 5b 项：pnpm test:browser（增量 ${#changed_browser_tests[@]} 个变更浏览器测试）"
   run_with_gate_priority env CI=true pnpm test:browser --reporter=dot "${changed_browser_tests[@]}"
   browser_gate_mode="incremental"
@@ -1213,6 +1245,7 @@ else
 fi
 
 if (( with_build )); then
+  gate_update_lock_step "6-build"
   step "第 6 项：pnpm build"
   run_with_gate_priority pnpm build
 else
