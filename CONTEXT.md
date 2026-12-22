@@ -572,14 +572,14 @@ _Avoid_: 业务层直接拼装 `gh`/`glab` 命令、把离线或未登录误标�
 
 **同步发件箱（Outbox）**：
 持久化在 `issue_sync_outbox` 与 `issue_comment_remote_posts` 中的「先本地落库、后后台异步退避投递」队列（`OutboxWorkerHandle`）。执行同 `link_id` 严格串行、跨 `link_id` 最多 2 并发、`coalesce_key` 合并最新更新、`404/410` 编辑缺失自动降级重建评论、`403/can_write=false` 降级 `read_only` 并暂停同链路队列、`create_issue` 崩溃重试先按 `client_token` 查重认领再建单、临时失败指数退避。
-_Avoid_: 在 UI 或完成流程阻塞等待远端 CLI、断网/只读阻断本地工作流推进、失败后静默丢弃或刷屏重帖
+_Avoid_: 在 UI 或完成流程阻塞等待远端 CLI、断网/只读阻断本地工作流推进、失败后静默丢弃或刷屏重帖（完成前同步关单除外，见「Issue 完成写回」）
 
 **进展卡**：
 工作流 Run 在本地 `issue_comments(kind='progress', run_id=...)` 维护的结构化进度评论，经 `sanitize_text` 脱敏绝对路径与密钥，带版本化隐藏标记（`<!-- redwhisk:progress run=<run_id> v=<n> -->`）与 `8000` 字符折叠预算，按项目与 Link 的 `progress_mode` 经 Outbox 原地 `edit_comment` 刷新远端同一张卡并在关键里程碑追加评论；前端 `IssueTimeline` 对 `progress` 与 `delivery` 渲染 Markdown 正文与进行中色条。
 _Avoid_: 每次节点状态变更都发新帖刷屏（`append` 与降级场景除外）、未脱敏外发路径或凭证、与单会话 `delivery` 对同一工作流节点重复发评
 
 **远端状态**：
-宿主 Issue 的 open 或 closed。它不是本地工作流状态；除约定的关闭与重开之外，同步只更新远端状态本身。
+宿主 Issue 的状态投影（GitHub / GitLab 为 `open` 或 `closed`；Multica `remote_lifecycle` 另将 `done` 等价识别为已关闭）。它不是本地工作流状态；除约定的关闭与重开之外，同步只更新远端状态本身。非 `All` 同步范围区分「**已跟踪对账**」与「**新导入范围**」：新条目仍按项目范围筛选导入，但本地已跟踪且未 `kept_local` / `unlinked` 的远端关联仍会补查并对账关闭/重开事实（单条刷新、重试探活与手动关联同样按规则推进本地状态并广播刷新事件）。
 _Avoid_: 待规划、待办、进行中、待审核、已阻塞、已完成、已取消
 
 **Issue 新建来源**：
@@ -599,8 +599,8 @@ GitHub 或 GitLab 仓库上已经存在的标签。创建远程 Issue 时只能�
 _Avoid_: 项目标签、同步范围里填写的筛选标签
 
 **Issue 完成写回**：
-本地完成已经成立后，按项目开关对远程 Issue 做的显式收尾：合并到 base 时可以关闭远端，并最多回写一次交付摘要。自 `0079_unified_issue_links_sources_and_outbox` 起，完成写回与变更请求合并写回（修正读取 `issue_writeback_close_on_pr_merge`）均以幂等键（`completion_close:<issue_id>` / `completion_summary:<issue_id>`）写入 `issue_sync_outbox` 并由后台 `OutboxWorkerHandle` 异步退避投递，按 `origin`/`published` 或开启写回的 `mirror` 关联分别入队（旧 `issue_completion_writebacks` 仅做只读历史兼容）。提交 PR 不关闭远端，写回失败或离线/只读不撤销本地完成。
-_Avoid_: 双向同步正文、创建 PR 时关闭远端、同步阻塞等待外部 CLI 完成写回
+按项目开关对远程 Issue 做的显式收尾：合并到 base 或无会话推进至完成时关闭远端，并最多回写一次交付摘要。自 `0087_remote_close_retry_and_closed_sync_backfill` 起（对 [ADR-0073](./docs/adr/0073-unified-issue-links-tracker-port-and-outbox.md) 中完成关单异步语义的定向演进，见 [ADR-0077](./docs/adr/0077-sync-remote-close-retry-on-completion-and-closed-reconciliation.md)），主动完成路径（无 Session `advance_issue_status` 至 `completed` 与带 Session `complete_issue_flow` 的 `MergeToBase`）在本地完成事务提交**之前**同步关闭符合条件且未关闭的远端关联（支持 GitHub / GitLab / Multica；`OpenPullRequest` 跳过同步关单）；任一失败时不提交本地完成（带 Session 路径持久化 `prompting_remote_close_retry`），由前端持续弹窗供用户勾选重试或取消勾选跳过。成功、无目标或显式跳过后提交本地完成，并调用 `after_local_completion_with_options(..., false)`，**不再入队关闭 Outbox**。交付摘要评论（`completion_summary:<issue_id>`）与变更请求合并写回（修正读取 `issue_writeback_close_on_pr_merge`，含 `completion_close:<issue_id>` 与摘要）继续写入 `issue_sync_outbox`，由后台 `OutboxWorkerHandle` 异步退避投递（旧 `issue_completion_writebacks` 仅做只读历史兼容）。提交 PR/MR 不关闭远端；跳过关单或交付摘要、合并写回离线/只读不撤销本地完成。
+_Avoid_: 双向同步正文、创建 PR 时关闭远端、完成关单失败后静默跳过或再次入队关闭 Outbox、把交付摘要或 PR/MR 合并写回改为同步阻塞
 
 **远端不可用**：
 远程 Issue 的外部身份暂时访问不到。删除和无权在界面上是同一种状态。本地副本还在，用户可以保留为本地、移除关联或重试。
