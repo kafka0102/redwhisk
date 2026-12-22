@@ -36,14 +36,17 @@ function makeSubagentItem(
 function renderSubagentPanel(props: {
   subagents: readonly SubagentDisplayItem[];
   activeSubagentId?: string | null;
+  isActive?: boolean;
   onOpenSubagentTab?: (subagentId: string) => void;
   teamMembers?: readonly TeamMemberCardItem[];
   activeMemberSessionId?: number | null;
   onOpenMemberTab?: (member: TeamMemberCardItem) => void;
+  locale?: "zh" | "en";
 }) {
+  const { locale = "zh", ...panelProps } = props;
   return render(
-    <I18nProvider initialLocale="zh">
-      <SessionSubagentPanel {...props} />
+    <I18nProvider initialLocale={locale}>
+      <SessionSubagentPanel {...panelProps} />
     </I18nProvider>,
   );
 }
@@ -52,13 +55,13 @@ describe("SessionSubagentPanel", () => {
   it("renders sorted subagent list with running first and ended last", () => {
     const subagents: SubagentDisplayItem[] = [
       makeSubagentItem({
-        subagentId: "sub-running",
-        title: "Codebase Explorer",
-        status: "running",
-        isRunning: true,
-        latestSummary: "正在扫描路由文件",
+        subagentId: "sub-ended",
+        title: "Test Verifier",
+        status: "completed",
+        isRunning: false,
+        latestSummary: "全部测试通过",
         startedAtMs: 1_000,
-        endedAtMs: 6_000,
+        endedAtMs: 13_000,
       }),
       makeSubagentItem({
         subagentId: "sub-waiting",
@@ -68,13 +71,13 @@ describe("SessionSubagentPanel", () => {
         latestSummary: "等待主会话确认",
       }),
       makeSubagentItem({
-        subagentId: "sub-ended",
-        title: "Test Verifier",
-        status: "completed",
-        isRunning: false,
-        latestSummary: "全部测试通过",
+        subagentId: "sub-running",
+        title: "Codebase Explorer",
+        status: "running",
+        isRunning: true,
+        latestSummary: "正在扫描路由文件",
         startedAtMs: 1_000,
-        endedAtMs: 13_000,
+        endedAtMs: 6_000,
       }),
     ];
 
@@ -87,7 +90,8 @@ describe("SessionSubagentPanel", () => {
     ).toBeNull();
     expect(container.querySelector(".session-subagent-panel__hint")).toBeNull();
 
-    const buttons = screen.getAllByRole("button");
+    const panel = screen.getByRole("tabpanel");
+    const buttons = Array.from(panel.querySelectorAll("button"));
     expect(buttons).toHaveLength(3);
     expect(buttons[0]?.textContent).toContain("Codebase Explorer");
     expect(buttons[0]?.textContent).toContain("运行中");
@@ -170,7 +174,7 @@ describe("SessionSubagentPanel", () => {
     expect(screen.queryAllByRole("button")).toHaveLength(0);
   });
 
-  it("groups subagents into running and completed sections with counts, start time, and duration", () => {
+  it("renders three equal filter tabs without section titles and preserves start time and duration", () => {
     const subagents: SubagentDisplayItem[] = [
       makeSubagentItem({
         subagentId: "sub-run",
@@ -199,16 +203,37 @@ describe("SessionSubagentPanel", () => {
       }),
     ];
 
-    renderSubagentPanel({ subagents });
+    const { container } = renderSubagentPanel({ subagents });
 
-    expect(screen.getByText("正在运行 (1)")).toBeInTheDocument();
-    expect(screen.getByText("已完成 (2)")).toBeInTheDocument();
+    const root = container.querySelector(".session-subagent-panel");
+    expect(root?.className).toContain("session-subagent-panel--tabbed");
+    expect(container.querySelector(".drawer-sec-title")).toBeNull();
+    expect(screen.queryByText(/正在运行 \(/)).toBeNull();
+    expect(screen.queryByText(/暂无运行中 Subagent/)).toBeNull();
+    expect(screen.queryByText(/暂无已完成 Subagent/)).toBeNull();
+
+    const tablist = screen.getByRole("tablist", { name: "Subagent 状态筛选" });
+    const tabs = screen.getAllByRole("tab");
+    expect(tablist).toBeInTheDocument();
+    expect(tabs).toHaveLength(3);
+    expect(tabs[0]).toHaveTextContent("全部 (3)");
+    expect(tabs[1]).toHaveTextContent("运行中 (1)");
+    expect(tabs[2]).toHaveTextContent("已完成 (2)");
+    expect(tabs[0]).toHaveAttribute("aria-selected", "true");
+    expect(tabs[1]).toHaveAttribute("aria-selected", "false");
+    expect(tabs[2]).toHaveAttribute("aria-selected", "false");
+    expect(tabs[0]).toHaveAttribute("tabindex", "0");
+    expect(tabs[1]).toHaveAttribute("tabindex", "-1");
+    expect(tabs[2]).toHaveAttribute("tabindex", "-1");
+    expect(
+      container.querySelector(".session-subagent-panel__scroll"),
+    ).not.toBeNull();
     expect(screen.getAllByText(/开始 /)).toHaveLength(2);
     expect(screen.getByText("12s")).toBeInTheDocument();
   });
 
-  it("renders empty group hints when either running or completed subagents group is empty", () => {
-    const { rerender } = renderSubagentPanel({
+  it("renders a single empty hint only after switching to an empty running or completed tab", () => {
+    const { rerender, container } = renderSubagentPanel({
       subagents: [
         makeSubagentItem({
           subagentId: "sub-only-done",
@@ -219,13 +244,24 @@ describe("SessionSubagentPanel", () => {
       ],
     });
 
-    expect(screen.getByText("正在运行 (0)")).toBeInTheDocument();
-    expect(screen.getByText("暂无运行中 Subagent")).toBeInTheDocument();
-    expect(screen.getByText("已完成 (1)")).toBeInTheDocument();
+    expect(container.querySelector(".drawer-sec-title")).toBeNull();
+    expect(screen.queryByText("暂无运行中 Subagent")).toBeNull();
+    expect(screen.getByRole("tab", { name: "运行中 (0)" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "已完成 (1)" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("tab", { name: "运行中 (0)" }));
+    const runningEmptyPanel = screen.getByRole("tabpanel");
+    const runningEmptyNodes = runningEmptyPanel.querySelectorAll(
+      ".session-subagent-panel__empty",
+    );
+    expect(runningEmptyNodes).toHaveLength(1);
+    expect(runningEmptyNodes[0]).toHaveTextContent("暂无运行中 Subagent");
+    expect(runningEmptyPanel.querySelectorAll("button")).toHaveLength(0);
 
     rerender(
       <I18nProvider initialLocale="zh">
         <SessionSubagentPanel
+          key="only-running"
           subagents={[
             makeSubagentItem({
               subagentId: "sub-only-run",
@@ -238,9 +274,313 @@ describe("SessionSubagentPanel", () => {
       </I18nProvider>,
     );
 
-    expect(screen.getByText("正在运行 (1)")).toBeInTheDocument();
-    expect(screen.getByText("已完成 (0)")).toBeInTheDocument();
-    expect(screen.getByText("暂无已完成 Subagent")).toBeInTheDocument();
+    expect(container.querySelector(".drawer-sec-title")).toBeNull();
+    expect(screen.queryByText("暂无已完成 Subagent")).toBeNull();
+    expect(screen.getByRole("tab", { name: "运行中 (1)" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "已完成 (0)" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("tab", { name: "已完成 (0)" }));
+    const completedEmptyPanel = screen.getByRole("tabpanel");
+    const completedEmptyNodes = completedEmptyPanel.querySelectorAll(
+      ".session-subagent-panel__empty",
+    );
+    expect(completedEmptyNodes).toHaveLength(1);
+    expect(completedEmptyNodes[0]).toHaveTextContent("暂无已完成 Subagent");
+    expect(completedEmptyPanel.querySelectorAll("button")).toHaveLength(0);
+  });
+
+  it("filters subagents across all, running, and completed tabs and keeps statuses sorted when input is reversed", () => {
+    const subagents: SubagentDisplayItem[] = [
+      makeSubagentItem({
+        subagentId: "sub-stopped",
+        title: "Stopped Task",
+        status: "stopped",
+        isRunning: false,
+        lastActivityOrder: 4,
+      }),
+      makeSubagentItem({
+        subagentId: "sub-failed",
+        title: "Failed Task",
+        status: "failed",
+        isRunning: false,
+        lastActivityOrder: 3,
+      }),
+      makeSubagentItem({
+        subagentId: "sub-completed",
+        title: "Completed Task",
+        status: "completed",
+        isRunning: false,
+        lastActivityOrder: 2,
+      }),
+      makeSubagentItem({
+        subagentId: "sub-waiting",
+        title: "Waiting Task",
+        status: "waiting",
+        isRunning: false,
+        lastActivityOrder: 1,
+      }),
+      makeSubagentItem({
+        subagentId: "sub-running",
+        title: "Running Task",
+        status: "running",
+        isRunning: true,
+        lastActivityOrder: 5,
+      }),
+    ];
+
+    renderSubagentPanel({ subagents });
+
+    const allTab = screen.getByRole("tab", { name: "全部 (5)" });
+    const runningTab = screen.getByRole("tab", { name: "运行中 (1)" });
+    const completedTab = screen.getByRole("tab", { name: "已完成 (4)" });
+    expect(allTab).toBeInTheDocument();
+    expect(runningTab).toBeInTheDocument();
+    expect(completedTab).toBeInTheDocument();
+
+    const getVisibleTitles = () =>
+      Array.from(
+        screen
+          .getByRole("tabpanel")
+          .querySelectorAll(".session-subagent-panel__name"),
+      ).map((node) => node.textContent);
+
+    expect(getVisibleTitles()).toEqual([
+      "Running Task",
+      "Waiting Task",
+      "Stopped Task",
+      "Failed Task",
+      "Completed Task",
+    ]);
+
+    fireEvent.click(runningTab);
+    expect(runningTab).toHaveAttribute("aria-selected", "true");
+    expect(allTab).toHaveAttribute("aria-selected", "false");
+    expect(getVisibleTitles()).toEqual(["Running Task"]);
+
+    fireEvent.click(completedTab);
+    expect(completedTab).toHaveAttribute("aria-selected", "true");
+    expect(getVisibleTitles()).toEqual([
+      "Waiting Task",
+      "Stopped Task",
+      "Failed Task",
+      "Completed Task",
+    ]);
+
+    fireEvent.click(allTab);
+    expect(allTab).toHaveAttribute("aria-selected", "true");
+    expect(getVisibleTitles()).toHaveLength(5);
+  });
+
+  it("applies running and completed tab icon status color classes only when their counts are greater than zero", () => {
+    const { rerender } = renderSubagentPanel({
+      subagents: [
+        makeSubagentItem({
+          subagentId: "sub-done-only",
+          title: "Done",
+          status: "completed",
+          isRunning: false,
+        }),
+      ],
+    });
+
+    const getIcons = () => ({
+      runningIcon: screen
+        .getByRole("tab", { name: /运行中|Running/ })
+        .querySelector("svg"),
+      completedIcon: screen
+        .getByRole("tab", { name: /已完成|Completed/ })
+        .querySelector("svg"),
+    });
+
+    let icons = getIcons();
+    expect(icons.runningIcon?.getAttribute("class") ?? "").not.toContain(
+      "session-subagent-panel__tab-icon--running",
+    );
+    expect(icons.completedIcon?.getAttribute("class") ?? "").toContain(
+      "session-subagent-panel__tab-icon--completed",
+    );
+
+    rerender(
+      <I18nProvider initialLocale="zh">
+        <SessionSubagentPanel
+          subagents={[
+            makeSubagentItem({
+              subagentId: "sub-run-only",
+              title: "Run",
+              status: "running",
+              isRunning: true,
+            }),
+          ]}
+        />
+      </I18nProvider>,
+    );
+
+    icons = getIcons();
+    expect(icons.runningIcon?.getAttribute("class") ?? "").toContain(
+      "session-subagent-panel__tab-icon--running",
+    );
+    expect(icons.completedIcon?.getAttribute("class") ?? "").not.toContain(
+      "session-subagent-panel__tab-icon--completed",
+    );
+  });
+
+  it("supports cyclic ArrowRight, ArrowLeft, Home, and End keyboard navigation with roving tabindex and focus", () => {
+    renderSubagentPanel({
+      subagents: [
+        makeSubagentItem({
+          subagentId: "sub-run",
+          title: "Runner",
+          status: "running",
+          isRunning: true,
+        }),
+        makeSubagentItem({
+          subagentId: "sub-done",
+          title: "Finisher",
+          status: "completed",
+          isRunning: false,
+        }),
+      ],
+    });
+
+    const tablist = screen.getByRole("tablist");
+    const [allTab, runningTab, completedTab] = screen.getAllByRole("tab");
+
+    allTab?.focus();
+    expect(allTab).toHaveFocus();
+
+    fireEvent.keyDown(tablist, { key: "ArrowRight" });
+    expect(runningTab).toHaveAttribute("aria-selected", "true");
+    expect(runningTab).toHaveAttribute("tabindex", "0");
+    expect(allTab).toHaveAttribute("tabindex", "-1");
+    expect(runningTab).toHaveFocus();
+
+    fireEvent.keyDown(tablist, { key: "ArrowRight" });
+    expect(completedTab).toHaveAttribute("aria-selected", "true");
+    expect(completedTab).toHaveFocus();
+
+    fireEvent.keyDown(tablist, { key: "ArrowRight" });
+    expect(allTab).toHaveAttribute("aria-selected", "true");
+    expect(allTab).toHaveFocus();
+
+    fireEvent.keyDown(tablist, { key: "ArrowLeft" });
+    expect(completedTab).toHaveAttribute("aria-selected", "true");
+    expect(completedTab).toHaveFocus();
+
+    fireEvent.keyDown(tablist, { key: "Home" });
+    expect(allTab).toHaveAttribute("aria-selected", "true");
+    expect(allTab).toHaveFocus();
+
+    fireEvent.keyDown(tablist, { key: "End" });
+    expect(completedTab).toHaveAttribute("aria-selected", "true");
+    expect(completedTab).toHaveFocus();
+
+    fireEvent.keyDown(tablist, { key: "Enter" });
+    expect(completedTab).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("resets active filter tab back to all when key changes across contexts", () => {
+    const subagentsA: SubagentDisplayItem[] = [
+      makeSubagentItem({
+        subagentId: "sub-a-run",
+        title: "Alpha Runner",
+        status: "running",
+        isRunning: true,
+      }),
+      makeSubagentItem({
+        subagentId: "sub-a-done",
+        title: "Alpha Done",
+        status: "completed",
+        isRunning: false,
+      }),
+    ];
+    const subagentsB: SubagentDisplayItem[] = [
+      makeSubagentItem({
+        subagentId: "sub-b-done",
+        title: "Beta Done",
+        status: "completed",
+        isRunning: false,
+      }),
+    ];
+
+    const { rerender } = render(
+      <I18nProvider initialLocale="zh">
+        <SessionSubagentPanel key="ctx-a" subagents={subagentsA} />
+      </I18nProvider>,
+    );
+
+    fireEvent.click(screen.getByRole("tab", { name: "已完成 (1)" }));
+    expect(screen.getByRole("tab", { name: "已完成 (1)" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+
+    rerender(
+      <I18nProvider initialLocale="zh">
+        <SessionSubagentPanel key="ctx-b" subagents={subagentsB} />
+      </I18nProvider>,
+    );
+    expect(screen.getByRole("tab", { name: "全部 (1)" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+
+    fireEvent.click(screen.getByRole("tab", { name: "运行中 (0)" }));
+    expect(screen.getByText("暂无运行中 Subagent")).toBeInTheDocument();
+
+    rerender(
+      <I18nProvider initialLocale="zh">
+        <SessionSubagentPanel key="ctx-a-revisit" subagents={subagentsA} />
+      </I18nProvider>,
+    );
+    expect(screen.getByRole("tab", { name: "全部 (2)" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+  });
+
+  it("handles clicking a subagent item safely when onOpenSubagentTab is omitted", () => {
+    renderSubagentPanel({
+      subagents: [
+        makeSubagentItem({
+          subagentId: "sub-no-handler",
+          title: "No Handler",
+          status: "running",
+          isRunning: true,
+        }),
+      ],
+    });
+
+    expect(() =>
+      fireEvent.click(screen.getByRole("button", { name: /No Handler/ })),
+    ).not.toThrow();
+  });
+
+  it("renders English filter tab labels and empty hints when locale is en", () => {
+    renderSubagentPanel({
+      locale: "en",
+      subagents: [
+        makeSubagentItem({
+          subagentId: "sub-en-done",
+          title: "EN Done",
+          status: "completed",
+          isRunning: false,
+        }),
+      ],
+    });
+
+    expect(
+      screen.getByRole("tablist", { name: "Filter subagents" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "All (1)" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("tab", { name: "Running (0)" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("tab", { name: "Completed (1)" }),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("tab", { name: "Running (0)" }));
+    expect(screen.getByText("No running subagents")).toBeInTheDocument();
   });
 
   it("renders teamMembers in three layers, shows startedAt/duration, highlights activeMemberSessionId, and disables cards without sessionId", () => {
@@ -308,6 +648,9 @@ describe("SessionSubagentPanel", () => {
     expect(screen.getByText("已跳过")).toBeInTheDocument();
     expect(screen.getByText("已过期")).toBeInTheDocument();
 
+    const waitingBtn = screen.getByRole("button", { name: /审批门禁/ });
+    expect(waitingBtn.querySelector(".exec-dot--confirm")).not.toBeNull();
+
     const activeBtn = screen.getByRole("button", { name: /架构师/ });
     expect(activeBtn).toHaveAttribute("aria-pressed", "true");
     expect(activeBtn.className).toContain("is-active");
@@ -373,6 +716,12 @@ describe("SessionSubagentPanel", () => {
         status: "succeeded",
         sessionId: 502,
       },
+      {
+        nodeId: "n-pending",
+        name: "待分配节点",
+        status: "pending",
+        sessionId: null,
+      },
     ];
 
     renderSubagentPanel({
@@ -381,7 +730,7 @@ describe("SessionSubagentPanel", () => {
     });
 
     const memberButtons = screen.getAllByRole("button");
-    expect(memberButtons).toHaveLength(2);
+    expect(memberButtons).toHaveLength(3);
     for (const button of memberButtons) {
       expect(button).toHaveAttribute("aria-pressed", "false");
       expect(button.className).not.toContain("is-active");

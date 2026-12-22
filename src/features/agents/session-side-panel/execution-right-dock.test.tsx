@@ -506,7 +506,9 @@ describe("ExecutionRightRail & ExecutionRightDock", () => {
       </I18nProvider>,
     );
 
-    expect(screen.getByRole("tablist")).toBeInTheDocument();
+    expect(
+      container.querySelector('.session-side-panel__tabs[role="tablist"]'),
+    ).toBeInTheDocument();
     expect(container.querySelector(".exec-right-drawer__head")).toBeNull();
 
     rerender(
@@ -548,7 +550,9 @@ describe("ExecutionRightRail & ExecutionRightDock", () => {
       </I18nProvider>,
     );
 
-    expect(screen.queryByRole("tablist")).toBeNull();
+    expect(
+      container.querySelector('.session-side-panel__tabs[role="tablist"]'),
+    ).toBeNull();
     expect(container.querySelector(".exec-right-drawer__head")).not.toBeNull();
     expect(
       document.querySelector(".exec-right-drawer__title")?.textContent,
