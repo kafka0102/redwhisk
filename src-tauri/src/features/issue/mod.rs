@@ -67,6 +67,8 @@ mod sync_delete_host_test;
 
 #[cfg(test)]
 mod closed_unmerged_reopen_tests;
+#[cfg(test)]
+mod remote_closed_single_paths_tests;
 
 #[cfg(test)]
 mod cross_project_board_tests;

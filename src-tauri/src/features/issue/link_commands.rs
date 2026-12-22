@@ -8,13 +8,14 @@ use crate::types::issue_detail::{
     PreviewPublishIssueResponse, PublishIssueToRemoteInput, PushIssueTextToRemoteInput,
     RefreshIssueLinkCapabilitiesInput, RetryIssueLinkOutboxInput, UnlinkIssueLinkInput,
 };
+use crate::types::issue_mirror::{IssueSyncChangedEvent, IssueSyncOutcome};
 
 use super::archive::open_issue_database;
-use super::commands::prepare_issue_data_dir;
+use super::commands::{emit_issue_sync_changed, prepare_issue_data_dir};
 use super::completion_comment::emit_issue_timeline_changed;
 #[cfg(test)]
 pub(super) use super::link_existing_service::link_existing_remote_issue_on;
-use super::link_existing_service::link_existing_remote_issue_on_with_secrets as link_existing_on;
+use super::link_existing_service::link_existing_remote_issue_with_status_on_with_secrets as link_existing_with_status_on;
 #[cfg(test)]
 pub(super) use super::link_publish_service::{
     preview_publish_issue_to_remote_on, publish_issue_to_remote_on,
@@ -80,15 +81,24 @@ pub async fn link_existing_remote_issue(
     let project_id = input.project_id;
     let issue_id = input.issue_id;
     let is_pull = input.conflict_strategy == "pull";
-    let link = tauri::async_runtime::spawn_blocking(move || {
+    let (link, status_changed) = tauri::async_runtime::spawn_blocking(move || {
         let db = open_issue_database(&data_dir)?;
-        link_existing_on(&db.connection, input, &*secret_store)
+        link_existing_with_status_on(&db.connection, input, &*secret_store)
     })
     .await
     .map_err(|error| join_error("saveFailed", error))??;
     emit_issue_detail_changed(&app, issue_id);
     emit_issue_timeline_changed(&app, Some(issue_id), None);
-    if is_pull {
+    if status_changed {
+        emit_issue_sync_changed(
+            &app,
+            &IssueSyncChangedEvent {
+                project_id,
+                outcome: IssueSyncOutcome::Synced,
+            },
+        );
+    }
+    if is_pull || status_changed {
         emit_project_list_changed(&app, project_id, "issue_activity");
     }
     Ok(link)

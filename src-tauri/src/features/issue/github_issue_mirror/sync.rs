@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use rusqlite::Connection;
 
 use crate::db::issue_external_ref_repository::{normalize_forge_host, IssueExternalRefRepository};
@@ -11,6 +13,9 @@ use crate::types::project_issue_source::{
 
 use super::port::{
     ForgeIssueError, ForgeIssueListQuery, ForgeIssuePort, RemoteIssueState, TrackerPort,
+};
+use super::sync_reconcile::{
+    find_existing_issue_id, heal_closed_ref_active_issues, reconcile_missing_open_issues,
 };
 use super::sync_upsert::{apply_remote, persistence};
 use super::tracker_port::ConnectedProjectForge;
@@ -259,13 +264,15 @@ pub fn sync_project_issues_with_options(
 
     let (last_synced_at, _) = refs.sync_clock(project_id).map_err(persistence)?;
     let updated_after = if full_sync { None } else { last_synced_at };
+    let is_all_scope = settings.issue_sync_scope == IssueSyncScope::All;
+    let include_closed = is_all_scope || updated_after.is_some();
     let query = ForgeIssueListQuery {
         assignee: if settings.issue_sync_scope == IssueSyncScope::AssignedToMe {
             Some("@me".to_string())
         } else {
             None
         },
-        states: if settings.issue_sync_scope == IssueSyncScope::All {
+        states: if include_closed {
             vec![RemoteIssueState::Open, RemoteIssueState::Closed]
         } else {
             vec![RemoteIssueState::Open]
@@ -278,10 +285,21 @@ pub fn sync_project_issues_with_options(
         Ok(issues) => issues,
         Err(error) => return fail_sync(&refs, project_id, &error),
     };
+    let reconcile_missing = !is_all_scope && updated_after.is_none();
+    let mut seen_numbers = HashSet::new();
     let mut timeline_targets: Vec<(i64, i64, i64)> = Vec::new();
     for remote in listed {
         if remote.is_pull_request {
             continue;
+        }
+        if !is_all_scope
+            && remote.state == RemoteIssueState::Closed
+            && find_existing_issue_id(&refs, project_id, provider, &host, &repo, &remote)?.is_none()
+        {
+            continue;
+        }
+        if reconcile_missing {
+            seen_numbers.insert(remote.number);
         }
         if let Some(issue_id) = apply_remote(
             connection, project_id, provider, &host, &repo, &remote, now_ms,
@@ -289,6 +307,23 @@ pub fn sync_project_issues_with_options(
             timeline_targets.push((issue_id, remote.number, remote.updated_at));
         }
     }
+    if reconcile_missing {
+        if let Some(error) = reconcile_missing_open_issues(
+            connection,
+            &refs,
+            project_id,
+            provider,
+            &host,
+            &repo,
+            &seen_numbers,
+            forge,
+            now_ms,
+            &mut timeline_targets,
+        )? {
+            return fail_sync(&refs, project_id, &error);
+        }
+    }
+    heal_closed_ref_active_issues(connection, &refs, project_id, now_ms)?;
     if let Err(error) = crate::features::issue::remote_timeline_sync::sync_project_issue_timelines(
         connection,
         provider,

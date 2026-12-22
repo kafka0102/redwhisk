@@ -12,16 +12,30 @@ use tauri::State;
 use super::github_issue_mirror::{view_remote_issue, ForgeIssueError};
 use crate::app_state::AppState;
 use crate::secret_store::SecretStore;
-use crate::types::errors::CommandError;
-use crate::types::errors::{CommandErrorCode, ErrorDetail};
+use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
 use crate::types::issue_detail::{
     ApplyIssueRecoveryInput, GetIssueDetailInput, IssueDetailRecord, RecoveryAction,
     UnavailableBanner,
 };
+use crate::types::issue_mirror::{IssueSyncChangedEvent, IssueSyncOutcome};
 
 use super::archive::open_issue_database;
 use super::detail_read::read_issue_detail;
 use super::validation::{issue_database_error, issue_not_found};
+
+#[path = "unavailable_recovery_probe.rs"]
+mod probe;
+#[cfg(test)]
+pub(super) use probe::apply_probe_remote_issue_if_active;
+#[cfg(not(test))]
+use probe::apply_probe_remote_issue_if_active;
+use probe::probe_for_retry;
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct AvailabilityRefreshOutcome {
+    pub(crate) timeline_updated: bool,
+    pub(crate) status_changed: bool,
+}
 
 /// What a per-issue remote probe observed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -61,77 +75,68 @@ pub(crate) fn apply_issue_recovery_request(
     }
 }
 
-pub(crate) fn refresh_remote_availability_with_timeline_status_with_secrets(
+pub(crate) fn refresh_remote_availability_with_outcomes_with_secrets(
     connection: &Connection,
     project_id: i64,
     issue_id: i64,
     secret_store: &dyn SecretStore,
-) -> Result<bool, CommandError> {
+) -> Result<AvailabilityRefreshOutcome, CommandError> {
     let linked = connection
         .query_row(
-            "SELECT provider, external_number, sync_status
-             FROM issue_external_refs
-             WHERE issue_id = ?1 AND project_id = ?2",
+            "SELECT provider, external_number, sync_status FROM issue_external_refs WHERE issue_id = ?1 AND project_id = ?2",
             rusqlite::params![issue_id, project_id],
-            |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, i64>(1)?,
-                    row.get::<_, String>(2)?,
-                ))
-            },
+            |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, String>(2)?)),
         )
         .optional()
         .map_err(issue_database_error)?;
     let Some((provider, number, status)) = linked else {
-        return Ok(false);
+        return Ok(AvailabilityRefreshOutcome::default());
     };
-    if status == "kept_local" || status == "unlinked" {
-        return Ok(false);
+    if matches!(status.as_str(), "kept_local" | "unlinked") {
+        return Ok(AvailabilityRefreshOutcome::default());
     }
     let repo_path: Option<String> = connection
         .query_row(
             "SELECT repo_path FROM projects WHERE id = ?1",
             rusqlite::params![project_id],
-            |row| row.get(0),
+            |r| r.get(0),
         )
         .optional()
         .map_err(issue_database_error)?;
     let Some(repo_path) = repo_path.filter(|path| !path.trim().is_empty()) else {
-        return Ok(false);
+        return Ok(AvailabilityRefreshOutcome::default());
     };
-    let (request, remote_available) =
-        match view_remote_issue(&provider, Path::new(&repo_path), number) {
-            Ok(()) => (
-                IssueRecoveryRequest::Probe(RemoteProbeKind::Available),
-                true,
-            ),
-            Err(ForgeIssueError::NotFound) => (
-                IssueRecoveryRequest::Probe(RemoteProbeKind::NotFound),
-                false,
-            ),
-            Err(ForgeIssueError::Gone) => {
-                (IssueRecoveryRequest::Probe(RemoteProbeKind::Gone), false)
-            }
-            Err(ForgeIssueError::Forbidden) => (
-                IssueRecoveryRequest::Probe(RemoteProbeKind::Forbidden),
-                false,
-            ),
-            Err(_) => return Ok(false),
-        };
+    let (request, viewed_stdout) = match view_remote_issue(&provider, Path::new(&repo_path), number)
+    {
+        Ok(stdout) => (
+            IssueRecoveryRequest::Probe(RemoteProbeKind::Available),
+            Some(stdout),
+        ),
+        Err(ForgeIssueError::NotFound) => {
+            (IssueRecoveryRequest::Probe(RemoteProbeKind::NotFound), None)
+        }
+        Err(ForgeIssueError::Gone) => (IssueRecoveryRequest::Probe(RemoteProbeKind::Gone), None),
+        Err(ForgeIssueError::Forbidden) => (
+            IssueRecoveryRequest::Probe(RemoteProbeKind::Forbidden),
+            None,
+        ),
+        Err(_) => return Ok(AvailabilityRefreshOutcome::default()),
+    };
     // The CLI call yields the connection. Keep-local or unlink during that
     // window must not be overwritten by the probe result.
     if matches!(
         sync_status(connection, issue_id)?.as_deref(),
         Some("kept_local" | "unlinked")
     ) {
-        return Ok(false);
+        return Ok(AvailabilityRefreshOutcome::default());
     }
     apply_issue_recovery_request(connection, project_id, issue_id, request)?;
-    if !remote_available {
-        return Ok(false);
-    }
-    match super::remote_timeline_sync::sync_remote_issue_timeline_with_secrets(
+    let Some(stdout) = viewed_stdout else {
+        return Ok(AvailabilityRefreshOutcome::default());
+    };
+    let status_changed =
+        apply_probe_remote_issue_if_active(connection, project_id, issue_id, &provider, &stdout)?;
+    let timeline_updated = super::remote_timeline_sync::sync_remote_issue_timeline_with_secrets(
         connection,
         project_id,
         issue_id,
@@ -139,10 +144,13 @@ pub(crate) fn refresh_remote_availability_with_timeline_status_with_secrets(
         Path::new(&repo_path),
         number,
         secret_store,
-    ) {
-        Ok(stats) => Ok(stats.has_changes()),
-        Err(_) => Ok(false),
-    }
+    )
+    .map(|stats| stats.has_changes())
+    .unwrap_or(false);
+    Ok(AvailabilityRefreshOutcome {
+        timeline_updated,
+        status_changed,
+    })
 }
 
 #[cfg(test)]
@@ -157,20 +165,34 @@ pub(crate) fn refresh_issue_remote_availability_in_data_dir_with_status(
     )
 }
 
+#[cfg(test)]
 pub(crate) fn refresh_issue_remote_availability_in_data_dir_with_status_and_secrets(
     data_dir: &Path,
     secret_store: &dyn SecretStore,
     input: GetIssueDetailInput,
 ) -> Result<(IssueDetailRecord, bool), CommandError> {
+    refresh_issue_remote_availability_in_data_dir_with_outcomes_and_secrets(
+        data_dir,
+        secret_store,
+        input,
+    )
+    .map(|(detail, outcome)| (detail, outcome.timeline_updated))
+}
+
+pub(crate) fn refresh_issue_remote_availability_in_data_dir_with_outcomes_and_secrets(
+    data_dir: &Path,
+    secret_store: &dyn SecretStore,
+    input: GetIssueDetailInput,
+) -> Result<(IssueDetailRecord, AvailabilityRefreshOutcome), CommandError> {
     let database = open_issue_database(data_dir)?;
-    let timeline_updated = refresh_remote_availability_with_timeline_status_with_secrets(
+    let outcome = refresh_remote_availability_with_outcomes_with_secrets(
         &database.connection,
         input.project_id,
         input.issue_id,
         secret_store,
     )?;
     let detail = read_issue_detail(&database.connection, &input)?;
-    Ok((detail, timeline_updated))
+    Ok((detail, outcome))
 }
 
 #[cfg(test)]
@@ -182,70 +204,83 @@ pub(crate) fn refresh_issue_remote_availability_in_data_dir(
         .map(|(detail, _timeline_updated)| detail)
 }
 
-pub(crate) fn apply_issue_recovery_in_data_dir(
+pub(crate) fn apply_issue_recovery_in_data_dir_with_status(
     data_dir: &Path,
     input: ApplyIssueRecoveryInput,
-) -> Result<IssueDetailRecord, CommandError> {
+) -> Result<(IssueDetailRecord, bool), CommandError> {
     let database = open_issue_database(data_dir)?;
-    let request = match input.action {
-        RecoveryAction::KeepLocal => IssueRecoveryRequest::KeepLocal,
-        RecoveryAction::Unlink => IssueRecoveryRequest::Unlink,
-        RecoveryAction::Retry => IssueRecoveryRequest::Retry(probe_for_retry(
-            &database.connection,
-            input.project_id,
-            input.issue_id,
-        )?),
+    let status_changed = match input.action {
+        RecoveryAction::KeepLocal => {
+            apply_issue_recovery_request(
+                &database.connection,
+                input.project_id,
+                input.issue_id,
+                IssueRecoveryRequest::KeepLocal,
+            )?;
+            false
+        }
+        RecoveryAction::Unlink => {
+            apply_issue_recovery_request(
+                &database.connection,
+                input.project_id,
+                input.issue_id,
+                IssueRecoveryRequest::Unlink,
+            )?;
+            false
+        }
+        RecoveryAction::Retry => {
+            let (probe, viewed) =
+                probe_for_retry(&database.connection, input.project_id, input.issue_id)?;
+            if matches!(
+                sync_status(&database.connection, input.issue_id)?.as_deref(),
+                Some("kept_local" | "unlinked")
+            ) {
+                false
+            } else {
+                apply_issue_recovery_request(
+                    &database.connection,
+                    input.project_id,
+                    input.issue_id,
+                    IssueRecoveryRequest::Retry(probe),
+                )?;
+                if let Some((provider, stdout)) = viewed {
+                    apply_probe_remote_issue_if_active(
+                        &database.connection,
+                        input.project_id,
+                        input.issue_id,
+                        &provider,
+                        &stdout,
+                    )?
+                } else {
+                    false
+                }
+            }
+        }
     };
-    apply_issue_recovery_request(
-        &database.connection,
-        input.project_id,
-        input.issue_id,
-        request,
-    )?;
-    read_issue_detail(
+    let detail = read_issue_detail(
         &database.connection,
         &GetIssueDetailInput {
             project_id: input.project_id,
             issue_id: input.issue_id,
         },
-    )
+    )?;
+    Ok((detail, status_changed))
 }
 
-fn probe_for_retry(
-    connection: &Connection,
-    project_id: i64,
-    issue_id: i64,
-) -> Result<RemoteProbeKind, CommandError> {
-    let linked = connection
-        .query_row(
-            "SELECT provider, external_number
-             FROM issue_external_refs
-             WHERE issue_id = ?1 AND project_id = ?2",
-            rusqlite::params![issue_id, project_id],
-            |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?)),
-        )
-        .optional()
-        .map_err(issue_database_error)?
-        .ok_or_else(|| issue_not_found(issue_id))?;
-    let repo_path: String = connection
-        .query_row(
-            "SELECT repo_path FROM projects WHERE id = ?1",
-            rusqlite::params![project_id],
-            |row| row.get(0),
-        )
-        .optional()
-        .map_err(issue_database_error)?
-        .filter(|path: &String| !path.trim().is_empty())
-        .ok_or_else(|| issue_not_found(issue_id))?;
-    Ok(
-        match view_remote_issue(&linked.0, Path::new(&repo_path), linked.1) {
-            Ok(()) => RemoteProbeKind::Available,
-            Err(ForgeIssueError::NotFound) => RemoteProbeKind::NotFound,
-            Err(ForgeIssueError::Gone) => RemoteProbeKind::Gone,
-            Err(ForgeIssueError::Forbidden) => RemoteProbeKind::Forbidden,
-            Err(_) => RemoteProbeKind::Failed,
+fn emit_status_changed_events(app: &tauri::AppHandle, project_id: i64, issue_id: i64) {
+    super::commands::emit_issue_sync_changed(
+        app,
+        &IssueSyncChangedEvent {
+            project_id,
+            outcome: IssueSyncOutcome::Synced,
         },
-    )
+    );
+    super::outbox_worker::emit_issue_detail_changed(app, issue_id);
+    crate::features::project::commands::emit_project_list_changed(
+        app,
+        project_id,
+        "issue_activity",
+    );
 }
 
 #[tauri::command]
@@ -256,9 +291,10 @@ pub async fn refresh_issue_remote_availability(
 ) -> Result<IssueDetailRecord, CommandError> {
     let data_dir = super::commands::prepare_issue_data_dir(&app, &state)?;
     let secret_store = state.secret_store.clone();
+    let project_id = input.project_id;
     let issue_id = input.issue_id;
-    let (detail, timeline_updated) = tauri::async_runtime::spawn_blocking(move || {
-        refresh_issue_remote_availability_in_data_dir_with_status_and_secrets(
+    let (detail, outcome) = tauri::async_runtime::spawn_blocking(move || {
+        refresh_issue_remote_availability_in_data_dir_with_outcomes_and_secrets(
             &data_dir,
             &*secret_store,
             input,
@@ -273,8 +309,11 @@ pub async fn refresh_issue_remote_availability(
         .with_reason("availabilityRefreshFailed")
         .with_detail(ErrorDetail::new("Cause").with_value("message", error.to_string()))
     })??;
-    if timeline_updated {
+    if outcome.timeline_updated {
         super::completion_comment::emit_issue_timeline_changed(&app, Some(issue_id), None);
+    }
+    if outcome.status_changed {
+        emit_status_changed_events(&app, project_id, issue_id);
     }
     Ok(detail)
 }
@@ -286,16 +325,24 @@ pub async fn apply_issue_recovery(
     input: ApplyIssueRecoveryInput,
 ) -> Result<IssueDetailRecord, CommandError> {
     let data_dir = super::commands::prepare_issue_data_dir(&app, &state)?;
-    tauri::async_runtime::spawn_blocking(move || apply_issue_recovery_in_data_dir(&data_dir, input))
-        .await
-        .map_err(|error| {
-            CommandError::new(
-                CommandErrorCode::IssuePersistenceFailed,
-                "Failed to recover the unavailable issue.",
-            )
-            .with_reason("recoveryFailed")
-            .with_detail(ErrorDetail::new("Cause").with_value("message", error.to_string()))
-        })?
+    let project_id = input.project_id;
+    let issue_id = input.issue_id;
+    let (detail, status_changed) = tauri::async_runtime::spawn_blocking(move || {
+        apply_issue_recovery_in_data_dir_with_status(&data_dir, input)
+    })
+    .await
+    .map_err(|error| {
+        CommandError::new(
+            CommandErrorCode::IssuePersistenceFailed,
+            "Failed to recover the unavailable issue.",
+        )
+        .with_reason("recoveryFailed")
+        .with_detail(ErrorDetail::new("Cause").with_value("message", error.to_string()))
+    })??;
+    if status_changed {
+        emit_status_changed_events(&app, project_id, issue_id);
+    }
+    Ok(detail)
 }
 
 pub(crate) fn unavailable_banner(

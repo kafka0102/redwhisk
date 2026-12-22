@@ -118,7 +118,7 @@ pub async fn get_issue_sync_status(
     .map_err(|e| issue_join_err("Failed to read GitHub issue sync status.", "queryFailed", e))?
 }
 
-fn emit_issue_sync_changed(app: &tauri::AppHandle, event: &IssueSyncChangedEvent) {
+pub(super) fn emit_issue_sync_changed(app: &tauri::AppHandle, event: &IssueSyncChangedEvent) {
     let _ = app.emit(ISSUE_SYNC_CHANGED_EVENT, event);
 }
 

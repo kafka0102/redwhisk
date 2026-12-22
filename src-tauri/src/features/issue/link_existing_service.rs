@@ -1,15 +1,17 @@
 use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::db::agent_team_repository_helpers::with_savepoint;
+use crate::db::issue_external_ref_repository::IssueExternalRefRepository;
 use crate::db::issue_link_dual_write::sync_legacy_ref_for_link;
 use crate::secret_store::SecretStore;
 use crate::types::errors::{CommandError, CommandErrorCode};
+use crate::types::issue::{issue_status_from_str, issue_status_to_str};
 use crate::types::issue_detail::{
     IssueLinkRecord, LinkExistingRemoteIssueInput, ProjectIssueSourceSummary,
 };
 
 use super::detail_read::map_link_record;
-use super::github_issue_mirror::{ForgeIssueError, RemoteIssueState, TrackerPort};
+use super::github_issue_mirror::{decide, ForgeIssueError, RemoteIssueState, TrackerPort};
 use super::link_publish_service::ensure_no_scope_link;
 use super::link_service_helpers::{
     build_source_tracker_port_with_secrets, capabilities_snapshot_json, ensure_issue_in_project,
@@ -33,11 +35,21 @@ pub(crate) fn link_existing_remote_issue_on(
     )
 }
 
+#[cfg(test)]
 pub(crate) fn link_existing_remote_issue_on_with_secrets(
     connection: &Connection,
     input: LinkExistingRemoteIssueInput,
     secret_store: &dyn SecretStore,
 ) -> Result<IssueLinkRecord, CommandError> {
+    link_existing_remote_issue_with_status_on_with_secrets(connection, input, secret_store)
+        .map(|(link, _status_changed)| link)
+}
+
+pub(crate) fn link_existing_remote_issue_with_status_on_with_secrets(
+    connection: &Connection,
+    input: LinkExistingRemoteIssueInput,
+    secret_store: &dyn SecretStore,
+) -> Result<(IssueLinkRecord, bool), CommandError> {
     if !matches!(input.conflict_strategy.as_str(), "pull" | "manual_push") {
         return Err(CommandError::new(
             CommandErrorCode::IssueValidationFailed,
@@ -123,54 +135,94 @@ pub(crate) fn link_existing_remote_issue_on_with_secrets(
     let labels_json = serde_json::to_string(&remote.labels).unwrap_or_else(|_| "[]".to_string());
     let caps_json = capabilities_snapshot_json(&caps);
 
-    let link_id = with_savepoint(connection, "link_existing_remote_issue", || {
-        connection.execute(
-            "INSERT INTO issue_links (
+    let (link_id, status_changed) =
+        with_savepoint(connection, "link_existing_remote_issue", || {
+            let refs = IssueExternalRefRepository::new(connection);
+            let identity = refs
+                .issue_identity(input.issue_id)?
+                .ok_or(rusqlite::Error::QueryReturnedNoRows)?;
+            let local = issue_status_from_str(&identity.status)?;
+            let has_session = refs.linked_session_count(input.project_id, input.issue_id)? > 0;
+            let decision = decide(
+                local,
+                remote.state == RemoteIssueState::Open,
+                has_session,
+                false,
+            );
+            connection.execute(
+                "INSERT INTO issue_links (
                 issue_id, project_id, tracker_kind, tracker_instance, scope,
                 external_id, external_number, external_key, external_url, role,
                 remote_lifecycle, remote_status_raw, remote_revision, remote_author_login,
                 remote_assignees_json, remote_labels_json, text_sync, progress_mode,
-                capabilities_snapshot, sync_status, remote_updated_at, synced_at, created_at, updated_at
+                capabilities_snapshot, sync_status, remote_closed_while_running, remote_reopened,
+                remote_updated_at, synced_at, created_at, updated_at
              ) VALUES (
                 ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14,
-                ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?22, ?22
+                ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?24, ?24
              )",
-            params![
-                input.issue_id,
-                input.project_id,
-                source.tracker_kind,
-                source.tracker_instance.to_ascii_lowercase(),
-                source.scope,
-                remote.external_id,
-                stored_number,
-                ext_key,
-                remote.url,
-                role,
-                lifecycle,
-                remote.state.as_str(),
-                rev,
-                remote.author_login,
-                assignees_json,
-                labels_json,
-                input.conflict_strategy,
-                source.default_progress_mode,
-                caps_json,
-                sync_status,
-                remote.updated_at,
-                now_ms,
-            ],
-        )?;
-        let lid = connection.last_insert_rowid();
-        sync_legacy_ref_for_link(connection, lid)?;
-        if input.conflict_strategy == "pull" {
-            connection.execute(
-                "UPDATE issues SET title = ?1, description = ?2, updated_at = ?3 WHERE id = ?4",
-                params![remote.title, remote.body, now_ms, input.issue_id],
+                params![
+                    input.issue_id,
+                    input.project_id,
+                    source.tracker_kind,
+                    source.tracker_instance.to_ascii_lowercase(),
+                    source.scope,
+                    remote.external_id,
+                    stored_number,
+                    ext_key,
+                    remote.url,
+                    role,
+                    lifecycle,
+                    remote.state.as_str(),
+                    rev,
+                    remote.author_login,
+                    assignees_json,
+                    labels_json,
+                    input.conflict_strategy,
+                    source.default_progress_mode,
+                    caps_json,
+                    sync_status,
+                    i64::from(decision.remote_closed_while_running),
+                    i64::from(decision.remote_reopened),
+                    remote.updated_at,
+                    now_ms,
+                ],
             )?;
-        }
-        Ok(lid)
-    })
-    .map_err(issue_database_error)?;
+            let lid = connection.last_insert_rowid();
+            sync_legacy_ref_for_link(connection, lid)?;
+            if input.conflict_strategy == "pull" {
+                connection.execute(
+                    "UPDATE issues SET title = ?1, description = ?2, updated_at = ?3 WHERE id = ?4",
+                    params![remote.title, remote.body, now_ms, input.issue_id],
+                )?;
+            }
+            let changed = decision.next != local;
+            if changed {
+                connection.execute(
+                    "UPDATE issues
+                 SET status = ?1,
+                     updated_at = MAX(updated_at + 1, ?2),
+                     status_changed_at = MAX(status_changed_at + 1, ?2)
+                 WHERE id = ?3 AND project_id = ?4 AND del = 0",
+                    params![
+                        issue_status_to_str(&decision.next),
+                        now_ms,
+                        input.issue_id,
+                        input.project_id,
+                    ],
+                )?;
+            }
+            if decision.write_action {
+                refs.insert_remote_status_action(
+                    input.issue_id,
+                    issue_status_to_str(&local),
+                    issue_status_to_str(&decision.next),
+                    now_ms,
+                )?;
+            }
+            Ok((lid, changed))
+        })
+        .map_err(issue_database_error)?;
 
     let timeline_ref = if source.tracker_kind == "multica" {
         remote.external_id.clone()
@@ -186,7 +238,7 @@ pub(crate) fn link_existing_remote_issue_on_with_secrets(
         &port,
     );
     let link = load_link_for_issue(connection, input.project_id, input.issue_id, link_id)?;
-    map_link_record(connection, link)
+    Ok((map_link_record(connection, link)?, status_changed))
 }
 
 fn ensure_number_not_occupied(
