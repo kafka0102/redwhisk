@@ -7,6 +7,9 @@ use crate::git::worktree::cleanup_worktree;
 use crate::types::agent_session::AgentSessionStatus;
 use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
 use crate::types::session_workspace::ProjectWorkspaceInput;
+use crate::types::workspace_remote_progress::{
+    WorkspaceRemoteOperation, WorkspaceRemoteProgressEvent,
+};
 
 use super::workspace::{
     canonical_workspace_root, list_code_workspace_roots, map_git_command_error,
@@ -14,16 +17,64 @@ use super::workspace::{
 };
 
 impl<'connection> SessionWorkspaceService<'connection> {
-    /// 仅允许项目主 checkout 拉取。
+    /// 仅允许项目主 checkout 拉取（无回调便捷入口，仅供测试复用）。
+    #[cfg(test)]
     pub fn pull(&self, input: ProjectWorkspaceInput) -> Result<(), CommandError> {
-        let root = self.require_project_root_for_remote_ops(&input)?;
-        crate::git::remote::pull(&root).map_err(map_pull_error)
+        self.pull_with_progress(input, None)
     }
 
-    /// 仅允许项目主 checkout 推送（安全策略见 `git::remote::push`）。
+    /// 仅允许项目主 checkout 拉取，并向回调发射 `workspace-remote-progress` 事件。
+    pub fn pull_with_progress(
+        &self,
+        input: ProjectWorkspaceInput,
+        progress: Option<&dyn Fn(WorkspaceRemoteProgressEvent)>,
+    ) -> Result<(), CommandError> {
+        let project_id = input.project_id;
+        let (root, event_workspace_path) = self.require_project_root_for_remote_ops(&input)?;
+        let callback = |update: crate::git::remote::RemoteProgressUpdate| {
+            if let Some(emit) = progress {
+                emit(WorkspaceRemoteProgressEvent {
+                    project_id,
+                    workspace_path: event_workspace_path.clone(),
+                    operation: WorkspaceRemoteOperation::Pull,
+                    phase: update.phase,
+                    steps: update.steps,
+                    detail: update.detail,
+                });
+            }
+        };
+        crate::git::remote::pull_with_progress(&root, progress.map(|_| &callback as &dyn Fn(_)))
+            .map_err(map_pull_error)
+    }
+
+    /// 仅允许项目主 checkout 推送（无回调便捷入口，仅供测试复用）。
+    #[cfg(test)]
     pub fn push(&self, input: ProjectWorkspaceInput) -> Result<(), CommandError> {
-        let root = self.require_project_root_for_remote_ops(&input)?;
-        crate::git::remote::push(&root).map_err(map_push_error)
+        self.push_with_progress(input, None)
+    }
+
+    /// 仅允许项目主 checkout 推送，并向回调发射 `workspace-remote-progress` 事件。
+    pub fn push_with_progress(
+        &self,
+        input: ProjectWorkspaceInput,
+        progress: Option<&dyn Fn(WorkspaceRemoteProgressEvent)>,
+    ) -> Result<(), CommandError> {
+        let project_id = input.project_id;
+        let (root, event_workspace_path) = self.require_project_root_for_remote_ops(&input)?;
+        let callback = |update: crate::git::remote::RemoteProgressUpdate| {
+            if let Some(emit) = progress {
+                emit(WorkspaceRemoteProgressEvent {
+                    project_id,
+                    workspace_path: event_workspace_path.clone(),
+                    operation: WorkspaceRemoteOperation::Push,
+                    phase: update.phase,
+                    steps: update.steps,
+                    detail: update.detail,
+                });
+            }
+        };
+        crate::git::remote::push_with_progress(&root, progress.map(|_| &callback as &dyn Fn(_)))
+            .map_err(map_push_error)
     }
 
     /// 删除 linked worktree（禁止主 checkout；running turn 拒绝）。
@@ -119,7 +170,7 @@ impl<'connection> SessionWorkspaceService<'connection> {
     pub(super) fn require_project_root_for_remote_ops(
         &self,
         input: &ProjectWorkspaceInput,
-    ) -> Result<PathBuf, CommandError> {
+    ) -> Result<(PathBuf, String), CommandError> {
         let project = self
             .project_repository
             .find_by_id(input.project_id)
@@ -133,7 +184,17 @@ impl<'connection> SessionWorkspaceService<'connection> {
 
         let roots = list_code_workspace_roots(Path::new(&project.repo_path))?.roots;
         let target = if let Some(workspace_path) = input.workspace_path.as_deref() {
-            roots.iter().find(|root| root.path == workspace_path)
+            roots
+                .iter()
+                .find(|root| root.path == workspace_path)
+                .or_else(|| {
+                    // git worktree list 在 macOS 上会解析 symlink，未命中精确路径时回退 canonical 匹配。
+                    let target_canonical = Path::new(workspace_path).canonicalize().ok()?;
+                    roots.iter().find(|root| {
+                        Path::new(&root.path).canonicalize().ok().as_deref()
+                            == Some(target_canonical.as_path())
+                    })
+                })
         } else {
             roots.iter().find(|root| root.is_project_root)
         }
@@ -165,7 +226,14 @@ impl<'connection> SessionWorkspaceService<'connection> {
             ));
         }
 
-        canonical_workspace_root(&target.path)
+        let event_workspace_path = input
+            .workspace_path
+            .clone()
+            .unwrap_or_else(|| target.path.clone());
+        Ok((
+            canonical_workspace_root(&target.path)?,
+            event_workspace_path,
+        ))
     }
 }
 

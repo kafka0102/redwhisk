@@ -19,7 +19,7 @@ impl SessionWorkspaceService<'_> {
         &self,
         input: ProjectWorkspaceInput,
     ) -> Result<ProjectCheckoutBranchesResponse, CommandError> {
-        let root = self.require_project_root_for_remote_ops(&input)?;
+        let (root, _) = self.require_project_root_for_remote_ops(&input)?;
         let reserved = reserved_active_worktree_branches(
             self.agent_session_repository
                 .list_by_project_id(input.project_id)
@@ -46,7 +46,7 @@ impl SessionWorkspaceService<'_> {
 
     /// 主 checkout 上执行 `git fetch --all --prune`。
     pub fn fetch_remotes(&self, input: ProjectWorkspaceInput) -> Result<(), CommandError> {
-        let root = self.require_project_root_for_remote_ops(&input)?;
+        let (root, _) = self.require_project_root_for_remote_ops(&input)?;
         crate::git::checkout_branches::fetch_all_prune(&root).map_err(map_git_command_error)
     }
 
@@ -55,7 +55,7 @@ impl SessionWorkspaceService<'_> {
         &self,
         input: ProjectCheckoutBranchInput,
     ) -> Result<ProjectCheckoutBranchResponse, CommandError> {
-        let root = self.require_project_root_for_remote_ops(&ProjectWorkspaceInput {
+        let (root, _) = self.require_project_root_for_remote_ops(&ProjectWorkspaceInput {
             project_id: input.project_id,
             session_id: input.session_id,
             workspace_path: input.workspace_path.clone(),
@@ -77,7 +77,7 @@ impl SessionWorkspaceService<'_> {
         &self,
         input: ProjectCreateBranchInput,
     ) -> Result<ProjectCreateBranchResponse, CommandError> {
-        let root = self.require_project_root_for_remote_ops(&ProjectWorkspaceInput {
+        let (root, _) = self.require_project_root_for_remote_ops(&ProjectWorkspaceInput {
             project_id: input.project_id,
             session_id: input.session_id,
             workspace_path: input.workspace_path.clone(),

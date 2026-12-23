@@ -2,12 +2,21 @@ use std::path::{Path, PathBuf};
 
 use super::command::{self, GitCommandError};
 use super::operation_state::{detect_operation_state, GitOperationState};
+use crate::types::workspace_remote_progress::WorkspaceRemoteProgressPhase;
 
 /// 有 upstream 且相对远端分叉/无法快进时，`push` 返回的稳定 reason 文案（service 映射用）。
 pub const PUSH_REQUIRES_MANUAL_SYNC: &str = "pushRequiresManualSync";
 
 /// 拉取产生合并或变基冲突并已自动中止、工作区保持干净时返回的稳定 reason。
 pub const PULL_ABORTED_DUE_TO_CONFLICT: &str = "pullAbortedDueToConflict";
+
+/// 远端操作进度回调载荷（`detail` 为纯 ASCII 命令摘要）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemoteProgressUpdate {
+    pub phase: WorkspaceRemoteProgressPhase,
+    pub steps: Vec<WorkspaceRemoteProgressPhase>,
+    pub detail: Option<String>,
+}
 
 /// 在指定仓库路径拉取主上游。
 ///
@@ -16,13 +25,46 @@ pub const PULL_ABORTED_DUE_TO_CONFLICT: &str = "pullAbortedDueToConflict";
 /// `git pull` 会读取 FETCH_HEAD 里全部 for-merge；`pull.rebase=true`
 /// 且存在多个 `branch.*.merge`，或变更页后台 `fetch --all` 与拉取竞态时，
 /// 会 `fatal: Cannot rebase onto multiple branches`。
+#[cfg(test)]
 pub fn pull(repo_path: impl AsRef<Path>) -> Result<(), GitCommandError> {
+    pull_with_progress(repo_path, None)
+}
+
+/// 在指定仓库路径拉取主上游，并按真实阶段发射纯 ASCII 进度事件。
+/// 无 `@{upstream}` 时不发射任何事件。
+pub fn pull_with_progress(
+    repo_path: impl AsRef<Path>,
+    on_progress: Option<&dyn Fn(RemoteProgressUpdate)>,
+) -> Result<(), GitCommandError> {
     let repo_path = repo_path.as_ref();
     match resolve_primary_upstream(repo_path)? {
         Some(upstream) => {
+            let steps = vec![
+                WorkspaceRemoteProgressPhase::FetchingRemote,
+                WorkspaceRemoteProgressPhase::IntegratingRemote,
+            ];
+            emit_remote_progress(
+                on_progress,
+                WorkspaceRemoteProgressPhase::FetchingRemote,
+                &steps,
+                Some(format!("git fetch {} {}", upstream.remote, upstream.branch)),
+            );
             fetch_primary_upstream(repo_path, &upstream)?;
             run_pull_with_conflict_abort(repo_path, || {
-                integrate_primary_upstream(repo_path, &upstream)
+                let use_rebase = rebase_configured(repo_path)?;
+                let onto = tracking_ref(&upstream);
+                let detail = if use_rebase {
+                    format!("git rebase {onto}")
+                } else {
+                    format!("git merge --no-edit {onto}")
+                };
+                emit_remote_progress(
+                    on_progress,
+                    WorkspaceRemoteProgressPhase::IntegratingRemote,
+                    &steps,
+                    Some(detail),
+                );
+                integrate_primary_upstream_with_mode(repo_path, &upstream, use_rebase)
             })
         }
         None => run_pull_with_conflict_abort(repo_path, || {
@@ -40,28 +82,87 @@ pub fn pull(repo_path: impl AsRef<Path>) -> Result<(), GitCommandError> {
 ///
 /// 显式 remote/branch 避免多 `branch.*.merge` 时裸 `git push` 报
 /// `multiple upstream branches`。
+#[cfg(test)]
 pub fn push(repo_path: impl AsRef<Path>) -> Result<(), GitCommandError> {
+    push_with_progress(repo_path, None)
+}
+
+/// 在指定仓库路径安全推送当前分支，并按真实分支关系发射纯 ASCII 进度事件。
+/// 无 `@{upstream}` 时不发射任何事件。
+pub fn push_with_progress(
+    repo_path: impl AsRef<Path>,
+    on_progress: Option<&dyn Fn(RemoteProgressUpdate)>,
+) -> Result<(), GitCommandError> {
     let repo_path = repo_path.as_ref();
     let Some(upstream) = resolve_primary_upstream(repo_path)? else {
         return command::run_git(repo_path, &["push", "-u", "origin", "HEAD"]).map(|_| ());
     };
 
+    let initial_steps = vec![
+        WorkspaceRemoteProgressPhase::FetchingRemote,
+        WorkspaceRemoteProgressPhase::PushingRemote,
+    ];
+    emit_remote_progress(
+        on_progress,
+        WorkspaceRemoteProgressPhase::FetchingRemote,
+        &initial_steps,
+        Some(format!("git fetch {}", upstream.remote)),
+    );
     command::run_git(repo_path, &["fetch", &upstream.remote]).map(|_| ())?;
     let push_refspec = format!("HEAD:{}", upstream.branch);
+    let push_detail = format!("git push {} {push_refspec}", upstream.remote);
 
     match classify_upstream_relation(repo_path)? {
         UpstreamRelation::Equal | UpstreamRelation::AheadOnly => {
+            emit_remote_progress(
+                on_progress,
+                WorkspaceRemoteProgressPhase::PushingRemote,
+                &initial_steps,
+                Some(push_detail),
+            );
             command::run_git(repo_path, &["push", &upstream.remote, &push_refspec]).map(|_| ())
         }
         UpstreamRelation::BehindOnly => {
+            let ff_steps = vec![
+                WorkspaceRemoteProgressPhase::FetchingRemote,
+                WorkspaceRemoteProgressPhase::FastForwarding,
+                WorkspaceRemoteProgressPhase::PushingRemote,
+            ];
             let onto = tracking_ref(&upstream);
+            emit_remote_progress(
+                on_progress,
+                WorkspaceRemoteProgressPhase::FastForwarding,
+                &ff_steps,
+                Some(format!("git merge --ff-only {onto}")),
+            );
             command::run_git(repo_path, &["merge", "--ff-only", &onto]).map(|_| ())?;
+            emit_remote_progress(
+                on_progress,
+                WorkspaceRemoteProgressPhase::PushingRemote,
+                &ff_steps,
+                Some(push_detail),
+            );
             command::run_git(repo_path, &["push", &upstream.remote, &push_refspec]).map(|_| ())
         }
         UpstreamRelation::Diverged => Err(GitCommandError::Failed {
             command: "git push".to_string(),
             message: PUSH_REQUIRES_MANUAL_SYNC.to_string(),
         }),
+    }
+}
+
+fn emit_remote_progress(
+    on_progress: Option<&dyn Fn(RemoteProgressUpdate)>,
+    phase: WorkspaceRemoteProgressPhase,
+    steps: &[WorkspaceRemoteProgressPhase],
+    detail: Option<String>,
+) {
+    if let Some(callback) = on_progress {
+        callback(RemoteProgressUpdate {
+            phase,
+            steps: steps.to_vec(),
+            detail,
+        });
     }
 }
 
@@ -109,12 +210,13 @@ fn fetch_primary_upstream(
     command::run_git(repo_path, &["fetch", &upstream.remote, &refspec]).map(|_| ())
 }
 
-fn integrate_primary_upstream(
+fn integrate_primary_upstream_with_mode(
     repo_path: &Path,
     upstream: &PrimaryUpstream,
+    use_rebase: bool,
 ) -> Result<(), GitCommandError> {
     let onto = tracking_ref(upstream);
-    if rebase_configured(repo_path)? {
+    if use_rebase {
         command::run_git(repo_path, &["rebase", &onto]).map(|_| ())
     } else {
         command::run_git(repo_path, &["merge", "--no-edit", &onto]).map(|_| ())

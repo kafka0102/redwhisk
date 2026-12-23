@@ -2269,6 +2269,18 @@
     "pullSuccess": "Pulled successfully",
     "pushSuccess": "Pushed successfully"
   },
+  "changesRemoteProgress": {
+    "titlePull": "Pulling remote changes",
+    "titlePush": "Pushing local commits",
+    "titleSync": "Syncing changes",
+    "steps": {
+      "fetchingRemote": "Fetch remote updates",
+      "fetchingRemoteStatus": "Check remote status",
+      "fastForwarding": "Fast-forward upstream",
+      "integratingRemote": "Integrate local commits",
+      "pushingRemote": "Push commits to remote"
+    }
+  },
   "changesCheckout": {
     "selectBranchTitle": "Select a branch to check out",
     "localSection": "Local branches",

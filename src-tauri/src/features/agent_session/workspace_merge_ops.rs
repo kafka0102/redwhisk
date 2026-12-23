@@ -18,7 +18,7 @@ impl SessionWorkspaceService<'_> {
         &self,
         input: ProjectWorkspaceInput,
     ) -> Result<ProjectCheckoutBranchesResponse, CommandError> {
-        let root = self.require_project_root_for_remote_ops(&input)?;
+        let (root, _) = self.require_project_root_for_remote_ops(&input)?;
         let list = crate::git::merge_branches::list_merge_branches(&root)
             .map_err(map_git_command_error)?;
         Ok(ProjectCheckoutBranchesResponse {
@@ -42,7 +42,7 @@ impl SessionWorkspaceService<'_> {
         &self,
         input: ProjectMergeBranchInput,
     ) -> Result<ProjectMergeBranchResponse, CommandError> {
-        let root = self.require_project_root_for_remote_ops(&ProjectWorkspaceInput {
+        let (root, _) = self.require_project_root_for_remote_ops(&ProjectWorkspaceInput {
             project_id: input.project_id,
             session_id: input.session_id,
             workspace_path: input.workspace_path.clone(),

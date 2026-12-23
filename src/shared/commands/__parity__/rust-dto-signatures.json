@@ -3606,6 +3606,16 @@
         "repo": "required"
       }
     },
+    "WorkspaceRemoteProgressEvent": {
+      "fields": {
+        "detail": "optional",
+        "operation": "required",
+        "phase": "required",
+        "projectId": "required",
+        "steps": "required",
+        "workspacePath": "required"
+      }
+    },
     "WriteAgentSessionTerminalInput": {
       "fields": {
         "data": "required",
@@ -4404,6 +4414,22 @@
       "variants": [
         "image",
         "pdf"
+      ]
+    },
+    "WorkspaceRemoteOperation": {
+      "rename": "snake_case",
+      "variants": [
+        "pull",
+        "push"
+      ]
+    },
+    "WorkspaceRemoteProgressPhase": {
+      "rename": "snake_case",
+      "variants": [
+        "fetching_remote",
+        "fast_forwarding",
+        "integrating_remote",
+        "pushing_remote"
       ]
     },
     "WorktreeOwner": {

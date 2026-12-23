@@ -278,7 +278,11 @@ pub async fn pull_project_worktree(
     input: ProjectWorkspaceInput,
 ) -> Result<(), CommandError> {
     let data_dir = prepare_workspace_data_dir(&app, &state)?;
-    run_workspace_blocking(data_dir, move |service| service.pull(input)).await
+    let event_app = app.clone();
+    run_workspace_blocking(data_dir, move |service| {
+        super::workspace_remote_progress::run_pull_with_progress(&event_app, service, input)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -288,7 +292,11 @@ pub async fn push_project_worktree(
     input: ProjectWorkspaceInput,
 ) -> Result<(), CommandError> {
     let data_dir = prepare_workspace_data_dir(&app, &state)?;
-    run_workspace_blocking(data_dir, move |service| service.push(input)).await
+    let event_app = app.clone();
+    run_workspace_blocking(data_dir, move |service| {
+        super::workspace_remote_progress::run_push_with_progress(&event_app, service, input)
+    })
+    .await
 }
 
 #[tauri::command]

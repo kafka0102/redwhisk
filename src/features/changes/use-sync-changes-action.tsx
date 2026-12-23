@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { ConfirmContent } from "@/components/ui/confirm-dialog";
 import { Dialog, DialogFooter } from "@/components/ui/dialog";
 import { LoadingDialog } from "@/components/ui/loading-dialog";
+import { StepProgressDialog } from "@/components/ui/step-progress-dialog";
 import { useAlertDialog } from "@/components/ui/use-alert-dialog";
 import { getCommandErrorMessage } from "../../shared/commands/command-error";
 import { useI18n } from "../../shared/i18n/i18n";
@@ -25,6 +26,7 @@ import {
   isPushDivergedError,
   type ChangesConflictContext,
 } from "./changes-conflict-resolution";
+import { useWorkspaceRemoteProgress } from "./use-workspace-remote-progress";
 
 export interface UseSyncChangesActionOptions {
   projectId: number;
@@ -64,6 +66,11 @@ export function useSyncChangesAction({
   );
 
   const isBusy = busyPhase !== null;
+  const remoteProgressView = useWorkspaceRemoteProgress({
+    projectId,
+    workspacePath,
+    mode: busyPhase,
+  });
 
   const runSync = useCallback(
     async (branchSync: BranchSyncStatus) => {
@@ -76,18 +83,13 @@ export function useSyncChangesAction({
       }
 
       const isBoth = actions.length === 2;
-      if (isBoth) {
-        setBusyPhase("sync");
-      }
+      setBusyPhase(isBoth ? "sync" : actions[0]);
 
       let completedAny = false;
       let currentAction: SyncRemoteAction | null = null;
       try {
         for (const action of actions) {
           currentAction = action;
-          if (!isBoth) {
-            setBusyPhase(action);
-          }
           if (action === "pull") {
             await pullProjectWorktree({ projectId, workspacePath });
           } else {
@@ -205,11 +207,21 @@ export function useSyncChangesAction({
 
   const dialogs = (
     <>
-      <LoadingDialog
-        dismissible={false}
-        message={loadingMessage}
-        open={isBusy}
-      />
+      {remoteProgressView ? (
+        <StepProgressDialog
+          activeStepIndex={remoteProgressView.activeIndex}
+          dismissible={false}
+          open
+          steps={remoteProgressView.steps}
+          title={remoteProgressView.title}
+        />
+      ) : (
+        <LoadingDialog
+          dismissible={false}
+          message={loadingMessage}
+          open={isBusy}
+        />
+      )}
       {pendingConfirm ? (
         <Dialog
           open

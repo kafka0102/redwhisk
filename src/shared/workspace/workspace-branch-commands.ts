@@ -117,3 +117,9 @@ export function deleteCodeWorkspaceWorktree(
 ): Promise<void> {
   return invokeCommand<void>("delete_code_workspace_worktree", { input });
 }
+
+export type {
+  WorkspaceRemoteOperation,
+  WorkspaceRemoteProgressEvent,
+  WorkspaceRemoteProgressPhase,
+} from "./workspace-remote-progress-types";

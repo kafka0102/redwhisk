@@ -2269,6 +2269,18 @@
     "pullSuccess": "拉取成功",
     "pushSuccess": "推送成功"
   },
+  "changesRemoteProgress": {
+    "titlePull": "正在拉取远端更改",
+    "titlePush": "正在推送本地提交",
+    "titleSync": "正在同步更改",
+    "steps": {
+      "fetchingRemote": "拉取远端更新",
+      "fetchingRemoteStatus": "拉取远端状态",
+      "fastForwarding": "快进合并上游",
+      "integratingRemote": "整合本地提交",
+      "pushingRemote": "推送提交到远端"
+    }
+  },
   "changesCheckout": {
     "selectBranchTitle": "选择要签出的分支",
     "localSection": "本地分支",

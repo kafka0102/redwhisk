@@ -2,6 +2,7 @@ import { Ellipsis } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { LoadingDialog } from "@/components/ui/loading-dialog";
+import { StepProgressDialog } from "@/components/ui/step-progress-dialog";
 import { useAlertDialog } from "@/components/ui/use-alert-dialog";
 import { useConfirmDialog } from "@/components/ui/use-confirm-dialog";
 import {
@@ -33,6 +34,7 @@ import { CheckoutBranchDialog } from "./checkout-branch-dialog";
 import { CreateBranchDialog } from "./create-branch-dialog";
 import { CreateChangeRequestDialog } from "./create-change-request-dialog";
 import { MergeBranchDialog } from "./merge-branch-dialog";
+import { useWorkspaceRemoteProgress } from "./use-workspace-remote-progress";
 import {
   inspectProjectForge,
   type ForgeHostName,
@@ -72,6 +74,11 @@ export function ChangesBranchMoreMenu({
   const isProjectRoot = selectedRoot?.isProjectRoot === true;
   const workspacePath = selectedRoot?.path ?? null;
   const currentBranch = selectedRoot?.branch ?? null;
+  const remoteProgressView = useWorkspaceRemoteProgress({
+    projectId,
+    workspacePath,
+    mode: busyAction === "pull" || busyAction === "push" ? busyAction : null,
+  });
   const forgeHost = isProjectRoot ? detectedHost : "none";
   const requestLabel =
     forgeHost === "gitlab"
@@ -339,11 +346,21 @@ export function ChangesBranchMoreMenu({
           ) : null}
         </DropdownMenuContent>
       </DropdownMenu>
-      <LoadingDialog
-        dismissible={false}
-        message={loadingMessage}
-        open={isBusy}
-      />
+      {remoteProgressView ? (
+        <StepProgressDialog
+          activeStepIndex={remoteProgressView.activeIndex}
+          dismissible={false}
+          open
+          steps={remoteProgressView.steps}
+          title={remoteProgressView.title}
+        />
+      ) : (
+        <LoadingDialog
+          dismissible={false}
+          message={loadingMessage}
+          open={isBusy}
+        />
+      )}
       {workspacePath ? (
         <CheckoutBranchDialog
           open={checkoutOpen}
