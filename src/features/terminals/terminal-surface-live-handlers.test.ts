@@ -274,4 +274,28 @@ describe("createTerminalSurfaceLiveHandlers viewStateKey and reconcileReturnView
       wasTurnRunning: true,
     });
   });
+
+  it("calls onInactive cleanly when onReturnScrollApplied is omitted", () => {
+    const clearStatusMessage = vi.fn();
+    const handlers = createTerminalSurfaceLiveHandlers({
+      clearStatusMessage,
+      setInputSuppressed: vi.fn(),
+      showStatusMessage: vi.fn(),
+      t: ((key: string) => key) as never,
+      terminal: {
+        write: vi.fn(),
+        reset: vi.fn(),
+        scrollToBottom: vi.fn(),
+        scrollToLine: vi.fn(),
+        clearTextureAtlas: vi.fn(),
+        refresh: vi.fn(),
+        rows: 24,
+        buffer: { active: { baseY: 0, viewportY: 0 } },
+      } as never,
+      transportKey: "session-inactive-default",
+    });
+
+    expect(() => handlers.onInactive()).not.toThrow();
+    expect(clearStatusMessage).toHaveBeenCalledWith("inactive");
+  });
 });

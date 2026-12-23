@@ -1,7 +1,10 @@
 import { useMemo } from "react";
 
 import { Button } from "@/components/ui/button";
-import { TerminalSurface } from "../../terminals/terminal-surface";
+import {
+  TerminalSurface,
+  type TerminalConfirmReturnScroll,
+} from "../../terminals/terminal-surface";
 import {
   readAgentSessionTerminal,
   resizeAgentSessionTerminal,
@@ -18,6 +21,11 @@ import { subscribeAgentSessionTerminalOutput } from "../agent-terminal-events";
 import { useI18n } from "../../../shared/i18n/i18n";
 import { isTerminalIssueStatus } from "../../../shared/issues/issue-stages";
 import { agentTuiTerminalViewKey } from "../../../shared/terminal/terminal-view-state";
+import {
+  consumeConfirmReturnScrollToken,
+  sessionConfirmReturnScrollKey,
+  usePendingConfirmReturnScrollToken,
+} from "../single-window/confirm-return-scroll-intent";
 import { AgentTuiArchiveMarkdownView } from "./agent-tui-archive-markdown-view";
 import { isTuiArchiveLogPath } from "./agent-tui-archive-path";
 import { resolveTuiScrollToBottomOnReturn } from "./agent-tui-return-scroll";
@@ -66,6 +74,22 @@ export function AgentTuiSessionView({
   const { messages } = useI18n();
   const isArchiveReplay = isTuiArchiveLogPath(logPath);
   const isTerminalReadOnly = readOnly || isTerminalIssueStatus(issueStatus);
+  const sessionKey = sessionConfirmReturnScrollKey(sessionId);
+  const pendingConfirmReturnScrollToken = usePendingConfirmReturnScrollToken(
+    isTerminalReadOnly ? null : sessionKey,
+  );
+  const confirmReturnScroll = useMemo<TerminalConfirmReturnScroll | null>(
+    () =>
+      pendingConfirmReturnScrollToken === null
+        ? null
+        : {
+            token: pendingConfirmReturnScrollToken,
+            onConsumed: (token) => {
+              consumeConfirmReturnScrollToken(sessionKey, token);
+            },
+          },
+    [pendingConfirmReturnScrollToken, sessionKey],
+  );
   const scrollToBottomOnReturn = resolveTuiScrollToBottomOnReturn({
     agentType,
     sessionStatus,
@@ -174,6 +198,7 @@ export function AgentTuiSessionView({
       ) : null}
       <TerminalSurface
         ariaLabel={messages.agentsFeature.tuiSessionView}
+        confirmReturnScroll={confirmReturnScroll}
         disableInput={isTerminalReadOnly}
         isActive={isActive}
         scrollToBottomOnReturn={scrollToBottomOnReturn}

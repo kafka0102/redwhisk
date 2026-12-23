@@ -12,7 +12,7 @@ import type {
 import type { TerminalViewStateWriter } from "./terminal-view-state";
 import { getCommandErrorMessage } from "../../shared/commands/command-error";
 
-type StatusSource =
+export type TerminalStatusSource =
   | "boot"
   | "input"
   | "inactive"
@@ -22,9 +22,11 @@ type StatusSource =
   | "restore";
 
 export interface TerminalSurfaceLiveHandlerDeps {
-  clearStatusMessage: (source?: StatusSource) => void;
+  clearStatusMessage: (source?: TerminalStatusSource) => void;
+  /** 切回历史/增量/视口对齐或空快照就绪落地后通知外层消费一次性滚底意图。 */
+  onReturnScrollApplied?: (meta: { scrolledToBottom: boolean }) => void;
   setInputSuppressed: (suppressed: boolean) => void;
-  showStatusMessage: (source: StatusSource, message: string) => void;
+  showStatusMessage: (source: TerminalStatusSource, message: string) => void;
   t: TFunction;
   terminal: Terminal;
   transportKey: string | number;
@@ -71,6 +73,9 @@ export function createTerminalSurfaceLiveHandlers(
     );
     liveBytesSinceHeal = 0;
     healTerminalViewport(deps.terminal);
+    deps.onReturnScrollApplied?.({
+      scrolledToBottom: meta.scrollToBottom === true,
+    });
   };
 
   return {
@@ -97,6 +102,9 @@ export function createTerminalSurfaceLiveHandlers(
         scrollToBottom: meta.scrollToBottom,
         writer: deps.writer,
       });
+      deps.onReturnScrollApplied?.({
+        scrolledToBottom: meta.scrollToBottom === true,
+      });
     },
     scrollToBottom: () => {
       deps.terminal.scrollToBottom();
@@ -106,6 +114,7 @@ export function createTerminalSurfaceLiveHandlers(
     },
     onInactive: () => {
       deps.clearStatusMessage("inactive");
+      deps.onReturnScrollApplied?.({ scrolledToBottom: false });
     },
     onLiveReady: () => {
       // 不限定 source：切 session 后 ref 可能已被清空，但仍需去掉粘住的 restore 文案。
@@ -113,6 +122,7 @@ export function createTerminalSurfaceLiveHandlers(
       // 跳过 rewrite 的 re-visible 路径也依赖这里把 WebGL 纹理刷回来。
       liveBytesSinceHeal = 0;
       healTerminalViewport(deps.terminal);
+      deps.onReturnScrollApplied?.({ scrolledToBottom: false });
     },
     onPendingDropped: () => {
       deps.showStatusMessage(
