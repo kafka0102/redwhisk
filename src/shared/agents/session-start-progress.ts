@@ -1,3 +1,8 @@
+import type {
+  StepProgressItem,
+  StepProgressStatus,
+} from "@/components/ui/step-progress-dialog";
+
 export type SessionStartStepKey =
   | "creating_worktree"
   | "copying_worktree_includes"
@@ -5,15 +10,9 @@ export type SessionStartStepKey =
   | "starting_session"
   | "sending_initial_message";
 
-export type SessionStartStepStatus = "done" | "active" | "pending";
+export type SessionStartStepStatus = StepProgressStatus;
 
-export interface SessionStartStepItem {
-  key: string;
-  label: string;
-  detail?: string;
-  fullDetail?: string;
-  status: SessionStartStepStatus;
-}
+export type SessionStartStepItem = StepProgressItem;
 
 export interface SessionStartStepLabels {
   creatingWorktree: string;

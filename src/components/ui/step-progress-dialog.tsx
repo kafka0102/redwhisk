@@ -1,21 +1,41 @@
 import { useRef } from "react";
+import { XIcon } from "lucide-react";
 
-import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
-import type { SessionStartStepItem } from "@/shared/agents/session-start-progress";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogTitle,
+} from "@/components/ui/dialog";
 
 import "./step-progress-dialog.css";
+
+export type StepProgressStatus = "done" | "active" | "pending";
+
+export interface StepProgressItem {
+  key: string;
+  label: string;
+  detail?: string;
+  fullDetail?: string;
+  status: StepProgressStatus;
+}
 
 export interface StepProgressDialogProps {
   open: boolean;
   title: string;
-  steps: readonly SessionStartStepItem[];
+  steps: readonly StepProgressItem[];
   activeStepIndex?: number;
   counterText?: string;
+  /** 是否允许用户手动关闭。默认阻塞不可关闭，仅特定可退避阶段设为 `true`。 */
+  dismissible?: boolean;
+  /** 关闭按钮的可访问名称，仅在 `dismissible` 为 `true` 时使用。 */
+  closeLabel?: string;
   onOpenChange?: (open: boolean) => void;
 }
 
 function resolveCounterText(
-  steps: readonly SessionStartStepItem[],
+  steps: readonly StepProgressItem[],
   resolvedActiveIndex: number,
   counterText?: string,
 ): string | null {
@@ -40,7 +60,9 @@ export function StepProgressDialog({
   steps,
   activeStepIndex,
   counterText,
-  onOpenChange: _onOpenChange,
+  dismissible = false,
+  closeLabel,
+  onOpenChange,
 }: StepProgressDialogProps) {
   const popupRef = useRef<HTMLDivElement>(null);
   const resolvedActiveIndex =
@@ -54,8 +76,11 @@ export function StepProgressDialog({
   return (
     <Dialog
       open={open}
-      onOpenChange={() => {
-        // 阻塞式加载弹窗：拦截 Esc 与遮罩触发的关闭请求
+      onOpenChange={(nextOpen) => {
+        if (!dismissible) {
+          return;
+        }
+        onOpenChange?.(nextOpen);
       }}
     >
       <DialogContent
@@ -68,11 +93,26 @@ export function StepProgressDialog({
           <DialogTitle className="min-w-0 truncate text-[13px] leading-[1.35] font-semibold text-[var(--color-text)]">
             {title}
           </DialogTitle>
-          {resolvedCounterText ? (
-            <span className="shrink-0 font-mono text-xs text-[var(--color-text-muted)] tabular-nums">
-              {resolvedCounterText}
-            </span>
-          ) : null}
+          <div className="flex shrink-0 items-center gap-2">
+            {resolvedCounterText ? (
+              <span className="shrink-0 font-mono text-xs text-[var(--color-text-muted)] tabular-nums">
+                {resolvedCounterText}
+              </span>
+            ) : null}
+            {dismissible ? (
+              <DialogClose
+                render={
+                  <Button
+                    aria-label={closeLabel}
+                    size="icon-sm"
+                    variant="ghost"
+                  />
+                }
+              >
+                <XIcon aria-hidden="true" />
+              </DialogClose>
+            ) : null}
+          </div>
         </div>
         <ol className="m-0 mt-3.5 flex min-w-0 list-none flex-col gap-2.5 p-0">
           {steps.map((step, index) => {

@@ -2,11 +2,12 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
-import type { SessionStartStepItem } from "@/shared/agents/session-start-progress";
+import {
+  StepProgressDialog,
+  type StepProgressItem,
+} from "./step-progress-dialog";
 
-import { StepProgressDialog } from "./step-progress-dialog";
-
-const sampleSteps: SessionStartStepItem[] = [
+const sampleSteps: StepProgressItem[] = [
   {
     key: "creating_worktree",
     label: "创建工作树",
@@ -67,6 +68,103 @@ describe("StepProgressDialog", () => {
     expect(screen.getByRole("dialog")).toBeInTheDocument();
   });
 
+  it("显式传入 dismissible={false} 且同时传入 closeLabel 与 onOpenChange 时仍拦截关闭且不渲染关闭按钮", async () => {
+    const user = userEvent.setup();
+    const onOpenChange = vi.fn();
+    render(
+      <StepProgressDialog
+        closeLabel="关闭提交进度"
+        dismissible={false}
+        onOpenChange={onOpenChange}
+        open
+        steps={sampleSteps}
+        title="正在提交"
+      />,
+    );
+
+    const dialog = await screen.findByRole("dialog");
+    await waitFor(() => {
+      expect(dialog).toHaveFocus();
+    });
+    expect(
+      within(dialog).queryByRole("button", { name: "关闭提交进度" }),
+    ).not.toBeInTheDocument();
+    expect(document.querySelector('[data-slot="dialog-close"]')).toBeNull();
+
+    await user.keyboard("{Escape}");
+    expect(onOpenChange).not.toHaveBeenCalledWith(false);
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+
+    const overlay = document.querySelector('[data-slot="dialog-overlay"]');
+    expect(overlay).not.toBeNull();
+    if (overlay) {
+      await user.click(overlay);
+    }
+    expect(onOpenChange).not.toHaveBeenCalledWith(false);
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+  });
+
+  it("dismissible={true} 且提供 closeLabel 时在头部计数旁渲染关闭按钮，初始焦点仍在容器，且三路关闭均触发 onOpenChange(false)", async () => {
+    const user = userEvent.setup();
+    const onOpenChange = vi.fn();
+    render(
+      <StepProgressDialog
+        closeLabel="关闭提交进度"
+        dismissible
+        onOpenChange={onOpenChange}
+        open
+        steps={sampleSteps}
+        title="正在等待自动提交"
+      />,
+    );
+
+    const dialog = await screen.findByRole("dialog");
+    const closeButton = within(dialog).getByRole("button", {
+      name: "关闭提交进度",
+    });
+    const counter = within(dialog).getByText("2 / 4");
+    expect(closeButton.parentElement).toBe(counter.parentElement);
+
+    await waitFor(() => {
+      expect(dialog).toHaveFocus();
+    });
+    expect(closeButton).not.toHaveFocus();
+
+    await user.click(closeButton);
+    expect(onOpenChange).toHaveBeenNthCalledWith(1, false);
+
+    await user.keyboard("{Escape}");
+    expect(onOpenChange).toHaveBeenNthCalledWith(2, false);
+
+    const overlay = document.querySelector('[data-slot="dialog-overlay"]');
+    expect(overlay).not.toBeNull();
+    if (overlay) {
+      await user.click(overlay);
+    }
+    expect(onOpenChange).toHaveBeenNthCalledWith(3, false);
+    expect(onOpenChange).toHaveBeenCalledTimes(3);
+  });
+
+  it("dismissible={true} 且省略 onOpenChange 时触发关闭不抛异常", async () => {
+    const user = userEvent.setup();
+    render(
+      <StepProgressDialog
+        closeLabel="关闭提交进度"
+        dismissible
+        open
+        steps={sampleSteps}
+        title="正在等待自动提交"
+      />,
+    );
+
+    const dialog = await screen.findByRole("dialog");
+    const closeButton = within(dialog).getByRole("button", {
+      name: "关闭提交进度",
+    });
+    await expect(user.click(closeButton)).resolves.toBeUndefined();
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+  });
+
   it("遵循设计系统容器圆角、边框、表面色与宽度样式且 open=false 时不渲染", () => {
     const { rerender } = render(
       <StepProgressDialog
@@ -95,12 +193,10 @@ describe("StepProgressDialog", () => {
   });
 
   it("省略 counterText 时自动推导 1/4、2/4、1/1、全完成 4/4 与空步不渲染计数", () => {
-    const firstActive: SessionStartStepItem[] = sampleSteps.map(
-      (step, index) => ({
-        ...step,
-        status: index === 0 ? "active" : "pending",
-      }),
-    );
+    const firstActive: StepProgressItem[] = sampleSteps.map((step, index) => ({
+      ...step,
+      status: index === 0 ? "active" : "pending",
+    }));
     const { rerender } = render(
       <StepProgressDialog open steps={firstActive} title="正在启动会话" />,
     );
@@ -126,14 +222,14 @@ describe("StepProgressDialog", () => {
     );
     expect(screen.getByText("1 / 1")).toBeInTheDocument();
 
-    const allDone: SessionStartStepItem[] = sampleSteps.map((step) => ({
+    const allDone: StepProgressItem[] = sampleSteps.map((step) => ({
       ...step,
       status: "done",
     }));
     rerender(<StepProgressDialog open steps={allDone} title="正在启动会话" />);
     expect(screen.getByText("4 / 4")).toBeInTheDocument();
 
-    const allPending: SessionStartStepItem[] = sampleSteps.map((step) => ({
+    const allPending: StepProgressItem[] = sampleSteps.map((step) => ({
       ...step,
       status: "pending",
     }));
@@ -143,11 +239,11 @@ describe("StepProgressDialog", () => {
     expect(screen.getByText("1 / 4")).toBeInTheDocument();
 
     rerender(<StepProgressDialog open steps={[]} title="正在启动会话" />);
-    expect(screen.queryByText(/\//)).not.toBeInTheDocument();
+    expect(screen.queryByText(/^\d+\s*\/\s*\d+$/)).not.toBeInTheDocument();
   });
 
-  it("显式传入 counterText 时覆盖自动推导计数", () => {
-    render(
+  it("显式传入 counterText 时覆盖自动推导计数，传入空串时隐藏计数", () => {
+    const { rerender } = render(
       <StepProgressDialog
         counterText="3 / 5"
         open
@@ -158,6 +254,17 @@ describe("StepProgressDialog", () => {
 
     expect(screen.getByText("3 / 5")).toBeInTheDocument();
     expect(screen.queryByText("2 / 4")).not.toBeInTheDocument();
+
+    rerender(
+      <StepProgressDialog
+        counterText=""
+        open
+        steps={sampleSteps}
+        title="正在启动会话"
+      />,
+    );
+
+    expect(screen.queryByText(/^\d+\s*\/\s*\d+$/)).not.toBeInTheDocument();
   });
 
   it("省略 activeStepIndex 时仅对活动步设 aria-current='step'，全 done 时无 aria-current", () => {
@@ -244,13 +351,20 @@ describe("StepProgressDialog", () => {
             detail: "   ",
             status: "pending",
           },
+          {
+            key: "blank_full_detail",
+            label: "空白完整明细",
+            detail: "回退明细",
+            fullDetail: "   ",
+            status: "pending",
+          },
         ]}
         title="正在启动会话"
       />,
     );
 
     const items = screen.getAllByRole("listitem");
-    expect(items).toHaveLength(5);
+    expect(items).toHaveLength(6);
     for (const item of items) {
       expect(item).toHaveClass("min-w-0");
     }
@@ -267,6 +381,9 @@ describe("StepProgressDialog", () => {
     const withOnlyDetail = screen.getByText(".worktreeinclude");
     expect(withOnlyDetail).toHaveClass("min-w-0", "truncate");
     expect(withOnlyDetail).toHaveAttribute("title", ".worktreeinclude");
+
+    const withBlankFullDetail = screen.getByText("回退明细");
+    expect(withBlankFullDetail).toHaveAttribute("title", "回退明细");
 
     expect(items[3].querySelector("[title]")).toBeNull();
     expect(items[4].querySelector("[title]")).toBeNull();
