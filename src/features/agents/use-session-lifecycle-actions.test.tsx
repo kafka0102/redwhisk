@@ -563,14 +563,16 @@ describe("useSessionLifecycleActions", () => {
       isDeletingStandaloneSession: false,
     });
 
-    // 2. 仅 issueCompletion 进行中 -> isCompletionLoadingDialogOpen 左侧为 true，右侧 false
+    // 2. 仅 issueCompletion 进行中（由 onLoadingChange 驱动且非 waiting_auto_commit 不可关闭）
     let resolveLinkedFlow: (() => void) | null = null;
-    runCompletionFlowMock.mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          resolveLinkedFlow = () => resolve(null);
-        }),
-    );
+    let setLinkedLoading: ((loading: boolean) => void) | undefined;
+    runCompletionFlowMock.mockImplementationOnce((_input, callbacks) => {
+      setLinkedLoading = callbacks.onLoadingChange;
+      callbacks.onLoadingChange?.(true);
+      return new Promise((resolve) => {
+        resolveLinkedFlow = () => resolve(null);
+      });
+    });
     act(() => {
       void result.current.handleTransitionAction("done");
     });
@@ -580,9 +582,15 @@ describe("useSessionLifecycleActions", () => {
     act(() => {
       result.current.dialogProps.onDismissCompletionLoadingDialog();
     });
+    expect(result.current.dialogProps.isCompletionLoadingDialogOpen).toBe(true);
+
+    act(() => {
+      setLinkedLoading?.(false);
+    });
     expect(result.current.dialogProps.isCompletionLoadingDialogOpen).toBe(
       false,
     );
+    expect(result.current.isTransitionPending).toBe(true);
 
     await act(async () => {
       resolveLinkedFlow?.();

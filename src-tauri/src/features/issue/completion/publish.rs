@@ -5,16 +5,32 @@ use std::path::Path;
 use rusqlite::{params, Connection, OptionalExtension};
 
 use super::effect_interpreter::EffectContext;
+use super::progress::{CompletionProgressSink, CompletionStepPlan};
 use crate::db::project_repository::ProjectRepository;
-use crate::git::change_request::{publish_change_request, ChangeRequestInput};
+use crate::git::change_request::{
+    publish_change_request_with_progress, ChangeRequestInput, ChangeRequestProgressPhase,
+};
 use crate::git::forge::{cli_is_installed, inspect_forge_remote, ForgeHost, ForgeRemoteStatus};
+use crate::types::completion_progress::CompletionProgressPhase;
 use crate::types::project::ProjectPrTarget;
 
+#[cfg(test)]
 pub(crate) fn publish_issue_change_request(
     connection: &Connection,
     ctx: &EffectContext<'_>,
     base: &str,
     draft: bool,
+) -> Result<(), String> {
+    publish_issue_change_request_with_progress(connection, ctx, base, draft, None, None)
+}
+
+pub(crate) fn publish_issue_change_request_with_progress(
+    connection: &Connection,
+    ctx: &EffectContext<'_>,
+    base: &str,
+    draft: bool,
+    progress_plan: Option<&CompletionStepPlan>,
+    on_progress: Option<&CompletionProgressSink<'_>>,
 ) -> Result<(), String> {
     let repo_path = Path::new(&ctx.session.working_dir);
     let forge = inspect_forge_remote(repo_path);
@@ -49,15 +65,30 @@ pub(crate) fn publish_issue_change_request(
     } else {
         base.to_string()
     };
-    let url = publish_change_request(ChangeRequestInput {
-        repo_path,
-        host: forge.host,
-        head: &head,
-        base: &resolved_base,
-        title: &ctx.issue.title,
-        body: &ctx.issue.description,
-        draft,
-    })?;
+    let url = publish_change_request_with_progress(
+        ChangeRequestInput {
+            repo_path,
+            host: forge.host,
+            head: &head,
+            base: &resolved_base,
+            title: &ctx.issue.title,
+            body: &ctx.issue.description,
+            draft,
+        },
+        |phase, detail| {
+            if let Some(plan) = progress_plan {
+                let mapped = match phase {
+                    ChangeRequestProgressPhase::PushingBranch => {
+                        CompletionProgressPhase::PushingBranch
+                    }
+                    ChangeRequestProgressPhase::PublishingChangeRequest => {
+                        CompletionProgressPhase::PublishingChangeRequest
+                    }
+                };
+                plan.emit(on_progress, mapped, Some(detail));
+            }
+        },
+    )?;
     crate::git::change_request::save_issue_pull_request(connection, ctx.issue.id, &url)
         .map_err(|error| error.to_string())?;
     record_published_link(

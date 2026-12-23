@@ -9,6 +9,7 @@ import type { useAlertDialog } from "@/components/ui/use-alert-dialog";
 import type { useConfirmDialog } from "@/components/ui/use-confirm-dialog";
 import type { useI18n } from "../../shared/i18n/i18n";
 import type { DirtyWorkspaceOption } from "../../shared/issues/completion-flow-shared";
+import type { CompletionProgressDialogProps } from "../../shared/issues/completion-progress-dialog";
 import { isTerminalIssueStatus } from "../../shared/issues/issue-stages";
 import type { AgentSessionListItem } from "./agent-session-commands";
 import { isSessionCompleted } from "./agent-session-completed";
@@ -29,6 +30,7 @@ type ShowAlert = ReturnType<typeof useAlertDialog>["showAlert"];
 
 export interface SessionLifecycleDialogProps {
   isCompletionLoadingDialogOpen: boolean;
+  issueCompletionProgress: CompletionProgressDialogProps;
   onDismissCompletionLoadingDialog: () => void;
   isMergePromptOpen: boolean;
   isSubmittingMergePrompt: boolean;
@@ -231,7 +233,7 @@ export function useSessionLifecycleActions({
 
   function dismissCompletionLoadingDialog() {
     if (issueCompletion.isCompletionLoadingDialogOpen) {
-      issueCompletion.setIsCompletionLoadingDialogDismissed(true);
+      issueCompletion.dismissCompletionProgress();
     }
     if (standaloneCompletion.isCompletionLoadingDialogOpen) {
       standaloneCompletion.setIsCompletionLoadingDialogDismissed(true);
@@ -273,6 +275,7 @@ export function useSessionLifecycleActions({
 
   const dialogProps: SessionLifecycleDialogProps = {
     isCompletionLoadingDialogOpen,
+    issueCompletionProgress: issueCompletion.issueCompletionProgress,
     onDismissCompletionLoadingDialog: dismissCompletionLoadingDialog,
     isMergePromptOpen,
     isSubmittingMergePrompt,

@@ -90,13 +90,40 @@ impl CompletionStepPlan {
         world: &CompletionWorld,
         transition: &Transition,
         awaiting_remote_close_retry: bool,
+        from_closeout_decision: bool,
     ) -> Result<Option<(Self, Option<String>)>, CommandError> {
         if transition
             .effects
             .iter()
             .any(|effect| matches!(effect, Effect::PublishPullRequest { .. }))
         {
-            return Ok(None);
+            let steps = if from_closeout_decision {
+                vec![
+                    CompletionProgressPhase::PushingBranch,
+                    CompletionProgressPhase::PublishingChangeRequest,
+                    CompletionProgressPhase::ArchivingAndCompleting,
+                ]
+            } else {
+                vec![
+                    CompletionProgressPhase::DetectingWorkspace,
+                    CompletionProgressPhase::PushingBranch,
+                    CompletionProgressPhase::PublishingChangeRequest,
+                    CompletionProgressPhase::ArchivingAndCompleting,
+                ]
+            };
+            return Ok(Some((
+                Self {
+                    scope: CompletionProgressScope::IssueFlow,
+                    project_id: issue.project_id,
+                    issue_id: Some(issue.id),
+                    session_id: Some(session.id),
+                    route: CompletionProgressRoute::OpenPullRequest,
+                    no_merge_reason: None,
+                    steps,
+                    remote_close_detail: None,
+                },
+                None,
+            )));
         }
 
         let has_reconcile = transition

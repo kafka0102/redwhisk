@@ -35,6 +35,7 @@ import type { useI18n } from "../../shared/i18n/i18n";
 import type { useAlertDialog } from "@/components/ui/use-alert-dialog";
 import type { useConfirmDialog } from "@/components/ui/use-confirm-dialog";
 import { toast } from "../../shared/toast";
+import { useAgentIssueCompletionProgress } from "./use-agent-issue-completion-progress";
 
 type Messages = ReturnType<typeof useI18n>["messages"];
 type Translate = ReturnType<typeof useI18n>["t"];
@@ -114,6 +115,9 @@ export function useAgentSessionCompletionResolution({
     requestDecision: requestRemoteCloseRetryPrompt,
     resolveDecision: resolveRemoteCloseRetryDecision,
   } = useRemoteCloseRetryPrompt();
+  const issueProgress = useAgentIssueCompletionProgress(
+    isDetectingAgentCommitCompletion,
+  );
 
   function clearMergePromptState() {
     setMergePromptSessionId(null);
@@ -260,6 +264,7 @@ export function useAgentSessionCompletionResolution({
     try {
       const targetProjectId =
         resolveProjectIdForSession?.(sessionId) ?? projectId;
+      issueProgress.startTarget(targetProjectId, issueId);
       return await runCompletionFlow(
         {
           projectId: targetProjectId,
@@ -268,6 +273,7 @@ export function useAgentSessionCompletionResolution({
           initialDirtyDecision: options.initialDirtyDecision,
         },
         {
+          onLoadingChange: issueProgress.setFlowLoading,
           onWaitingAutoCommitChange: setIsDetectingAgentCommitCompletion,
           requestDirtyDecision: requestDirtyWorkspaceDecision,
           requestCloseoutDecision,
@@ -316,6 +322,9 @@ export function useAgentSessionCompletionResolution({
         throw error;
       }
       throw error;
+    } finally {
+      issueProgress.clearTarget();
+      setIsDetectingAgentCommitCompletion(false);
     }
   }
 
@@ -442,6 +451,8 @@ export function useAgentSessionCompletionResolution({
     isCompletingClean,
     isDetectingAgentCommitCompletion,
     isSubmittingMergePrompt,
+    issueCompletionProgress: issueProgress.progressDialogProps,
+    dismissCompletionProgress: issueProgress.dismissProgress,
     dirtyWorkspaceDialog,
     closeoutDialog,
     remoteCloseRetryDialog,

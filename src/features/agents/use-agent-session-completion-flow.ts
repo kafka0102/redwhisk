@@ -96,15 +96,13 @@ export function useAgentSessionCompletionFlow({
 }: UseAgentSessionCompletionFlowOptions) {
   const [isUpdatingAttention, setIsUpdatingAttention] = useState(false);
   const [isMarkingReview, setIsMarkingReview] = useState(false);
-  const [
-    isCompletionLoadingDialogDismissed,
-    setIsCompletionLoadingDialogDismissed,
-  ] = useState(false);
 
   const {
     isCompletingClean,
     isDetectingAgentCommitCompletion,
     isSubmittingMergePrompt,
+    issueCompletionProgress,
+    dismissCompletionProgress,
     dirtyWorkspaceDialog,
     closeoutDialog,
     remoteCloseRetryDialog,
@@ -168,24 +166,7 @@ export function useAgentSessionCompletionFlow({
     isSubmittingMergePrompt ||
     isReturningToBacklog ||
     isDeletingSession;
-  const isCompletionCheckPending =
-    isCompletingClean ||
-    isDetectingAgentCommitCompletion ||
-    isSubmittingMergePrompt;
-  const isCompletionLoadingDialogOpen =
-    isCompletionCheckPending &&
-    !isCompletionLoadingDialogDismissed &&
-    remoteCloseRetryDialog === null;
-
-  const [prevCompletionCheckPending, setPrevCompletionCheckPending] = useState(
-    isCompletionCheckPending,
-  );
-  if (isCompletionCheckPending !== prevCompletionCheckPending) {
-    setPrevCompletionCheckPending(isCompletionCheckPending);
-    if (!isCompletionCheckPending) {
-      setIsCompletionLoadingDialogDismissed(false);
-    }
-  }
+  const isCompletionLoadingDialogOpen = issueCompletionProgress.open;
 
   const attentionContextRef = useRef({
     allSessions,
@@ -396,8 +377,8 @@ export function useAgentSessionCompletionFlow({
   return {
     isUpdatingAttention,
     isMarkingReview,
-    isCompletionLoadingDialogDismissed,
-    setIsCompletionLoadingDialogDismissed,
+    issueCompletionProgress,
+    dismissCompletionProgress,
     dirtyWorkspaceDialog,
     closeoutDialog,
     remoteCloseRetryDialog,

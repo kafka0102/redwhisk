@@ -192,11 +192,13 @@ impl<'connection> CompletionFlow<'_, 'connection> {
                     base,
                     draft,
                 } => {
-                    if let Err(error) = super::publish::publish_issue_change_request(
+                    if let Err(error) = super::publish::publish_issue_change_request_with_progress(
                         self.service.issue_repository.connection(),
                         ctx,
                         base,
                         *draft,
+                        progress_plan,
+                        on_progress,
                     ) {
                         match on_failure {
                             FailurePolicy::Block => {

@@ -28,6 +28,8 @@ mod no_commit_guard_tests;
 #[cfg(test)]
 mod no_commit_test_support;
 #[cfg(test)]
+mod pr_progress_tests;
+#[cfg(test)]
 mod progress_test_support;
 #[cfg(test)]
 mod progress_tests;

@@ -20,15 +20,45 @@ pub struct ChangeRequestInput<'a> {
     pub draft: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChangeRequestProgressPhase {
+    PushingBranch,
+    PublishingChangeRequest,
+}
+
 pub fn publish_change_request(input: ChangeRequestInput<'_>) -> Result<String, String> {
+    publish_change_request_with_progress(input, |_, _| {})
+}
+
+pub fn publish_change_request_with_progress(
+    input: ChangeRequestInput<'_>,
+    mut on_phase: impl FnMut(ChangeRequestProgressPhase, String),
+) -> Result<String, String> {
+    on_phase(
+        ChangeRequestProgressPhase::PushingBranch,
+        "git push -u origin HEAD".to_string(),
+    );
     run_git(input.repo_path, &["push", "-u", "origin", "HEAD"])
         .map_err(|error| error.to_string())?;
+    on_phase(
+        ChangeRequestProgressPhase::PublishingChangeRequest,
+        publish_summary(input.host, input.base, input.draft),
+    );
     let existing = find_open_change_request(input.repo_path, input.host, input.head);
     link_existing_or_create(existing, || match input.host {
         ForgeHost::Github => gh_create(input),
         ForgeHost::Gitlab => glab_create(input),
         ForgeHost::None => Err("GitHub or GitLab remote was not recognized.".to_string()),
     })
+}
+
+fn publish_summary(host: ForgeHost, base: &str, draft: bool) -> String {
+    let draft_flag = if draft { " --draft" } else { "" };
+    match host {
+        ForgeHost::Github => format!("gh pr create --base {base}{draft_flag}"),
+        ForgeHost::Gitlab => format!("glab mr create --target-branch {base}{draft_flag}"),
+        ForgeHost::None => "change request".to_string(),
+    }
 }
 
 pub fn link_existing_or_create(

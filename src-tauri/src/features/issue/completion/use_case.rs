@@ -202,6 +202,7 @@ impl<'service, 'connection> CompletionFlow<'service, 'connection> {
             agent_registry,
             secret_store,
             awaiting_remote_close_retry,
+            closeout_open_pr,
             on_progress,
         )
     }
@@ -218,6 +219,7 @@ impl<'service, 'connection> CompletionFlow<'service, 'connection> {
         agent_registry: &AgentSessionRegistry,
         secret_store: &dyn SecretStore,
         awaiting_remote_close_retry: bool,
+        from_closeout_decision: bool,
         on_progress: Option<&CompletionProgressSink<'_>>,
     ) -> Result<CompleteIssueFlowResult, CommandError> {
         let progress_plan = CompletionStepPlan::build_issue_flow_plan(
@@ -227,6 +229,7 @@ impl<'service, 'connection> CompletionFlow<'service, 'connection> {
             world,
             &transition,
             awaiting_remote_close_retry,
+            from_closeout_decision,
         )?;
         if let Some((plan, initial_detail)) = progress_plan.as_ref() {
             if plan.has_step(CompletionProgressPhase::DetectingWorkspace) {
