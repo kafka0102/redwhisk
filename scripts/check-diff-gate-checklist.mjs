@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Diff 级静态核对清单：扫描本次 diff 改动/新增生产文件（TS/TSX 与 Rust）中的
-//   1) 可选 prop / 参数默认值与新增可选属性（optional-default / optional-prop）及 JSX 调用点透传预警（optional-prop-wiring）
-//   2) >= 2 个子条件的复合 && / || 门控链（compound-gate）、空集合微优化守卫预警（redundant-size-guard）与 React 19 不可测红卸载 setState 守卫预警（untestable-unmount-setstate）
+//   1) 可选 prop / 参数默认值与新增可选属性（optional-default / optional-prop）、JSX 调用点透传预警（optional-prop-wiring）及可选回调调用（optional-call）
+//   2) >= 2 个子条件的复合 && / || 门控链（compound-gate）、React Effect 单条件副作用守卫（effect-guard）、空集合微优化守卫预警（redundant-size-guard）与 React 19 不可测红卸载 setState 守卫预警（untestable-unmount-setstate）
 //   3) TS 多级 `??`（>= 3 操作数）与 Rust unwrap_or* / or_else 回退链（fallback-chain）
 //   4) 同函数作用域内嵌套重复的冗余子条件（stacked-gate）与跨调用透传的重复可选默认值（duplicate-prop-default）
 // 辅助开发者与审查者在交审前逐项核对「删掉即红」正反例隔离测试。
@@ -40,7 +40,7 @@ function printHelp() {
       "  --json             输出机器可读 JSON 清单（含 AST 偏移元数据，供 scripts/run-diff-mutations.mjs 消费）",
       "",
       "说明:",
-      "  扫描 diff 新增/改动行中的可选默认值/属性（含 JSX 调用点透传 optional-prop-wiring 与跨调用透传重复默认值 duplicate-prop-default）、复合 &&/|| 门控、空集合守卫预警、React 19 仅守卫 setState 的不可测红卸载守卫（untestable-unmount-setstate）、TS 多级 ?? 与 Rust 回退链及同作用域叠层重复门控，输出逐行核对清单。",
+      "  扫描 diff 新增/改动行中的可选默认值/属性（含 JSX 调用点透传 optional-prop-wiring 与跨调用透传重复默认值 duplicate-prop-default）、可选回调调用（optional-call）、复合 &&/|| 门控、React Effect 单条件副作用守卫（effect-guard）、空集合守卫预警、React 19 仅守卫 setState 的不可测红卸载守卫（untestable-unmount-setstate）、TS 多级 ?? 与 Rust 回退链及同作用域叠层重复门控，输出逐行核对清单。",
     ].join("\n"),
   );
 }
@@ -572,6 +572,14 @@ const IGNORED_JSX_PROP_NAMES = new Set([
   "name",
 ]);
 const UNMOUNT_REF_CLAUSE_RE = /^!\s*[A-Za-z_$][\w$]*MountedRef\.current$/;
+const IGNORED_OPTIONAL_CALL_METHODS = new Set([
+  "scrollIntoView",
+  "showModal",
+  "requestFullscreen",
+  "focus",
+  "blur",
+]);
+const EFFECT_HOOK_NAMES = new Set(["useEffect", "useLayoutEffect"]);
 const REACT_SET_STATE_ID_RE = /^set[A-Z]/;
 const SIZE_OR_LENGTH_GUARD_RE =
   /^([A-Za-z_$][A-Za-z0-9_$.]*)\.(?:size|length)\s*(?:>|!==?)\s*0$/;
@@ -847,7 +855,122 @@ function inspectTsSource(
     }
   }
 
-  function checkUntestableUnmountSetState(ifNode, remainingStatements) {
+  function stripParens(expr) {
+  let cur = expr;
+  while (ts.isParenthesizedExpression(cur)) {
+    cur = cur.expression;
+  }
+  return cur;
+}
+
+function isEffectHookCall(node) {
+  if (!ts.isCallExpression(node)) return false;
+  const callee = node.expression;
+  if (ts.isIdentifier(callee)) {
+    return EFFECT_HOOK_NAMES.has(callee.text);
+  }
+  if (
+    ts.isPropertyAccessExpression(callee) &&
+    ts.isIdentifier(callee.expression) &&
+    callee.expression.text === "React"
+  ) {
+    return EFFECT_HOOK_NAMES.has(callee.name.text);
+  }
+  return false;
+}
+
+function isNullishOrTypeNarrowingExpr(expr) {
+  let found = false;
+  function visit(cur) {
+    if (found) return;
+    const unwrapped = stripParens(cur);
+    if (ts.isTypeOfExpression(unwrapped)) {
+      found = true;
+      return;
+    }
+    if (ts.isBinaryExpression(unwrapped)) {
+      const op = unwrapped.operatorToken.kind;
+      if (op === ts.SyntaxKind.InstanceOfKeyword) {
+        found = true;
+        return;
+      }
+      if (
+        op === ts.SyntaxKind.EqualsEqualsEqualsToken ||
+        op === ts.SyntaxKind.ExclamationEqualsEqualsToken ||
+        op === ts.SyntaxKind.EqualsEqualsToken ||
+        op === ts.SyntaxKind.ExclamationEqualsToken
+      ) {
+        const left = stripParens(unwrapped.left);
+        const right = stripParens(unwrapped.right);
+        const isNullish = (n) =>
+          n.kind === ts.SyntaxKind.NullKeyword ||
+          (ts.isIdentifier(n) && n.text === "undefined");
+        if (isNullish(left) || isNullish(right)) {
+          found = true;
+          return;
+        }
+      }
+    }
+    if (
+      ts.isCallExpression(unwrapped) &&
+      ts.isPropertyAccessExpression(unwrapped.expression) &&
+      ts.isIdentifier(unwrapped.expression.expression) &&
+      unwrapped.expression.expression.text === "Array" &&
+      unwrapped.expression.name.text === "isArray"
+    ) {
+      found = true;
+      return;
+    }
+    ts.forEachChild(unwrapped, visit);
+  }
+  visit(expr);
+  return found;
+}
+
+function isDereferencedInStatements(targetExpr, statements, sourceFile) {
+  const unwrappedTarget = stripParens(targetExpr);
+  if (
+    !ts.isIdentifier(unwrappedTarget) &&
+    !ts.isPropertyAccessExpression(unwrappedTarget) &&
+    !ts.isElementAccessExpression(unwrappedTarget)
+  ) {
+    return false;
+  }
+  const normalizedTarget = unwrappedTarget
+    .getText(sourceFile)
+    .replace(/\s+/g, "");
+  if (!normalizedTarget) return false;
+  let found = false;
+  function matchesTarget(node) {
+    return (
+      stripParens(node).getText(sourceFile).replace(/\s+/g, "") ===
+      normalizedTarget
+    );
+  }
+  function visit(cur) {
+    if (found) return;
+    if (
+      (ts.isPropertyAccessExpression(cur) ||
+        ts.isElementAccessExpression(cur)) &&
+      matchesTarget(cur.expression)
+    ) {
+      found = true;
+      return;
+    }
+    if (ts.isCallExpression(cur) && matchesTarget(cur.expression)) {
+      found = true;
+      return;
+    }
+    ts.forEachChild(cur, visit);
+  }
+  for (const stmt of statements) {
+    visit(stmt);
+    if (found) return true;
+  }
+  return false;
+}
+
+function checkUntestableUnmountSetState(ifNode, remainingStatements) {
     if (ifNode.elseStatement || !statementAlwaysExits(ifNode.thenStatement)) {
       return;
     }
@@ -886,11 +1009,94 @@ function inspectTsSource(
     );
   }
 
+  function checkEffectGuard(ifNode, remainingStatements, ancestorAndClauses) {
+    if (ifNode.elseStatement || !statementAlwaysExits(ifNode.thenStatement)) {
+      // 允许无 else 的包裹型守卫继续向下判定；有 else 则直接跳过
+      if (ifNode.elseStatement) return;
+    }
+    const stmtStartLine =
+      sourceFile.getLineAndCharacterOfPosition(ifNode.getStart(sourceFile))
+        .line +
+      1 +
+      lineOffset;
+    const exprEndLine =
+      sourceFile.getLineAndCharacterOfPosition(ifNode.expression.getEnd())
+        .line +
+      1 +
+      lineOffset;
+    if (!isLineTouched(changedLines, stmtStartLine, exprEndLine)) {
+      return;
+    }
+    if (seenKeys.has(`stacked-gate:${stmtStartLine}`)) {
+      return;
+    }
+    const unwrapped = stripParens(ifNode.expression);
+    if (
+      ts.isBinaryExpression(unwrapped) &&
+      isLogicalGateOperator(unwrapped.operatorToken.kind)
+    ) {
+      return;
+    }
+    const exprText = unwrapped.getText(sourceFile).replace(/\s+/g, " ").trim();
+    if (!exprText || UNMOUNT_REF_CLAUSE_RE.test(exprText)) {
+      return;
+    }
+    if (ancestorAndClauses.has(exprText)) {
+      return;
+    }
+    if (isNullishOrTypeNarrowingExpr(unwrapped)) {
+      return;
+    }
+    const isEarlyExit = statementAlwaysExits(ifNode.thenStatement);
+    const tailStatements = isEarlyExit
+      ? remainingStatements
+      : ts.isBlock(ifNode.thenStatement)
+        ? ifNode.thenStatement.statements
+        : [ifNode.thenStatement];
+    if (isPureReactSetStateTail(tailStatements)) {
+      return;
+    }
+    if (
+      isEarlyExit &&
+      ts.isPrefixUnaryExpression(unwrapped) &&
+      unwrapped.operator === ts.SyntaxKind.ExclamationToken &&
+      isDereferencedInStatements(
+        unwrapped.operand,
+        remainingStatements,
+        sourceFile,
+      )
+    ) {
+      return;
+    }
+    if (
+      !isEarlyExit &&
+      isDereferencedInStatements(unwrapped, tailStatements, sourceFile)
+    ) {
+      return;
+    }
+    const replacement = isEarlyExit ? "(false)" : "(true)";
+    const snippet = compactSnippet(ifNode.expression.getText(sourceFile), 64);
+    addFinding(
+      "effect-guard",
+      stmtStartLine,
+      `${snippet} -> ${replacement}`,
+      null,
+      String(ifNode.expression.getStart(sourceFile) + charOffset),
+      {
+        start: ifNode.expression.getStart(sourceFile) + charOffset,
+        end: ifNode.expression.getEnd() + charOffset,
+        isEarlyExit,
+        replacement,
+      },
+    );
+  }
+
   function walkStatements(
     statements,
     ancestorAndClauses,
     inheritedEarlyExited,
     closureAssigned,
+    insideEffect,
   ) {
     const localEarlyExited = new Map(inheritedEarlyExited);
     for (let idx = 0; idx < statements.length; idx += 1) {
@@ -898,8 +1104,37 @@ function inspectTsSource(
       if (ts.isIfStatement(stmt)) {
         checkEarlyExitRepeats(stmt.expression, localEarlyExited);
         checkUntestableUnmountSetState(stmt, statements.slice(idx + 1));
+        if (insideEffect) {
+          checkEffectGuard(stmt, statements.slice(idx + 1), ancestorAndClauses);
+        }
       }
-      walk(stmt, ancestorAndClauses, localEarlyExited, closureAssigned);
+      if (
+        insideEffect &&
+        ts.isReturnStatement(stmt) &&
+        stmt.expression &&
+        (ts.isArrowFunction(stmt.expression) ||
+          ts.isFunctionExpression(stmt.expression))
+      ) {
+        const cleanupFn = stmt.expression;
+        const cleanupClosureAssigned = collectClosureAssignedIds(cleanupFn);
+        if (cleanupFn.body) {
+          walk(
+            cleanupFn.body,
+            new Set(),
+            new Map(),
+            cleanupClosureAssigned,
+            true,
+          );
+        }
+      } else {
+        walk(
+          stmt,
+          ancestorAndClauses,
+          localEarlyExited,
+          closureAssigned,
+          insideEffect,
+        );
+      }
       invalidateClausesForStatement(localEarlyExited, stmt, closureAssigned);
       if (ts.isIfStatement(stmt)) {
         recordEarlyExitClauses(stmt, localEarlyExited);
@@ -912,6 +1147,7 @@ function inspectTsSource(
     ancestorAndClauses,
     earlyExited = new Map(),
     closureAssigned = new Set(),
+    insideEffect = false,
   ) {
     const startLine =
       sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line +
@@ -921,6 +1157,33 @@ function inspectTsSource(
       sourceFile.getLineAndCharacterOfPosition(node.getEnd()).line +
       1 +
       lineOffset;
+
+    if (
+      ts.isCallExpression(node) &&
+      node.questionDotToken !== undefined &&
+      isLineTouched(changedLines, startLine, startLine)
+    ) {
+      const isIgnoredMethod =
+        ts.isPropertyAccessExpression(node.expression) &&
+        IGNORED_OPTIONAL_CALL_METHODS.has(node.expression.name.text);
+      if (!isIgnoredMethod) {
+        const callText = compactSnippet(node.getText(sourceFile), 64);
+        const qdStart = node.questionDotToken.getStart(sourceFile) + charOffset;
+        const qdEnd = node.questionDotToken.getEnd() + charOffset;
+        addFinding(
+          "optional-call",
+          startLine,
+          callText,
+          null,
+          String(qdStart),
+          {
+            questionDotStart: qdStart,
+            questionDotEnd: qdEnd,
+            callText,
+          },
+        );
+      }
+    }
 
     // 1. 可选 prop / 参数默认值
     if (
@@ -1010,7 +1273,7 @@ function inspectTsSource(
             startLine,
             compactSnippet(node.getText(sourceFile)),
             subClauses,
-            "",
+            String(node.getStart(sourceFile) + charOffset),
             {
               operator:
                 opKind === ts.SyntaxKind.AmpersandAmpersandToken ? "&&" : "||",
@@ -1089,7 +1352,7 @@ function inspectTsSource(
             startLine,
             compactSnippet(node.getText(sourceFile)),
             subClauses,
-            "",
+            String(node.getStart(sourceFile) + charOffset),
             {
               operator: "??",
               start: node.getStart(sourceFile) + charOffset,
@@ -1106,12 +1369,42 @@ function inspectTsSource(
       }
     }
 
+    if (
+      isEffectHookCall(node) &&
+      node.arguments.length > 0 &&
+      (ts.isArrowFunction(node.arguments[0]) ||
+        ts.isFunctionExpression(node.arguments[0]))
+    ) {
+      walk(
+        node.expression,
+        ancestorAndClauses,
+        earlyExited,
+        closureAssigned,
+        insideEffect,
+      );
+      const effectCb = node.arguments[0];
+      const cbClosureAssigned = collectClosureAssignedIds(effectCb);
+      if (effectCb.body) {
+        walk(effectCb.body, new Set(), new Map(), cbClosureAssigned, true);
+      }
+      for (let i = 1; i < node.arguments.length; i += 1) {
+        walk(
+          node.arguments[i],
+          ancestorAndClauses,
+          earlyExited,
+          closureAssigned,
+          insideEffect,
+        );
+      }
+      return;
+    }
+
     // 3. 同函数作用域嵌套重复的 && 子条件与早退顺序重复条件（stacked-gate）
     if (ts.isFunctionLike(node)) {
       // 函数边界隔离，不穿透外部条件的闭包作用域
       const fnClosureAssigned = collectClosureAssignedIds(node);
       ts.forEachChild(node, (child) =>
-        walk(child, new Set(), new Map(), fnClosureAssigned),
+        walk(child, new Set(), new Map(), fnClosureAssigned, false),
       );
       return;
     }
@@ -1125,18 +1418,36 @@ function inspectTsSource(
     ) {
       // 循环跨迭代会改变变量状态，循环体内不沿用外部早退假设
       ts.forEachChild(node, (child) =>
-        walk(child, ancestorAndClauses, new Map(), closureAssigned),
+        walk(child, ancestorAndClauses, new Map(), closureAssigned, insideEffect),
       );
       return;
     }
 
     if (ts.isTryStatement(node)) {
-      walk(node.tryBlock, ancestorAndClauses, earlyExited, closureAssigned);
+      walk(
+        node.tryBlock,
+        ancestorAndClauses,
+        earlyExited,
+        closureAssigned,
+        insideEffect,
+      );
       if (node.catchClause) {
-        walk(node.catchClause, ancestorAndClauses, new Map(), closureAssigned);
+        walk(
+          node.catchClause,
+          ancestorAndClauses,
+          new Map(),
+          closureAssigned,
+          insideEffect,
+        );
       }
       if (node.finallyBlock) {
-        walk(node.finallyBlock, ancestorAndClauses, new Map(), closureAssigned);
+        walk(
+          node.finallyBlock,
+          ancestorAndClauses,
+          new Map(),
+          closureAssigned,
+          insideEffect,
+        );
       }
       return;
     }
@@ -1152,12 +1463,19 @@ function inspectTsSource(
         ancestorAndClauses,
         earlyExited,
         closureAssigned,
+        insideEffect,
       );
       return;
     }
 
     if (ts.isIfStatement(node)) {
-      walk(node.expression, ancestorAndClauses, earlyExited, closureAssigned);
+      walk(
+        node.expression,
+        ancestorAndClauses,
+        earlyExited,
+        closureAssigned,
+        insideEffect,
+      );
       const currentClauses = collectAtomicAndClauses(
         node.expression,
         sourceFile,
@@ -1177,20 +1495,33 @@ function inspectTsSource(
       for (const c of currentClauses) {
         nextAncestors.add(c);
       }
-      walk(node.thenStatement, nextAncestors, earlyExited, closureAssigned);
+      walk(
+        node.thenStatement,
+        nextAncestors,
+        earlyExited,
+        closureAssigned,
+        insideEffect,
+      );
       if (node.elseStatement) {
         walk(
           node.elseStatement,
           ancestorAndClauses,
           earlyExited,
           closureAssigned,
+          insideEffect,
         );
       }
       return;
     }
 
     ts.forEachChild(node, (child) =>
-      walk(child, ancestorAndClauses, earlyExited, closureAssigned),
+      walk(
+        child,
+        ancestorAndClauses,
+        earlyExited,
+        closureAssigned,
+        insideEffect,
+      ),
     );
   }
 

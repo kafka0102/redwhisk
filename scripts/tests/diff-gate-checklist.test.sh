@@ -785,4 +785,111 @@ node -e '
 ' "${json_stack_stdout}"
 rm -f "${sample}/src/demo/json-child.tsx" "${sample}/src/demo/json-parent.tsx" "${sample}/src/demo/json-stacked.ts"
 
+echo "==> 同行嵌套混合逻辑链（&&/||）、optional-call 与 effect-guard 检出及噪声排除"
+cat >"${sample}/src/demo/retro-blindspots.tsx" <<'TSX'
+import { useEffect, useLayoutEffect } from "react";
+
+export function useRetroDemo(
+  a: boolean,
+  b: boolean,
+  c: boolean,
+  isActive: boolean,
+  latest: { isActive: boolean },
+  x: string | null,
+  node: { scrollTop: number } | null,
+  el: { scrollIntoView?: () => void; focus: () => void } | null,
+  deps: { onDone?: () => void },
+) {
+  const mixedAnd = a && (b || c);
+  const mixedOr = a || (b && c);
+  deps.onDone?.();
+  el?.scrollIntoView?.();
+
+  useLayoutEffect(() => {
+    if (!node) return;
+    node.scrollTop = 0;
+    if (x === null) return;
+    if (!isActive) return;
+    if (isActive) {
+      deps.onDone?.();
+    }
+    return () => {
+      if (latest.isActive) {
+        deps.onDone?.();
+      }
+    };
+  }, [deps, isActive, latest, node, x]);
+
+  useEffect(() => {
+    if (el) {
+      el.focus();
+    }
+  }, [el]);
+
+  function plainHelper(flag: boolean) {
+    if (flag) {
+      deps.onDone?.();
+    }
+  }
+  return { mixedAnd, mixedOr, plainHelper };
+}
+TSX
+
+retro_json="$(run_check --scope frontend --json)" || fail "retro 盲区用例 --json 应退出 0：${retro_json}"
+node - "${sample}" "${retro_json}" <<'NODE'
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+
+const [sampleRoot, rawJson] = process.argv.slice(2);
+const data = JSON.parse(rawJson);
+const file = data.files.find((f) => f.relPath === "src/demo/retro-blindspots.tsx");
+assert.ok(file, "缺少 retro-blindspots.tsx 结果");
+const text = fs.readFileSync(path.join(sampleRoot, file.relPath), "utf8");
+
+const compoundLines = file.findings.filter((f) => f.kind === "compound-gate");
+assert.ok(
+  compoundLines.some((f) => f.line === 14 && f.meta?.operator === "&&"),
+  "缺少第 14 行外层 &&",
+);
+assert.ok(
+  compoundLines.some((f) => f.line === 14 && f.meta?.operator === "||"),
+  "第 14 行同行内层 || 不得被去重吞掉",
+);
+assert.ok(
+  compoundLines.some((f) => f.line === 15 && f.meta?.operator === "||"),
+  "缺少第 15 行外层 ||",
+);
+assert.ok(
+  compoundLines.some((f) => f.line === 15 && f.meta?.operator === "&&"),
+  "第 15 行同行内层 && 不得被去重吞掉",
+);
+
+const optCalls = file.findings.filter((f) => f.kind === "optional-call");
+assert.ok(
+  optCalls.some((f) => f.snippet.includes("deps.onDone?.()")),
+  "缺少 deps.onDone?.() optional-call 检出",
+);
+assert.ok(
+  !optCalls.some((f) => f.snippet.includes("scrollIntoView")),
+  "DOM 特性探测 scrollIntoView?.() 不应报 optional-call",
+);
+for (const oc of optCalls) {
+  assert.equal(text.slice(oc.meta.questionDotStart, oc.meta.questionDotEnd), "?.");
+}
+
+const effectGuards = file.findings.filter((f) => f.kind === "effect-guard");
+const egLines = effectGuards.map((f) => f.line);
+assert.deepEqual(
+  egLines,
+  [23, 24, 28],
+  `effect-guard 应精确命中 !isActive(23)、isActive(24)、latest.isActive(28)，实际: ${JSON.stringify(effectGuards)}`,
+);
+assert.equal(effectGuards[0].meta.replacement, "(false)");
+assert.equal(effectGuards[1].meta.replacement, "(true)");
+assert.equal(effectGuards[2].meta.replacement, "(true)");
+assert.equal(text.slice(effectGuards[0].meta.start, effectGuards[0].meta.end), "!isActive");
+NODE
+rm -f "${sample}/src/demo/retro-blindspots.tsx"
+
 echo "PASS: diff 静态核对清单脚本符合预期"

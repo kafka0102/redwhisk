@@ -14,7 +14,7 @@
 - **仅当门禁证据缺失或 tree state（`HEAD` / `git status --short`）发生变化时**，才按项目门禁补跑对应检查：对 diff 里的前端文件跑 `pnpm lint`，对 diff 里的 Rust 文件跑 `bash scripts/check-rustfmt.sh --files <那些文件>`（同 `pre-commit` 的 `bash scripts/check-rustfmt.sh --cached`）。CI 用 `bash scripts/check-rust-gates.sh --from <base>` 跑完整 Rust 门禁（含 `check-rustfmt.sh --from`）。`scripts/check-rust-file-size.sh` 只在临时副本上跑 rustfmt 来数行，不能代替格式检查。格式化 `mod.rs` 时带上 `skip_children=true`。任一失败，Standards 不通过。
 - 需要查询门禁选项时运行 `--help`，只在修改门禁脚本本身时读取其源码。
 
-若审查运行在只读或离线沙盒（`node_modules/`、`src-tauri/target/` 不可写锁且无外网/`gh` 凭据）中，若编排者已附同树态（`HEAD` + `git status --short`）门禁实测证据则直接复用，并可运行纯只读 `bash scripts/check-frontend-gates.sh --print-stamp` 核验当前树态的覆盖率/单测/浏览器通过凭证（自动兼容 linked worktree，无需手拼 `.git` 子路径）；显式跳过会触碰写锁或 `node_modules/.vite-temp` 的 `bash scripts/check-changed-branch-coverage.sh`、`scripts/run-cargo-filter.sh`、`cargo` 测试、`git write-tree` 与 `scripts/tests/*.test.sh`；缺失静态证据时仅运行 `bash scripts/check-frontend-gates.sh --static-only`、`bash scripts/check-rust-gates.sh --static-only`、`bash scripts/check-shell-scripts.sh` 与 `node scripts/check-doc-links.mjs`，不直接运行 `vitest`、`cargo` 编译测试、`scripts/tests/*.test.sh` 或 `gh`；核对 `scripts/*.sh` 接口兼容性优先用 `/bin/bash -n` 与 `rg` 检索调用方，不逐文件通读未改动脚本测试；远端状态依据编排者提交的校验事实核对。
+若审查运行在只读或离线沙盒（`node_modules/`、`src-tauri/target/` 不可写锁且无外网/`gh` 凭据）中，若编排者已附同树态（`HEAD` + `git status --short`）门禁实测证据则直接复用，并可运行纯只读 `bash scripts/check-frontend-gates.sh --print-stamp` 与 `node scripts/run-diff-mutations.mjs --print-stamp`（若 `treeMatch=true && complete=true && survived=0`，直接复用已击杀门控明细，不重复人工逐行反查）核验当前树态的覆盖率/单测/浏览器与变异通过凭证（自动兼容 linked worktree，无需手拼 `.git` 子路径）；显式跳过会触碰写锁或 `node_modules/.vite-temp` 的 `bash scripts/check-changed-branch-coverage.sh`、`scripts/run-cargo-filter.sh`、`cargo` 测试、`git write-tree` 与 `scripts/tests/*.test.sh`；缺失静态证据时仅运行 `bash scripts/check-frontend-gates.sh --static-only`、`bash scripts/check-rust-gates.sh --static-only`、`bash scripts/check-shell-scripts.sh` 与 `node scripts/check-doc-links.mjs`，不直接运行 `vitest`、`cargo` 编译测试、`scripts/tests/*.test.sh` 或 `gh`；核对 `scripts/*.sh` 接口兼容性优先用 `/bin/bash -n` 与 `rg` 检索调用方，不逐文件通读未改动脚本测试；远端状态依据编排者提交的校验事实核对。
 
 行数看 `scripts/check-rust-file-size.sh` 的结果。它数的是 `rustfmt --edition 2021` 之后的行。
 
@@ -51,6 +51,7 @@ diff 里每个改动文件都要能对上本票验收。对不上的，Standards
 - 主从详情组件须传 `key={selectedId}` 隔离草稿与错态，并在卸载清理中失效挂起写/测请求，防止 `A -> B -> A` 回魂与跨项串台；
 - 异步详情加载 hook 须按递增选中代际（`epoch`）判定命中而非仅比对 `id`，防止 `A -> B(pending) -> A` 回显旧态；
 - 同 `id` 原地覆盖/更新后须同步重拉最新正文并递增版本。
+- 异步回放或 IPC 回调消费一次性意图（token / pending scroll / focus action）时，须在落地瞬间核验当前可见性、挂载态与本次是否真正达成目标；失活/卸载须保留未消费意图，按旧快照未达目标时须以最新状态补齐后再消费。
 - 多 keep-alive 宿主对同一 `sessionId` 并行挂载 `useAgentMessageStream` 时，核对向上汇总回调（如 `onSessionSubagentsChange`）是否收口为唯一写者（活跃槽位托管期间向同 `sessionId` 另一宿主传 `undefined`）并同时守卫 `state.isInitialized` 与引用去重，防止未水合空态或 `isActive: false -> true` 重激活当帧旧快照覆写活跃流状态。
 
 ## 多语相邻文案拼接
