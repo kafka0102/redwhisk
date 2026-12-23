@@ -2,7 +2,7 @@ import type { StepProgressItem } from "../../components/ui/step-progress-dialog"
 import type {
   WorkspaceRemoteProgressEvent,
   WorkspaceRemoteProgressPhase,
-} from "./workspace-remote-progress-types";
+} from "../../shared/workspace/workspace-remote-progress-types";
 
 export type WorkspaceRemoteProgressMode = "pull" | "push" | "sync";
 

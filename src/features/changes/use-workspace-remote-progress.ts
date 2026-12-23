@@ -9,7 +9,7 @@ import {
   type AccumulatedWorkspaceRemoteProgress,
   type WorkspaceRemoteProgressMode,
   type WorkspaceRemoteProgressView,
-} from "../../shared/workspace/workspace-remote-progress-model";
+} from "./workspace-remote-progress-model";
 import {
   WORKSPACE_REMOTE_PROGRESS_EVENT,
   isWorkspaceRemoteProgressEvent,

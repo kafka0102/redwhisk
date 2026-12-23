@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import enLocale from "../i18n/locales/en.json";
-import zhLocale from "../i18n/locales/zh.json";
+import enLocale from "../../shared/i18n/locales/en.json";
+import zhLocale from "../../shared/i18n/locales/zh.json";
 import {
   buildWorkspaceRemoteProgressView,
   EMPTY_WORKSPACE_REMOTE_PROGRESS,
@@ -12,7 +12,7 @@ import {
   WORKSPACE_REMOTE_PROGRESS_EVENT,
   isWorkspaceRemoteProgressEvent,
   type WorkspaceRemoteProgressEvent,
-} from "./workspace-remote-progress-types";
+} from "../../shared/workspace/workspace-remote-progress-types";
 
 const LABELS: WorkspaceRemoteProgressLabels = {
   titlePull: "正在拉取远端更改",
