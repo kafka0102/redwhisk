@@ -4,6 +4,7 @@ import reactRefresh from "eslint-plugin-react-refresh";
 import globals from "globals";
 import tseslint from "typescript-eslint";
 
+import noBareAllDialogRole from "./eslint-rules/no-bare-all-dialog-role.js";
 import noDirectTauriEventListen from "./eslint-rules/no-direct-tauri-event-listen.js";
 import noDirectWindowFocusListener from "./eslint-rules/no-direct-window-focus-listener.js";
 import noRawFormPrimitives from "./eslint-rules/no-raw-form-primitives.js";
@@ -38,6 +39,7 @@ export default tseslint.config(
       "react-refresh": reactRefresh,
       local: {
         rules: {
+          "no-bare-all-dialog-role": noBareAllDialogRole,
           "no-direct-tauri-event-listen": noDirectTauriEventListen,
           "no-direct-window-focus-listener": noDirectWindowFocusListener,
           "no-raw-form-primitives": noRawFormPrimitives,
@@ -100,8 +102,21 @@ export default tseslint.config(
       "local/require-truncate-shrink-chain": "off",
       "local/require-use-sync-external-store-server-snapshot": "off",
       "@typescript-eslint/no-non-null-assertion": "off",
+      "local/no-bare-all-dialog-role": "error",
       "local/no-unknown-negative-i18n-text": "error",
       "local/no-waitfor-mock-call-only": "error",
+    },
+  },
+  {
+    name: "ratchet/local/no-bare-all-dialog-role",
+    // 3 处既有测试文件存量裸 *AllByRole("dialog") 棘轮豁免；新增测试文件严格拦截。
+    files: [
+      "src/features/changes/checkout-branch-dialog.test.tsx",
+      "src/features/changes/merge-branch-dialog.test.tsx",
+      "src/features/code/code-activity.test.tsx",
+    ],
+    rules: {
+      "local/no-bare-all-dialog-role": "off",
     },
   },
   {
