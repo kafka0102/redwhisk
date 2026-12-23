@@ -10,6 +10,12 @@ import {
 
 import type { AgentSessionAttention } from "../agent-session-commands";
 import {
+  consumeConfirmReturnScrollToken,
+  peekConfirmReturnScrollToken,
+  sessionConfirmReturnScrollKey,
+  usePendingConfirmReturnScrollToken,
+} from "../single-window/confirm-return-scroll-intent";
+import {
   createMessageStreamReturnStateWriter,
   readMessageStreamReturnState,
   writeMessageStreamReturnState,
@@ -37,7 +43,13 @@ export function shouldAutoScrollJsonSessionOnReturn({
   );
 }
 
+interface ConfirmReturnIntent {
+  sessionKey: string;
+  confirmToken: number;
+}
+
 type PendingReturnScroll =
+  | { kind: "confirm_bottom"; sessionKey: string; confirmToken: number }
   | { kind: "bottom" }
   | { kind: "offset"; offset: number };
 
@@ -72,7 +84,15 @@ function resolveSavedReturnOffset(
 function resolveReturnScrollForSession(
   sessionId: number | undefined,
   isTurnRunning: boolean,
+  confirmIntent: ConfirmReturnIntent | null,
 ): PendingReturnScroll | null {
+  if (confirmIntent !== null) {
+    return {
+      kind: "confirm_bottom",
+      sessionKey: confirmIntent.sessionKey,
+      confirmToken: confirmIntent.confirmToken,
+    };
+  }
   if (isTurnRunning) {
     return { kind: "bottom" };
   }
@@ -96,11 +116,31 @@ export function useMessageStreamReturnScroll({
         : createMessageStreamReturnStateWriter(sessionId),
     [sessionId],
   );
+  const confirmSessionKey =
+    sessionId === undefined ? null : sessionConfirmReturnScrollKey(sessionId);
+  const pendingConfirmToken =
+    usePendingConfirmReturnScrollToken(confirmSessionKey);
+  const confirmIntent = useMemo<ConfirmReturnIntent | null>(() => {
+    if (confirmSessionKey === null) {
+      return null;
+    }
+    if (pendingConfirmToken === null) {
+      return null;
+    }
+    return {
+      sessionKey: confirmSessionKey,
+      confirmToken: pendingConfirmToken,
+    };
+  }, [confirmSessionKey, pendingConfirmToken]);
   const [initialPendingReturnScroll] = useState<PendingReturnScroll | null>(
     () =>
       sessionId === undefined
         ? null
-        : resolveReturnScrollForSession(sessionId, isTurnRunning),
+        : resolveReturnScrollForSession(
+            sessionId,
+            isTurnRunning,
+            confirmIntent,
+          ),
   );
   const pendingReturnScrollRef = useRef(initialPendingReturnScroll);
   const previousVisibilityRef = useRef({
@@ -142,7 +182,29 @@ export function useMessageStreamReturnScroll({
         return;
       }
       let offset: number;
-      if (pendingScroll.kind === "bottom") {
+      if (pendingScroll.kind === "confirm_bottom") {
+        if (
+          peekConfirmReturnScrollToken(pendingScroll.sessionKey) !==
+          pendingScroll.confirmToken
+        ) {
+          const fallback = resolveSavedReturnOffset(sessionId);
+          pendingReturnScrollRef.current = fallback;
+          if (!fallback) {
+            return;
+          }
+          offset = fallback.offset;
+        } else {
+          node.scrollTop = node.scrollHeight;
+          isPinnedRef.current = true;
+          pendingReturnScrollRef.current = null;
+          rememberReturnState(returnStateWriter, isTurnRunning);
+          consumeConfirmReturnScrollToken(
+            pendingScroll.sessionKey,
+            pendingScroll.confirmToken,
+          );
+          return;
+        }
+      } else if (pendingScroll.kind === "bottom") {
         if (!isTurnRunning) {
           const fallback = resolveSavedReturnOffset(sessionId);
           pendingReturnScrollRef.current = fallback;
@@ -167,20 +229,28 @@ export function useMessageStreamReturnScroll({
         pendingReturnScrollRef.current = null;
       }
     },
-    [isInitialized, isPinnedRef, isTurnRunning, sessionId],
+    [
+      isInitialized,
+      isPinnedRef,
+      isTurnRunning,
+      rememberReturnState,
+      returnStateWriter,
+      sessionId,
+    ],
   );
   const restoreReturnScroll = useCallback(
     (restoringSessionId: number | undefined) => {
       pendingReturnScrollRef.current = resolveReturnScrollForSession(
         restoringSessionId,
         isTurnRunning,
+        confirmIntent,
       );
       const node = scrollRef.current;
       if (node) {
         applyPendingReturnScroll(node);
       }
     },
-    [applyPendingReturnScroll, isTurnRunning, scrollRef],
+    [applyPendingReturnScroll, confirmIntent, isTurnRunning, scrollRef],
   );
 
   useLayoutEffect(() => {
@@ -204,12 +274,20 @@ export function useMessageStreamReturnScroll({
       restoreReturnScroll(sessionId);
       return;
     }
+    if (confirmIntent !== null) {
+      pendingReturnScrollRef.current = {
+        kind: "confirm_bottom",
+        sessionKey: confirmIntent.sessionKey,
+        confirmToken: confirmIntent.confirmToken,
+      };
+    }
     const node = scrollRef.current;
     if (node) {
       applyPendingReturnScroll(node);
     }
   }, [
     applyPendingReturnScroll,
+    confirmIntent,
     isActive,
     isTurnRunning,
     rememberReturnState,

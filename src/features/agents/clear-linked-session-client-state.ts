@@ -6,6 +6,10 @@ import { clearComposerDraft } from "./composer/use-agent-composer";
 import { clearMessageStreamReturnState } from "./message-stream/message-stream-return-state";
 import { clearArchiveReviewScrollState } from "./session-pane/archive-review-scroll-state";
 import { clearSessionWorkspaceCache } from "./session-workspace/use-session-workspace-cache";
+import {
+  clearConfirmReturnScrollIntent,
+  sessionConfirmReturnScrollKey,
+} from "./single-window/confirm-return-scroll-intent";
 
 export interface ClearLinkedSessionClientStateOptions {
   projectId: number;
@@ -17,7 +21,7 @@ export interface ClearLinkedSessionClientStateOptions {
 }
 
 /**
- * 集中清理关联 Issue 会话在前端的全部 8 项本地缓存及可选 shell 终端状态，
+ * 集中清理关联 Issue 会话在前端的全部 9 项本地缓存及可选 shell 终端状态，
  * 供删除关联 Issue 与退回待办两条路径共用。
  */
 export function clearLinkedSessionClientState({
@@ -33,6 +37,7 @@ export function clearLinkedSessionClientState({
   clearSubagentsForSession(sessionId);
   clearSessionWorkspaceCache(sessionId);
   clearMessageStreamReturnState(sessionId);
+  clearConfirmReturnScrollIntent(sessionConfirmReturnScrollKey(sessionId));
   clearArchiveReviewScrollState(sessionId);
   clearTerminalViewState(agentTuiTerminalViewKey(projectId, sessionId));
   removeCachedSession(sessionId);
