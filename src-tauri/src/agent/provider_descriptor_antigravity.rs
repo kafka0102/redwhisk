@@ -40,7 +40,7 @@ impl AgentProviderDescriptor for AntigravityDescriptor {
         let model = requested_model
             .map(str::trim)
             .filter(|value| !value.is_empty())
-            .map(str::to_string)
+            .map(antigravity_config::normalize_model_alias)
             .or_else(|| settings.as_ref().and_then(|s| s.model.clone()));
         let effort = requested_effort
             .map(str::trim)
@@ -311,6 +311,18 @@ mod tests {
         );
         assert_eq!(overridden.model.as_deref(), Some("claude-sonnet-5-5"));
         assert_eq!(overridden.effort.as_deref(), Some("low"));
+
+        let aliased = AntigravityDescriptor.resolve_runtime_config(
+            &data_dir,
+            "agy",
+            Some("Orchestrator (Neon)"),
+            None,
+        );
+        assert_eq!(
+            aliased.model.as_deref(),
+            Some("gemini-pro-orchestrator-neon")
+        );
+        assert_eq!(aliased.effort.as_deref(), Some("high"));
     }
 
     #[test]

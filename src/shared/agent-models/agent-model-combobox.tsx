@@ -12,6 +12,7 @@ import {
 import { cn } from "@/lib/utils";
 import { useI18n } from "../i18n/i18n";
 import {
+  findAgentModelByIdOrAlias,
   getAgentModelDisplayLabel,
   getAgentModelIdTooltip,
 } from "./agent-model-label";
@@ -70,7 +71,7 @@ export function AgentModelCombobox({
   const activeCostFilter: CostTierFilter = hasCostTier ? costFilter : "all";
 
   const selectedModel = useMemo(
-    () => models.find((model) => model.modelId === value) ?? null,
+    () => findAgentModelByIdOrAlias(models, value) ?? null,
     [models, value],
   );
 
@@ -252,7 +253,8 @@ export function AgentModelCombobox({
                   model,
                   model.modelId,
                 );
-                const isSelected = model.modelId === value;
+                const isSelected =
+                  model.modelId === (selectedModel?.modelId ?? value);
                 return (
                   <button
                     key={model.modelId}

@@ -31,7 +31,8 @@ export function liveActivityReducer(
   if (
     existing &&
     existing.isTurnRunning === action.activity.isTurnRunning &&
-    existing.summary === action.activity.summary
+    existing.summary === action.activity.summary &&
+    existing.effort === action.activity.effort
   ) {
     return prev;
   }

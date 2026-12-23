@@ -9,6 +9,7 @@ import {
   SelectTrigger,
 } from "@/components/ui";
 import {
+  findAgentModelByIdOrAlias,
   getAgentModelDisplayLabel,
   getAgentModelIdTooltip,
 } from "../../../shared/agent-models/agent-model-label";
@@ -20,7 +21,10 @@ import { AgentModelPicker } from "./agent-model-picker";
 import type { AgentModelPickerAgentOption } from "./agent-model-picker-types";
 import type { ComposerEffort } from "./composer-types";
 import { EffortSignalIcon } from "./effort-level-icon";
-import { getEffortLevelMeta } from "./effort-level-meta";
+import {
+  getEffortLevelMeta,
+  resolveDefaultReasoningEffort,
+} from "./effort-level-meta";
 
 interface ComposerControlsProps {
   capabilities: AgentUiCapabilities;
@@ -88,11 +92,14 @@ export function ComposerControls({
   const { messages, t } = useI18n();
   const effortLabel = (value: string): string =>
     EFFORT_KEY[value] ? t(EFFORT_KEY[value]) : value;
-  const currentModel = models.find(
-    (model) => model.modelId === selectedModelId,
-  );
+  const currentModel = findAgentModelByIdOrAlias(models, selectedModelId);
   const effortValue =
-    effort ?? currentModel?.defaultReasoningEffort ?? thinkOptions[0] ?? "";
+    effort ??
+    resolveDefaultReasoningEffort(
+      currentModel?.defaultReasoningEffort,
+      thinkOptions,
+    ) ??
+    "";
   // canShowModel 控制是否展示模型区域；isModelReadOnly（后端按第三方接口判定）
   // 与 supportsModelSwitching 决定是只读标签还是可切换双栏下拉。
   const showModelSelect =

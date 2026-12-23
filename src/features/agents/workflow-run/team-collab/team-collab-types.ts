@@ -39,6 +39,7 @@ export interface TeamCollabParsedGateResult {
 export interface TeamCollabLiveActivity {
   isTurnRunning: boolean;
   summary: string | null;
+  effort?: string | null;
 }
 
 export interface TeamCollabEmbeddedSteer {

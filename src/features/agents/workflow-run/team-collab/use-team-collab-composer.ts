@@ -21,6 +21,7 @@ import {
 } from "../../../../shared/commands/workflow-run-commands";
 import { useI18n } from "../../../../shared/i18n/i18n";
 import { cancelAgentTurn } from "../../agent-session-commands";
+import type { ComposerEffort } from "../../composer/composer-types";
 import {
   detectActiveMentionQuery,
   parseDirectiveMention,
@@ -83,6 +84,7 @@ export interface UseTeamCollabComposerOptions {
   runId: number;
   composerState: TeamCollabComposerState;
   activeSlotAttempt: number;
+  activeSessionEffort?: ComposerEffort;
   textareaRef: RefObject<HTMLTextAreaElement | null>;
   onPendingSteerAdd?: (input: AddPendingSteerInput) => void;
   onPendingSteerConfirm?: (
@@ -102,6 +104,7 @@ export function useTeamCollabComposer({
   runId,
   composerState,
   activeSlotAttempt,
+  activeSessionEffort,
   textareaRef,
   onPendingSteerAdd,
   onPendingSteerConfirm,
@@ -159,6 +162,7 @@ export function useTeamCollabComposer({
     projectId,
     runId,
     pickerMember: canDirective ? (composerState.pickerMember ?? null) : null,
+    activeSessionEffort,
   });
   const {
     attachments,
@@ -253,8 +257,8 @@ export function useTeamCollabComposer({
           ...(modelPicker.selectedModelId
             ? { model: modelPicker.selectedModelId }
             : {}),
-          ...(modelPicker.selectedEffort
-            ? { effort: modelPicker.selectedEffort }
+          ...(modelPicker.directiveEffort
+            ? { effort: modelPicker.directiveEffort }
             : {}),
         });
         if (epochRef.current !== requestEpoch) return;

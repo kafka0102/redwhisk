@@ -209,6 +209,12 @@ export function TeamCollabOverviewPanel(
       }),
     [activeTurnBusy, detail, feed, sessions],
   );
+  const activeSessionEffort =
+    runningKey !== null &&
+    runningNode?.teamMemberId != null &&
+    composerState.pickerMember?.id === runningNode.teamMemberId
+      ? (liveActivityByNodeId[runningKey]?.effort ?? null)
+      : null;
 
   const activeSlotAttempt = useMemo(() => {
     if (!composerState.targetNodeId) return 1;
@@ -438,6 +444,7 @@ export function TeamCollabOverviewPanel(
 
         <TeamCollabComposer
           key={detail.run.id}
+          activeSessionEffort={activeSessionEffort}
           activeSlotAttempt={activeSlotAttempt}
           composerState={composerState}
           projectId={detail.run.projectId}

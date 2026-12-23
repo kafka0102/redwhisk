@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { findAgentModelByIdOrAlias } from "../../../../shared/agent-models/agent-model-label";
 import { getCommandErrorMessage } from "../../../../shared/commands/command-error";
 import { useI18n } from "../../../../shared/i18n/i18n";
 import { deriveDefaultModelId } from "../../agent-model-utils";
@@ -11,6 +12,7 @@ import type {
 } from "../../agent-stream-types";
 import { buildSessionPickerAgents } from "../../composer/agent-model-picker-types";
 import type { ComposerEffort } from "../../composer/composer-types";
+import { resolveDefaultReasoningEffort } from "../../composer/effort-level-meta";
 import { SAFE_DEFAULT_CAPABILITIES } from "../../composer/use-agent-models";
 import type { TeamCollabDirectiveMember } from "./team-collab-types";
 
@@ -20,6 +22,7 @@ export interface UseTeamCollabModelPickerOptions {
   projectId: number;
   runId: number;
   pickerMember: TeamCollabDirectiveMember | null;
+  activeSessionEffort?: ComposerEffort;
 }
 
 interface PickerOverrideState {
@@ -39,6 +42,7 @@ export function useTeamCollabModelPicker({
   projectId,
   runId,
   pickerMember,
+  activeSessionEffort = null,
 }: UseTeamCollabModelPickerOptions) {
   const { t } = useI18n();
   const [models, setModels] = useState<AgentModel[]>([]);
@@ -117,13 +121,14 @@ export function useTeamCollabModelPicker({
   const modelOverride = override.scopeKey === scopeKey ? override.model : null;
   const effortOverride =
     override.scopeKey === scopeKey ? override.effort : null;
-  const selectedModelId =
+  const rawSelectedModelId =
     modelOverride ??
     (pickerMember?.defaultModel?.trim() || deriveDefaultModelId(models));
   const currentModel = useMemo(
-    () => models.find((model) => model.modelId === selectedModelId),
-    [models, selectedModelId],
+    () => findAgentModelByIdOrAlias(models, rawSelectedModelId),
+    [models, rawSelectedModelId],
   );
+  const selectedModelId = currentModel?.modelId ?? rawSelectedModelId;
   const thinkOptions = useMemo(
     () =>
       currentModel && currentModel.supportedReasoningEfforts.length > 0
@@ -131,10 +136,19 @@ export function useTeamCollabModelPicker({
         : DEFAULT_THINK_OPTIONS,
     [currentModel],
   );
-  const selectedEffort: ComposerEffort = capabilities.supportsReasoningEffort
+  const trimmedLiveEffort =
+    modelOverride === null ? activeSessionEffort?.trim() || null : null;
+  const liveEffort =
+    trimmedLiveEffort && thinkOptions.includes(trimmedLiveEffort)
+      ? trimmedLiveEffort
+      : null;
+  const directiveEffort: ComposerEffort = capabilities.supportsReasoningEffort
     ? (effortOverride ??
-      currentModel?.defaultReasoningEffort ??
-      thinkOptions[0])
+      liveEffort ??
+      (currentModel?.defaultReasoningEffort?.trim() || null))
+    : null;
+  const selectedEffort: ComposerEffort = capabilities.supportsReasoningEffort
+    ? (directiveEffort ?? resolveDefaultReasoningEffort(null, thinkOptions))
     : null;
 
   const { agents: pickerAgents, currentAgentId } = useMemo(
@@ -202,6 +216,7 @@ export function useTeamCollabModelPicker({
     currentAgentId,
     models,
     selectedModelId,
+    directiveEffort,
     selectedEffort,
     thinkOptions,
     capabilities,

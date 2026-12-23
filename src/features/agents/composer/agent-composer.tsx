@@ -16,6 +16,7 @@ import {
 } from "react";
 import { X } from "lucide-react";
 
+import { findAgentModelByIdOrAlias } from "../../../shared/agent-models/agent-model-label";
 import { useI18n } from "../../../shared/i18n/i18n";
 import { listVisibleEnabledAgentProfiles } from "../session-create/standalone-session-commands";
 import { useAgentComposer } from "./use-agent-composer";
@@ -198,9 +199,7 @@ export const AgentComposer = memo(function AgentComposer({
 
   // Think 选项取当前模型的 supportedReasoningEfforts，空则回退常见取值。
   const thinkOptions = useMemo(() => {
-    const currentModel = models.find(
-      (model) => model.modelId === selectedModelId,
-    );
+    const currentModel = findAgentModelByIdOrAlias(models, selectedModelId);
     const supported = currentModel?.supportedReasoningEfforts ?? [];
     if (supported.length > 0) {
       return supported;

@@ -9,6 +9,43 @@ export interface SessionStartupModelLike {
   startupModelDisplayName?: string | null;
 }
 
+const TRAILING_EFFORT_SUFFIX_RE = /\s*\((?:low|medium|high|xhigh|extra)\)$/i;
+
+/**
+ * 按精确 modelId → 忽略大小写 modelId → displayName（含剥离末尾强度后缀）→ wireModel 查找目录条目，
+ * 兼容存量配置中写入了显示名或别名（如 "Orchestrator (Neon)"）的场景。
+ */
+export function findAgentModelByIdOrAlias<T extends AgentModelLabelLike>(
+  models: readonly T[],
+  candidate: string | null | undefined,
+): T | undefined {
+  const trimmed = candidate?.trim() ?? "";
+  if (trimmed === "") return undefined;
+
+  const exact = models.find((model) => model.modelId?.trim() === trimmed);
+  if (exact) return exact;
+
+  const lowered = trimmed.toLowerCase();
+  const caseInsensitive = models.find(
+    (model) => model.modelId?.trim().toLowerCase() === lowered,
+  );
+  if (caseInsensitive) return caseInsensitive;
+
+  const strippedLowered = trimmed
+    .replace(TRAILING_EFFORT_SUFFIX_RE, "")
+    .trim()
+    .toLowerCase();
+
+  return models.find((model) => {
+    const display = model.displayName?.trim().toLowerCase();
+    if (display && (display === lowered || display === strippedLowered)) {
+      return true;
+    }
+    const wire = model.wireModel?.trim().toLowerCase();
+    return Boolean(wire && wire === lowered);
+  });
+}
+
 /**
  * 遵循 ADR-0076：模型展示名优先 `displayName`，其次 `wireModel`，
  * 再其次 `modelId`，最后回退 `fallbackId`；均为空白时返回空串。

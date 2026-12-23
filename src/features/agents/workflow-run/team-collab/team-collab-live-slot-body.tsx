@@ -111,8 +111,15 @@ function LiveJsonStreamSlot({
     onLiveActivityChange?.(slot.nodeId, {
       isTurnRunning,
       summary: liveStatus,
+      ...(state.effort ? { effort: state.effort } : {}),
     });
-  }, [isTurnRunning, liveStatus, onLiveActivityChange, slot.nodeId]);
+  }, [
+    isTurnRunning,
+    liveStatus,
+    onLiveActivityChange,
+    slot.nodeId,
+    state.effort,
+  ]);
 
   useEffect(() => {
     return () => {

@@ -8,7 +8,10 @@ import type { AgentModel, AgentUiCapabilities } from "../agent-stream-types";
 import type { AgentModelPickerAgentOption } from "./agent-model-picker-types";
 import { ComposerControls } from "./composer-controls";
 import { EffortSignalIcon } from "./effort-level-icon";
-import { getEffortLevelMeta } from "./effort-level-meta";
+import {
+  getEffortLevelMeta,
+  resolveDefaultReasoningEffort,
+} from "./effort-level-meta";
 
 const BASE_CAPABILITIES: AgentUiCapabilities = {
   modelTypeLabel: "Codex",
@@ -124,6 +127,27 @@ describe("getEffortLevelMeta", () => {
     expect(getEffortLevelMeta("ultra").descriptionKey).toBe("effortXhighDesc");
     expect(getEffortLevelMeta("custom").descriptionKey).toBe("effortHighDesc");
     expect(getEffortLevelMeta(undefined).descriptionKey).toBe("effortHighDesc");
+  });
+});
+
+describe("resolveDefaultReasoningEffort", () => {
+  it("优先保留显式 defaultReasoningEffort（含 low 与未知值），缺失时按 medium -> high -> 首项 -> null 回退", () => {
+    expect(
+      resolveDefaultReasoningEffort("low", ["low", "medium", "high"]),
+    ).toBe("low");
+    expect(
+      resolveDefaultReasoningEffort(" turbo ", ["low", "medium", "high"]),
+    ).toBe("turbo");
+    expect(
+      resolveDefaultReasoningEffort(null, ["low", "medium", "high", "xhigh"]),
+    ).toBe("medium");
+    expect(resolveDefaultReasoningEffort("   ", ["low", "high", "max"])).toBe(
+      "high",
+    );
+    expect(resolveDefaultReasoningEffort(undefined, ["low", "xhigh"])).toBe(
+      "low",
+    );
+    expect(resolveDefaultReasoningEffort(null, [])).toBeNull();
   });
 });
 

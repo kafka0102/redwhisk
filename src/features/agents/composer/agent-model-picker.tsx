@@ -23,7 +23,10 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
-import { getAgentModelIdTooltip } from "../../../shared/agent-models/agent-model-label";
+import {
+  findAgentModelByIdOrAlias,
+  getAgentModelIdTooltip,
+} from "../../../shared/agent-models/agent-model-label";
 import { useI18n } from "../../../shared/i18n/i18n";
 import { getAgentLogoSrc } from "../agent-visuals";
 import {
@@ -116,7 +119,7 @@ export function AgentModelPicker({
   const selectedModel = useMemo(
     () =>
       resolvedActiveAgentId === selectedAgentId
-        ? (models.find((model) => model.modelId === selectedModelId) ?? null)
+        ? (findAgentModelByIdOrAlias(models, selectedModelId) ?? null)
         : null,
     [models, resolvedActiveAgentId, selectedAgentId, selectedModelId],
   );
@@ -396,7 +399,8 @@ export function AgentModelPicker({
                     );
                     const isSelected =
                       resolvedActiveAgentId === selectedAgentId &&
-                      model.modelId === selectedModelId;
+                      model.modelId ===
+                        (selectedModel?.modelId ?? selectedModelId);
 
                     return (
                       <button
