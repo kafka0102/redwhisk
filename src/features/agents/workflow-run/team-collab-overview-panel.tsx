@@ -3,6 +3,7 @@ import {
   useEffect,
   useMemo,
   useReducer,
+  useRef,
   useState,
   type ReactElement,
 } from "react";
@@ -24,6 +25,7 @@ import {
   TeamCollabHeader,
   TeamCollabStickyStatus,
 } from "./team-collab/team-collab-header";
+import { liveActivityReducer } from "./team-collab/team-collab-live-activity";
 import { TeamCollabRunEvalCard } from "./team-collab/team-collab-run-eval-card";
 import {
   resolveTeamCollabComposerState,
@@ -36,6 +38,7 @@ import type {
 import { useTeamCollabDirectives } from "./team-collab/use-team-collab-directives";
 import { useTeamCollabEvents } from "./team-collab/use-team-collab-events";
 import { useTeamCollabFoldTrace } from "./team-collab/use-team-collab-fold-trace";
+import { useTeamCollabReturnScroll } from "./team-collab/use-team-collab-return-scroll";
 import {
   isTerminalWorkflowRunStatus,
   useWorkflowRunEval,
@@ -49,6 +52,7 @@ export interface TeamCollabOverviewPanelProps {
   activeMemberSessionId?: number | null;
   pendingNodeId?: string | null;
   isActive?: boolean;
+  isWaitingConfirmation?: boolean;
   onOpenMemberTab?: (sessionId: number, node: WorkflowRunNodeRecord) => void;
   onCompleteInteractiveNode?: (node: WorkflowRunNodeRecord) => void;
   onApproveGate?: (node: WorkflowRunNodeRecord) => void;
@@ -70,44 +74,6 @@ export interface TeamCollabOverviewPanelProps {
 
 const EMPTY_SESSIONS: readonly AgentSessionListItem[] = [];
 
-type LiveActivityAction =
-  | { type: "prune"; runId: number }
-  | {
-      type: "set";
-      runId: number;
-      nodeId: string;
-      activity: TeamCollabLiveActivity;
-    };
-
-function liveActivityReducer(
-  prev: Record<string, TeamCollabLiveActivity>,
-  action: LiveActivityAction,
-): Record<string, TeamCollabLiveActivity> {
-  if (action.type === "prune") {
-    const prefix = `${action.runId}:`;
-    const next: Record<string, TeamCollabLiveActivity> = {};
-    let changed = false;
-    for (const [key, val] of Object.entries(prev)) {
-      if (key.startsWith(prefix)) {
-        next[key] = val;
-      } else {
-        changed = true;
-      }
-    }
-    return changed ? next : prev;
-  }
-  const key = `${action.runId}:${action.nodeId}`;
-  const existing = prev[key];
-  if (
-    existing &&
-    existing.isTurnRunning === action.activity.isTurnRunning &&
-    existing.summary === action.activity.summary
-  ) {
-    return prev;
-  }
-  return { ...prev, [key]: action.activity };
-}
-
 /**
  * 「小队协作」默认主 Tab：顶部步骤条、顶栏、吸顶实时状态条、顺序对话流与底部统一 Composer。
  */
@@ -119,6 +85,8 @@ export function TeamCollabOverviewPanel(
     sessions = EMPTY_SESSIONS,
     activeMemberSessionId = null,
     pendingNodeId = null,
+    isActive = true,
+    isWaitingConfirmation = false,
     onOpenMemberTab,
     onCompleteInteractiveNode,
     onApproveGate,
@@ -163,6 +131,7 @@ export function TeamCollabOverviewPanel(
   const {
     events,
     pendingSteers,
+    isInitialized: eventsInitialized,
     errorMessage: eventsError,
     addPendingSteer,
     markPendingSteerFailed,
@@ -303,6 +272,17 @@ export function TeamCollabOverviewPanel(
     runId: detail.run.id,
     status: detail.run.status,
   });
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const contentVersion = `${detail.run.id}:${detail.run.status}:${eventsInitialized}:${events.length}:${events[events.length - 1]?.seq ?? 0}:${feed.length}:${feed[feed.length - 1]?.id ?? ""}:${pendingSteers.length}:${runEval.isLoading}`;
+  const { handleScroll } = useTeamCollabReturnScroll({
+    scrollRef,
+    runId: detail.run.id,
+    isActive,
+    isRunning: detail.run.status === "running",
+    isWaitingConfirmation,
+    isInitialized: eventsInitialized,
+    contentVersion,
+  });
 
   const handleOpenRetro = useCallback(() => {
     setRetroOpen(true);
@@ -359,7 +339,11 @@ export function TeamCollabOverviewPanel(
       ) : null}
 
       <div className="room-layout">
-        <div className="room-stream team-feed">
+        <div
+          ref={scrollRef}
+          className="room-stream team-feed"
+          onScroll={(event) => handleScroll(event.currentTarget)}
+        >
           {eventsError ? (
             <p className="wf-node-card__alert" role="alert">
               {t("agentsFeature.workflowRun.feedLoadError", {
