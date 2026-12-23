@@ -746,7 +746,7 @@ describe("Agents 视图关联 Issue 完成多步进度与防叠加（AC-17/AC-18
     expect(screen.queryByText("正在提交....")).not.toBeInTheDocument();
   });
 
-  it("独立 Session 完成暂保持可关闭单行 LoadingDialog，与关联进度互不冲突", async () => {
+  it("独立 Session 无事件时展示不可关闭单行 LoadingDialog，与关联进度互不冲突", async () => {
     const user = userEvent.setup();
     const pending = deferred<unknown>();
     standaloneClientMock.mockImplementationOnce((_input, callbacks) => {
@@ -757,10 +757,11 @@ describe("Agents 视图关联 Issue 完成多步进度与防叠加（AC-17/AC-18
     renderHarness(standaloneSession, null);
     await user.click(screen.getByRole("button", { name: "完成独立会话" }));
     expect(screen.getByText("正在提交....")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "关闭提交进度" }));
-    await waitFor(() => {
-      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    });
+    expect(
+      screen.queryByRole("button", { name: "关闭提交进度" }),
+    ).not.toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    expect(screen.getByText("正在提交....")).toBeInTheDocument();
 
     await act(async () => {
       pending.resolve({
@@ -778,6 +779,9 @@ describe("Agents 视图关联 Issue 完成多步进度与防叠加（AC-17/AC-18
         worktreeCleaned: false,
         ignoreDirty: false,
       });
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     });
   });
 

@@ -31,6 +31,7 @@ type ShowAlert = ReturnType<typeof useAlertDialog>["showAlert"];
 export interface SessionLifecycleDialogProps {
   isCompletionLoadingDialogOpen: boolean;
   issueCompletionProgress: CompletionProgressDialogProps;
+  standaloneCompletionProgress: CompletionProgressDialogProps;
   onDismissCompletionLoadingDialog: () => void;
   isMergePromptOpen: boolean;
   isSubmittingMergePrompt: boolean;
@@ -236,7 +237,7 @@ export function useSessionLifecycleActions({
       issueCompletion.dismissCompletionProgress();
     }
     if (standaloneCompletion.isCompletionLoadingDialogOpen) {
-      standaloneCompletion.setIsCompletionLoadingDialogDismissed(true);
+      standaloneCompletion.dismissStandaloneProgress();
     }
   }
 
@@ -276,6 +277,8 @@ export function useSessionLifecycleActions({
   const dialogProps: SessionLifecycleDialogProps = {
     isCompletionLoadingDialogOpen,
     issueCompletionProgress: issueCompletion.issueCompletionProgress,
+    standaloneCompletionProgress:
+      standaloneCompletion.standaloneCompletionProgress,
     onDismissCompletionLoadingDialog: dismissCompletionLoadingDialog,
     isMergePromptOpen,
     isSubmittingMergePrompt,

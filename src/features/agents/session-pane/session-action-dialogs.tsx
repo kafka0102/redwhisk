@@ -33,36 +33,23 @@ export function SessionActionDialogs({
   alertDialog,
   confirmationDialog,
 }: SessionActionDialogsProps): ReactElement {
-  const showIssueProgress = lifecycleDialogs.issueCompletionProgress.open;
   const showMergePromptLoading = lifecycleDialogs.isSubmittingMergePrompt;
-  const showStandaloneLoading =
-    !showIssueProgress &&
-    !showMergePromptLoading &&
-    lifecycleDialogs.isCompletionLoadingDialogOpen;
+  const activeCompletionProgress = lifecycleDialogs.issueCompletionProgress.open
+    ? lifecycleDialogs.issueCompletionProgress
+    : lifecycleDialogs.standaloneCompletionProgress;
 
   return (
     <>
       {completionPrompts}
-      <CompletionProgressDialog {...lifecycleDialogs.issueCompletionProgress} />
       {showMergePromptLoading ? (
         <LoadingDialog
           open
           dismissible={false}
           message={messages.agentsFeature.completionSubmitting}
         />
-      ) : null}
-      {showStandaloneLoading ? (
-        <LoadingDialog
-          closeLabel={messages.agentsFeature.closeCompletionLoading}
-          message={messages.agentsFeature.completionSubmitting}
-          open
-          onOpenChange={(nextOpen) => {
-            if (!nextOpen) {
-              lifecycleDialogs.onDismissCompletionLoadingDialog();
-            }
-          }}
-        />
-      ) : null}
+      ) : (
+        <CompletionProgressDialog {...activeCompletionProgress} />
+      )}
       <AgentMergePromptDialog
         open={lifecycleDialogs.isMergePromptOpen}
         isSubmitting={lifecycleDialogs.isSubmittingMergePrompt}

@@ -3,6 +3,7 @@ use std::path::Path;
 use crate::agent::pty_session_manager::PtySessionManager;
 use crate::agent::session_registry::AgentSessionRegistry;
 use crate::db::agent_session_repository::AgentSessionRepository;
+use crate::features::issue::CompletionProgressSink;
 use crate::features::project_terminal::ProjectTerminalRegistry;
 use crate::git::operation_state::{
     git_operation_blocking_message, GitOperationBlockContext, GitOperationState,
@@ -12,6 +13,7 @@ use crate::types::agent_session::{AgentSessionRecord, WorkspaceMode, WorktreeOwn
 use crate::types::agent_session_standalone_complete::{
     CompleteStandaloneAgentSessionInput, CompleteStandaloneAgentSessionResult,
 };
+use crate::types::completion_progress::{CompletionNoMergeReason, CompletionProgressPhase};
 use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
 use crate::types::issue_completion::{CompleteIssueFlowAction, DirtyWorkspaceOption};
 
@@ -23,9 +25,10 @@ use super::service::{normalize_submitted_prompt, AgentSessionService};
 use super::standalone_complete_git::{
     assess_missing_standalone_worktree, build_standalone_commit_completion_prompt,
     effective_standalone_worktree_owner, is_standalone_workspace_missing, read_branch_or_default,
-    reconcile_standalone_worktree, resolve_standalone_execution_path,
+    reconcile_standalone_worktree_with_progress, resolve_standalone_execution_path,
     resolve_standalone_target_branch, StandaloneExecutionPath, StandaloneMergeBlock,
 };
+use super::standalone_complete_progress::emit_no_merge_and_archive;
 
 pub(super) struct StandaloneCompleteCtx<'a> {
     pub(super) data_dir: &'a Path,
@@ -37,6 +40,7 @@ pub(super) struct StandaloneCompleteCtx<'a> {
 }
 
 impl AgentSessionService<'_> {
+    #[cfg(test)]
     pub fn complete_standalone_agent_session(
         &self,
         data_dir: &Path,
@@ -44,6 +48,25 @@ impl AgentSessionService<'_> {
         pty_sessions: &PtySessionManager,
         agent_sessions: &AgentSessionRegistry,
         project_terminals: Option<&ProjectTerminalRegistry>,
+    ) -> Result<CompleteStandaloneAgentSessionResult, CommandError> {
+        self.complete_standalone_agent_session_with_progress(
+            data_dir,
+            input,
+            pty_sessions,
+            agent_sessions,
+            project_terminals,
+            None,
+        )
+    }
+
+    pub fn complete_standalone_agent_session_with_progress(
+        &self,
+        data_dir: &Path,
+        input: CompleteStandaloneAgentSessionInput,
+        pty_sessions: &PtySessionManager,
+        agent_sessions: &AgentSessionRegistry,
+        project_terminals: Option<&ProjectTerminalRegistry>,
+        progress: Option<&CompletionProgressSink<'_>>,
     ) -> Result<CompleteStandaloneAgentSessionResult, CommandError> {
         let project = self.project_by_id(input.project_id)?;
         let session = self.find_project_session(input.project_id, input.session_id)?;
@@ -119,6 +142,12 @@ impl AgentSessionService<'_> {
                     ));
                 }
             }
+            emit_no_merge_and_archive(
+                &session,
+                progress,
+                CompletionNoMergeReason::AlreadyMerged,
+                None,
+            );
             return self.finish_standalone_completion(
                 &ctx,
                 pty_sessions,
@@ -185,6 +214,12 @@ impl AgentSessionService<'_> {
         let current_branch = read_branch_or_default(detection_path, ctx.target_branch.as_deref());
         let branch_mismatch = ctx.target_branch.as_deref() != Some(current_branch.as_str());
         if !branch_mismatch {
+            emit_no_merge_and_archive(
+                &session,
+                progress,
+                CompletionNoMergeReason::CurrentBranch,
+                (!current_branch.is_empty()).then_some(current_branch),
+            );
             return self.finish_standalone_completion(
                 &ctx,
                 pty_sessions,
@@ -202,18 +237,25 @@ impl AgentSessionService<'_> {
 
         match effective_owner {
             WorktreeOwner::Redwhisk => {
-                if let Err(block) = reconcile_standalone_worktree(
+                let plan = match reconcile_standalone_worktree_with_progress(
                     self.issue_repository.connection(),
                     ctx.data_dir,
-                    session.id,
+                    &session,
                     &project.repo_path,
                     reconcile_path,
                     ctx.workspace_branch.as_deref(),
                     ctx.target_branch.as_deref(),
                     dirty_skipped,
+                    progress,
                 )? {
-                    return Ok(blocked_from_merge(&ctx, block));
-                }
+                    Ok(plan) => plan,
+                    Err(block) => return Ok(blocked_from_merge(&ctx, block)),
+                };
+                plan.emit(
+                    progress,
+                    CompletionProgressPhase::ArchivingAndCompleting,
+                    None,
+                );
                 self.finish_standalone_completion(
                     &ctx,
                     pty_sessions,
@@ -232,26 +274,41 @@ impl AgentSessionService<'_> {
                     None,
                     false,
                 )),
-                Some(false) => self.finish_standalone_completion(
-                    &ctx,
-                    pty_sessions,
-                    agent_sessions,
-                    project_terminals,
-                    false,
-                ),
+                Some(false) => {
+                    emit_no_merge_and_archive(
+                        &session,
+                        progress,
+                        CompletionNoMergeReason::KeepExternalWorktree,
+                        None,
+                    );
+                    self.finish_standalone_completion(
+                        &ctx,
+                        pty_sessions,
+                        agent_sessions,
+                        project_terminals,
+                        false,
+                    )
+                }
                 Some(true) => {
-                    if let Err(block) = reconcile_standalone_worktree(
+                    let plan = match reconcile_standalone_worktree_with_progress(
                         self.issue_repository.connection(),
                         ctx.data_dir,
-                        session.id,
+                        &session,
                         &project.repo_path,
                         reconcile_path,
                         ctx.workspace_branch.as_deref(),
                         ctx.target_branch.as_deref(),
                         dirty_skipped,
+                        progress,
                     )? {
-                        return Ok(blocked_from_merge(&ctx, block));
-                    }
+                        Ok(plan) => plan,
+                        Err(block) => return Ok(blocked_from_merge(&ctx, block)),
+                    };
+                    plan.emit(
+                        progress,
+                        CompletionProgressPhase::ArchivingAndCompleting,
+                        None,
+                    );
                     self.finish_standalone_completion(
                         &ctx,
                         pty_sessions,

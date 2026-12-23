@@ -26,6 +26,7 @@ import type {
   CompleteStandaloneAgentSessionResult,
   StandaloneDirtyWorkspaceOption,
 } from "./standalone-session-complete-commands";
+import { useStandaloneCompletionProgress } from "./use-standalone-completion-progress";
 
 type Messages = ReturnType<typeof useI18n>["messages"];
 type Translate = ReturnType<typeof useI18n>["t"];
@@ -71,16 +72,14 @@ export function useStandaloneSessionCompletion({
   onSessionCompleted,
 }: UseStandaloneSessionCompletionOptions) {
   const [isCompletingStandalone, setIsCompletingStandalone] = useState(false);
-  const [isBackendLoading, setIsBackendLoading] = useState(false);
   const [
     isDetectingStandaloneCommitCompletion,
     setIsDetectingStandaloneCommitCompletion,
   ] = useState(false);
   const [isSubmittingMergePrompt, setIsSubmittingMergePrompt] = useState(false);
-  const [
-    isCompletionLoadingDialogDismissed,
-    setIsCompletionLoadingDialogDismissed,
-  ] = useState(false);
+  const standaloneProgress = useStandaloneCompletionProgress(
+    isDetectingStandaloneCommitCompletion,
+  );
   const [worktreeConfirmDialog, setWorktreeConfirmDialog] =
     useState<StandaloneWorktreeConfirmState | null>(null);
   const worktreeConfirmResolverRef = useRef<
@@ -100,19 +99,6 @@ export function useStandaloneSessionCompletion({
   const [mergePromptContent, setMergePromptContent] = useState<string | null>(
     null,
   );
-
-  const isLoadingCheckPending = isBackendLoading || isSubmittingMergePrompt;
-  const isCompletionLoadingDialogOpen =
-    isLoadingCheckPending && !isCompletionLoadingDialogDismissed;
-  const [prevLoadingCheckPending, setPrevLoadingCheckPending] = useState(
-    isLoadingCheckPending,
-  );
-  if (isLoadingCheckPending !== prevLoadingCheckPending) {
-    setPrevLoadingCheckPending(isLoadingCheckPending);
-    if (!isLoadingCheckPending) {
-      setIsCompletionLoadingDialogDismissed(false);
-    }
-  }
 
   function requestWorktreeCompleteConfirmation(
     session: AgentSessionListItem,
@@ -215,6 +201,7 @@ export function useStandaloneSessionCompletion({
     const targetProjectId =
       resolveProjectIdForSession?.(targetSessionId) ?? session.projectId;
     setIsCompletingStandalone(true);
+    standaloneProgress.startTarget(targetProjectId, targetSessionId);
 
     let completed = false;
 
@@ -222,7 +209,7 @@ export function useStandaloneSessionCompletion({
       const result = await runStandaloneCompletionFlow(
         { projectId: targetProjectId, sessionId: targetSessionId },
         {
-          onLoadingChange: setIsBackendLoading,
+          onLoadingChange: standaloneProgress.setFlowLoading,
           onWaitingAutoCommitChange: setIsDetectingStandaloneCommitCompletion,
           requestDirtyDecision: requestDirtyWorkspaceDecision,
           confirmContinueAfterCommit: () =>
@@ -294,7 +281,7 @@ export function useStandaloneSessionCompletion({
       }
       return;
     } finally {
-      setIsBackendLoading(false);
+      standaloneProgress.clearTarget();
       dirtyWorkspaceDecisionRef.current = null;
       setDirtyWorkspaceDialog(null);
       if (!completed) {
@@ -380,8 +367,9 @@ export function useStandaloneSessionCompletion({
     isCompletingStandalone,
     isDetectingStandaloneCommitCompletion,
     isSubmittingMergePrompt,
-    isCompletionLoadingDialogOpen,
-    setIsCompletionLoadingDialogDismissed,
+    isCompletionLoadingDialogOpen: standaloneProgress.progressDialogProps.open,
+    standaloneCompletionProgress: standaloneProgress.progressDialogProps,
+    dismissStandaloneProgress: standaloneProgress.dismissProgress,
     worktreeConfirmDialog,
     dirtyWorkspaceDialog,
     mergePromptSessionId,

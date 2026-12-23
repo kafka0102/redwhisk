@@ -446,15 +446,15 @@ describe("useStandaloneSessionCompletion", () => {
       confirmPromise = result.current.handleConfirmMergePrompt();
     });
     expect(result.current.isSubmittingMergePrompt).toBe(true);
-    expect(result.current.isCompletionLoadingDialogOpen).toBe(true);
+    expect(result.current.isCompletionLoadingDialogOpen).toBe(false);
 
-    // 提交中再次点击确认/关闭或手动 dismiss loading dialog
+    // 合并提示词提交期间调用 dismissStandaloneProgress 不影响 isSubmittingMergePrompt，重复点击不重入
     act(() => {
-      result.current.setIsCompletionLoadingDialogDismissed(true);
+      result.current.dismissStandaloneProgress();
       result.current.handleCloseMergePrompt();
       void result.current.handleConfirmMergePrompt();
     });
-    expect(result.current.isCompletionLoadingDialogOpen).toBe(false);
+    expect(result.current.isSubmittingMergePrompt).toBe(true);
     expect(result.current.mergePromptSessionId).toBe(91);
     expect(injectPromptMock).toHaveBeenCalledTimes(1);
 
@@ -791,22 +791,26 @@ describe("useStandaloneSessionCompletion", () => {
     expect(result.current.isCompletionLoadingDialogOpen).toBe(false);
     expect(result.current.isDetectingStandaloneCommitCompletion).toBe(false);
 
-    // 1. 仅 onLoadingChange(true) 触发且 isSubmittingMergePrompt === false 时弹窗打开
+    // 1. 仅 onLoadingChange(true) 触发且非 waiting_auto_commit 时不可关闭
     act(() => {
       firstPorts.onLoadingChange?.(true);
     });
     expect(result.current.isSubmittingMergePrompt).toBe(false);
     expect(result.current.isCompletionLoadingDialogOpen).toBe(true);
+    act(() => {
+      result.current.dismissStandaloneProgress();
+    });
+    expect(result.current.isCompletionLoadingDialogOpen).toBe(true);
 
-    // 2. 仅 onWaitingAutoCommitChange(true) 触发并挂起时进入检测态
+    // 2. 仅 onWaitingAutoCommitChange(true) 触发并挂起时进入可关闭检测态
     act(() => {
       firstPorts.onWaitingAutoCommitChange?.(true);
     });
     expect(result.current.isDetectingStandaloneCommitCompletion).toBe(true);
 
-    // 3. 手动关闭 loading dialog
+    // 3. waiting_auto_commit 期间允许手动关闭进度弹窗
     act(() => {
-      result.current.setIsCompletionLoadingDialogDismissed(true);
+      result.current.dismissStandaloneProgress();
     });
     expect(result.current.isCompletionLoadingDialogOpen).toBe(false);
 
@@ -820,7 +824,7 @@ describe("useStandaloneSessionCompletion", () => {
     expect(result.current.isDetectingStandaloneCommitCompletion).toBe(false);
     expect(result.current.isCompletionLoadingDialogOpen).toBe(false);
 
-    // 4. 发起下一轮完成并再次触发 onLoadingChange(true)，断言 dismissed 已被复位
+    // 4. 发起下一轮完成并再次触发 onLoadingChange(true)，断言 dismissed 已被复位且恢复不可关闭
     let secondPorts!: FlowPorts;
     let resolveSecondFlow!: (value: FlowResult) => void;
     runFlowMock.mockImplementationOnce(
@@ -838,6 +842,10 @@ describe("useStandaloneSessionCompletion", () => {
 
     act(() => {
       secondPorts.onLoadingChange?.(true);
+    });
+    expect(result.current.isCompletionLoadingDialogOpen).toBe(true);
+    act(() => {
+      result.current.dismissStandaloneProgress();
     });
     expect(result.current.isCompletionLoadingDialogOpen).toBe(true);
 

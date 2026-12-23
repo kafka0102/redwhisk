@@ -56,6 +56,7 @@ mod standalone_complete;
 mod standalone_complete_archive;
 pub mod standalone_complete_commands;
 mod standalone_complete_git;
+mod standalone_complete_progress;
 mod standalone_delete;
 mod standalone_launch;
 mod standalone_prepare;
@@ -220,6 +221,10 @@ mod standalone_complete_no_commit_guards_tests;
 mod standalone_complete_no_commit_tests;
 #[cfg(test)]
 mod standalone_complete_path_tests;
+#[cfg(test)]
+mod standalone_complete_progress_edge_tests;
+#[cfg(test)]
+mod standalone_complete_progress_tests;
 #[cfg(test)]
 mod standalone_complete_test_support;
 #[cfg(test)]

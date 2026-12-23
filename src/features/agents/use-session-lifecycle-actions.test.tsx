@@ -636,9 +636,7 @@ describe("useSessionLifecycleActions", () => {
     act(() => {
       result.current.dialogProps.onDismissCompletionLoadingDialog();
     });
-    expect(result.current.dialogProps.isCompletionLoadingDialogOpen).toBe(
-      false,
-    );
+    expect(result.current.dialogProps.isCompletionLoadingDialogOpen).toBe(true);
 
     await act(async () => {
       resolveStandaloneFlow?.();

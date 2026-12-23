@@ -167,6 +167,7 @@ pub(crate) use github_issue_mirror::{
     ForgeIssuePort, RemoteChangeRequest, RemoteChangeRequestDetails,
 };
 
+pub(crate) use completion::progress::{emit_completion_progress, CompletionProgressSink};
 pub(crate) use completion_comment::emit_issue_timeline_changed;
 pub use completion_comment::handle_turn_completed;
 pub(crate) use delivery_sync::handle_turn_completed_for_outbox;

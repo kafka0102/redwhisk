@@ -8,18 +8,22 @@ use crate::git::operation_state::{
 use crate::git::status::read_git_snapshot;
 use crate::git::worktree::{
     assess_missing_worktree, classify_merge_block, current_branch, discard_worktree_changes,
-    inspect_execution_path, reconcile_worktree, GitWorktreeError, MergeBlockClassification,
-    MissingWorktreeAssessment, WorktreeReconcileRequest,
+    inspect_execution_path, reconcile_worktree_with_progress, worktree_has_no_new_commits,
+    GitWorktreeError, MergeBlockClassification, MissingWorktreeAssessment,
+    WorktreeReconcileProgressPhase, WorktreeReconcileRequest,
 };
 use crate::types::agent_session::{AgentSessionRecord, WorkspaceMode, WorktreeOwner};
 use crate::types::agent_session_standalone_complete::{
     DetectStandaloneAgentCommitCompletionInput, DetectStandaloneAgentCommitCompletionResult,
 };
+use crate::types::completion_progress::CompletionProgressPhase;
 use crate::types::errors::CommandError;
 use crate::types::issue::DetectAgentCommitCompletionOutcome;
 
 use super::service::{agent_session_database_error, AgentSessionService};
 use super::standalone_complete::validate_completable_standalone_session;
+use super::standalone_complete_progress::StandaloneProgressPlan;
+use crate::features::issue::CompletionProgressSink;
 
 pub(super) struct StandaloneExecutionPath {
     pub(super) path: String,
@@ -241,16 +245,18 @@ pub(super) fn assess_missing_standalone_worktree(
     }
 }
 
-pub(super) fn reconcile_standalone_worktree(
+#[allow(clippy::too_many_arguments)]
+pub(super) fn reconcile_standalone_worktree_with_progress(
     connection: &rusqlite::Connection,
     data_dir: &Path,
-    session_id: i64,
+    session: &AgentSessionRecord,
     repo_path: &str,
     workspace_path: Option<&str>,
     workspace_branch: Option<&str>,
     target_branch: Option<&str>,
     discard_dirty: bool,
-) -> Result<Result<(), StandaloneMergeBlock>, CommandError> {
+    progress: Option<&CompletionProgressSink<'_>>,
+) -> Result<Result<StandaloneProgressPlan, StandaloneMergeBlock>, CommandError> {
     let Some(workspace_path) = workspace_path
         .map(str::trim)
         .filter(|path| !path.is_empty())
@@ -284,30 +290,65 @@ pub(super) fn reconcile_standalone_worktree(
     super::worktree_cleanup_gate::ensure_worktree_unreferenced(
         connection,
         workspace_path,
-        &[session_id],
+        &[session.id],
     )?;
 
     let guard = crate::agent_skill::materialization::prepare_worktree_fallback_reconcile(
         data_dir,
         Path::new(workspace_path),
-        &[session_id],
+        &[session.id],
     )?;
 
+    let no_new_commits = worktree_has_no_new_commits(
+        Path::new(repo_path),
+        Path::new(workspace_path),
+        target_branch,
+        workspace_branch,
+    )
+    .unwrap_or(false);
+    let plan = StandaloneProgressPlan::worktree_reconcile(session, discard_dirty, no_new_commits);
+    let initial_detail =
+        (!no_new_commits).then(|| format!("{workspace_branch} -> {target_branch}"));
+    plan.emit(
+        progress,
+        CompletionProgressPhase::DetectingWorkspace,
+        initial_detail,
+    );
+
     if discard_dirty {
+        plan.emit(
+            progress,
+            CompletionProgressPhase::DiscardingChanges,
+            Some("git reset --hard && git clean -fd".to_string()),
+        );
         if let Err(error) = discard_worktree_changes(workspace_path) {
             return Ok(Err(merge_block_from_worktree_error(&error)));
         }
     }
 
-    match reconcile_worktree(WorktreeReconcileRequest {
-        repo_path: Path::new(repo_path),
-        workspace_path: Path::new(workspace_path),
-        workspace_branch,
-        target_branch,
-    }) {
+    match reconcile_worktree_with_progress(
+        WorktreeReconcileRequest {
+            repo_path: Path::new(repo_path),
+            workspace_path: Path::new(workspace_path),
+            workspace_branch,
+            target_branch,
+        },
+        |phase| match phase {
+            WorktreeReconcileProgressPhase::Merging => plan.emit(
+                progress,
+                CompletionProgressPhase::MergingWorktree,
+                Some(format!("rebase {target_branch} && merge --ff-only")),
+            ),
+            WorktreeReconcileProgressPhase::Cleaning => plan.emit(
+                progress,
+                CompletionProgressPhase::CleaningWorktree,
+                Some(workspace_branch.to_string()),
+            ),
+        },
+    ) {
         Ok(()) => {
             guard.commit();
-            Ok(Ok(()))
+            Ok(Ok(plan))
         }
         Err(error) => Ok(Err(merge_block_from_worktree_error(&error))),
     }

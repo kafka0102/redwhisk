@@ -5,6 +5,7 @@ use super::commands::{
     open_initialized_agent_session_database, prepare_agent_session_data_dir,
 };
 use crate::app_state::AppState;
+use crate::features::issue::emit_completion_progress;
 use crate::logging::CommandResultExt;
 use crate::types::agent_session_standalone_complete::{
     CompleteStandaloneAgentSessionInput, CompleteStandaloneAgentSessionResult,
@@ -30,12 +31,14 @@ pub async fn complete_standalone_agent_session(
     tauri::async_runtime::spawn_blocking(move || {
         let database = open_initialized_agent_session_database(&data_dir)?;
         let service = build_agent_session_service(&database.connection);
-        let result = service.complete_standalone_agent_session(
+        let emit_progress = |event| emit_completion_progress(&app, &event);
+        let result = service.complete_standalone_agent_session_with_progress(
             &data_dir,
             input,
             &pty_sessions,
             &agent_sessions,
             Some(&project_terminals),
+            Some(&emit_progress),
         )?;
         if result.action == CompleteIssueFlowAction::Completed {
             emit_agent_session_list_changed(&app, project_id, Some(session_id), "session_closed");
