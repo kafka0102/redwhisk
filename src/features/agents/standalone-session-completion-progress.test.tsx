@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useRef, useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -278,8 +278,9 @@ describe("独立 Session 完成多步进度与防叠加（AC-20/AC-21）", () =>
     );
     expect(screen.getByText("正在提交....")).toBeInTheDocument();
     expect(
-      screen.queryByRole("button", { name: "关闭提交进度" }),
+      within(screen.getByRole("dialog")).queryByRole("button"),
     ).not.toBeInTheDocument();
+    expect(document.querySelector('[data-slot="dialog-close"]')).toBeNull();
 
     // 过滤非 standalone_session、跨项目、跨 sessionId 事件
     act(() => {
@@ -368,9 +369,8 @@ describe("独立 Session 完成多步进度与防叠加（AC-20/AC-21）", () =>
     });
     expect(mergeDialog).toBeInTheDocument();
     expect(screen.getByText("3 / 5")).toBeInTheDocument();
-    expect(
-      screen.queryByRole("button", { name: "关闭提交进度" }),
-    ).not.toBeInTheDocument();
+    expect(within(mergeDialog).queryByRole("button")).not.toBeInTheDocument();
+    expect(document.querySelector('[data-slot="dialog-close"]')).toBeNull();
     await user.keyboard("{Escape}");
     expect(mergeDialog).toBeInTheDocument();
 
@@ -515,8 +515,9 @@ describe("独立 Session 完成多步进度与防叠加（AC-20/AC-21）", () =>
     await user.click(screen.getByRole("button", { name: "完成独立会话" }));
     expect(screen.getByText("正在提交....")).toBeInTheDocument();
     expect(
-      screen.queryByRole("button", { name: "关闭提交进度" }),
+      within(screen.getByRole("dialog")).queryByRole("button"),
     ).not.toBeInTheDocument();
+    expect(document.querySelector('[data-slot="dialog-close"]')).toBeNull();
     await user.keyboard("{Escape}");
     expect(screen.getByText("正在提交....")).toBeInTheDocument();
 
@@ -588,8 +589,9 @@ describe("独立 Session 完成多步进度与防叠加（AC-20/AC-21）", () =>
     await user.click(screen.getByRole("button", { name: "完成独立会话" }));
     expect(screen.getByText("正在提交....")).toBeInTheDocument();
     expect(
-      screen.queryByRole("button", { name: "关闭提交进度" }),
+      within(screen.getByRole("dialog")).queryByRole("button"),
     ).not.toBeInTheDocument();
+    expect(document.querySelector('[data-slot="dialog-close"]')).toBeNull();
     await user.keyboard("{Escape}");
     expect(screen.getByText("正在提交....")).toBeInTheDocument();
 
@@ -711,11 +713,16 @@ describe("独立 Session 完成多步进度与防叠加（AC-20/AC-21）", () =>
         expect(screen.getAllByRole("dialog")).toHaveLength(1);
       });
       await user.click(screen.getByRole("button", { name: "自动合并" }));
-      expect(screen.getAllByRole("dialog")).toHaveLength(1);
-      expect(screen.getByText("正在提交....")).toBeInTheDocument();
       expect(
-        screen.queryByRole("button", { name: "关闭提交进度" }),
+        document.querySelectorAll('[data-slot="dialog-overlay"]'),
+      ).toHaveLength(1);
+      expect(screen.getAllByRole("dialog", { hidden: true })).toHaveLength(1);
+      const loadingDialog = screen.getByRole("dialog");
+      expect(loadingDialog).toHaveTextContent("正在提交....");
+      expect(
+        within(loadingDialog).queryByRole("button"),
       ).not.toBeInTheDocument();
+      expect(document.querySelector('[data-slot="dialog-close"]')).toBeNull();
       await user.keyboard("{Escape}");
       expect(screen.getByText("正在提交....")).toBeInTheDocument();
 

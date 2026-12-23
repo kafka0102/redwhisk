@@ -427,3 +427,20 @@ fn no_session_close_on_complete_disabled_emits_zero_events() {
     assert_eq!(res.expect("completed").status, IssueStatus::Completed);
     assert!(evs.into_inner().unwrap().is_empty());
 }
+
+#[test]
+fn current_branch_detached_head_omits_empty_detail() {
+    let fx = Fx::current_branch(false);
+    git(&fx.repo, &["checkout", "--detach", "HEAD"]);
+    let evs = Mutex::new(Vec::new());
+    let sink = |ev| evs.lock().unwrap().push(ev);
+    let res = fx.run_flow(inp(None, None, None), Some(&sink));
+    assert_eq!(res.expect("ok").action, CompleteIssueFlowAction::Completed);
+    let evs = evs.into_inner().unwrap();
+    assert_eq!(
+        phases(&evs),
+        vec![P::DetectingWorkspace, P::ArchivingAndCompleting]
+    );
+    assert_eq!(evs[0].no_merge_reason, Some(R::CurrentBranch));
+    assert_eq!(evs[0].detail, None);
+}

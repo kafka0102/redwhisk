@@ -2300,7 +2300,7 @@
       "closingRemoteIssue": "关闭远端 Issue",
       "archivingAndCompleting": "归档会话并标记完成",
       "committingCompletion": "标记为已完成",
-      "waitingAutoCommit": "等待 Agent 自动提交"
+      "waitingAutoCommit": "等待智能体自动提交"
     },
     "noMergeReasons": {
       "currentBranch": "无需合并 · 当前分支",
@@ -2310,7 +2310,7 @@
     },
     "details": {
       "preparingReview": "正在切换至待验收状态…",
-      "waitingAutoCommit": "完成后可关闭遮罩查看会话输出"
+      "waitingAutoCommit": "可关闭遮罩查看会话输出"
     }
   },
   "changesCheckout": {

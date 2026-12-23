@@ -1,9 +1,25 @@
 import { useCallback, useState } from "react";
 
 import { useI18n } from "../../shared/i18n/i18n";
-import { buildReviewTransitionView } from "../../shared/issues/completion-progress-model";
+import type { CompletionProgressView } from "../../shared/issues/completion-progress-model";
 import type { CompletionProgressDialogProps } from "../../shared/issues/completion-progress-dialog";
 import { useCompletionProgress } from "../../shared/issues/use-completion-progress";
+import type { TFunction } from "i18next";
+
+function buildReviewTransitionView(t: TFunction): CompletionProgressView {
+  return {
+    title: t("completionProgress.titles.noMerge"),
+    activeStepIndex: 0,
+    steps: [
+      {
+        key: "detecting_workspace",
+        label: t("completionProgress.steps.detectingWorkspace"),
+        detail: t("completionProgress.details.preparingReview"),
+        status: "active",
+      },
+    ],
+  };
+}
 
 export type IssueCompletionDialogMode =
   | "flow"
@@ -83,7 +99,7 @@ export function useIssuesCompletionDialogState(): UseIssuesCompletionDialogState
     hideCompletionLoadingDialog,
     setWaitingAutoCommit,
     completionDialogProps: {
-      open: isOpen && !(isWaitingAutoCommit && progress.dismissed),
+      open: isOpen && !progress.dismissed,
       isWaitingAutoCommit,
       title: reviewView ? reviewView.title : (progress.title ?? undefined),
       steps: reviewView ? reviewView.steps : progress.steps,

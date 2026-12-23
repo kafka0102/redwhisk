@@ -200,7 +200,12 @@ describe("ChangesBranchMoreMenu remote progress", () => {
 
     await clickMenuItem(user, "拉取");
 
-    expect(screen.getByText("正在拉取…")).toBeInTheDocument();
+    const initialPullDialog = screen.getByRole("dialog");
+    expect(initialPullDialog).toHaveTextContent("正在拉取…");
+    expect(
+      within(initialPullDialog).queryByRole("button"),
+    ).not.toBeInTheDocument();
+    expect(document.querySelector('[data-slot="dialog-close"]')).toBeNull();
     expect(screen.queryByText("正在拉取远端更改")).not.toBeInTheDocument();
 
     // 跨 projectId / workspacePath / operation 均被忽略
@@ -244,7 +249,10 @@ describe("ChangesBranchMoreMenu remote progress", () => {
     });
     expect(screen.queryByText("正在拉取…")).not.toBeInTheDocument();
     expect(screen.getAllByRole("dialog")).toHaveLength(1);
-    expect(screen.queryByRole("button", { name: /关闭|close/i })).toBeNull();
+    expect(
+      within(screen.getByRole("dialog")).queryByRole("button"),
+    ).not.toBeInTheDocument();
+    expect(document.querySelector('[data-slot="dialog-close"]')).toBeNull();
     expect(screen.getByText("1 / 2")).toBeInTheDocument();
     expect(screen.getByText("git fetch origin main")).toBeInTheDocument();
 
@@ -366,7 +374,12 @@ describe("ChangesBranchMoreMenu remote progress", () => {
 
     // 下次操作无事件仍回退单行 LoadingDialog，不残留旧步骤
     await clickMenuItem(user, "推送");
-    expect(screen.getByText("正在推送…")).toBeInTheDocument();
+    const retryPushDialog = screen.getByRole("dialog");
+    expect(retryPushDialog).toHaveTextContent("正在推送…");
+    expect(
+      within(retryPushDialog).queryByRole("button"),
+    ).not.toBeInTheDocument();
+    expect(document.querySelector('[data-slot="dialog-close"]')).toBeNull();
     expect(
       screen.queryByText("git push origin HEAD:main"),
     ).not.toBeInTheDocument();
@@ -398,7 +411,12 @@ describe("ChangesBranchMoreMenu remote progress", () => {
     await clickMenuItem(user, "删除");
     await user.click(screen.getByRole("button", { name: "删除" }));
 
-    expect(screen.getByText("正在删除…")).toBeInTheDocument();
+    const deleteLoadingDialog = screen.getByRole("dialog");
+    expect(deleteLoadingDialog).toHaveTextContent("正在删除…");
+    expect(
+      within(deleteLoadingDialog).queryByRole("button"),
+    ).not.toBeInTheDocument();
+    expect(document.querySelector('[data-slot="dialog-close"]')).toBeNull();
     emitRemoteProgress({
       projectId: 7,
       workspacePath: "/var/folders/tmp/wt-1",
@@ -546,9 +564,13 @@ describe("useSyncChangesAction remote progress", () => {
     );
 
     await user.click(screen.getByRole("button", { name: "trigger-sync" }));
-    expect(screen.getByText("正在推送…")).toBeInTheDocument();
+    const initialPushDialog = screen.getByRole("dialog");
+    expect(initialPushDialog).toHaveTextContent("正在推送…");
     expect(screen.queryByText("正在推送本地提交")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /关闭|close/i })).toBeNull();
+    expect(
+      within(initialPushDialog).queryByRole("button"),
+    ).not.toBeInTheDocument();
+    expect(document.querySelector('[data-slot="dialog-close"]')).toBeNull();
 
     await act(async () => {
       pendingPush.resolve();
@@ -721,7 +743,10 @@ describe("useSyncChangesAction remote progress", () => {
     });
     expect(screen.queryByText("正在推送…")).not.toBeInTheDocument();
     expect(screen.getAllByRole("dialog")).toHaveLength(1);
-    expect(screen.queryByRole("button", { name: /关闭|close/i })).toBeNull();
+    expect(
+      within(screen.getByRole("dialog")).queryByRole("button"),
+    ).not.toBeInTheDocument();
+    expect(document.querySelector('[data-slot="dialog-close"]')).toBeNull();
     expect(screen.getByText("1 / 2")).toBeInTheDocument();
 
     await user.keyboard("{Escape}");
@@ -786,7 +811,10 @@ describe("useSyncChangesAction remote progress", () => {
     expect(screen.getByText("3 / 3")).toBeInTheDocument();
     expect(screen.getAllByRole("dialog")).toHaveLength(1);
     expect(screen.queryByText("正在推送…")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /关闭|close/i })).toBeNull();
+    expect(
+      within(screen.getByRole("dialog")).queryByRole("button"),
+    ).not.toBeInTheDocument();
+    expect(document.querySelector('[data-slot="dialog-close"]')).toBeNull();
 
     await act(async () => {
       secondPush.resolve();

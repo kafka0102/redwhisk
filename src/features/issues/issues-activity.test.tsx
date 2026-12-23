@@ -5066,9 +5066,7 @@ describe("IssuesActivity", () => {
     });
     expect(progressDialog).toBeInTheDocument();
     expect(
-      within(progressDialog).queryByRole("button", {
-        name: "Close completion progress",
-      }),
+      within(progressDialog).queryByRole("button"),
     ).not.toBeInTheDocument();
     await user.keyboard("{Escape}");
     expect(progressDialog).toBeInTheDocument();

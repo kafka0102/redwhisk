@@ -51,7 +51,7 @@ export function SessionActionDialogs({
         <CompletionProgressDialog {...activeCompletionProgress} />
       )}
       <AgentMergePromptDialog
-        open={lifecycleDialogs.isMergePromptOpen}
+        open={lifecycleDialogs.isMergePromptOpen && !showMergePromptLoading}
         isSubmitting={lifecycleDialogs.isSubmittingMergePrompt}
         onClose={lifecycleDialogs.onCloseMergePrompt}
         onConfirm={lifecycleDialogs.onConfirmMergePrompt}

@@ -189,20 +189,3 @@ export function buildWaitingAutoCommitView(
     ],
   };
 }
-
-export function buildReviewTransitionView(
-  t: TFunction,
-): CompletionProgressView {
-  return {
-    title: t("completionProgress.titles.noMerge"),
-    activeStepIndex: 0,
-    steps: [
-      {
-        key: "detecting_workspace",
-        label: t("completionProgress.steps.detectingWorkspace"),
-        detail: t("completionProgress.details.preparingReview"),
-        status: "active",
-      },
-    ],
-  };
-}

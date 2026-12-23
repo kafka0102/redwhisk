@@ -31,20 +31,14 @@ impl<'connection> SessionWorkspaceService<'connection> {
     ) -> Result<(), CommandError> {
         let project_id = input.project_id;
         let (root, event_workspace_path) = self.require_project_root_for_remote_ops(&input)?;
-        let callback = |update: crate::git::remote::RemoteProgressUpdate| {
-            if let Some(emit) = progress {
-                emit(WorkspaceRemoteProgressEvent {
-                    project_id,
-                    workspace_path: event_workspace_path.clone(),
-                    operation: WorkspaceRemoteOperation::Pull,
-                    phase: update.phase,
-                    steps: update.steps,
-                    detail: update.detail,
-                });
-            }
-        };
-        crate::git::remote::pull_with_progress(&root, progress.map(|_| &callback as &dyn Fn(_)))
-            .map_err(map_pull_error)
+        run_remote_with_progress(
+            project_id,
+            event_workspace_path,
+            WorkspaceRemoteOperation::Pull,
+            progress,
+            |callback| crate::git::remote::pull_with_progress(&root, callback),
+        )
+        .map_err(map_pull_error)
     }
 
     /// 仅允许项目主 checkout 推送（无回调便捷入口，仅供测试复用）。
@@ -61,20 +55,14 @@ impl<'connection> SessionWorkspaceService<'connection> {
     ) -> Result<(), CommandError> {
         let project_id = input.project_id;
         let (root, event_workspace_path) = self.require_project_root_for_remote_ops(&input)?;
-        let callback = |update: crate::git::remote::RemoteProgressUpdate| {
-            if let Some(emit) = progress {
-                emit(WorkspaceRemoteProgressEvent {
-                    project_id,
-                    workspace_path: event_workspace_path.clone(),
-                    operation: WorkspaceRemoteOperation::Push,
-                    phase: update.phase,
-                    steps: update.steps,
-                    detail: update.detail,
-                });
-            }
-        };
-        crate::git::remote::push_with_progress(&root, progress.map(|_| &callback as &dyn Fn(_)))
-            .map_err(map_push_error)
+        run_remote_with_progress(
+            project_id,
+            event_workspace_path,
+            WorkspaceRemoteOperation::Push,
+            progress,
+            |callback| crate::git::remote::push_with_progress(&root, callback),
+        )
+        .map_err(map_push_error)
     }
 
     /// 删除 linked worktree（禁止主 checkout；running turn 拒绝）。
@@ -234,6 +222,33 @@ impl<'connection> SessionWorkspaceService<'connection> {
             canonical_workspace_root(&target.path)?,
             event_workspace_path,
         ))
+    }
+}
+
+fn run_remote_with_progress(
+    project_id: i64,
+    workspace_path: String,
+    operation: WorkspaceRemoteOperation,
+    progress: Option<&dyn Fn(WorkspaceRemoteProgressEvent)>,
+    run: impl FnOnce(
+        Option<&dyn Fn(crate::git::remote::RemoteProgressUpdate)>,
+    ) -> Result<(), crate::git::command::GitCommandError>,
+) -> Result<(), crate::git::command::GitCommandError> {
+    match progress {
+        Some(emit) => {
+            let callback = |update: crate::git::remote::RemoteProgressUpdate| {
+                emit(WorkspaceRemoteProgressEvent {
+                    project_id,
+                    workspace_path: workspace_path.clone(),
+                    operation,
+                    phase: update.phase,
+                    steps: update.steps,
+                    detail: update.detail,
+                });
+            };
+            run(Some(&callback))
+        }
+        None => run(None),
     }
 }
 

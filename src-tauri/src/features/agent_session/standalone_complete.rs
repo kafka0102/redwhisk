@@ -218,7 +218,7 @@ impl AgentSessionService<'_> {
                 &session,
                 progress,
                 CompletionNoMergeReason::CurrentBranch,
-                (!current_branch.is_empty()).then_some(current_branch),
+                Some(current_branch),
             );
             return self.finish_standalone_completion(
                 &ctx,

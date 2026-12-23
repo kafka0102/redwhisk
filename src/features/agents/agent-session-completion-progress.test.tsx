@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useRef, useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -376,8 +376,9 @@ describe("Agents 视图关联 Issue 完成多步进度与防叠加（AC-17/AC-18
     // 无事件回退单行不可关闭 LoadingDialog
     expect(screen.getByText("正在提交....")).toBeInTheDocument();
     expect(
-      screen.queryByRole("button", { name: "关闭提交进度" }),
+      within(screen.getByRole("dialog")).queryByRole("button"),
     ).not.toBeInTheDocument();
+    expect(document.querySelector('[data-slot="dialog-close"]')).toBeNull();
     await user.keyboard("{Escape}");
     expect(screen.getByText("正在提交....")).toBeInTheDocument();
 
@@ -404,8 +405,11 @@ describe("Agents 视图关联 Issue 完成多步进度与防叠加（AC-17/AC-18
     ).toBeInTheDocument();
     expect(screen.getByText("2 / 4")).toBeInTheDocument();
     expect(
-      screen.queryByRole("button", { name: "关闭提交进度" }),
+      within(
+        screen.getByRole("dialog", { name: "正在完成并合入目标分支" }),
+      ).queryByRole("button"),
     ).not.toBeInTheDocument();
+    expect(document.querySelector('[data-slot="dialog-close"]')).toBeNull();
     await user.keyboard("{Escape}");
     expect(
       screen.getByRole("dialog", { name: "正在完成并合入目标分支" }),
@@ -647,8 +651,9 @@ describe("Agents 视图关联 Issue 完成多步进度与防叠加（AC-17/AC-18
         expect(screen.getByText("正在提交....")).toBeInTheDocument();
       });
       expect(
-        screen.queryByRole("button", { name: "关闭提交进度" }),
+        within(screen.getByRole("dialog")).queryByRole("button"),
       ).not.toBeInTheDocument();
+      expect(document.querySelector('[data-slot="dialog-close"]')).toBeNull();
 
       act(() => {
         emit({
@@ -710,10 +715,16 @@ describe("Agents 视图关联 Issue 完成多步进度与防叠加（AC-17/AC-18
       expect(screen.queryByText("正在提交....")).not.toBeInTheDocument();
 
       await user.click(screen.getByRole("button", { name: "自动合并" }));
-      expect(screen.getByText("正在提交....")).toBeInTheDocument();
       expect(
-        screen.queryByRole("button", { name: "关闭提交进度" }),
+        document.querySelectorAll('[data-slot="dialog-overlay"]'),
+      ).toHaveLength(1);
+      expect(screen.getAllByRole("dialog", { hidden: true })).toHaveLength(1);
+      const loadingDialog = screen.getByRole("dialog");
+      expect(loadingDialog).toHaveTextContent("正在提交....");
+      expect(
+        within(loadingDialog).queryByRole("button"),
       ).not.toBeInTheDocument();
+      expect(document.querySelector('[data-slot="dialog-close"]')).toBeNull();
       await user.keyboard("{Escape}");
       expect(screen.getByText("正在提交....")).toBeInTheDocument();
 
@@ -758,8 +769,9 @@ describe("Agents 视图关联 Issue 完成多步进度与防叠加（AC-17/AC-18
     await user.click(screen.getByRole("button", { name: "完成独立会话" }));
     expect(screen.getByText("正在提交....")).toBeInTheDocument();
     expect(
-      screen.queryByRole("button", { name: "关闭提交进度" }),
+      within(screen.getByRole("dialog")).queryByRole("button"),
     ).not.toBeInTheDocument();
+    expect(document.querySelector('[data-slot="dialog-close"]')).toBeNull();
     await user.keyboard("{Escape}");
     expect(screen.getByText("正在提交....")).toBeInTheDocument();
 
@@ -809,11 +821,14 @@ describe("Agents 视图关联 Issue 完成多步进度与防叠加（AC-17/AC-18
     });
 
     await user.click(screen.getByRole("button", { name: "自动合并" }));
-    expect(screen.getAllByRole("dialog")).toHaveLength(1);
-    expect(screen.getByText("正在提交....")).toBeInTheDocument();
     expect(
-      screen.queryByRole("button", { name: "关闭提交进度" }),
-    ).not.toBeInTheDocument();
+      document.querySelectorAll('[data-slot="dialog-overlay"]'),
+    ).toHaveLength(1);
+    expect(screen.getAllByRole("dialog", { hidden: true })).toHaveLength(1);
+    const loadingDialog = screen.getByRole("dialog");
+    expect(loadingDialog).toHaveTextContent("正在提交....");
+    expect(within(loadingDialog).queryByRole("button")).not.toBeInTheDocument();
+    expect(document.querySelector('[data-slot="dialog-close"]')).toBeNull();
     await user.keyboard("{Escape}");
     expect(screen.getByText("正在提交....")).toBeInTheDocument();
 

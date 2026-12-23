@@ -143,7 +143,7 @@ fn worktree_has_no_new_commits_error_falls_back_to_standalone_worktree_and_block
 }
 
 #[test]
-fn empty_branch_metadata_never_emits_empty_current_branch_detail() {
+fn empty_target_branch_metadata_blocks_with_zero_events_and_detached_head_reads_empty() {
     let fx = EdgeFx::new();
     let log = fx.temp.path().join("empty-branch.jsonl");
     fs::write(&log, "").expect("write log");
@@ -167,8 +167,7 @@ fn empty_branch_metadata_never_emits_empty_current_branch_detail() {
         0,
     );
 
-    // resolve_standalone_target_branch 过滤空串后 ctx.target_branch 为 None，
-    // 因此不会落入 CurrentBranch 且绝不会发出 detail = Some("")。
+    // 缺失/空目标分支元数据被 resolve_standalone_target_branch 过滤为 None，直接阻断且零事件。
     let (res, evs) = fx.run(default_complete_input(522));
     assert_eq!(res.action, CompleteIssueFlowAction::Blocked);
     assert_eq!(

@@ -299,6 +299,8 @@ mod workspace_commit_avatars_gitlab_tests;
 #[cfg(test)]
 mod workspace_commit_avatars_tests;
 #[cfg(test)]
+mod workspace_remote_progress_service_tests;
+#[cfg(test)]
 mod workspace_remote_progress_tests;
 #[cfg(test)]
 mod workspace_worktree_cache_tests;

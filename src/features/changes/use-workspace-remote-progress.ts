@@ -33,7 +33,8 @@ const EMPTY_SCOPED_STATE: ScopedProgressState = {
 
 /**
  * 订阅变更页主 checkout 的 `workspace-remote-progress` 事件，
- * 按 `(projectId, workspacePath, mode)` 严格过滤并在启停或切换时自动复位。
+ * 按 `(projectId, workspacePath)` 过滤（`mode` 与 `operation` 过滤由
+ * `reduceWorkspaceRemoteProgress` 统一收口）并在启停或切换时自动复位。
  */
 export function useWorkspaceRemoteProgress({
   projectId,
@@ -54,9 +55,6 @@ export function useWorkspaceRemoteProgress({
       payload.projectId !== projectId ||
       payload.workspacePath !== workspacePath
     ) {
-      return;
-    }
-    if (mode !== "sync" && payload.operation !== mode) {
       return;
     }
     setState((prev) => {

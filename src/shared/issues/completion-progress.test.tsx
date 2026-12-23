@@ -663,7 +663,7 @@ describe("CompletionProgressDialog", () => {
     );
     const dialog = screen.getByRole("dialog");
     expect(dialog).toHaveTextContent("正在等待自动提交");
-    expect(dialog).toHaveTextContent("等待 Agent 自动提交");
+    expect(dialog).toHaveTextContent("等待智能体自动提交");
     await user.click(screen.getByRole("button", { name: "关闭提交进度" }));
     expect(onDismiss).toHaveBeenCalledTimes(1);
   });

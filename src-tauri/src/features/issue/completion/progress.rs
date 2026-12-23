@@ -136,11 +136,11 @@ impl CompletionStepPlan {
             } => Some(*remote_close_mode),
             _ => None,
         });
-        if !has_reconcile && remote_close_mode.is_none() {
+        let Some(remote_close_mode) = remote_close_mode else {
             return Ok(None);
-        }
+        };
 
-        let remote_labels = if remote_close_mode == Some(RemoteCloseMode::Attempt) {
+        let remote_labels = if remote_close_mode == RemoteCloseMode::Attempt {
             pending_remote_close_target_labels(
                 conn,
                 issue.project_id,

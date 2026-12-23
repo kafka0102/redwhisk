@@ -282,6 +282,7 @@ export function useStandaloneSessionCompletion({
       return;
     } finally {
       standaloneProgress.clearTarget();
+      setIsDetectingStandaloneCommitCompletion(false);
       dirtyWorkspaceDecisionRef.current = null;
       setDirtyWorkspaceDialog(null);
       if (!completed) {

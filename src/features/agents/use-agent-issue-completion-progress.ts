@@ -49,7 +49,7 @@ export function useAgentIssueCompletionProgress(
     setTarget(null);
   }, []);
 
-  const open = isFlowLoading && !(isWaitingAutoCommit && progress.dismissed);
+  const open = isFlowLoading && !progress.dismissed;
 
   return {
     startTarget,
