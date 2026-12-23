@@ -10,6 +10,10 @@ pub use super::worktree_create::{
     create_worktree_for_branch_with_progress, create_worktree_for_issue_with_progress,
     recreate_issue_worktree_from_base_with_progress,
 };
+pub use super::worktree_reconcile::{
+    reconcile_worktree, reconcile_worktree_with_progress, WorktreeReconcileProgressPhase,
+    WorktreeReconcileRequest,
+};
 use crate::git::command::{self, GitCommandError};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -394,49 +398,6 @@ pub(super) fn latest_base_start_point(repo_path: &Path, base_branch: &str) -> St
     }
 }
 
-/// Narrow inputs for Worktree 对账（不含 owner 策略）。
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct WorktreeReconcileRequest<'a> {
-    pub repo_path: &'a Path,
-    pub workspace_path: &'a Path,
-    pub workspace_branch: &'a str,
-    pub target_branch: &'a str,
-}
-
-/// 对账并清理 worktree（中性对账，不解读所有权）：有新增提交时合入目标分支后清理，无新增提交时校验自身干净后直接清理。
-///
-/// 当 workspace 路径不存在时视为 no-op（与历史完成流自由函数一致）。
-pub fn reconcile_worktree(request: WorktreeReconcileRequest<'_>) -> Result<(), GitWorktreeError> {
-    // 路径不存在时 no-op，与历史完成流自由函数一致；分支名为空则继续走 git（失败由调用方 block），不做静默成功。
-    if !request.workspace_path.exists() {
-        return Ok(());
-    }
-
-    if worktree_has_no_new_commits(
-        request.repo_path,
-        request.workspace_path,
-        request.target_branch,
-        request.workspace_branch,
-    )
-    .unwrap_or(false)
-    {
-        ensure_clean_worktree(request.workspace_path, GitWorktreeDirtyRole::Workspace)?;
-    } else {
-        rebase_and_fast_forward(
-            request.repo_path,
-            request.workspace_path,
-            request.target_branch,
-            request.workspace_branch,
-        )?;
-    }
-    cleanup_worktree(
-        request.repo_path,
-        request.workspace_path.to_string_lossy().as_ref(),
-        request.workspace_branch,
-    )?;
-    Ok(())
-}
-
 /// 路径缺失时的 closed-out 评估结果（不含用户可见文案）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MissingWorktreeAssessment {
@@ -612,7 +573,7 @@ pub(super) fn prepare_worktree_root(path: &Path) -> Result<PathBuf, GitWorktreeE
     Ok(path.to_path_buf())
 }
 
-fn ensure_clean_worktree(
+pub(super) fn ensure_clean_worktree(
     repo_path: &Path,
     role: GitWorktreeDirtyRole,
 ) -> Result<(), GitWorktreeError> {

@@ -90,6 +90,12 @@ interface UseIssueCompletionFlowOptions {
   showAlert: ShowAlert;
   showCompletionLoadingDialog: () => void;
   hideCompletionLoadingDialog: () => void;
+  onCompletionStart?: (
+    projectId: number,
+    issueId: number,
+    mode: "flow" | "review_transition" | "no_session",
+  ) => void;
+  onWaitingAutoCommitChange?: (waiting: boolean) => void;
   restoreDialogTriggerFocus: (fallbackIssue: IssueRecord | null) => void;
   t: Translate;
   messages: Messages;
@@ -124,6 +130,8 @@ export function useIssueCompletionFlow({
   showAlert,
   showCompletionLoadingDialog,
   hideCompletionLoadingDialog,
+  onCompletionStart,
+  onWaitingAutoCommitChange,
   restoreDialogTriggerFocus,
   t,
   messages,
@@ -162,6 +170,7 @@ export function useIssueCompletionFlow({
     requestRemoteCloseRetryDecision,
     showCompletionLoadingDialog,
     hideCompletionLoadingDialog,
+    onWaitingAutoCommitChange,
     t,
     messages,
     onOpenAgentsActivity,
@@ -262,15 +271,17 @@ export function useIssueCompletionFlow({
         currentIssue.status === "running" &&
         currentIssue.linkedSessionStatus === "running"
       ) {
-        // markIssueReview（running->review）期间也显示阻塞 loading，避免这段等待无反馈；
-        // 返回后立即关闭，由后续 completion dialog 接管，避免两个 LoadingDialog 同时挂载。
-        setIsAdvancingStatus(true);
+        onCompletionStart?.(
+          requestProjectId,
+          currentIssue.id,
+          "review_transition",
+        );
         const reviewedIssue = await markIssueReview({
           projectId: requestProjectId,
           issueId: currentIssue.id,
         });
-        setIsAdvancingStatus(false);
         if (activeProjectIdRef.current !== requestProjectId) {
+          hideCompletionLoadingDialog();
           return;
         }
         setIssues((currentIssues) => mergeIssue(currentIssues, reviewedIssue));
@@ -278,8 +289,6 @@ export function useIssueCompletionFlow({
           setSelectedIssueId(reviewedIssue.id);
           setForm(issueToForm(reviewedIssue));
         }
-        // markIssueReview 已把状态从 running 改为 review，先平移到 review；
-        // 若随后完成流程被取消或失败，总数停留在 review，与实际状态一致。
         setLaneTotals((prev) =>
           shiftLaneTotals(prev, currentIssue, reviewedIssue),
         );
@@ -292,6 +301,7 @@ export function useIssueCompletionFlow({
         targetStatus === "completed" &&
         currentIssue.linkedSessionId != null
       ) {
+        onCompletionStart?.(requestProjectId, currentIssue.id, "flow");
         updatedIssue = await completeIssueWithCompletionChecks(
           requestProjectId,
           currentIssue.id,
@@ -304,7 +314,17 @@ export function useIssueCompletionFlow({
           advance: advanceIssueStatus,
           requestRemoteCloseRetry: requestRemoteCloseRetryPrompt,
           t,
-          onLoadingChange: setIsAdvancingStatus,
+          onLoadingChange: (loading) => {
+            if (loading) {
+              onCompletionStart?.(
+                requestProjectId,
+                currentIssue.id,
+                "no_session",
+              );
+            } else {
+              hideCompletionLoadingDialog();
+            }
+          },
         });
       } else {
         setIsAdvancingStatus(true);

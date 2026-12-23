@@ -64,6 +64,7 @@ interface UseIssueCompletionResolutionOptions {
   ) => Promise<RemoteCloseDecision>;
   showCompletionLoadingDialog: () => void;
   hideCompletionLoadingDialog: () => void;
+  onWaitingAutoCommitChange?: (waiting: boolean) => void;
   t: Translate;
   messages: Messages;
   onOpenAgentsActivity?: (sessionId: number) => void;
@@ -83,6 +84,7 @@ export function useIssueCompletionResolution({
   requestRemoteCloseRetryDecision,
   showCompletionLoadingDialog,
   hideCompletionLoadingDialog,
+  onWaitingAutoCommitChange,
   t,
   messages,
   onOpenAgentsActivity,
@@ -129,6 +131,7 @@ export function useIssueCompletionResolution({
             hideCompletionLoadingDialog();
           }
         },
+        onWaitingAutoCommitChange,
         requestDirtyDecision: requestDirtyWorkspaceDecision,
         requestCloseoutDecision,
         requestRemoteCloseRetryDecision,

@@ -68,6 +68,10 @@ export function useGlobalIssuesBoardData(
   const [issues, setIssues] = useState<IssueBoardRecord[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [completingTarget, setCompletingTarget] = useState<{
+    projectId: number;
+    issueId: number;
+  } | null>(null);
   const [laneLoadState, setLaneLoadState] = useState<LaneLoadStateMap>(
     INITIAL_LANE_LOAD_STATE,
   );
@@ -318,6 +322,13 @@ export function useGlobalIssuesBoardData(
                   return requestRemoteCloseRetryDecision(prompt);
                 },
                 t: tRef.current,
+                onLoadingChange: (loading) => {
+                  setCompletingTarget(
+                    loading
+                      ? { projectId: issue.projectId, issueId: issue.id }
+                      : null,
+                  );
+                },
               })
             : await advanceIssueStatus({
                 projectId: issue.projectId,
@@ -349,6 +360,7 @@ export function useGlobalIssuesBoardData(
     laneTotals,
     handleLoadMore,
     handleMoveIssueStatus,
+    completingTarget,
     remoteCloseRetryDialog,
     resolveRemoteCloseRetryDecision,
     confirmationDialog,

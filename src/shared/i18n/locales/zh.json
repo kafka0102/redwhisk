@@ -2281,6 +2281,38 @@
       "pushingRemote": "推送提交到远端"
     }
   },
+  "completionProgress": {
+    "titles": {
+      "mergeToBase": "正在完成并合入目标分支",
+      "noMerge": "正在完成任务",
+      "openPullRequest": "正在发布 PR / MR",
+      "remoteCloseOnly": "正在关闭远端 Issue",
+      "standaloneWorktree": "正在完成独立会话",
+      "waitingAutoCommit": "正在等待自动提交"
+    },
+    "steps": {
+      "detectingWorkspace": "检测工作区状态",
+      "discardingChanges": "丢弃未提交改动",
+      "mergingWorktree": "变基并合并到目标分支",
+      "cleaningWorktree": "清理 Worktree 与分支",
+      "pushingBranch": "推送工作分支",
+      "publishingChangeRequest": "创建或关联 PR / MR",
+      "closingRemoteIssue": "关闭远端 Issue",
+      "archivingAndCompleting": "归档会话并标记完成",
+      "committingCompletion": "标记为已完成",
+      "waitingAutoCommit": "等待 Agent 自动提交"
+    },
+    "noMergeReasons": {
+      "currentBranch": "无需合并 · 当前分支",
+      "noNewCommits": "无需合并 · 0 个新增提交",
+      "keepExternalWorktree": "无需合并 · 保留外部 Worktree",
+      "alreadyMerged": "无需合并 · 已合入"
+    },
+    "details": {
+      "preparingReview": "正在切换至待验收状态…",
+      "waitingAutoCommit": "完成后可关闭遮罩查看会话输出"
+    }
+  },
   "changesCheckout": {
     "selectBranchTitle": "选择要签出的分支",
     "localSection": "本地分支",

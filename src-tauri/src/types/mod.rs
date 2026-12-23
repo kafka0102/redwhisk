@@ -20,6 +20,7 @@ pub mod child_issue;
 pub mod code_language;
 pub mod commit_author_avatar;
 pub mod completion_attempt;
+pub mod completion_progress;
 pub mod errors;
 pub mod host_attachment;
 pub mod issue;

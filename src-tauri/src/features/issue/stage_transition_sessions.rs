@@ -27,6 +27,7 @@ use crate::types::workflow_run::{
     WorkflowRunEventRecord, WorkflowRunEventType, WorkflowRunListFilter, WorkflowRunStatus,
 };
 
+use super::completion::progress::CompletionProgressSink;
 use super::service::IssueService;
 use super::session_runtime_cleanup::{
     emit_agent_session_list_changed_from_issue, list_issue_session_snapshots_in_data_dir,
@@ -406,7 +407,7 @@ pub(crate) fn advance_issue_status_with_runtime_cleanup(
     workflow_runtime: &WorkflowRuntimeManager,
     input: AdvanceIssueStatusInput,
 ) -> Result<IssueRecord, CommandError> {
-    advance_issue_status_with_runtime_cleanup_with_secrets(
+    advance_issue_status_with_runtime_cleanup_with_secrets_and_progress(
         app,
         data_dir,
         pty_sessions,
@@ -415,11 +416,12 @@ pub(crate) fn advance_issue_status_with_runtime_cleanup(
         workflow_runtime,
         &crate::secret_store::InMemorySecretStore::new(),
         input,
+        None,
     )
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn advance_issue_status_with_runtime_cleanup_with_secrets(
+pub(crate) fn advance_issue_status_with_runtime_cleanup_with_secrets_and_progress(
     app: Option<&tauri::AppHandle>,
     data_dir: &Path,
     pty_sessions: &PtySessionManager,
@@ -428,6 +430,7 @@ pub(crate) fn advance_issue_status_with_runtime_cleanup_with_secrets(
     workflow_runtime: &WorkflowRuntimeManager,
     secret_store: &dyn SecretStore,
     input: AdvanceIssueStatusInput,
+    on_progress: Option<&CompletionProgressSink<'_>>,
 ) -> Result<IssueRecord, CommandError> {
     let previous_issue = IssueService::list_issues_in_data_dir(data_dir, input.project_id)?
         .issues
@@ -436,10 +439,11 @@ pub(crate) fn advance_issue_status_with_runtime_cleanup_with_secrets(
     let previous_sessions = list_issue_session_snapshots_in_data_dir(data_dir, input.issue_id);
     let previous_active_run_ids =
         list_active_workflow_run_ids_in_data_dir(data_dir, input.issue_id);
-    let issue = IssueService::advance_issue_status_in_data_dir_with_secrets(
+    let issue = IssueService::advance_issue_status_in_data_dir_with_secrets_and_progress(
         data_dir.to_path_buf(),
         input,
         secret_store,
+        on_progress,
     )?;
 
     cancel_runs_after_issue_status_change(

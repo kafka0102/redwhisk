@@ -19,6 +19,7 @@ use crate::features::issue::completion::flow::{
 };
 use crate::features::issue::completion::formatting::completion_message;
 use crate::features::issue::completion::git_reconcile::closed_session_completion_snapshot;
+use crate::features::issue::completion::progress::{CompletionProgressSink, CompletionStepPlan};
 use crate::features::issue::completion::state_machine::{
     self, CompletionEvent, CompletionState, CompletionWorld, Effect, Transition,
 };
@@ -34,6 +35,7 @@ use crate::git::status::read_git_snapshot;
 use crate::secret_store::SecretStore;
 use crate::types::agent_session::{AgentSessionRecord, WorkspaceMode};
 use crate::types::completion_attempt::{CompletionAttemptOption, CompletionAttemptResult};
+use crate::types::completion_progress::CompletionProgressPhase;
 use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
 use crate::types::issue::{
     DetectAgentCommitCompletionInput, DetectAgentCommitCompletionOutcome,
@@ -65,6 +67,7 @@ impl<'service, 'connection> CompletionFlow<'service, 'connection> {
         forced_option: Option<CompletionAttemptOption>,
         agent_registry: &AgentSessionRegistry,
         secret_store: &dyn SecretStore,
+        on_progress: Option<&CompletionProgressSink<'_>>,
     ) -> Result<CompleteIssueFlowResult, CommandError> {
         let actual = resolve_actual_execution_path(&input, &session, agent_registry);
         let detection_repo_path = completion_detection_repo_path(&project.repo_path, &session);
@@ -198,6 +201,8 @@ impl<'service, 'connection> CompletionFlow<'service, 'connection> {
             transition,
             agent_registry,
             secret_store,
+            awaiting_remote_close_retry,
+            on_progress,
         )
     }
 
@@ -212,7 +217,26 @@ impl<'service, 'connection> CompletionFlow<'service, 'connection> {
         transition: Transition,
         agent_registry: &AgentSessionRegistry,
         secret_store: &dyn SecretStore,
+        awaiting_remote_close_retry: bool,
+        on_progress: Option<&CompletionProgressSink<'_>>,
     ) -> Result<CompleteIssueFlowResult, CommandError> {
+        let progress_plan = CompletionStepPlan::build_issue_flow_plan(
+            self.service.issue_repository.connection(),
+            &issue,
+            &session,
+            world,
+            &transition,
+            awaiting_remote_close_retry,
+        )?;
+        if let Some((plan, initial_detail)) = progress_plan.as_ref() {
+            if plan.has_step(CompletionProgressPhase::DetectingWorkspace) {
+                plan.emit(
+                    on_progress,
+                    CompletionProgressPhase::DetectingWorkspace,
+                    initial_detail.clone(),
+                );
+            }
+        }
         let ctx = EffectContext {
             repo_path,
             issue: &issue,
@@ -221,7 +245,9 @@ impl<'service, 'connection> CompletionFlow<'service, 'connection> {
             agent_registry,
             secret_store: Some(secret_store),
         };
-        let outcome = self.interpret_effects(&ctx, transition)?;
+        let plan_ref = progress_plan.as_ref().map(|(plan, _)| plan);
+        let outcome =
+            self.interpret_effects_with_progress(&ctx, transition, plan_ref, on_progress)?;
 
         let action = phase_to_completion_action(outcome.new_state.phase);
         let result_issue = outcome.completed_issue.unwrap_or_else(|| issue.clone());

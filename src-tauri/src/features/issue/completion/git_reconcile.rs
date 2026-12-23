@@ -3,16 +3,18 @@ use std::path::Path;
 use rusqlite::Connection;
 
 use super::effect_interpreter::EffectContext;
+use super::progress::{CompletionProgressSink, CompletionStepPlan};
 use crate::agent_skill::materialization::prepare_worktree_fallback_reconcile;
 use crate::db::agent_session_multi_repository::AgentSessionMultiRepository;
 use crate::git::operation_state::GitOperationState;
 use crate::git::status::GitSnapshot;
 use crate::git::worktree::{
     assess_missing_worktree, classify_merge_block, current_branch, discard_worktree_changes,
-    reconcile_worktree, GitWorktreeError, MergeBlockClassification, MissingWorktreeAssessment,
-    WorktreeReconcileRequest,
+    reconcile_worktree_with_progress, GitWorktreeError, MergeBlockClassification,
+    MissingWorktreeAssessment, WorktreeReconcileProgressPhase, WorktreeReconcileRequest,
 };
 use crate::types::agent_session::{AgentSessionRecord, WorkspaceMode};
+use crate::types::completion_progress::CompletionProgressPhase;
 use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
 
 pub(crate) fn discard_session_workspace_changes(
@@ -29,6 +31,8 @@ pub(crate) fn reconcile_session_worktree_with_gate(
     data_dir: &Path,
     ctx: &EffectContext<'_>,
     skip_dirty: bool,
+    progress_plan: Option<&CompletionStepPlan>,
+    on_progress: Option<&CompletionProgressSink<'_>>,
 ) -> Result<Result<(), GitWorktreeError>, CommandError> {
     let closing_session_ids =
         ensure_completion_worktree_unreferenced(connection, ctx.issue.id, ctx.session)?;
@@ -46,11 +50,49 @@ pub(crate) fn reconcile_session_worktree_with_gate(
         )?),
         None => None,
     };
+    let target_branch = ctx
+        .session
+        .origin_branch
+        .as_deref()
+        .or(ctx.session.target_branch.as_deref());
+    let workspace_branch = ctx.session.workspace_branch.as_deref();
+    let emit_reconcile_phase = |phase: WorktreeReconcileProgressPhase| {
+        let Some(plan) = progress_plan else {
+            return;
+        };
+        match phase {
+            WorktreeReconcileProgressPhase::Merging => {
+                let detail =
+                    target_branch.map(|target| format!("rebase {target} && merge --ff-only"));
+                plan.emit(
+                    on_progress,
+                    CompletionProgressPhase::MergingWorktree,
+                    detail,
+                );
+            }
+            WorktreeReconcileProgressPhase::Cleaning => {
+                let detail = workspace_branch.map(str::to_string);
+                plan.emit(
+                    on_progress,
+                    CompletionProgressPhase::CleaningWorktree,
+                    detail,
+                );
+            }
+        }
+    };
     let result = if skip_dirty {
-        discard_session_workspace_changes(ctx.session)
-            .and_then(|_| reconcile_session_worktree(ctx.repo_path, ctx.session))
+        if let Some(plan) = progress_plan {
+            plan.emit(
+                on_progress,
+                CompletionProgressPhase::DiscardingChanges,
+                Some("git reset --hard && git clean -fd".to_string()),
+            );
+        }
+        discard_session_workspace_changes(ctx.session).and_then(|_| {
+            reconcile_session_worktree(ctx.repo_path, ctx.session, emit_reconcile_phase)
+        })
     } else {
-        reconcile_session_worktree(ctx.repo_path, ctx.session)
+        reconcile_session_worktree(ctx.repo_path, ctx.session, emit_reconcile_phase)
     };
     match result {
         Ok(()) => {
@@ -97,6 +139,7 @@ pub(crate) fn ensure_completion_worktree_unreferenced(
 pub(crate) fn reconcile_session_worktree(
     repo_path: &str,
     session: &AgentSessionRecord,
+    on_phase: impl FnMut(WorktreeReconcileProgressPhase),
 ) -> Result<(), GitWorktreeError> {
     let Some(target_branch) = session
         .origin_branch
@@ -112,12 +155,15 @@ pub(crate) fn reconcile_session_worktree(
         return Ok(());
     };
 
-    reconcile_worktree(WorktreeReconcileRequest {
-        repo_path: Path::new(repo_path),
-        workspace_path: Path::new(workspace_path),
-        workspace_branch,
-        target_branch,
-    })
+    reconcile_worktree_with_progress(
+        WorktreeReconcileRequest {
+            repo_path: Path::new(repo_path),
+            workspace_path: Path::new(workspace_path),
+            workspace_branch,
+            target_branch,
+        },
+        on_phase,
+    )
 }
 
 pub(crate) struct WorktreeMergeBlockDescription {

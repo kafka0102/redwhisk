@@ -22,6 +22,7 @@ mod worktree_include_io;
 pub mod worktree_include_matcher;
 pub mod worktree_list;
 pub mod worktree_name;
+pub mod worktree_reconcile;
 
 #[cfg(test)]
 mod worktree_include_lifecycle_tests;

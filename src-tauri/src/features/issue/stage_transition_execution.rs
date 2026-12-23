@@ -8,12 +8,15 @@ use crate::types::issue::{issue_status_to_str, AdvanceIssueStatusInput, IssueRec
 use crate::types::issue_action::{IssueActionActor, IssueActionType};
 
 use super::archive::{cleanup_runtime_issue_log, rollback_issue_archive};
+use super::completion::progress::{CompletionProgressSink, CompletionStepPlan};
 use super::completion::remote_close::{
-    close_remote_links_before_completion, remote_close_failed_command_error, RemoteCloseOutcome,
+    close_remote_links_before_completion, pending_remote_close_target_labels,
+    remote_close_failed_command_error, RemoteCloseOutcome,
 };
 use super::completion::writeback_store::after_local_completion_with_options;
 use super::service::IssueService;
 use super::validation::{issue_database_error, issue_not_found};
+use crate::types::completion_progress::CompletionProgressPhase;
 
 #[cfg(test)]
 pub(super) fn advance_to_execution_or_done(
@@ -29,11 +32,28 @@ pub(super) fn advance_to_execution_or_done(
     )
 }
 
+#[cfg(test)]
 pub(super) fn advance_to_execution_or_done_with_secrets(
     service: &IssueService<'_>,
     input: AdvanceIssueStatusInput,
     issue: IssueRecord,
     secret_store: Option<&dyn SecretStore>,
+) -> Result<IssueRecord, CommandError> {
+    advance_to_execution_or_done_with_secrets_and_progress(
+        service,
+        input,
+        issue,
+        secret_store,
+        None,
+    )
+}
+
+pub(super) fn advance_to_execution_or_done_with_secrets_and_progress(
+    service: &IssueService<'_>,
+    input: AdvanceIssueStatusInput,
+    issue: IssueRecord,
+    secret_store: Option<&dyn SecretStore>,
+    on_progress: Option<&CompletionProgressSink<'_>>,
 ) -> Result<IssueRecord, CommandError> {
     if input.target_status == IssueStatus::Completed {
         if issue.linked_session_id.is_some() {
@@ -46,6 +66,27 @@ pub(super) fn advance_to_execution_or_done_with_secrets(
                     "Secret store is required to close remote links before completion.",
                 )
             })?;
+            let pending_labels = pending_remote_close_target_labels(
+                service.issue_repository.connection(),
+                input.project_id,
+                input.issue_id,
+                None,
+            )?;
+            let remote_close_plan = if pending_labels.is_empty() {
+                None
+            } else {
+                let plan = CompletionStepPlan::issue_no_session_remote_close(
+                    input.project_id,
+                    input.issue_id,
+                    pending_labels.join(", "),
+                );
+                plan.emit(
+                    on_progress,
+                    CompletionProgressPhase::ClosingRemoteIssue,
+                    plan.remote_close_detail.clone(),
+                );
+                Some(plan)
+            };
             if let RemoteCloseOutcome::Failed(info) = close_remote_links_before_completion(
                 service.issue_repository.connection(),
                 input.project_id,
@@ -54,6 +95,13 @@ pub(super) fn advance_to_execution_or_done_with_secrets(
                 secret_store,
             )? {
                 return Err(remote_close_failed_command_error(&info));
+            }
+            if let Some(plan) = remote_close_plan {
+                plan.emit(
+                    on_progress,
+                    CompletionProgressPhase::CommittingCompletion,
+                    None,
+                );
             }
         }
     }

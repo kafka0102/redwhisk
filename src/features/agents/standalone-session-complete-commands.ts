@@ -1,5 +1,13 @@
 import { invokeCommand } from "../../shared/commands/command-client";
 
+export type {
+  CompletionNoMergeReason,
+  CompletionProgressEvent,
+  CompletionProgressPhase,
+  CompletionProgressRoute,
+  CompletionProgressScope,
+} from "../../shared/issues/completion-progress-types";
+
 export type StandaloneDirtyWorkspaceOption = "auto_commit" | "skip" | "cancel";
 
 export type StandaloneCompleteFlowAction =

@@ -4,6 +4,7 @@ pub(crate) mod flow;
 pub(crate) mod formatting;
 pub(crate) mod git_reconcile;
 pub(crate) mod merge_writeback;
+pub(crate) mod progress;
 pub mod publish;
 pub(crate) mod remote_close;
 pub mod state_machine;
@@ -26,6 +27,10 @@ mod no_commit_cleanup_tests;
 mod no_commit_guard_tests;
 #[cfg(test)]
 mod no_commit_test_support;
+#[cfg(test)]
+mod progress_test_support;
+#[cfg(test)]
+mod progress_tests;
 #[cfg(test)]
 mod remote_close_flow_guards_tests;
 #[cfg(test)]

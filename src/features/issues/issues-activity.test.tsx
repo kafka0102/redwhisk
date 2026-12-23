@@ -4359,10 +4359,10 @@ describe("IssuesActivity", () => {
       }),
     );
 
-    // markIssueReview 挂起期间：阻塞 loading（与 advance 路径一致的 updatingStatus 文案）。
-    expect(await screen.findByRole("dialog")).toHaveTextContent(
-      "Updating status...",
-    );
+    // markIssueReview 挂起期间：直接渲染单一不可关闭 StepProgressDialog 承接后续完成流（AC-13）。
+    const progressDialog = await screen.findByRole("dialog");
+    expect(progressDialog).toHaveTextContent("Check workspace status");
+    expect(progressDialog).toHaveTextContent("Switching to review...");
 
     pendingMarkReview.resolve({
       ...attentionIssue,
@@ -5061,16 +5061,17 @@ describe("IssuesActivity", () => {
     await user.click(screen.getByRole("menuitem", { name: "Done" }));
     await user.click(screen.getByRole("button", { name: "Confirm" }));
 
+    const progressDialog = await screen.findByRole("dialog", {
+      name: "Submitting...",
+    });
+    expect(progressDialog).toBeInTheDocument();
     expect(
-      await screen.findByRole("dialog", { name: "Submitting..." }),
-    ).toBeInTheDocument();
-
-    await user.click(
-      screen.getByRole("button", { name: "Close completion progress" }),
-    );
-    expect(
-      screen.queryByRole("dialog", { name: "Submitting..." }),
+      within(progressDialog).queryByRole("button", {
+        name: "Close completion progress",
+      }),
     ).not.toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    expect(progressDialog).toBeInTheDocument();
 
     completion.resolve(
       completedFlowResult({
@@ -5079,6 +5080,10 @@ describe("IssuesActivity", () => {
         linkedSessionStatus: "closed",
         updatedAt: reviewWithSession.updatedAt + 1_000,
       }),
+    );
+
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
     );
 
     expect(

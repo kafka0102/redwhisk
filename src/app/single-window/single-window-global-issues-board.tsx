@@ -22,7 +22,9 @@ import {
   getEnabledStages,
   getIssueStageLabel,
 } from "../../shared/issues/issue-stages";
+import { CompletionProgressDialog } from "../../shared/issues/completion-progress-dialog";
 import { RemoteCloseRetryDialog } from "../../shared/issues/remote-close-retry-dialog";
+import { useCompletionProgress } from "../../shared/issues/use-completion-progress";
 import { useIssueBoardStageSettings } from "../../shared/issues/use-issue-board-stage-settings";
 import { getProjectIconColor } from "../../shared/project/project-icon-color";
 import type { ProjectSummary } from "../app";
@@ -116,11 +118,18 @@ export function SingleWindowGlobalIssuesBoard({
     laneTotals,
     handleLoadMore,
     handleMoveIssueStatus,
+    completingTarget,
     remoteCloseRetryDialog,
     resolveRemoteCloseRetryDecision,
     confirmationDialog,
     alertDialog,
   } = useGlobalIssuesBoardData(onOpenIssue);
+  const completionProgress = useCompletionProgress({
+    scope: "issue_no_session",
+    projectId: completingTarget?.projectId ?? null,
+    issueId: completingTarget?.issueId ?? null,
+    active: completingTarget !== null,
+  });
 
   const projectsById = useMemo(() => {
     const map = new Map<number, ProjectSummary>();
@@ -290,6 +299,13 @@ export function SingleWindowGlobalIssuesBoard({
           </p>
         ) : null}
       </div>
+      <CompletionProgressDialog
+        open={completingTarget !== null}
+        title={completionProgress.title ?? undefined}
+        steps={completionProgress.steps}
+        activeStepIndex={completionProgress.activeStepIndex}
+        fallbackMessage={messages.issues.updatingStatus}
+      />
       <RemoteCloseRetryDialog
         state={remoteCloseRetryDialog}
         onConfirm={resolveRemoteCloseRetryDecision}

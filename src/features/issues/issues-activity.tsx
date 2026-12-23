@@ -38,6 +38,7 @@ import {
   type DirtyWorkspaceDialogState,
   useIssueCompletionFlow,
 } from "./use-issue-completion-flow";
+import { useIssuesCompletionDialogState } from "./use-issues-completion-dialog-state";
 import { useIssueDialogLifecycle } from "./use-issue-dialog-lifecycle";
 import { type RunDialogIssue, useIssueRunDialog } from "./use-issue-run-dialog";
 import type { IssueBoardPane } from "./issue-board-header";
@@ -57,7 +58,7 @@ import type { IssueBoardRecord } from "./issue-mirror-commands";
 import { useIssueSyncChrome } from "./use-issue-sync-chrome";
 import { useIssueLabelCatalog } from "./use-issue-label-catalog";
 import { CenteredLoading } from "@/components/ui/centered-loading";
-import { LoadingDialog } from "@/components/ui/loading-dialog";
+import { CompletionProgressDialog } from "../../shared/issues/completion-progress-dialog";
 import { useAlertDialog } from "@/components/ui/use-alert-dialog";
 import { useConfirmDialog } from "@/components/ui/use-confirm-dialog";
 import {
@@ -165,11 +166,13 @@ export function IssuesActivity({
     null,
   );
   const [titleError, setTitleError] = useState<string | null>(null);
-  const [isCompletionLoading, setIsCompletionLoading] = useState(false);
-  const [
-    isCompletionLoadingDialogDismissed,
-    setIsCompletionLoadingDialogDismissed,
-  ] = useState(false);
+  const {
+    startCompletion,
+    showCompletionLoadingDialog,
+    hideCompletionLoadingDialog,
+    setWaitingAutoCommit,
+    completionDialogProps,
+  } = useIssuesCompletionDialogState();
   const [dirtyWorkspaceDialog, setDirtyWorkspaceDialog] =
     useState<DirtyWorkspaceDialogState | null>(null);
   const activeProjectIdRef = useRef(projectId);
@@ -231,16 +234,6 @@ export function IssuesActivity({
   >(null);
   const { confirm, confirmationDialog } = useConfirmDialog();
   const { alertDialog, showAlert } = useAlertDialog();
-
-  const showCompletionLoadingDialog = useCallback(() => {
-    setIsCompletionLoadingDialogDismissed(false);
-    setIsCompletionLoading(true);
-  }, []);
-
-  const hideCompletionLoadingDialog = useCallback(() => {
-    setIsCompletionLoading(false);
-    setIsCompletionLoadingDialogDismissed(false);
-  }, []);
 
   useEffect(() => {
     activeProjectIdRef.current = projectId;
@@ -547,6 +540,8 @@ export function IssuesActivity({
     showAlert,
     showCompletionLoadingDialog,
     hideCompletionLoadingDialog,
+    onCompletionStart: startCompletion,
+    onWaitingAutoCommitChange: setWaitingAutoCommit,
     restoreDialogTriggerFocus,
     t,
     messages,
@@ -741,16 +736,7 @@ export function IssuesActivity({
         onStartError={handleStartError}
         onStarted={handleRunStarted}
       />
-      <LoadingDialog
-        closeLabel={messages.issues.closeCompletionLoading}
-        message={messages.issues.completionSubmitting}
-        open={isCompletionLoading && !isCompletionLoadingDialogDismissed}
-        onOpenChange={(nextOpen) => {
-          if (!nextOpen) {
-            setIsCompletionLoadingDialogDismissed(true);
-          }
-        }}
-      />
+      <CompletionProgressDialog {...completionDialogProps} />
       <IssueCompletionPrompts
         dirty={dirtyWorkspaceDialog}
         closeout={closeoutDialog}

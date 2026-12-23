@@ -684,6 +684,20 @@ impl<'connection> IssueService<'connection> {
         super::stage_transition::advance_issue_status_with_secrets(self, input, Some(secret_store))
     }
 
+    pub(crate) fn advance_issue_status_with_secrets_and_progress(
+        &self,
+        input: AdvanceIssueStatusInput,
+        secret_store: &dyn crate::secret_store::SecretStore,
+        on_progress: Option<&super::completion::progress::CompletionProgressSink<'_>>,
+    ) -> Result<IssueRecord, CommandError> {
+        super::stage_transition::advance_issue_status_with_secrets_and_progress(
+            self,
+            input,
+            Some(secret_store),
+            on_progress,
+        )
+    }
+
     /// 仅用于跳过完成前远端关闭的状态迁移（如工作流推进至 Review / Running），不读取远端凭证。
     pub fn advance_issue_status_without_remote_close(
         &self,
@@ -715,7 +729,7 @@ impl<'connection> IssueService<'connection> {
         agent_registry: &AgentSessionRegistry,
         secret_store: &dyn crate::secret_store::SecretStore,
     ) -> Result<IssueRecord, CommandError> {
-        let result = self.complete_issue_flow_with_option(
+        let result = self.complete_issue_flow_with_option_and_progress(
             CompleteIssueFlowInput {
                 project_id: input.project_id,
                 issue_id: input.issue_id,
@@ -735,6 +749,7 @@ impl<'connection> IssueService<'connection> {
             agent_registry,
             Some(CompletionAttemptOption::CompleteManual),
             secret_store,
+            None,
         )?;
         if result.action == CompleteIssueFlowAction::Completed {
             Ok(result.issue)
@@ -946,7 +961,7 @@ impl<'connection> IssueService<'connection> {
         agent_registry: &AgentSessionRegistry,
         secret_store: &dyn crate::secret_store::SecretStore,
     ) -> Result<IssueRecord, CommandError> {
-        let result = self.complete_issue_flow_with_option(
+        let result = self.complete_issue_flow_with_option_and_progress(
             CompleteIssueFlowInput {
                 project_id: input.project_id,
                 issue_id: input.issue_id,
@@ -966,6 +981,7 @@ impl<'connection> IssueService<'connection> {
             agent_registry,
             Some(CompletionAttemptOption::CompleteClean),
             secret_store,
+            None,
         )?;
         if result.action == CompleteIssueFlowAction::Completed {
             Ok(result.issue)
@@ -1060,17 +1076,19 @@ impl<'connection> IssueService<'connection> {
         agent_registry: &AgentSessionRegistry,
         secret_store: &dyn crate::secret_store::SecretStore,
     ) -> Result<CompleteIssueFlowResult, CommandError> {
-        self.complete_issue_flow_with_option(
+        self.complete_issue_flow_with_option_and_progress(
             input,
             data_dir,
             pty_sessions,
             agent_registry,
             None,
             secret_store,
+            None,
         )
     }
 
-    fn complete_issue_flow_with_option(
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn complete_issue_flow_with_option_and_progress(
         &self,
         input: CompleteIssueFlowInput,
         _data_dir: impl AsRef<Path>,
@@ -1078,6 +1096,7 @@ impl<'connection> IssueService<'connection> {
         agent_registry: &AgentSessionRegistry,
         forced_option: Option<CompletionAttemptOption>,
         secret_store: &dyn crate::secret_store::SecretStore,
+        on_progress: Option<&super::completion::progress::CompletionProgressSink<'_>>,
     ) -> Result<CompleteIssueFlowResult, CommandError> {
         info_kv(
             "complete_issue_flow",
@@ -1152,6 +1171,7 @@ impl<'connection> IssueService<'connection> {
                 forced_option,
                 agent_registry,
                 secret_store,
+                on_progress,
             )?;
         if result.action == CompleteIssueFlowAction::Completed {
             self.touch_project_issue_activity(result.issue.project_id)?;
@@ -1264,23 +1284,25 @@ impl<'connection> IssueService<'connection> {
         data_dir: impl AsRef<Path>,
         input: AdvanceIssueStatusInput,
     ) -> Result<IssueRecord, CommandError> {
-        Self::advance_issue_status_in_data_dir_with_secrets(
+        Self::advance_issue_status_in_data_dir_with_secrets_and_progress(
             data_dir,
             input,
             &crate::secret_store::InMemorySecretStore::new(),
+            None,
         )
     }
 
-    pub fn advance_issue_status_in_data_dir_with_secrets(
+    pub(crate) fn advance_issue_status_in_data_dir_with_secrets_and_progress(
         data_dir: impl AsRef<Path>,
         input: AdvanceIssueStatusInput,
         secret_store: &dyn crate::secret_store::SecretStore,
+        on_progress: Option<&super::completion::progress::CompletionProgressSink<'_>>,
     ) -> Result<IssueRecord, CommandError> {
         let database = open_issue_database(data_dir)?;
         let issue_repository = IssueRepository::new(&database.connection);
         let project_repository = ProjectRepository::new(&database.connection);
         IssueService::new(issue_repository, project_repository)
-            .advance_issue_status_with_secrets(input, secret_store)
+            .advance_issue_status_with_secrets_and_progress(input, secret_store, on_progress)
             .log_if_error("advance_issue_status")
     }
 
@@ -1379,32 +1401,36 @@ impl<'connection> IssueService<'connection> {
         pty_sessions: &PtySessionManager,
         agent_registry: &AgentSessionRegistry,
     ) -> Result<CompleteIssueFlowResult, CommandError> {
-        Self::complete_issue_flow_in_data_dir_with_secrets(
+        Self::complete_issue_flow_in_data_dir_with_secrets_and_progress(
             data_dir,
             input,
             pty_sessions,
             agent_registry,
             &crate::secret_store::InMemorySecretStore::new(),
+            None,
         )
     }
 
-    pub fn complete_issue_flow_in_data_dir_with_secrets(
+    pub(crate) fn complete_issue_flow_in_data_dir_with_secrets_and_progress(
         data_dir: impl AsRef<Path>,
         input: CompleteIssueFlowInput,
         pty_sessions: &PtySessionManager,
         agent_registry: &AgentSessionRegistry,
         secret_store: &dyn crate::secret_store::SecretStore,
+        on_progress: Option<&super::completion::progress::CompletionProgressSink<'_>>,
     ) -> Result<CompleteIssueFlowResult, CommandError> {
         let database = open_issue_database(&data_dir)?;
         let issue_repository = IssueRepository::new(&database.connection);
         let project_repository = ProjectRepository::new(&database.connection);
         IssueService::new(issue_repository, project_repository)
-            .complete_issue_flow_with_secrets(
+            .complete_issue_flow_with_option_and_progress(
                 input,
                 data_dir,
                 pty_sessions,
                 agent_registry,
+                None,
                 secret_store,
+                on_progress,
             )
             .log_if_error("complete_issue_flow")
     }

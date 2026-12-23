@@ -2281,6 +2281,38 @@
       "pushingRemote": "Push commits to remote"
     }
   },
+  "completionProgress": {
+    "titles": {
+      "mergeToBase": "Completing and merging to base",
+      "noMerge": "Completing task",
+      "openPullRequest": "Publishing PR / MR",
+      "remoteCloseOnly": "Closing remote issue",
+      "standaloneWorktree": "Completing standalone session",
+      "waitingAutoCommit": "Waiting for auto-commit"
+    },
+    "steps": {
+      "detectingWorkspace": "Check workspace status",
+      "discardingChanges": "Discard uncommitted changes",
+      "mergingWorktree": "Rebase and merge to base",
+      "cleaningWorktree": "Clean up worktree and branch",
+      "pushingBranch": "Push working branch",
+      "publishingChangeRequest": "Create or link PR / MR",
+      "closingRemoteIssue": "Close remote issue",
+      "archivingAndCompleting": "Archive session and complete",
+      "committingCompletion": "Mark as completed",
+      "waitingAutoCommit": "Wait for agent auto-commit"
+    },
+    "noMergeReasons": {
+      "currentBranch": "No merge needed · current branch",
+      "noNewCommits": "No merge needed · 0 new commits",
+      "keepExternalWorktree": "No merge needed · keeping external worktree",
+      "alreadyMerged": "No merge needed · already merged"
+    },
+    "details": {
+      "preparingReview": "Switching to review...",
+      "waitingAutoCommit": "You can dismiss to inspect session output"
+    }
+  },
   "changesCheckout": {
     "selectBranchTitle": "Select a branch to check out",
     "localSection": "Local branches",

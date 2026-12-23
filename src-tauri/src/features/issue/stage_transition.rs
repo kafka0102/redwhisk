@@ -9,8 +9,9 @@ use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
 use crate::types::issue::{issue_status_to_str, AdvanceIssueStatusInput, IssueRecord, IssueStatus};
 use crate::types::issue_action::{IssueActionActor, IssueActionType};
 
+use super::completion::progress::CompletionProgressSink;
 use super::service::IssueService;
-use super::stage_transition_execution::advance_to_execution_or_done_with_secrets;
+use super::stage_transition_execution::advance_to_execution_or_done_with_secrets_and_progress;
 use super::stage_transition_sessions::{
     cancel_active_workflow_runs_for_issue_in_transaction,
     cleanup_issue_sessions_for_return_in_transaction, cleanup_returned_sessions_after_commit,
@@ -43,6 +44,15 @@ pub(super) fn advance_issue_status_with_secrets(
     service: &IssueService<'_>,
     input: AdvanceIssueStatusInput,
     secret_store: Option<&dyn SecretStore>,
+) -> Result<IssueRecord, CommandError> {
+    advance_issue_status_with_secrets_and_progress(service, input, secret_store, None)
+}
+
+pub(super) fn advance_issue_status_with_secrets_and_progress(
+    service: &IssueService<'_>,
+    input: AdvanceIssueStatusInput,
+    secret_store: Option<&dyn SecretStore>,
+    on_progress: Option<&CompletionProgressSink<'_>>,
 ) -> Result<IssueRecord, CommandError> {
     info_kv(
         "advance_issue_status",
@@ -134,7 +144,13 @@ pub(super) fn advance_issue_status_with_secrets(
         IssueStatus::Blocked => transition_to_blocked(service, input.clone(), issue),
         IssueStatus::Cancelled => transition_to_cancelled(service, input.clone(), issue),
         IssueStatus::Running | IssueStatus::Review | IssueStatus::Completed => {
-            advance_to_execution_or_done_with_secrets(service, input.clone(), issue, secret_store)
+            advance_to_execution_or_done_with_secrets_and_progress(
+                service,
+                input.clone(),
+                issue,
+                secret_store,
+                on_progress,
+            )
         }
     }?;
     service.touch_project_issue_activity(input.project_id)?;

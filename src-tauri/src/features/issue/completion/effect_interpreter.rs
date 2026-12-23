@@ -10,6 +10,7 @@
 //!   （含「Completed 跳过 upsert」迁移不变式）。纯 `advance()` 与调用方的结果投影不变。
 //! - 可测依赖按 local-substitutable：内存 SQLite + temp git + fake `AgentSessionHandle`。
 
+use super::progress::{CompletionProgressSink, CompletionStepPlan};
 use super::use_case::CompletionFlow;
 use crate::agent::session_registry::AgentSessionRegistry;
 use crate::db::agent_session_repository::AgentSessionRepository;
@@ -30,6 +31,7 @@ use crate::logging::info_kv;
 use crate::secret_store::SecretStore;
 use crate::types::agent_session::AgentSessionRecord;
 use crate::types::completion_attempt::CompletionAttemptResult;
+use crate::types::completion_progress::CompletionProgressPhase;
 use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
 use crate::types::issue::IssueRecord;
 use crate::types::issue_completion::{
@@ -70,6 +72,17 @@ impl<'connection> CompletionFlow<'_, 'connection> {
         &self,
         ctx: &EffectContext<'_>,
         transition: Transition,
+    ) -> Result<InterpretationOutcome, CommandError> {
+        self.interpret_effects_with_progress(ctx, transition, None, None)
+    }
+
+    /// 解释执行一次迁移的全部 `Effect`（按序），并在关键步骤前发射进度事件。
+    pub(crate) fn interpret_effects_with_progress(
+        &self,
+        ctx: &EffectContext<'_>,
+        transition: Transition,
+        progress_plan: Option<&CompletionStepPlan>,
+        on_progress: Option<&CompletionProgressSink<'_>>,
     ) -> Result<InterpretationOutcome, CommandError> {
         let mut new_state = transition.new_state;
         let mut completed_issue: Option<IssueRecord> = None;
@@ -204,8 +217,14 @@ impl<'connection> CompletionFlow<'_, 'connection> {
                     let conn = self.service.issue_repository.connection();
                     let dir = &self.service.data_dir;
                     let skip = new_state.dirty_already_skipped();
-                    if let Err(error) = reconcile_session_worktree_with_gate(conn, dir, ctx, skip)?
-                    {
+                    if let Err(error) = reconcile_session_worktree_with_gate(
+                        conn,
+                        dir,
+                        ctx,
+                        skip,
+                        progress_plan,
+                        on_progress,
+                    )? {
                         match on_failure {
                             FailurePolicy::Block => {
                                 merge_block = Some(merge_block_from_worktree_error(&error));
@@ -235,6 +254,15 @@ impl<'connection> CompletionFlow<'_, 'connection> {
                     worktree_already_reconciled,
                 } => {
                     let conn = self.service.issue_repository.connection();
+                    if let Some(plan) = progress_plan {
+                        if plan.has_step(CompletionProgressPhase::ClosingRemoteIssue) {
+                            plan.emit(
+                                on_progress,
+                                CompletionProgressPhase::ClosingRemoteIssue,
+                                plan.remote_close_detail.clone(),
+                            );
+                        }
+                    }
                     if let Some(info) = super::remote_close::try_close_before_commit_completion(
                         conn,
                         ctx.issue.project_id,
@@ -249,6 +277,13 @@ impl<'connection> CompletionFlow<'_, 'connection> {
                                 info,
                             ));
                         break;
+                    }
+                    if let Some(plan) = progress_plan {
+                        plan.emit(
+                            on_progress,
+                            CompletionProgressPhase::ArchivingAndCompleting,
+                            None,
+                        );
                     }
                     let reconciled = worktree_reconciled || *worktree_already_reconciled;
                     let completed = self.complete_issue_flow_transaction(

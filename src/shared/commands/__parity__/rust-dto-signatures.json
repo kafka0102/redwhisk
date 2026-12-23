@@ -716,6 +716,19 @@
         "sessionId": "required"
       }
     },
+    "CompletionProgressEvent": {
+      "fields": {
+        "detail": "optional",
+        "issueId": "optional",
+        "noMergeReason": "optional",
+        "phase": "required",
+        "projectId": "required",
+        "route": "required",
+        "scope": "required",
+        "sessionId": "optional",
+        "steps": "required"
+      }
+    },
     "CreateChildIssueInput": {
       "fields": {
         "attachments": "required",
@@ -3888,6 +3901,47 @@
         "prompt_sent",
         "no_commit_detected",
         "git_operation_blocked"
+      ]
+    },
+    "CompletionNoMergeReason": {
+      "rename": "snake_case",
+      "variants": [
+        "current_branch",
+        "no_new_commits",
+        "keep_external_worktree",
+        "already_merged"
+      ]
+    },
+    "CompletionProgressPhase": {
+      "rename": "snake_case",
+      "variants": [
+        "detecting_workspace",
+        "discarding_changes",
+        "merging_worktree",
+        "cleaning_worktree",
+        "pushing_branch",
+        "publishing_change_request",
+        "closing_remote_issue",
+        "archiving_and_completing",
+        "committing_completion"
+      ]
+    },
+    "CompletionProgressRoute": {
+      "rename": "snake_case",
+      "variants": [
+        "merge_to_base",
+        "no_merge",
+        "open_pull_request",
+        "remote_close_only",
+        "standalone_worktree"
+      ]
+    },
+    "CompletionProgressScope": {
+      "rename": "snake_case",
+      "variants": [
+        "issue_flow",
+        "issue_no_session",
+        "standalone_session"
       ]
     },
     "DetectAgentCommitCompletionOutcome": {

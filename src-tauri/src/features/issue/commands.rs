@@ -2,6 +2,7 @@ use tauri::Emitter;
 use tauri::State;
 
 use super::child_issue_commands::sync_child_barrier_if_terminal;
+use super::completion::progress::emit_completion_progress;
 use super::cross_project_board::{load_issue_board_for_scope_in_data_dir, IssueBoardQuery};
 use super::detail_read::read_issue_detail_in_data_dir;
 use super::github_issue_mirror::IssueBoardListResponse;
@@ -11,7 +12,7 @@ use super::session_runtime_cleanup::{
     cleanup_deleted_issue_runtime, emit_agent_session_list_changed_from_issue,
     shutdown_closed_issue_sessions_in_data_dir,
 };
-use super::stage_transition_sessions::advance_issue_status_with_runtime_cleanup_with_secrets;
+use super::stage_transition_sessions::advance_issue_status_with_runtime_cleanup_with_secrets_and_progress;
 #[cfg(test)]
 pub use super::sync_service::sync_project_issues_in_data_dir;
 pub use super::sync_service::{
@@ -261,7 +262,10 @@ pub async fn advance_issue_status(
     let outbox_worker = state.outbox_worker.clone();
     let is_completed_target = input.target_status == IssueStatus::Completed;
     tauri::async_runtime::spawn_blocking(move || {
-        let issue = advance_issue_status_with_runtime_cleanup_with_secrets(
+        let emit = |event: crate::types::completion_progress::CompletionProgressEvent| {
+            emit_completion_progress(&app, &event);
+        };
+        let issue = advance_issue_status_with_runtime_cleanup_with_secrets_and_progress(
             Some(&app),
             &data_dir,
             &pty_sessions,
@@ -270,6 +274,7 @@ pub async fn advance_issue_status(
             &workflow_runtime,
             secret_store.as_ref(),
             input,
+            Some(&emit),
         )?;
         if is_completed_target {
             outbox_worker.notify();
@@ -410,12 +415,16 @@ pub async fn complete_issue_flow(
     let workflow_runtime = state.workflow_runtime.clone();
     let secret_store = state.secret_store.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let result = IssueService::complete_issue_flow_in_data_dir_with_secrets(
+        let emit = |event: crate::types::completion_progress::CompletionProgressEvent| {
+            emit_completion_progress(&app, &event);
+        };
+        let result = IssueService::complete_issue_flow_in_data_dir_with_secrets_and_progress(
             &data_dir,
             input,
             &pty_sessions,
             &agent_sessions,
             secret_store.as_ref(),
+            Some(&emit),
         )?;
         if result.action == crate::types::issue_completion::CompleteIssueFlowAction::Completed {
             outbox_worker.notify();

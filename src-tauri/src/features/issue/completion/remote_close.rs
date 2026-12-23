@@ -41,6 +41,45 @@ pub(crate) fn close_remote_links_before_completion(
     )
 }
 
+pub(crate) fn pending_remote_close_target_labels(
+    conn: &Connection,
+    project_id: i64,
+    issue_id: i64,
+    closeout: Option<CloseoutAction>,
+) -> Result<Vec<String>, CommandError> {
+    if closeout == Some(CloseoutAction::OpenPullRequest) {
+        return Ok(Vec::new());
+    }
+    let targets = collect_pending_remote_close_links(conn, project_id, issue_id)?;
+    Ok(targets.iter().map(target_label).collect())
+}
+
+fn collect_pending_remote_close_links(
+    conn: &Connection,
+    project_id: i64,
+    issue_id: i64,
+) -> Result<Vec<IssueLinkRecord>, CommandError> {
+    let (close_on_complete, _close_on_pr_merge, _comment_switch) = load_switches(conn, project_id)?;
+    if !close_on_complete {
+        return Ok(Vec::new());
+    }
+    ensure_links_backfilled_from_legacy_ref(conn, issue_id)?;
+    let links = active_writeback_links(conn, issue_id)?;
+    if links.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let mut targets = Vec::new();
+    for link in links {
+        let (allow_close, _allow_comment) =
+            resolve_link_writeback_flags(conn, project_id, &link, close_on_complete, false, false)?;
+        if allow_close && !is_link_closed(&link) {
+            targets.push(link);
+        }
+    }
+    Ok(targets)
+}
+
 pub(crate) fn close_remote_links_before_completion_with_resolver<F>(
     conn: &Connection,
     project_id: i64,
@@ -54,24 +93,7 @@ where
     if closeout == Some(CloseoutAction::OpenPullRequest) {
         return Ok(RemoteCloseOutcome::Skipped);
     }
-    let (close_on_complete, _close_on_pr_merge, _comment_switch) = load_switches(conn, project_id)?;
-    if !close_on_complete {
-        return Ok(RemoteCloseOutcome::NoTargets);
-    }
-    ensure_links_backfilled_from_legacy_ref(conn, issue_id)?;
-    let links = active_writeback_links(conn, issue_id)?;
-    if links.is_empty() {
-        return Ok(RemoteCloseOutcome::NoTargets);
-    }
-
-    let mut targets = Vec::new();
-    for link in &links {
-        let (allow_close, _allow_comment) =
-            resolve_link_writeback_flags(conn, project_id, link, close_on_complete, false, false)?;
-        if allow_close && !is_link_closed(link) {
-            targets.push(link);
-        }
-    }
+    let targets = collect_pending_remote_close_links(conn, project_id, issue_id)?;
     if targets.is_empty() {
         return Ok(RemoteCloseOutcome::NoTargets);
     }
@@ -83,7 +105,7 @@ where
     let mut failed_targets = Vec::new();
     let mut failure_details = Vec::new();
 
-    for link in targets {
+    for link in &targets {
         let label = target_label(link);
         let port = match resolve_port(link) {
             Ok(port) => port,
