@@ -377,4 +377,68 @@ git -C "${sample}" commit -q -m "fix new adr"
 DOC_LINKS_ROOT="${sample}" node "${gate}" --from HEAD~2 >/dev/null ||
   fail "新增 ADR 修正为真实路径与导出符号后 --from 应通过"
 
+echo "==> ADR 状态术语与 docs/adr/README.md 索引一致性校验"
+cat >"${sample}/docs/adr/README.md" <<'MD'
+# ADR 索引
+
+状态术语：`草案（Draft）` / `采纳（待执行）` / `采纳（已执行）`。
+
+[0099 示例](./0099-new.md)（待执行）
+MD
+cat >"${sample}/docs/adr/0099-new.md" <<'MD'
+# 0099. 示例
+
+## 状态
+
+已实施。
+MD
+if DOC_LINKS_ROOT="${sample}" node "${gate}" >/dev/null 2>&1; then
+  fail "ADR 0099 使用非统一状态术语「已实施。」应失败"
+fi
+
+cat >"${sample}/docs/adr/0099-new.md" <<'MD'
+# 0099. 示例
+
+## 状态
+
+采纳（已执行）。
+MD
+if DOC_LINKS_ROOT="${sample}" node "${gate}" >/dev/null 2>&1; then
+  fail "README 仍标（待执行）而 ADR 已执行应失败"
+fi
+git -C "${sample}" add docs/adr/README.md docs/adr/0099-new.md
+if DOC_LINKS_ROOT="${sample}" node "${gate}" --cached >/dev/null 2>&1; then
+  fail "--cached 模式 README 仍标（待执行）而 ADR 已执行应失败"
+fi
+
+cat >"${sample}/docs/adr/README.md" <<'MD'
+# ADR 索引
+
+状态术语：`草案（Draft）` / `采纳（待执行）` / `采纳（已执行）`。
+
+[0099 示例](./0099-new.md)
+MD
+cat >"${sample}/docs/adr/0099-new.md" <<'MD'
+# 0099. 示例
+
+## 状态
+
+采纳（待执行）。
+MD
+if DOC_LINKS_ROOT="${sample}" node "${gate}" >/dev/null 2>&1; then
+  fail "ADR 为待执行而 README 缺少（待执行）应失败"
+fi
+
+cat >"${sample}/docs/adr/0099-new.md" <<'MD'
+# 0099. 示例
+
+## 状态
+
+采纳（已执行）。
+MD
+git -C "${sample}" add docs/adr/README.md docs/adr/0099-new.md
+git -C "${sample}" commit -q -m "align adr status and readme"
+DOC_LINKS_ROOT="${sample}" node "${gate}" --from HEAD~1 >/dev/null ||
+  fail "ADR 0099 与 README 状态对齐后 --from 应通过"
+
 echo "PASS: doc links gate"

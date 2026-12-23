@@ -797,6 +797,91 @@ function splitMarkdownTableRow(line) {
     .map((cell) => cell.trim());
 }
 
+const ADR_CANONICAL_STATUS_RE =
+  /^(草案（Draft）|采纳（待执行|采纳（已执行)/;
+const ADR_STATUS_MIN_NUMBER = 60;
+
+function extractAdrStatusLine(text) {
+  const match = /^## 状态\s*\r?\n+(?:\s*\r?\n)*([^\r\n]+)/m.exec(text);
+  return match ? match[1].trim() : null;
+}
+
+function getAdrNumber(relPath) {
+  const match = /^docs\/adr\/(\d{4})-.+\.md$/.exec(relPath);
+  return match ? Number(match[1]) : null;
+}
+
+function checkAdrStatusConsistency(mode, touchedMdFiles) {
+  const issues = [];
+  const adrReadmeRel = "docs/adr/README.md";
+  const adrReadmeText = readPlanDocText(adrReadmeRel, mode);
+  const touchedAdrs = [...touchedMdFiles].filter(
+    (rel) => isNumberedAdrDoc(rel) && (getAdrNumber(rel) ?? 0) >= ADR_STATUS_MIN_NUMBER,
+  );
+  const shouldScanReadme =
+    adrReadmeText !== null &&
+    (touchedMdFiles.includes(adrReadmeRel) || touchedAdrs.length > 0);
+
+  const readmePendingLinks = new Set();
+  if (shouldScanReadme) {
+    for (const match of adrReadmeText.matchAll(
+      /\[[^\]]+\]\(\.\/(\d{4}-[^)#?\s]+\.md)\)(（待执行）)?/g,
+    )) {
+      const targetName = match[1];
+      const hasPendingTag = Boolean(match[2]);
+      if (!hasPendingTag) {
+        continue;
+      }
+      readmePendingLinks.add(`docs/adr/${targetName}`);
+      const targetText = readPlanDocText(`docs/adr/${targetName}`, mode);
+      if (!targetText) {
+        continue;
+      }
+      const statusLine = extractAdrStatusLine(targetText);
+      if (statusLine && !statusLine.includes("待执行")) {
+        issues.push(
+          `${adrReadmeRel} -> ./${targetName} 仍标注「（待执行）」，但目标 ADR 状态为「${statusLine}」`,
+        );
+      }
+    }
+  }
+
+  for (const adrRel of touchedAdrs) {
+    const adrText = readPlanDocText(adrRel, mode);
+    if (!adrText) {
+      continue;
+    }
+    const statusLine = extractAdrStatusLine(adrText);
+    if (!statusLine) {
+      if (adrReadmeText !== null || /^## 状态\b/m.test(adrText)) {
+        issues.push(`${adrRel} -> 缺少「## 状态」段或状态行为空`);
+      }
+      continue;
+    }
+    if (!ADR_CANONICAL_STATUS_RE.test(statusLine)) {
+      issues.push(
+        `${adrRel} -> 状态行「${statusLine}」未采用统一术语（草案（Draft） / 采纳（待执行） / 采纳（已执行））`,
+      );
+      continue;
+    }
+    if (
+      adrReadmeText !== null &&
+      statusLine.includes("待执行") &&
+      !readmePendingLinks.has(adrRel)
+    ) {
+      const fileName = adrRel.slice("docs/adr/".length);
+      const readmeHasLink = adrReadmeText.includes(`./${fileName}`);
+      if (readmeHasLink) {
+        issues.push(
+          `${adrReadmeRel} -> ./${fileName} 对应 ADR 状态为「${statusLine}」，索引链接缺少「（待执行）」`,
+        );
+      }
+    }
+  }
+
+  return issues;
+}
+
 function checkPlanReadmeStatuses(mode, fromRef, files, targetFiles) {
   const mismatches = [];
   const planDirs = collectTouchedPlanDirs(mode, fromRef, files, targetFiles);
@@ -1109,6 +1194,7 @@ const allPlanStatusMismatches = checkPlanReadmeStatuses(
   files,
   targetFiles,
 );
+const allAdrStatusIssues = checkAdrStatusConsistency(mode, touchedMdFiles);
 
 if (
   allBrokenLinks.length > 0 ||
@@ -1118,7 +1204,8 @@ if (
   allUnexportedSymbols.length > 0 ||
   allUnknownPreferenceKeys.length > 0 ||
   allMissingTrailingNewlines.length > 0 ||
-  allPlanStatusMismatches.length > 0
+  allPlanStatusMismatches.length > 0 ||
+  allAdrStatusIssues.length > 0
 ) {
   if (allBrokenLinks.length > 0) {
     console.error("发现失效 Markdown 相对链接:");
@@ -1165,6 +1252,12 @@ if (
   if (allPlanStatusMismatches.length > 0) {
     console.error("发现计划 README.md 与任务文件状态不一致:");
     for (const item of allPlanStatusMismatches) {
+      console.error(`  ${item}`);
+    }
+  }
+  if (allAdrStatusIssues.length > 0) {
+    console.error("发现 ADR 状态术语或 docs/adr/README.md 索引状态不一致:");
+    for (const item of allAdrStatusIssues) {
       console.error(`  ${item}`);
     }
   }

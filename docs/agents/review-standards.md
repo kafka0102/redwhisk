@@ -39,6 +39,7 @@ diff 里每个改动文件都要能对上本票验收。对不上的，Standards
 - **单门控真源与不可达分支**：同一布尔门控只在唯一真源处拦截（同作用域叠层已由 `check-diff-gate-checklist.mjs --fail-on-stacking` 拦截）。`check-changed-branch-coverage.sh` 0 未覆盖分支不证明副作用门控（如 `setInterval` 未启动、`invalidate_*`、结构体布尔开关）有删掉即红断言；多入口写入同一共享/失效状态时须逐入口锁定隔离测试。V8 分支覆盖不会强迫 `false || rhs` 左支为真，交审前须清理不可达防御子条件，且已被紧随同步 `finally` 兜底收口的冗余短路子条件须移除；外层调用与内层实现复用布尔门控时逐层核对取反语义一致。
 - **迁移条件跳过查真实 Schema**：验证尾部迁移条件跳过时，须查询 `sqlite_master` 中真实表/索引存在性（不以 `status.applied_versions` 替代，因为 `src-tauri/src/db/migrations.rs` 的 `MigrationRunner::run` 会把跳过版本同样写入 `schema_migrations`）。
 - **前置守卫遮蔽与状态语义**：测试后置早退守卫（如 `Path::is_dir()`）时，核实前置守卫入参已置为通过态而非掩蔽目标路径；异步/受控浮层关闭测试须先断言打开态，且触发动作不得顺带触发外部 `mousedown`/`blur`；多分支 `IssueStatus` 投影优先使用 `Record<IssueStageKey, ...>` 或带 `assertNever`（`src/shared/issues/issue-stages.ts`）的穷举 `switch`（孤立 `completed` 比较由 `local/no-raw-terminal-issue-status` 拦截）。
+- **弹窗零双层遮罩与不可关闭假绿**：Base UI 模态 `<Dialog>` 会给下层弹窗加 `aria-hidden="true"`，断言「零双层遮罩」须查 `document.querySelectorAll('[data-slot="dialog-overlay"]')` 或 `getAllByRole("dialog", { hidden: true })` 长度为 1，不得仅靠默认 `getAllByRole("dialog")`；`LoadingDialog` 默认 `dismissible = true` 且省略 `closeLabel` 时渲染无名 `<button>`，断言「不可关闭」须查 `within(dialog).queryByRole("button")` 不存在与 `[data-slot="dialog-close"]` 为 `null`（不带 `name` 过滤）。
 - **过滤非空落地与布局实测**：断言去重或跳过输入前，须先 `waitFor` 确认同作用域相邻可观察实体已渲染且流订阅已挂接，防止未水合空态与过滤态同形造成假阳性；「同行」几何断言须校验两元素垂直区间重叠（`a.bottom > b.top && a.top < b.bottom`）与相对左右次序；交替列表须锁定子元素顺序数组，不用独立选择器计数替代。
 
 ## 首轮通扫与二轮增量复审边界
