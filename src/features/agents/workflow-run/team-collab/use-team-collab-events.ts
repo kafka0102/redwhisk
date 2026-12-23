@@ -33,6 +33,7 @@ export interface UseTeamCollabEventsResult {
   events: WorkflowRunEventRecord[];
   pendingSteers: TeamCollabPendingSteer[];
   isLoading: boolean;
+  isInitialized: boolean;
   errorMessage: string | null;
   addPendingSteer: (input: AddPendingSteerInput) => void;
   markPendingSteerFailed: (clientId: string, errorMessage: string) => void;
@@ -202,6 +203,8 @@ export function useTeamCollabEvents(
   input: UseTeamCollabEventsInput,
 ): UseTeamCollabEventsResult {
   const { projectId, runId, onProgressEvent } = input;
+  const expectedRunKey =
+    runId == null ? null : `${projectId ?? "all"}:${runId}`;
   const [state, dispatch] = useReducer(eventsReducer, INITIAL_STATE);
   const [reloadNonce, setReloadNonce] = useState(0);
   const epochRef = useRef(0);
@@ -214,9 +217,12 @@ export function useTeamCollabEvents(
   useEffect(() => {
     epochRef.current += 1;
     const epoch = epochRef.current;
-    const runKey = runId == null ? null : `${projectId ?? "all"}:${runId}`;
 
-    dispatch({ type: "PREPARE_RUN", runKey, loading: runId != null });
+    dispatch({
+      type: "PREPARE_RUN",
+      runKey: expectedRunKey,
+      loading: runId != null,
+    });
 
     if (runId == null) {
       return () => {
@@ -240,7 +246,7 @@ export function useTeamCollabEvents(
     return () => {
       epochRef.current += 1;
     };
-  }, [projectId, runId, reloadNonce]);
+  }, [expectedRunKey, runId, reloadNonce]);
 
   useTauriEvent<WorkflowProgressEvent>(WORKFLOW_PROGRESS_EVENT, (payload) => {
     if (!isWorkflowRunEventForProject(payload, projectId)) return;
@@ -301,6 +307,8 @@ export function useTeamCollabEvents(
     events: state.events,
     pendingSteers: state.pendingSteers,
     isLoading: state.isLoading,
+    isInitialized:
+      runId == null || (state.runKey === expectedRunKey && !state.isLoading),
     errorMessage: state.errorMessage,
     addPendingSteer,
     markPendingSteerFailed,

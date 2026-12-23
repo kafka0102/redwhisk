@@ -254,6 +254,12 @@ bash "${sample}/scripts/check-frontend-gates.sh" --static-only --skip-browser >/
 rc_static_skip=$?
 bash "${sample}/scripts/check-frontend-gates.sh" --static-only --changed-tests-only >/dev/null 2>&1
 rc_changed_tests=$?
+bash "${sample}/scripts/check-frontend-gates.sh" --static-only --related-only >/dev/null 2>&1
+rc_static_related=$?
+bash "${sample}/scripts/check-frontend-gates.sh" --changed-tests-only --related-only >/dev/null 2>&1
+rc_changed_related=$?
+bash "${sample}/scripts/check-frontend-gates.sh" --print-stamp --related-only >/dev/null 2>&1
+rc_print_related=$?
 bash "${sample}/scripts/check-frontend-gates.sh" --with-browser --skip-browser >/dev/null 2>&1
 rc_with_skip=$?
 set -e
@@ -261,6 +267,9 @@ set -e
 [[ "${rc_browser}" == "2" ]] || fail "--static-only --with-browser 应退出 2，实际为 ${rc_browser}"
 [[ "${rc_static_skip}" == "2" ]] || fail "--static-only --skip-browser 应退出 2，实际为 ${rc_static_skip}"
 [[ "${rc_changed_tests}" == "2" ]] || fail "--static-only --changed-tests-only 应退出 2，实际为 ${rc_changed_tests}"
+[[ "${rc_static_related}" == "2" ]] || fail "--static-only --related-only 应退出 2，实际为 ${rc_static_related}"
+[[ "${rc_changed_related}" == "2" ]] || fail "--changed-tests-only --related-only 应退出 2，实际为 ${rc_changed_related}"
+[[ "${rc_print_related}" == "2" ]] || fail "--print-stamp --related-only 应退出 2，实际为 ${rc_print_related}"
 [[ "${rc_with_skip}" == "2" ]] || fail "--with-browser --skip-browser 应退出 2，实际为 ${rc_with_skip}"
 
 echo "==> 普通前端改动只跑 pnpm test 与分支覆盖率自检，不自动跑 test:browser 与 build"
@@ -1530,5 +1539,69 @@ assert.equal(
   2,
 );
 NODE
+
+echo "==> --related-only：生产+测试改动走覆盖率、去重变更单测与 vitest related（unit=related 且不写全量指纹）；无 src/ 生产与单测改动回落全量"
+related_repo="${tmp_dir}/related-repo"
+mkdir -p "${related_repo}/src" "${related_repo}/scripts"
+cp "${repo_root}/scripts/check-frontend-gates.sh" "${related_repo}/scripts/"
+cat >"${related_repo}/scripts/check-frontend-file-size.sh" <<'SH'
+#!/usr/bin/env bash
+exit 0
+SH
+cat >"${related_repo}/scripts/check-test-case-deletions.mjs" <<'JS'
+process.exit(0);
+JS
+for stub in check-frontend-feature-boundaries.mjs check-css-reduced-motion.mjs check-css-tokens.mjs check-css-shrink-chain.mjs check-frontend-suppressions.mjs check-unused-i18n-keys.mjs check-unused-exports.mjs check-diff-gate-checklist.mjs check-browser-test-contract.mjs check-eslint-exemptions.mjs check-doc-links.mjs; do
+  printf 'process.exit(0);\n' >"${related_repo}/scripts/${stub}"
+done
+cat >"${related_repo}/scripts/check-changed-branch-coverage.sh" <<'SH'
+#!/usr/bin/env bash
+echo "check-changed-branch-coverage $*" >>"${GATES_CALLS}"
+exit 0
+SH
+chmod +x "${related_repo}/scripts/"*.sh
+printf '%s\n' "export const r = 1;" >"${related_repo}/src/r.ts"
+printf '%s\n' "it('r', () => {});" >"${related_repo}/src/r.test.ts"
+printf '%s\n' "README" >"${related_repo}/README.md"
+git -C "${related_repo}" init -q
+git -C "${related_repo}" config user.email "redwhisk@example.test"
+git -C "${related_repo}" config user.name "RedWhisk Test"
+git -C "${related_repo}" add .
+git -C "${related_repo}" -c commit.gpgsign=false commit -q -m "init related repo"
+
+printf '%s\n' "export const r = 2;" >"${related_repo}/src/r.ts"
+printf '%s\n' "it('r2', () => {});" >"${related_repo}/src/r.test.ts"
+rm -f "${related_repo}/.git/redwhisk-full-frontend-test-stamp"
+: >"${calls_file}"
+rel_out="$(
+  cd "${related_repo}" && PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
+    bash "${related_repo}/scripts/check-frontend-gates.sh" --related-only 2>&1
+)" || fail "--related-only 生产+测试改动应通过：${rel_out}"
+grep -Fq -- 'check-changed-branch-coverage --allow-unmatched' "${calls_file}" ||
+  fail "--related-only 应保留覆盖率检查：$(cat "${calls_file}")"
+grep -Eq '^pnpm exec vitest run .*src/r\.test\.ts$' "${calls_file}" ||
+  fail "--related-only 应运行变更测试 src/r.test.ts：$(cat "${calls_file}")"
+grep -Eq '^pnpm exec vitest related --run .*src/r\.ts$' "${calls_file}" ||
+  fail "--related-only 应运行 vitest related src/r.ts：$(cat "${calls_file}")"
+if grep -Eq '^pnpm test --reporter=dot' "${calls_file}"; then
+  fail "--related-only 不应跑全量 pnpm test：$(cat "${calls_file}")"
+fi
+[[ ! -f "${related_repo}/.git/redwhisk-full-frontend-test-stamp" ]] ||
+  fail "--related-only 不得写入全量测试指纹"
+rel_stamp="$(cd "${related_repo}" && bash "${related_repo}/scripts/check-frontend-gates.sh" --print-stamp)"
+[[ "${rel_stamp}" == *"unit=related"* ]] || fail "--related-only 凭证应标 unit=related：${rel_stamp}"
+
+# 无 src/ 生产与测试改动（仅 README.md）→ 自动回落全量
+git -C "${related_repo}" checkout -- src/r.ts src/r.test.ts
+printf '%s\n' "README updated" >"${related_repo}/README.md"
+: >"${calls_file}"
+rel_fb_out="$(
+  cd "${related_repo}" && PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
+    bash "${related_repo}/scripts/check-frontend-gates.sh" --related-only 2>&1
+)" || fail "--related-only 无 src/ 改动回落全量应通过：${rel_fb_out}"
+grep -Eq '^pnpm test --reporter=dot --reporter=json --outputFile=[^ ]+$' "${calls_file}" ||
+  fail "--related-only 无 src/ 生产与单测改动时应回落全量 pnpm test：$(cat "${calls_file}")"
+[[ -f "${related_repo}/.git/redwhisk-full-frontend-test-stamp" ]] ||
+  fail "--related-only 回落全量后应写入全量指纹"
 
 echo "PASS: 前端门禁包装器测试全部通过"

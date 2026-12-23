@@ -18,7 +18,7 @@
 #   4c8. node scripts/check-eslint-exemptions.mjs（清理已清零违规或已删除文件的 eslint.config.js 棘轮豁免）
 #   4d. 改动 Markdown 文档时运行 node scripts/check-doc-links.mjs
 #   5a. bash scripts/check-changed-branch-coverage.sh --allow-unmatched（改动前端生产文件时前置输出分支覆盖率汇总并拦截漏测；--static-only 时跳过）
-#   5. pnpm test（全量单测；--static-only 时跳过；--changed-tests-only 且符合纯测试改动或非单元测试指纹一致时只跑变更单元测试，否则自动回落全量；默认模式存在变更单元测试或改动生产文件时先分别前置快检变更测试与 vitest related 传递受影响测试，第 5a 项已覆盖的变更单测不再在前置快检重复执行）
+#   5. pnpm test（全量单测；--static-only 时跳过；--changed-tests-only 且符合纯测试改动或非单元测试指纹一致时只跑变更单元测试，否则自动回落全量；--related-only 用于多票系列中间票，仅跑去重后的变更单测与 vitest related 传递受影响测试并标 unit=related，无 src/ 生产与单测改动时回落全量；默认模式存在变更单元测试或改动生产文件时先分别前置快检变更测试与 vitest related 传递受影响测试，第 5a 项已覆盖的变更单测不再在前置快检重复执行）
 #   5b. pnpm test:browser（显式 --with-browser 或改动 src/shared/styles/*.css / src/app/app.css / 浏览器测量基础设施 / vitest.browser.config.ts 时跑全量；仅改动 *.browser.test.tsx 时自动增量运行变更文件；可用 --skip-browser 跳过）
 #   6. pnpm build（显式 --with-build，或改动依赖 / 构建配置 / 静态资源时自动触发）
 #
@@ -32,6 +32,7 @@
 #   bash scripts/check-frontend-gates.sh                      常规前端改动（按改动文件自动补齐 browser / build）
 #   bash scripts/check-frontend-gates.sh --static-only        仅静态快检或纯文档收尾复查（跳过 pnpm test/覆盖率/browser/build，不可代替全量门禁）
 #   bash scripts/check-frontend-gates.sh --changed-tests-only 纯测试返工（仅当纯单元测试改动或非单元测试指纹与上次全量通过一致时只跑变更单元测试，否则回落全量）
+#   bash scripts/check-frontend-gates.sh --related-only       多票连续系列中间票分级门禁（完整静态 + 分支覆盖率 + 变更单测 + vitest related，unit=related；无 src/ 生产与单测改动时回落全量；收尾票须跑默认全量）
 #   bash scripts/check-frontend-gates.sh --with-browser       强制追加 pnpm test:browser（真实浏览器测量）
 #   bash scripts/check-frontend-gates.sh --skip-browser       跳过自动触发的 pnpm test:browser（仅限 CSS/DOM/浏览器测试未变且已复用同状态浏览器通过证据的纯单测返工）
 #   bash scripts/check-frontend-gates.sh --with-build         强制追加 pnpm build（生产类型检查与打包）
@@ -93,6 +94,7 @@ with_browser=0
 skip_browser=0
 static_only=0
 changed_tests_only=0
+related_only=0
 print_stamp=0
 from_ref=""
 
@@ -102,6 +104,7 @@ usage() {
   check-frontend-gates.sh                      跑增量 format / status / 增量 lint / typecheck / 文件大小门禁 / 测试删减检查 / (按需)文档链接检查 / 改动分支覆盖率前置快检 / vitest related 与变更单测快检 / test（纯类型 TS 改动自动走快车道跳过全量单测；按变更文件自动触发 browser / build；重门禁锁仅在执行全量单测、browser 或 build 时按需申请）
   check-frontend-gates.sh --static-only        仅跑第 1–4d 项静态门禁（跳过 pnpm test/覆盖率/browser/build，不能与 --with-build/--with-browser/--skip-browser/--changed-tests-only 同用）
   check-frontend-gates.sh --changed-tests-only 纯测试返工：仅在纯单元测试/浏览器测试改动或非测试指纹与上次全量 pnpm test 一致时增量运行变更测试或跳过全量单元测试（无浏览器测试改动且 HEAD 与非测试指纹命中同态浏览器凭证时自动复用并跳过重跑 browser；无需全量/browser/build 时不申请重门禁锁；否则自动回落全量）
+  check-frontend-gates.sh --related-only       多票系列中间票分级门禁：完整静态 + 改动分支覆盖率 + 去重变更单测 + vitest related（不申请重门禁锁、不写全量指纹，凭证标 unit=related；无 src/ 生产与单测改动时自动回落全量；系列收尾票与独立单票须跑默认全量）
   check-frontend-gates.sh --with-browser       追加全量 pnpm test:browser（真实浏览器测量；改动 src/shared/styles/*.css、src/app/app.css、src/app/single-window/*.css、session-monitor-surface.css、src/test/{chrome-measurement,browser-stylesheets,chrome-react-harness}.ts 或 vitest.browser.config.ts 时自动全量开启；改动 *.browser.test.tsx、其直接依赖或传递引用含 lazy(/<Suspense 的生产组件时自动增量运行）
   check-frontend-gates.sh --skip-browser       跳过自动触发的 pnpm test:browser（仅限 CSS/DOM/浏览器测试未变且已复用同状态浏览器通过证据的纯单测返工，不能与 --with-browser/--static-only 同用）
   check-frontend-gates.sh --with-build         追加 pnpm build（依赖/构建配置/静态资源变更时自动开启：package.json / pnpm-lock.yaml / vite.config.ts / tsconfig*.json / index.html / src/assets/**）
@@ -387,6 +390,7 @@ while [[ $# -gt 0 ]]; do
     --skip-browser) skip_browser=1; shift;;
     --static-only) static_only=1; shift;;
     --changed-tests-only) changed_tests_only=1; shift;;
+    --related-only) related_only=1; shift;;
     --print-stamp) print_stamp=1; shift;;
     --from|--base)
       from_ref="${2:-}"
@@ -399,13 +403,18 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-if (( print_stamp )) && { (( static_only || with_build || with_browser || skip_browser || changed_tests_only )) || [[ -n "${from_ref}" ]]; }; then
+if (( print_stamp )) && { (( static_only || with_build || with_browser || skip_browser || changed_tests_only || related_only )) || [[ -n "${from_ref}" ]]; }; then
   echo "参数冲突：--print-stamp 不能与其他门禁执行选项或 --from 同时使用" >&2
   usage >&2
   exit 2
 fi
-if (( static_only && (with_build || with_browser || skip_browser || changed_tests_only) )); then
-  echo "参数冲突：--static-only 不能与 --with-build、--with-browser、--skip-browser 或 --changed-tests-only 同时使用" >&2
+if (( static_only && (with_build || with_browser || skip_browser || changed_tests_only || related_only) )); then
+  echo "参数冲突：--static-only 不能与 --with-build、--with-browser、--skip-browser、--changed-tests-only 或 --related-only 同时使用" >&2
+  usage >&2
+  exit 2
+fi
+if (( changed_tests_only && related_only )); then
+  echo "参数冲突：--changed-tests-only 不能与 --related-only 同时使用" >&2
   usage >&2
   exit 2
 fi
@@ -1383,6 +1392,41 @@ if (( changed_tests_only )); then
       write_full_test_stamp
       unit_gate_mode="full"
     fi
+  fi
+elif (( related_only )); then
+  if (( ${#changed_unit_tests[@]} == 0 && ${#changed_prod_files[@]} == 0 )); then
+    ensure_heavy_gate_lock
+    gate_update_lock_step "5-full-unit-test"
+    step "第 5 项：pnpm test（--related-only 未检测到 src/ 生产或单元测试变更，自动回落全量单测）"
+    run_verified_vitest "第 5 项：pnpm test（全量单测）" "full" pnpm test
+    write_full_test_stamp
+    unit_gate_mode="full"
+  else
+    step "轻量 --related-only（多票系列中间票分级门禁：跳过全量 pnpm test 且不申请单元测试重门禁锁，不写全量指纹）"
+    related_candidates=("${changed_unit_tests[@]+"${changed_unit_tests[@]}"}")
+    budget_related_test="$(collect_entry_budget_trigger)"
+    if [[ -n "${budget_related_test}" ]]; then
+      already_in_related=0
+      for tf in "${related_candidates[@]+"${related_candidates[@]}"}"; do
+        if [[ "${tf}" == "${budget_related_test}" ]]; then
+          already_in_related=1
+          break
+        fi
+      done
+      if (( !already_in_related )); then
+        related_candidates+=("${budget_related_test}")
+      fi
+    fi
+    if (( ${#related_candidates[@]} > 0 )); then
+      run_incremental_unit_tests_with_dedup \
+        "第 5 项：--related-only 变更单元测试" \
+        "${related_candidates[@]}"
+    fi
+    if (( ${#changed_prod_files[@]} > 0 )); then
+      step "第 5 项：--related-only 传递受影响单元测试（vitest related，${#changed_prod_files[@]} 个改动生产文件）"
+      run_verified_vitest "第 5 项：--related-only vitest related" "related" pnpm exec vitest related --run --exclude '**/*.browser.test.tsx' --exclude '.scratch/**' --passWithNoTests -- "${changed_prod_files[@]}"
+    fi
+    unit_gate_mode="related"
   fi
 elif (( !with_build && !with_browser && !run_full_browser && ${#changed_browser_tests[@]} == 0 )) && is_type_only_frontend_change; then
   step "第 5 项：纯类型 TS 改动快车道（运行时 JS 输出无变化，跳过全量单测且不申请重门禁锁）"

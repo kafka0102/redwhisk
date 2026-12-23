@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { makeAgentSession } from "../../../test/agent-session-fixture";
 import {
+  isExecutionCardConfirmStatus,
   resolveExecutionCardViewModel,
   resolveExecutionKind,
 } from "./execution-card-model";
@@ -467,5 +468,74 @@ describe("resolveExecutionCardViewModel", () => {
         }).statusTone,
       ).toBe("confirm");
     });
+  });
+});
+
+describe("isExecutionCardConfirmStatus", () => {
+  it("与 resolveExecutionCardViewModel().statusTone === 'confirm' 四态恒等并支持省略默认参数", () => {
+    const confirmReview = makeAgentSession({
+      sessionId: 1901,
+      projectId: 2,
+      issueStatus: "review",
+      status: "running",
+      attention: "none",
+      isTurnRunning: false,
+    });
+    const runningSession = makeAgentSession({
+      sessionId: 1902,
+      projectId: 2,
+      issueStatus: "running",
+      status: "running",
+      attention: "none",
+      isTurnRunning: true,
+    });
+    const inProgressSession = makeAgentSession({
+      sessionId: 1903,
+      projectId: 2,
+      issueStatus: "running",
+      status: "running",
+      attention: "none",
+      isTurnRunning: false,
+    });
+    const doneSession = makeAgentSession({
+      sessionId: 1904,
+      projectId: 2,
+      issueStatus: null,
+      status: "closed",
+      attention: "none",
+      isTurnRunning: false,
+    });
+
+    // 省略 attentionContext 与 executionMeta 默认值
+    expect(isExecutionCardConfirmStatus(confirmReview)).toBe(true);
+    expect(isExecutionCardConfirmStatus(runningSession)).toBe(false);
+    expect(isExecutionCardConfirmStatus(inProgressSession)).toBe(false);
+    expect(isExecutionCardConfirmStatus(doneSession)).toBe(false);
+
+    // 显式 attentionContext 与 executionMeta（waiting_approval 覆盖 running 为 confirm）
+    expect(
+      isExecutionCardConfirmStatus(
+        runningSession,
+        { pendingPermissionSessionIds: new Set([1902]) },
+        undefined,
+      ),
+    ).toBe(true);
+    expect(
+      isExecutionCardConfirmStatus(
+        runningSession,
+        { pendingPermissionSessionIds: new Set() },
+        { kind: "team", activeNodeStatus: "waiting_approval" },
+      ),
+    ).toBe(true);
+    expect(
+      isExecutionCardConfirmStatus(
+        confirmReview,
+        {
+          pendingPermissionSessionIds: new Set(),
+          unreadSoftConfirmSessionIds: new Set(),
+        },
+        null,
+      ),
+    ).toBe(false);
   });
 });

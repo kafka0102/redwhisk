@@ -71,6 +71,7 @@ export interface UseWorkflowBridgeActionsOptions {
   openMemberSessionIdsByRunId: Readonly<Record<number, number[]>>;
   sessionsById: ReadonlyMap<number, AgentSessionListItem>;
   selectedDisplaySessionId: number | null;
+  externalWaitingConfirmSessionIds?: ReadonlySet<number>;
   onOpenMemberTab: (displaySessionId: number, memberSessionId: number) => void;
   onSelectSessionId: (sessionId: number | null) => void;
   onActivateSessionsView: () => void;
@@ -88,6 +89,7 @@ export function useWorkflowBridgeActions({
   openMemberSessionIdsByRunId,
   sessionsById,
   selectedDisplaySessionId,
+  externalWaitingConfirmSessionIds,
   onOpenMemberTab,
   onSelectSessionId,
   onActivateSessionsView,
@@ -170,6 +172,11 @@ export function useWorkflowBridgeActions({
                 key={selectedRun.run.id}
                 detail={selectedRun}
                 isActive={actions.isActive ?? true}
+                isWaitingConfirmation={
+                  externalWaitingConfirmSessionIds?.has(
+                    selectedDisplaySessionId,
+                  ) ?? false
+                }
                 pendingNodeId={pendingNodeId}
                 sessions={sessions}
                 onNoticeError={onNoticeError}
@@ -228,6 +235,7 @@ export function useWorkflowBridgeActions({
           )
         : undefined,
     [
+      externalWaitingConfirmSessionIds,
       onActivateSessionsView,
       onNoticeError,
       onOpenMemberTab,

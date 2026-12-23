@@ -32,6 +32,7 @@ import { SingleWindowSidebar } from "./single-window-sidebar";
 import { SingleWindowTerminalsHost } from "./single-window-terminals-host";
 import type { SingleWindowQuickJumpTarget } from "./single-window-types";
 import { SingleWindowWorkspaceProjectView } from "./single-window-workspace-project-view";
+import { useConfirmReturnScroll } from "./use-confirm-return-scroll";
 import { useSingleWindowQuickJumpShortcut } from "./use-single-window-quick-jump-shortcut";
 import { useSingleWindowSessionRename } from "./use-single-window-session-rename";
 import { useSingleWindowWorkbench } from "./use-single-window-workbench";
@@ -183,6 +184,21 @@ export function SingleWindowWorkbenchApp({
     setHiddenWorkflowSessionIds(workflowBridge.hiddenSessionIds);
   }
 
+  const confirmReturnScroll = useConfirmReturnScroll({
+    activeView: workbench.activeView,
+    isDraftActive,
+    allSessions: workbench.allSessions,
+    projectedSessions: workflowBridge.projectedSessions,
+    effectiveSelectedSession: workflowBridge.effectiveSelectedSession,
+    attentionContext: workflowBridge.attentionContext,
+    executionMetaBySessionId: workflowBridge.executionMetaBySessionId,
+    runsByDisplaySessionId: workflowBridge.runsByDisplaySessionId,
+    resolveDisplaySessionId: workflowBridge.resolveDisplaySessionId,
+    onSelectSession: workflowBridge.handleSelectSession,
+    onOpenSessionById: workflowBridge.handleOpenSessionById,
+    onSelectPrimaryView: workbench.handleSelectPrimaryView,
+  });
+
   const handleToggleQuickJump = useCallback(() => {
     setQuickJumpOpen((current) => !current);
   }, []);
@@ -240,7 +256,7 @@ export function SingleWindowWorkbenchApp({
       <SingleWindowActivityBar
         activeView={workbench.activeView}
         executionAttentionCount={workflowBridge.attentionBadgeCount}
-        onSelectPrimaryView={workbench.handleSelectPrimaryView}
+        onSelectPrimaryView={confirmReturnScroll.handleSelectPrimaryView}
       />
 
       <div className="workbench__content sw-workbench-body">
@@ -259,7 +275,7 @@ export function SingleWindowWorkbenchApp({
             onStartDraft={workbench.handleStartDraft}
             onChangePanelFocus={workbench.setExecPanelFocus}
             onSelectActiveFilter={workbench.setExecActiveFilter}
-            onSelectSession={workflowBridge.handleSelectSession}
+            onSelectSession={confirmReturnScroll.handleSelectSession}
             onRenameSession={handleRenameSession}
             onRequestAddProject={onRequestAddProject}
           />
@@ -319,7 +335,7 @@ export function SingleWindowWorkbenchApp({
                 onAnchorProject={workbench.handleSelectProjectScope}
                 onRequestAddProject={onRequestAddProject}
                 onOpenAgentSession={(sessionId) => {
-                  void workflowBridge.handleOpenSessionById(sessionId);
+                  void confirmReturnScroll.handleOpenSessionById(sessionId);
                 }}
                 onOpenChangeRequest={workbench.openChangeRequestInProject}
                 onOpenIssueInProject={workbench.openIssueInProject}
@@ -350,7 +366,7 @@ export function SingleWindowWorkbenchApp({
                 }
                 onRequestAddProject={onRequestAddProject}
                 onOpenAgentSession={(sessionId) => {
-                  void workflowBridge.handleOpenSessionById(sessionId);
+                  void confirmReturnScroll.handleOpenSessionById(sessionId);
                 }}
                 onOpenChangedSourceFile={handleOpenChangedSourceFile}
               />

@@ -143,11 +143,154 @@ cmp -s "${gate_before}" "${sample}/src/demo/gate.ts" || fail "弱测试完成后
 # 基线失败：退出 2 且文件不变
 set +e
 DIFF_MUTATIONS_REPO_ROOT="${sample}" \
+  DIFF_MUTATIONS_STAMP_FILE="${tmp_dir}/stamp-fail.json" \
   DIFF_MUTATIONS_TEST_CMD="exit 1" \
   node "${script}" --tests src/demo/gate.test.ts >/dev/null 2>&1
 base_fail_rc=$?
 set -e
 [[ "${base_fail_rc}" == "2" ]] || fail "基线失败应退出 2，实际 ${base_fail_rc}"
 cmp -s "${gate_before}" "${sample}/src/demo/gate.ts" || fail "基线失败时不应修改 gate.ts"
+
+echo "==> 4. optional-call、effect-guard、同行嵌套混合链、--print-stamp、--rerun-survived 与 --only"
+rm -f "${sample}/src/demo/gate.ts"
+stamp_file="${tmp_dir}/retro-stamp.json"
+
+set +e
+DIFF_MUTATIONS_REPO_ROOT="${sample}" DIFF_MUTATIONS_STAMP_FILE="${stamp_file}" \
+  node "${script}" --print-stamp --tests src/demo/x.test.ts >/dev/null 2>&1
+rc_conflict_print=$?
+DIFF_MUTATIONS_REPO_ROOT="${sample}" DIFF_MUTATIONS_STAMP_FILE="${stamp_file}" \
+  node "${script}" --tests src/demo/x.test.ts --rerun-survived --only src/demo/a.ts >/dev/null 2>&1
+rc_conflict_only=$?
+set -e
+[[ "${rc_conflict_print}" == "2" ]] || fail "--print-stamp 与 --tests 冲突应退出 2，实际 ${rc_conflict_print}"
+[[ "${rc_conflict_only}" == "2" ]] || fail "--rerun-survived 与 --only 冲突应退出 2，实际 ${rc_conflict_only}"
+
+missing_stamp_out="$(
+  DIFF_MUTATIONS_REPO_ROOT="${sample}" DIFF_MUTATIONS_STAMP_FILE="${tmp_dir}/missing.json" \
+    node "${script}" --print-stamp --json
+)" || fail "缺失凭证时 --print-stamp 应退出 0：${missing_stamp_out}"
+node -e 'const d = JSON.parse(process.argv[1]); if (d.found !== false || d.treeMatch !== false) process.exit(1);' "${missing_stamp_out}"
+
+cat >"${sample}/src/demo/effect-mut.ts" <<'TS'
+import { useEffect } from "react";
+export function useDemo(a: boolean, b: boolean, c: boolean, onDone?: () => void) {
+  const ok = a && (b || c);
+  useEffect(() => {
+    if (!a) return;
+    if (b) {
+      onDone?.();
+    }
+  }, [a, b, onDone]);
+  return ok;
+}
+TS
+effect_before="${tmp_dir}/effect-mut.before"
+cp "${sample}/src/demo/effect-mut.ts" "${effect_before}"
+
+dry_retro="$(
+  DIFF_MUTATIONS_REPO_ROOT="${sample}" DIFF_MUTATIONS_STAMP_FILE="${stamp_file}" \
+    node "${script}" --dry-run --json
+)" || fail "retro --dry-run 应退出 0：${dry_retro}"
+node - "${dry_retro}" <<'NODE'
+import assert from "node:assert/strict";
+const data = JSON.parse(process.argv[2]);
+const kinds = new Set(data.mutations.map((m) => m.kind));
+assert.ok(kinds.has("optional-call"), "缺少 optional-call 变异");
+assert.ok(kinds.has("effect-guard"), "缺少 effect-guard 变异");
+assert.equal(
+  data.mutations.filter((m) => m.kind === "compound-gate").length,
+  4,
+  "a && (b || c) 应生成 4 条 compound-gate 变异（外层 && 2 + 内层 || 2）",
+);
+NODE
+
+# 首次运行：故意放过 optional-call（让 onDone?.() 去掉 ?. 后仍通过），其余全杀
+run_log="${tmp_dir}/mut-runs.log"
+: >"${run_log}"
+partial_cmd="echo run >> '${run_log}'; node --input-type=module -e 'import { readFileSync } from \"node:fs\"; const s = readFileSync(\"src/demo/effect-mut.ts\", \"utf8\"); if (!s.includes(\"a && (b || c)\")) process.exit(1); if (!s.includes(\"if (!a) return;\")) process.exit(1); if (!s.includes(\"if (b) {\")) process.exit(1);'"
+set +e
+partial_out="$(
+  DIFF_MUTATIONS_REPO_ROOT="${sample}" DIFF_MUTATIONS_STAMP_FILE="${stamp_file}" \
+    DIFF_MUTATIONS_TEST_CMD="${partial_cmd}" \
+    node "${script}" --tests src/demo/effect-mut.test.ts --json
+)"
+partial_rc=$?
+set -e
+[[ "${partial_rc}" == "1" ]] || fail "存在 optional-call 幸存项应退出 1，实际 ${partial_rc}：${partial_out}"
+cmp -s "${effect_before}" "${sample}/src/demo/effect-mut.ts" || fail "partial 变异后未还原原文件"
+node - "${partial_out}" <<'NODE'
+import assert from "node:assert/strict";
+const data = JSON.parse(process.argv[2]);
+assert.equal(data.total, 7);
+assert.equal(data.killed, 6);
+assert.equal(data.survived, 1);
+assert.equal(data.results.find((r) => r.status === "SURVIVED").kind, "optional-call");
+NODE
+
+stamp_view="$(
+  DIFF_MUTATIONS_REPO_ROOT="${sample}" DIFF_MUTATIONS_STAMP_FILE="${stamp_file}" \
+    node "${script}" --print-stamp --json
+)" || fail "--print-stamp 应退出 0：${stamp_view}"
+node - "${stamp_view}" <<'NODE'
+import assert from "node:assert/strict";
+const d = JSON.parse(process.argv[2]);
+assert.equal(d.found, true);
+assert.equal(d.treeMatch, true);
+assert.equal(d.prodMatch, true);
+assert.equal(d.survived, 1);
+NODE
+
+# --rerun-survived：现在测试同时检查 onDone?.()，仅重跑 1 个 SURVIVED 项（+1 次基线 = 2 次调用）
+: >"${run_log}"
+full_strong_cmd="echo run >> '${run_log}'; node --input-type=module -e 'import { readFileSync } from \"node:fs\"; const s = readFileSync(\"src/demo/effect-mut.ts\", \"utf8\"); if (!s.includes(\"a && (b || c)\")) process.exit(1); if (!s.includes(\"if (!a) return;\")) process.exit(1); if (!s.includes(\"if (b) {\")) process.exit(1); if (!s.includes(\"onDone?.();\")) process.exit(1);'"
+rerun_out="$(
+  DIFF_MUTATIONS_REPO_ROOT="${sample}" DIFF_MUTATIONS_STAMP_FILE="${stamp_file}" \
+    DIFF_MUTATIONS_TEST_CMD="${full_strong_cmd}" \
+    node "${script}" --tests src/demo/effect-mut.test.ts --rerun-survived --json
+)" || fail "--rerun-survived 全杀应退出 0：${rerun_out}"
+rerun_calls="$(wc -l <"${run_log}" | tr -d '[:space:]')"
+[[ "${rerun_calls}" == "2" ]] || fail "--rerun-survived 应仅执行 1 次基线 + 1 次幸存变异（共 2 次），实际 ${rerun_calls}"
+node - "${rerun_out}" <<'NODE'
+import assert from "node:assert/strict";
+const d = JSON.parse(process.argv[2]);
+assert.equal(d.rerunCount, 1);
+assert.equal(d.total, 7);
+assert.equal(d.killed, 7);
+assert.equal(d.survived, 0);
+NODE
+
+# 同树态且已全杀：再次 --rerun-survived 直接复用 0 次变异
+: >"${run_log}"
+reuse_out="$(
+  DIFF_MUTATIONS_REPO_ROOT="${sample}" DIFF_MUTATIONS_STAMP_FILE="${stamp_file}" \
+    DIFF_MUTATIONS_TEST_CMD="${full_strong_cmd}" \
+    node "${script}" --tests src/demo/effect-mut.test.ts --rerun-survived --json
+)" || fail "全杀复用 --rerun-survived 应退出 0：${reuse_out}"
+reuse_calls="$(wc -l <"${run_log}" | tr -d '[:space:]')"
+[[ "${reuse_calls}" == "0" ]] || fail "同 tests 全杀复用不应重跑测试，实际 ${reuse_calls}"
+node -e 'const d = JSON.parse(process.argv[1]); if (!d.reused || d.rerunCount !== 0 || d.killed !== 7) process.exit(1);' "${reuse_out}"
+
+# --only 局部执行不覆写完整 stamp
+only_out="$(
+  DIFF_MUTATIONS_REPO_ROOT="${sample}" DIFF_MUTATIONS_STAMP_FILE="${stamp_file}" \
+    DIFF_MUTATIONS_TEST_CMD="${full_strong_cmd}" \
+    node "${script}" --tests src/demo/effect-mut.test.ts --only src/demo/effect-mut.ts:7 --json
+)" || fail "--only 应退出 0：${only_out}"
+node -e 'const d = JSON.parse(process.argv[1]); if (d.total !== 1 || d.killed !== 1) process.exit(1);' "${only_out}"
+after_only_stamp="$(
+  DIFF_MUTATIONS_REPO_ROOT="${sample}" DIFF_MUTATIONS_STAMP_FILE="${stamp_file}" \
+    node "${script}" --print-stamp --json
+)"
+node -e 'const d = JSON.parse(process.argv[1]); if (d.total !== 7 || d.killed !== 7 || !d.complete) process.exit(1);' "${after_only_stamp}"
+
+# 生产文件修改导致 prodFingerprint 失效，--rerun-survived 自动回落全量
+printf '\nexport const extraFlag = true;\n' >>"${sample}/src/demo/effect-mut.ts"
+fallback_out="$(
+  DIFF_MUTATIONS_REPO_ROOT="${sample}" DIFF_MUTATIONS_STAMP_FILE="${stamp_file}" \
+    DIFF_MUTATIONS_TEST_CMD="${full_strong_cmd}" \
+    node "${script}" --tests src/demo/effect-mut.test.ts --rerun-survived --json
+)" || fail "prodFingerprint 变化后 --rerun-survived 应回落全量并通过：${fallback_out}"
+node -e 'const d = JSON.parse(process.argv[1]); if (d.modeNote !== "rerun-fallback-full" || d.rerunCount !== 7) process.exit(1);' "${fallback_out}"
 
 echo "PASS: run-diff-mutations.mjs 契约测试全部通过"

@@ -1,12 +1,17 @@
 #!/usr/bin/env node
 // 基于 scripts/check-diff-gate-checklist.mjs --scope frontend --json 的确定性单点变异自证 CLI。
-// 对每条可变异项（compound-gate / optional-default / optional-prop-wiring / fallback-chain）
+// 对每条可变异项（compound-gate / optional-default / optional-prop-wiring / optional-call / effect-guard / fallback-chain）
 // 临时就地变异 -> 运行聚焦单测 -> 在 finally（及中断信号）中按原始 Buffer 逐字节还原。
 //
+// 完成后写入按树态指纹绑定的逐项凭证（默认 `<git-dir>/redwhisk-mutation-stamp.json`），供审查只读复用（--print-stamp）
+// 与调试期增量重跑幸存项（--rerun-survived / --only）。
+//
 // 用法:
-//   node scripts/run-diff-mutations.mjs --tests <t1> [t2 ...] [--cached | --from <ref> | --base <ref> | --files f1 ...] [--dry-run] [--json]
+//   node scripts/run-diff-mutations.mjs --tests <t1> [t2 ...] [--cached | --from <ref> | --base <ref> | --files f1 ...] [--rerun-survived | --only <file[:line]> ...] [--dry-run] [--json]
+//   node scripts/run-diff-mutations.mjs --print-stamp [--json]
 
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -20,20 +25,25 @@ function printHelp() {
   console.log(
     [
       "用法:",
-      "  node scripts/run-diff-mutations.mjs --tests <t1> [t2 ...] [--cached | --from <ref> | --base <ref> | --files f1 ...] [--dry-run] [--json]",
+      "  node scripts/run-diff-mutations.mjs --tests <t1> [t2 ...] [--cached | --from <ref> | --base <ref> | --files f1 ...] [--rerun-survived | --only <file[:line]> ...] [--dry-run] [--json]",
+      "  node scripts/run-diff-mutations.mjs --print-stamp [--json]",
       "",
       "选项:",
-      "  --tests <t1> [t2 ...]   聚焦单测文件路径（支持空格或逗号分隔；非 --dry-run 时必填）",
-      "  --cached                仅变异暂存区 diff 检出项",
-      "  --from / --base <ref>   变异 <ref>..HEAD diff 检出项",
-      "  --files <f1> [f2 ...]   变异显式指定的生产文件",
-      "  --dry-run               仅列出计划变异项与跳过项，不修改文件也不跑测试",
-      "  --json                  以 JSON 格式输出变异汇总结果",
-      "  -h, --help              显示帮助信息",
+      "  --tests <t1> [t2 ...]     聚焦单测文件路径（支持空格或逗号分隔；非 --dry-run / --print-stamp 时必填）",
+      "  --cached                  仅变异暂存区 diff 检出项",
+      "  --from / --base <ref>     变异 <ref>..HEAD diff 检出项",
+      "  --files <f1> [f2 ...]     变异显式指定的生产文件",
+      "  --rerun-survived          读取凭证，仅重跑上轮 SURVIVED 项及新增项（生产代码或模式变更自动回落全量）",
+      "  --only <file[:line]> ...  仅执行指定文件（可选精确行号）的变异，不覆写完整凭证（与 --rerun-survived 互斥）",
+      "  --print-stamp             只读查询当前树态与最近一次变异凭证及逐项 KILLED/SURVIVED 明细",
+      "  --dry-run                 仅列出计划变异项与跳过项，不修改文件也不跑测试",
+      "  --json                    以 JSON 格式输出变异汇总或凭证结果",
+      "  -h, --help                显示帮助信息",
       "",
       "环境变量:",
       "  DIFF_MUTATIONS_REPO_ROOT  覆盖目标仓库根目录（测试用）",
       "  DIFF_MUTATIONS_TEST_CMD   覆盖单测命令（通过 sh -c 执行，测试用）",
+      "  DIFF_MUTATIONS_STAMP_FILE 覆盖变异凭证 JSON 路径（默认 <git-dir>/redwhisk-mutation-stamp.json）",
     ].join("\n"),
   );
 }
@@ -48,10 +58,13 @@ function appendSplitItems(target, raw) {
 function parseArgs(argv) {
   const tests = [];
   const files = [];
+  const onlySpecs = [];
   let mode = "worktree";
   let fromRef = "";
   let dryRun = false;
   let json = false;
+  let rerunSurvived = false;
+  let printStamp = false;
 
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
@@ -70,6 +83,14 @@ function parseArgs(argv) {
         appendSplitItems(files, argv[j]);
         i = j;
       }
+    } else if (arg === "--only") {
+      for (let j = i + 1; j < argv.length; j += 1) {
+        if (argv[j].startsWith("-")) break;
+        appendSplitItems(onlySpecs, argv[j]);
+        i = j;
+      }
+    } else if (arg.startsWith("--only=")) {
+      appendSplitItems(onlySpecs, arg.slice("--only=".length));
     } else if (arg === "--cached") {
       mode = "cached";
     } else if (arg === "--from" || arg === "--base") {
@@ -79,6 +100,10 @@ function parseArgs(argv) {
     } else if (arg.startsWith("--from=") || arg.startsWith("--base=")) {
       mode = "from";
       fromRef = arg.slice(arg.indexOf("=") + 1);
+    } else if (arg === "--rerun-survived") {
+      rerunSurvived = true;
+    } else if (arg === "--print-stamp") {
+      printStamp = true;
     } else if (arg === "--dry-run") {
       dryRun = true;
     } else if (arg === "--json") {
@@ -92,8 +117,25 @@ function parseArgs(argv) {
     }
   }
 
-  if (!dryRun && tests.length === 0) {
-    console.error("错误: 非 --dry-run 模式下必须通过 --tests 指定聚焦单测文件");
+  if (
+    printStamp &&
+    (tests.length > 0 ||
+      dryRun ||
+      rerunSurvived ||
+      onlySpecs.length > 0 ||
+      mode !== "worktree")
+  ) {
+    console.error(
+      "参数冲突: --print-stamp 不能与 --tests / --dry-run / --rerun-survived / --only / --cached / --from / --files 同时使用",
+    );
+    process.exit(2);
+  }
+  if (rerunSurvived && onlySpecs.length > 0) {
+    console.error("参数冲突: --rerun-survived 不能与 --only 同时使用");
+    process.exit(2);
+  }
+  if (!printStamp && !dryRun && tests.length === 0) {
+    console.error("错误: 非 --dry-run / --print-stamp 模式下必须通过 --tests 指定聚焦单测文件");
     process.exit(2);
   }
   if (mode === "from" && !fromRef) {
@@ -105,7 +147,230 @@ function parseArgs(argv) {
     process.exit(2);
   }
 
-  return { tests, files, mode, fromRef, dryRun, json };
+  return {
+    tests,
+    files,
+    onlySpecs,
+    mode,
+    fromRef,
+    dryRun,
+    json,
+    rerunSurvived,
+    printStamp,
+  };
+}
+
+function runGit(args, { allowFailure = false } = {}) {
+  try {
+    return execFileSync("git", ["-C", REPO_ROOT, ...args], {
+      encoding: "utf8",
+      maxBuffer: 20 * 1024 * 1024,
+      stdio: allowFailure ? ["ignore", "pipe", "ignore"] : "pipe",
+    });
+  } catch (err) {
+    if (allowFailure) return "";
+    throw err;
+  }
+}
+
+function resolveStampPath() {
+  const override = process.env.DIFF_MUTATIONS_STAMP_FILE?.trim() ?? "";
+  if (override) return path.resolve(override);
+  const gitDir = runGit(["rev-parse", "--git-dir"], { allowFailure: true }).trim();
+  if (!gitDir) return null;
+  const absGitDir = path.isAbsolute(gitDir) ? gitDir : path.resolve(REPO_ROOT, gitDir);
+  return path.join(absGitDir, "redwhisk-mutation-stamp.json");
+}
+
+function readStampFile(stampPath) {
+  if (!stampPath || !fs.existsSync(stampPath)) return null;
+  try {
+    return JSON.parse(fs.readFileSync(stampPath, "utf8"));
+  } catch {
+    return null;
+  }
+}
+
+function writeStampFile(stampPath, payload) {
+  if (!stampPath) return;
+  fs.mkdirSync(path.dirname(stampPath), { recursive: true });
+  fs.writeFileSync(stampPath, `${JSON.stringify(payload, null, 2)}\n`, "utf8");
+}
+
+function computeHashForPaths(relPaths, headSha, extraHeader = "") {
+  const hash = crypto.createHash("sha256");
+  hash.update(`head:${headSha}\n`);
+  if (extraHeader) hash.update(`${extraHeader}\n`);
+  const sorted = [...new Set(relPaths)]
+    .map((p) => p.replace(/\\/g, "/"))
+    .filter((p) => p && !p.startsWith(".scratch/"))
+    .sort((a, b) => a.localeCompare(b));
+  for (const rel of sorted) {
+    const abs = path.join(REPO_ROOT, rel);
+    hash.update(`path:${rel}\n`);
+    if (fs.existsSync(abs) && fs.statSync(abs).isFile()) {
+      hash.update(fs.readFileSync(abs));
+    } else {
+      hash.update("<deleted>");
+    }
+    hash.update("\n");
+  }
+  return hash.digest("hex");
+}
+
+function listWorktreeChangedPaths() {
+  const tracked = runGit(["diff", "--name-only", "HEAD"], { allowFailure: true });
+  const staged = runGit(["diff", "--cached", "--name-only"], { allowFailure: true });
+  const untracked = runGit(["ls-files", "--others", "--exclude-standard"], {
+    allowFailure: true,
+  });
+  return `${tracked}\n${staged}\n${untracked}`
+    .split(/\r?\n/)
+    .map((s) => s.trim())
+    .filter((s) => s && !s.startsWith(".scratch/"));
+}
+
+function computeTreeFingerprint(mode, fromRef, headSha) {
+  if (mode === "from") {
+    const changed = runGit(["diff", "--name-only", `${fromRef}..HEAD`], {
+      allowFailure: true,
+    })
+      .split(/\r?\n/)
+      .map((s) => s.trim())
+      .filter((s) => s && !s.startsWith(".scratch/"));
+    return computeHashForPaths(changed, headSha, `mode:from:${fromRef}`);
+  }
+  if (mode === "cached") {
+    const staged = runGit(["diff", "--cached", "--name-only"], { allowFailure: true })
+      .split(/\r?\n/)
+      .map((s) => s.trim())
+      .filter((s) => s && !s.startsWith(".scratch/"));
+    const stagedPatch = runGit(["diff", "--cached"], { allowFailure: true });
+    const hash = crypto.createHash("sha256");
+    hash.update(`head:${headSha}\nmode:cached\n`);
+    hash.update(staged.sort((a, b) => a.localeCompare(b)).join("\n"));
+    hash.update("\n");
+    hash.update(stagedPatch);
+    return hash.digest("hex");
+  }
+  return computeHashForPaths(listWorktreeChangedPaths(), headSha, `mode:${mode}`);
+}
+
+function computeProdFingerprint(sourceCache) {
+  const hash = crypto.createHash("sha256");
+  const keys = [...sourceCache.keys()].sort((a, b) => a.localeCompare(b));
+  for (const rel of keys) {
+    hash.update(`prod:${rel}\n`);
+    hash.update(sourceCache.get(rel).buf);
+    hash.update("\n");
+  }
+  return hash.digest("hex");
+}
+
+function mutationIdOf(m) {
+  return `${m.file}:${m.line}:${m.kind}:${m.label}`;
+}
+
+function parseOnlySpecs(rawSpecs) {
+  return rawSpecs.map((spec) => {
+    const match = spec.match(/^(.+):(\d+)$/);
+    if (match) {
+      return {
+        file: match[1].replace(/^\.\//, ""),
+        line: Number.parseInt(match[2], 10),
+      };
+    }
+    return {
+      file: spec.replace(/^\.\//, ""),
+      line: null,
+    };
+  });
+}
+
+function matchesOnlySpec(mutation, parsedSpecs) {
+  return parsedSpecs.some(
+    (s) =>
+      mutation.file === s.file && (s.line === null || mutation.line === s.line),
+  );
+}
+
+function handlePrintStamp(opts) {
+  const stampPath = resolveStampPath();
+  const stamp = readStampFile(stampPath);
+  const headSha = runGit(["rev-parse", "HEAD"], { allowFailure: true }).trim() || "NO_HEAD";
+  if (!stamp) {
+    if (opts.json) {
+      console.log(
+        JSON.stringify(
+          {
+            found: false,
+            stampPath,
+            treeMatch: false,
+            prodMatch: false,
+            currentHead: headSha,
+          },
+          null,
+          2,
+        ),
+      );
+    } else {
+      console.log(`尚未生成变异自证凭证：${stampPath ?? "(未在 Git 仓库中)"}`);
+      console.log(`currentHead=${headSha}`);
+    }
+    process.exit(0);
+  }
+
+  const curTreeFp = computeTreeFingerprint(
+    stamp.mode ?? "worktree",
+    stamp.fromRef ?? "",
+    headSha,
+  );
+  const prodPaths = [
+    ...new Set((stamp.results ?? []).map((r) => r.file).filter(Boolean)),
+  ];
+  const hash = crypto.createHash("sha256");
+  for (const rel of prodPaths.sort((a, b) => a.localeCompare(b))) {
+    const abs = path.join(REPO_ROOT, rel);
+    hash.update(`prod:${rel}\n`);
+    if (fs.existsSync(abs) && fs.statSync(abs).isFile()) {
+      hash.update(fs.readFileSync(abs));
+    } else {
+      hash.update("<deleted>");
+    }
+    hash.update("\n");
+  }
+  const curProdFp = prodPaths.length > 0 ? hash.digest("hex") : stamp.prodFingerprint;
+  const treeMatch = stamp.treeFingerprint === curTreeFp;
+  const prodMatch = stamp.prodFingerprint === curProdFp;
+
+  if (opts.json) {
+    console.log(
+      JSON.stringify(
+        {
+          found: true,
+          stampPath,
+          treeMatch,
+          prodMatch,
+          ...stamp,
+        },
+        null,
+        2,
+      ),
+    );
+    process.exit(0);
+  }
+
+  console.log(`变异自证凭证: ${stampPath}`);
+  console.log(
+    `treeMatch=${treeMatch} prodMatch=${prodMatch} complete=${Boolean(stamp.complete)} head=${stamp.head ?? ""} updatedAt=${stamp.updatedAt ?? ""}`,
+  );
+  console.log(
+    `summary=${stamp.killed ?? 0}/${stamp.total ?? 0} KILLED (SURVIVED=${stamp.survived ?? 0}, SKIPPED=${(stamp.skipped ?? []).length})`,
+  );
+  for (const r of stamp.results ?? []) {
+    console.log(`  [${r.status}] ${r.file}:${r.line} ${r.label}`);
+  }
+  process.exit(0);
 }
 
 function loadChecklist(opts) {
@@ -201,7 +466,7 @@ function buildMutationPlan(checklist) {
             });
             continue;
           }
-          mutations.push({
+          const m = {
             file: relPath,
             line: item.line,
             kind: item.kind,
@@ -209,7 +474,9 @@ function buildMutationPlan(checklist) {
             start: clause.start,
             end: clause.end,
             replacement,
-          });
+          };
+          m.id = mutationIdOf(m);
+          mutations.push(m);
         }
         continue;
       }
@@ -238,7 +505,7 @@ function buildMutationPlan(checklist) {
         }
         const replacement =
           trimmed === "true" ? "false" : trimmed === "false" ? "true" : "undefined";
-        mutations.push({
+        const m = {
           file: relPath,
           line: item.line,
           kind: item.kind,
@@ -246,7 +513,9 @@ function buildMutationPlan(checklist) {
           start: meta.initializerStart,
           end: meta.initializerEnd,
           replacement,
-        });
+        };
+        m.id = mutationIdOf(m);
+        mutations.push(m);
         continue;
       }
 
@@ -260,7 +529,7 @@ function buildMutationPlan(checklist) {
           });
           continue;
         }
-        mutations.push({
+        const m = {
           file: relPath,
           line: item.line,
           kind: item.kind,
@@ -268,7 +537,59 @@ function buildMutationPlan(checklist) {
           start: meta.start,
           end: meta.end,
           replacement: "",
-        });
+        };
+        m.id = mutationIdOf(m);
+        mutations.push(m);
+        continue;
+      }
+
+      if (item.kind === "optional-call" && meta) {
+        if (
+          !isValidRange(meta.questionDotStart, meta.questionDotEnd, text.length)
+        ) {
+          skipped.push({
+            file: relPath,
+            line: item.line,
+            kind: item.kind,
+            reason: "invalid-optional-call-range",
+          });
+          continue;
+        }
+        const m = {
+          file: relPath,
+          line: item.line,
+          kind: item.kind,
+          label: `optional-call "${meta.callText}" remove ?.`,
+          start: meta.questionDotStart,
+          end: meta.questionDotEnd,
+          replacement: "",
+        };
+        m.id = mutationIdOf(m);
+        mutations.push(m);
+        continue;
+      }
+
+      if (item.kind === "effect-guard" && meta) {
+        if (!isValidRange(meta.start, meta.end, text.length)) {
+          skipped.push({
+            file: relPath,
+            line: item.line,
+            kind: item.kind,
+            reason: "invalid-effect-guard-range",
+          });
+          continue;
+        }
+        const m = {
+          file: relPath,
+          line: item.line,
+          kind: item.kind,
+          label: `effect-guard "${item.snippet}"`,
+          start: meta.start,
+          end: meta.end,
+          replacement: String(meta.replacement),
+        };
+        m.id = mutationIdOf(m);
+        mutations.push(m);
         continue;
       }
 
@@ -288,7 +609,7 @@ function buildMutationPlan(checklist) {
             });
             continue;
           }
-          mutations.push({
+          const m = {
             file: relPath,
             line: item.line,
             kind: item.kind,
@@ -296,7 +617,9 @@ function buildMutationPlan(checklist) {
             start: clause.start,
             end: clause.end,
             replacement: "(undefined)",
-          });
+          };
+          m.id = mutationIdOf(m);
+          mutations.push(m);
         }
         continue;
       }
@@ -337,19 +660,41 @@ function runFocusedTests(tests) {
   return { status: proc.status ?? 1, stdout: proc.stdout ?? "", stderr: proc.stderr ?? "" };
 }
 
+function isSameStringList(a, b) {
+  if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+  const sa = [...a].sort();
+  const sb = [...b].sort();
+  return sa.every((v, i) => v === sb[i]);
+}
+
 function main() {
   const opts = parseArgs(process.argv.slice(2));
+  if (opts.printStamp) {
+    handlePrintStamp(opts);
+    return;
+  }
+
   const checklist = loadChecklist(opts);
   const { mutations, skipped, sourceCache } = buildMutationPlan(checklist);
+  const stampPath = resolveStampPath();
+  const headSha = runGit(["rev-parse", "HEAD"], { allowFailure: true }).trim() || "NO_HEAD";
+  const treeFingerprint = computeTreeFingerprint(opts.mode, opts.fromRef, headSha);
+  const prodFingerprint = computeProdFingerprint(sourceCache);
+  const prevStamp = readStampFile(stampPath);
 
   if (opts.dryRun) {
+    const selected =
+      opts.onlySpecs.length > 0
+        ? mutations.filter((m) => matchesOnlySpec(m, parseOnlySpecs(opts.onlySpecs)))
+        : mutations;
     const payload = {
       dryRun: true,
-      total: mutations.length,
+      total: selected.length,
       killed: 0,
       survived: 0,
       skipped,
-      mutations: mutations.map((m) => ({
+      mutations: selected.map((m) => ({
+        id: m.id,
         file: m.file,
         line: m.line,
         kind: m.kind,
@@ -361,9 +706,9 @@ function main() {
       console.log(JSON.stringify(payload, null, 2));
     } else {
       console.log(
-        `变异计划（dry-run，共 ${mutations.length} 项待击杀，跳过 ${skipped.length} 项）:`,
+        `变异计划（dry-run，共 ${selected.length} 项待击杀，跳过 ${skipped.length} 项）:`,
       );
-      for (const m of mutations) {
+      for (const m of selected) {
         console.log(`  - ${m.file}:${m.line} ${m.label}`);
       }
       for (const s of skipped) {
@@ -373,7 +718,68 @@ function main() {
     process.exit(0);
   }
 
+  let targets = mutations;
+  const carriedKilledById = new Map();
+  let reusedAll = false;
+  let shouldWriteStamp = opts.onlySpecs.length === 0;
+  let modeNote = "";
+
+  if (opts.onlySpecs.length > 0) {
+    const parsedOnly = parseOnlySpecs(opts.onlySpecs);
+    targets = mutations.filter((m) => matchesOnlySpec(m, parsedOnly));
+    modeNote = `only(${opts.onlySpecs.join(",")})`;
+  } else if (opts.rerunSurvived) {
+    const canReuse =
+      prevStamp &&
+      prevStamp.mode === opts.mode &&
+      (prevStamp.fromRef ?? "") === opts.fromRef &&
+      prevStamp.prodFingerprint === prodFingerprint &&
+      Array.isArray(prevStamp.results);
+    if (!canReuse) {
+      modeNote = "rerun-fallback-full";
+      if (!opts.json) {
+        console.log("提示: 无匹配的上轮变异凭证或生产文件/模式已变更，自动回落全量变异。");
+      }
+    } else {
+      for (const r of prevStamp.results) {
+        if (r.status === "KILLED" && r.id) {
+          carriedKilledById.set(r.id, r);
+        }
+      }
+      if (
+        prevStamp.complete === true &&
+        prevStamp.survived === 0 &&
+        mutations.every((m) => carriedKilledById.has(m.id))
+      ) {
+        targets = [];
+        reusedAll = true;
+        modeNote = "rerun-reused-all";
+      } else {
+        targets = mutations.filter((m) => !carriedKilledById.has(m.id));
+        modeNote = `rerun-survived(${targets.length}/${mutations.length})`;
+      }
+    }
+  }
+
   if (mutations.length === 0) {
+    if (shouldWriteStamp) {
+      writeStampFile(stampPath, {
+        version: 1,
+        head: headSha,
+        mode: opts.mode,
+        fromRef: opts.fromRef,
+        treeFingerprint,
+        prodFingerprint,
+        updatedAt: new Date().toISOString(),
+        complete: true,
+        tests: opts.tests,
+        total: 0,
+        killed: 0,
+        survived: 0,
+        skipped,
+        results: [],
+      });
+    }
     if (opts.json) {
       console.log(
         JSON.stringify(
@@ -393,6 +799,83 @@ function main() {
       console.log(
         `变异自证汇总：0/0 KILLED（SURVIVED=0, SKIPPED=${skipped.length}）`,
       );
+    }
+    process.exit(0);
+  }
+
+  if (reusedAll) {
+    const testsChanged = !isSameStringList(prevStamp.tests, opts.tests);
+    if (testsChanged) {
+      const baseline = runFocusedTests(opts.tests);
+      if (baseline.status !== 0) {
+        if (baseline.stdout) process.stderr.write(baseline.stdout);
+        if (baseline.stderr) process.stderr.write(baseline.stderr);
+        console.error("错误: 基线单测未通过，中止变异复用。");
+        process.exit(2);
+      }
+    }
+    const mergedResults = mutations.map((m) => carriedKilledById.get(m.id));
+    if (shouldWriteStamp) {
+      writeStampFile(stampPath, {
+        version: 1,
+        head: headSha,
+        mode: opts.mode,
+        fromRef: opts.fromRef,
+        treeFingerprint,
+        prodFingerprint,
+        updatedAt: new Date().toISOString(),
+        complete: true,
+        tests: opts.tests,
+        total: mergedResults.length,
+        killed: mergedResults.length,
+        survived: 0,
+        skipped,
+        results: mergedResults,
+      });
+    }
+    if (opts.json) {
+      console.log(
+        JSON.stringify(
+          {
+            dryRun: false,
+            reused: true,
+            rerunCount: 0,
+            total: mergedResults.length,
+            killed: mergedResults.length,
+            survived: 0,
+            skipped,
+            results: mergedResults,
+          },
+          null,
+          2,
+        ),
+      );
+    } else {
+      console.log(
+        `变异自证汇总：${mergedResults.length}/${mergedResults.length} KILLED（SURVIVED=0, SKIPPED=${skipped.length}, reused=true）`,
+      );
+    }
+    process.exit(0);
+  }
+
+  if (targets.length === 0) {
+    if (opts.json) {
+      console.log(
+        JSON.stringify(
+          {
+            dryRun: false,
+            total: 0,
+            killed: 0,
+            survived: 0,
+            skipped,
+            results: [],
+          },
+          null,
+          2,
+        ),
+      );
+    } else {
+      console.log("变异自证汇总：0/0 KILLED（SURVIVED=0, 无匹配变异项）");
     }
     process.exit(0);
   }
@@ -421,12 +904,10 @@ function main() {
   process.on("SIGTERM", onSignal);
   process.on("SIGHUP", onSignal);
 
-  const results = [];
-  let killed = 0;
-  let survived = 0;
+  const ranResultsById = new Map();
 
   try {
-    for (const m of mutations) {
+    for (const m of targets) {
       const entry = sourceCache.get(m.file);
       const mutatedText =
         entry.text.slice(0, m.start) + m.replacement + entry.text.slice(m.end);
@@ -437,14 +918,12 @@ function main() {
         const run = runFocusedTests(opts.tests);
         if (run.status !== 0) {
           status = "KILLED";
-          killed += 1;
-        } else {
-          survived += 1;
         }
       } finally {
         restoreActive();
       }
-      results.push({
+      ranResultsById.set(m.id, {
+        id: m.id,
         file: m.file,
         line: m.line,
         kind: m.kind,
@@ -467,31 +946,60 @@ function main() {
     }
   }
 
-  const survivors = results.filter((r) => r.status === "SURVIVED");
+  const finalResults =
+    opts.onlySpecs.length > 0
+      ? targets.map((m) => ranResultsById.get(m.id))
+      : mutations.map((m) => ranResultsById.get(m.id) ?? carriedKilledById.get(m.id));
+  const killed = finalResults.filter((r) => r.status === "KILLED").length;
+  const survivors = finalResults.filter((r) => r.status === "SURVIVED");
+  const survived = survivors.length;
+
+  if (shouldWriteStamp) {
+    writeStampFile(stampPath, {
+      version: 1,
+      head: headSha,
+      mode: opts.mode,
+      fromRef: opts.fromRef,
+      treeFingerprint,
+      prodFingerprint,
+      updatedAt: new Date().toISOString(),
+      complete: true,
+      tests: opts.tests,
+      total: finalResults.length,
+      killed,
+      survived,
+      skipped,
+      results: finalResults,
+    });
+  }
+
   if (opts.json) {
     console.log(
       JSON.stringify(
         {
           dryRun: false,
-          total: mutations.length,
+          modeNote: modeNote || "full",
+          rerunCount: targets.length,
+          total: finalResults.length,
           killed,
           survived,
           skipped,
-          results,
+          results: finalResults,
         },
         null,
         2,
       ),
     );
   } else {
-    for (const r of results) {
+    for (const r of finalResults) {
       console.log(`[${r.status}] ${r.file}:${r.line} ${r.label}`);
     }
     for (const s of skipped) {
       console.log(`[SKIPPED] ${s.file}:${s.line} [${s.kind}] (${s.reason})`);
     }
+    const suffix = modeNote ? `, ${modeNote}, rerun=${targets.length}` : "";
     console.log(
-      `变异自证汇总：${killed}/${mutations.length} KILLED（SURVIVED=${survived}, SKIPPED=${skipped.length}）`,
+      `变异自证汇总：${killed}/${finalResults.length} KILLED（SURVIVED=${survived}, SKIPPED=${skipped.length}${suffix}）`,
     );
     if (survivors.length > 0) {
       console.error("幸存项（需补齐删掉即红隔离测试）：");
@@ -501,7 +1009,7 @@ function main() {
     }
   }
 
-  process.exit(survivors.length > 0 ? 1 : 0);
+  process.exit(survived > 0 ? 1 : 0);
 }
 
 main();

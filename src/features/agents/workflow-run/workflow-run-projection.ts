@@ -46,6 +46,13 @@ export function isSyntheticWorkflowSessionId(
   return sessionId != null && sessionId <= 0;
 }
 
+/** 从工作流节点的 `workflowRunNodeId`（`run:<id>:...`）中解析所属 Run ID。 */
+export function parseWorkflowRunId(
+  workflowRunNodeId: string | null,
+): number | null {
+  return parseRunId(workflowRunNodeId);
+}
+
 function parseRunId(workflowRunNodeId: string | null): number | null {
   const match = workflowRunNodeId
     ? RUN_NODE_PREFIX_RE.exec(workflowRunNodeId)

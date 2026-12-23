@@ -360,6 +360,7 @@ export function useSingleWindowWorkflowBridge({
     openMemberSessionIdsByRunId,
     sessionsById,
     selectedDisplaySessionId: effectiveSelectedSession?.sessionId ?? null,
+    externalWaitingConfirmSessionIds,
     onOpenMemberTab: handleOpenMemberTab,
     onSelectSessionId: handleSelectSessionId,
     onActivateSessionsView,
@@ -372,6 +373,8 @@ export function useSingleWindowWorkflowBridge({
   return {
     projectedSessions,
     hiddenSessionIds,
+    runsByDisplaySessionId,
+    resolveDisplaySessionId,
     executionMetaBySessionId,
     externalWaitingConfirmSessionIds,
     completedSoftTriggerSessionIds,

@@ -29,10 +29,14 @@ import {
 } from "./terminal-scroll-nav";
 import { TerminalScrollNavButton } from "./terminal-scroll-nav-button";
 import { createTerminalShiftWheelScrollHandler } from "./terminal-shift-wheel-scroll";
-import { createTerminalSurfaceLiveHandlers } from "./terminal-surface-live-handlers";
+import {
+  createTerminalSurfaceLiveHandlers,
+  type TerminalStatusSource,
+} from "./terminal-surface-live-handlers";
 import {
   attachTerminalVisibilityAndReturnScroll,
   useTerminalSurfaceReturnScroll,
+  type TerminalConfirmReturnScroll,
 } from "./terminal-surface-return-scroll";
 import {
   syncTerminalSurfaceSize,
@@ -57,19 +61,11 @@ import { useWindowFocus } from "../../shared/window/use-window-focus";
 const TERMINAL_STATUS_MAX_BYTES = 1;
 const TERMINAL_STATUS_POLL_MS = 2_000;
 
-type TerminalStatusSource =
-  | "boot"
-  | "input"
-  | "inactive"
-  | "output"
-  | "poll"
-  | "resize"
-  | "restore";
-
-export type { TerminalSurfaceHandle };
+export type { TerminalConfirmReturnScroll, TerminalSurfaceHandle };
 
 interface TerminalSurfaceProps {
   ariaLabel: string;
+  confirmReturnScroll?: TerminalConfirmReturnScroll | null;
   /** 只读回放：不接收键盘输入，也不把按键写回进程。 */
   disableInput?: boolean;
   /** 表面当前是否可见/激活；切走时在 layoutEffect 同步落盘并退订 live。 */
@@ -89,6 +85,7 @@ interface TerminalSurfaceProps {
 
 export const TerminalSurface = memo(function TerminalSurface({
   ariaLabel,
+  confirmReturnScroll,
   disableInput = false,
   isActive = true,
   ref,
@@ -133,10 +130,12 @@ export const TerminalSurface = memo(function TerminalSurface({
     isActiveRef,
     isWindowFocusedRef,
     scrollToBottomOnReturnRef,
+    consumeConfirmReturnScroll,
   } = useTerminalSurfaceReturnScroll({
     isActive,
     isWindowFocused,
     scrollToBottomOnReturn,
+    confirmReturnScroll,
   });
 
   useImperativeHandle(ref, () =>
@@ -347,6 +346,7 @@ export const TerminalSurface = memo(function TerminalSurface({
       pipelineTransport,
       createTerminalSurfaceLiveHandlers({
         clearStatusMessage,
+        onReturnScrollApplied: consumeConfirmReturnScroll,
         setInputSuppressed: (suppressed) => {
           suppressPtyInput = suppressed;
         },
@@ -460,6 +460,7 @@ export const TerminalSurface = memo(function TerminalSurface({
     };
   }, [
     canBootXterm,
+    consumeConfirmReturnScroll,
     disableInput,
     isActiveRef,
     isWindowFocusedRef,

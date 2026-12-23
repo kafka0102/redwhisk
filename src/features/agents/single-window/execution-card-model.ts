@@ -104,6 +104,19 @@ function resolveStatusTone(
 }
 
 /**
+ * 判断执行卡片当前是否处于橘红色待确认态，与侧栏 `resolveStatusTone` 共享唯一真源。
+ */
+export function isExecutionCardConfirmStatus(
+  session: AgentSessionListItem,
+  attentionContext: ExecutionAttentionContext = EMPTY_EXECUTION_ATTENTION_CONTEXT,
+  executionMeta?: ExecutionDisplayMeta | null,
+): boolean {
+  return (
+    resolveStatusTone(session, attentionContext, executionMeta) === "confirm"
+  );
+}
+
+/**
  * 将会话与可选小队执行元信息映射为左侧 3 行执行卡片的纯视图模型。
  */
 export function resolveExecutionCardViewModel({

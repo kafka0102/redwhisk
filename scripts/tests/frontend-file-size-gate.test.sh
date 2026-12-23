@@ -219,4 +219,61 @@ if out_test_new="$(
 fi
 [[ "${out_test_new}" == *"白名单包含新建文件"* ]] || fail "缺少新建测试文件入白名单报错：${out_test_new}"
 
+echo "==> 新建测试文件默认 1000 行上限 / 900 行预警；--from 模式 1001-1500 仅提示 [new-test-large]"
+new_test_repo="${tmp_dir}/new-test-repo"
+mkdir -p "${new_test_repo}/src/features/demo"
+printf 'export const base = 1;\n' >"${new_test_repo}/src/features/demo/base.ts"
+git -C "${new_test_repo}" init -q
+git -C "${new_test_repo}" config user.email "redwhisk@example.test"
+git -C "${new_test_repo}" config user.name "RedWhisk Test"
+git -C "${new_test_repo}" add .
+git -C "${new_test_repo}" -c commit.gpgsign=false commit -q -m "init new test repo"
+
+write_lines_file "${new_test_repo}/src/features/demo/new-900.test.ts" 900
+out_new_900="$(
+  FFS_ROOT="${new_test_repo}" FFS_ALLOWLIST="${empty_src_allow}" FFS_TEST_ALLOWLIST="${empty_src_allow}" \
+    bash "${gate}" 2>&1
+)" || fail "新建 900 行测试文件应退出 0：${out_new_900}"
+if [[ "${out_new_900}" == *"[near-limit]"* ]]; then
+  fail "新建 900 行测试文件不应触发 [near-limit]：${out_new_900}"
+fi
+rm -f "${new_test_repo}/src/features/demo/new-900.test.ts"
+
+write_lines_file "${new_test_repo}/src/features/demo/new-901.test.ts" 901
+out_new_901="$(
+  FFS_ROOT="${new_test_repo}" FFS_ALLOWLIST="${empty_src_allow}" FFS_TEST_ALLOWLIST="${empty_src_allow}" \
+    bash "${gate}" 2>&1
+)" || fail "新建 901 行测试文件应通过并预警：${out_new_901}"
+[[ "${out_new_901}" == *"[near-limit]"* ]] || fail "新建 901 行测试文件缺少 [near-limit]：${out_new_901}"
+[[ "${out_new_901}" == *"900 行预警线"* ]] || fail "新建 901 行测试文件缺少 900 行预警说明：${out_new_901}"
+rm -f "${new_test_repo}/src/features/demo/new-901.test.ts"
+
+write_lines_file "${new_test_repo}/src/features/demo/new-1001.test.ts" 1001
+if out_new_1001="$(
+  FFS_ROOT="${new_test_repo}" FFS_ALLOWLIST="${empty_src_allow}" FFS_TEST_ALLOWLIST="${empty_src_allow}" \
+    bash "${gate}" 2>&1
+)"; then
+  fail "新建未提交 1001 行测试文件应阻断失败：${out_new_1001}"
+fi
+[[ "${out_new_1001}" == *"新建测试文件上限 1000"* ]] || fail "缺少新建测试文件上限 1000 提示：${out_new_1001}"
+
+git -C "${new_test_repo}" add src/features/demo/new-1001.test.ts
+git -C "${new_test_repo}" -c commit.gpgsign=false commit -q -m "add 1001 line test"
+out_from_1001="$(
+  FFS_ROOT="${new_test_repo}" FFS_ALLOWLIST="${empty_src_allow}" FFS_TEST_ALLOWLIST="${empty_src_allow}" \
+    bash "${gate}" --from HEAD~1 2>&1
+)" || fail "--from 模式 1001 行新增测试文件应兼容通过：${out_from_1001}"
+[[ "${out_from_1001}" == *"[new-test-large]"* ]] || fail "--from 模式 1001 行新增测试文件应提示 [new-test-large]：${out_from_1001}"
+
+write_lines_file "${new_test_repo}/src/features/demo/new-1501.test.ts" 1501
+git -C "${new_test_repo}" add src/features/demo/new-1501.test.ts
+git -C "${new_test_repo}" -c commit.gpgsign=false commit -q -m "add 1501 line test"
+if out_from_1501="$(
+  FFS_ROOT="${new_test_repo}" FFS_ALLOWLIST="${empty_src_allow}" FFS_TEST_ALLOWLIST="${empty_src_allow}" \
+    bash "${gate}" --from HEAD~1 2>&1
+)"; then
+  fail "--from 模式 1501 行新增测试文件仍应失败：${out_from_1501}"
+fi
+[[ "${out_from_1501}" == *"测试文件阈值 1500"* ]] || fail "缺少 1500 阈值提示：${out_from_1501}"
+
 echo "PASS: 前端文件大小白名单棘轮行为符合预期"

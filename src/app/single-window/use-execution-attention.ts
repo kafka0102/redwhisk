@@ -25,9 +25,16 @@ import {
   type ExecutionSessionSnapshotState,
 } from "../../features/agents/single-window/execution-attention";
 import {
+  requestConfirmReturnScroll,
+  sessionConfirmReturnScrollKey,
+  teamCollabConfirmReturnScrollKey,
+} from "../../features/agents/single-window/confirm-return-scroll-intent";
+import { isExecutionCardConfirmStatus } from "../../features/agents/single-window/execution-card-model";
+import {
   getSingleWindowSessionStatusTab,
   type SingleWindowProjectScope,
 } from "../../features/agents/single-window/single-window-session-grouping";
+import { parseWorkflowRunId } from "../../features/agents/workflow-run/workflow-run-projection";
 import { useTauriEvent } from "../../shared/tauri-event/use-tauri-event";
 import { useDocumentFocus } from "../../shared/window/use-document-focus";
 import type { SingleWindowPrimaryView } from "./single-window-types";
@@ -360,6 +367,15 @@ export function useExecutionAttention({
 
   const applyOpenedSessionFocus = useCallback(
     (session: AgentSessionListItem) => {
+      if (isExecutionCardConfirmStatus(session, attentionContextRef.current)) {
+        requestConfirmReturnScroll(
+          sessionConfirmReturnScrollKey(session.sessionId),
+        );
+        const runId = parseWorkflowRunId(session.workflowRunNodeId);
+        if (runId !== null) {
+          requestConfirmReturnScroll(teamCollabConfirmReturnScrollKey(runId));
+        }
+      }
       markSessionAttentionRead(session.sessionId);
       const baseTab = getSingleWindowSessionStatusTab(session);
       if (baseTab === "completed") {

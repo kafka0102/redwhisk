@@ -16,6 +16,8 @@ LIMIT_REGULAR=500
 LIMIT_ORCHESTRATION=800
 LIMIT_HARD=1000
 LIMIT_TEST=1500
+LIMIT_NEW_TEST="${FFS_NEW_TEST_LIMIT:-1000}"
+WARN_NEW_TEST="${FFS_NEW_TEST_WARN_LINES:-900}"
 NEAR_LIMIT_MARGIN=20
 NEAR_LIMIT_PERCENT=92
 
@@ -104,6 +106,17 @@ is_allowlisted() {
   return 1
 }
 
+is_new_test_in_git() {
+  local rel="$1"
+  [[ "$mode" == "git" ]] || return 1
+  if [[ -n "$FROM_REF" ]]; then
+    git -C "$REPO_ROOT" diff --name-only --diff-filter=A "$FROM_REF" HEAD -- "$rel" 2>/dev/null | grep -q .
+    return $?
+  fi
+  git -C "$REPO_ROOT" rev-parse --verify -q HEAD >/dev/null 2>&1 || return 1
+  ! git -C "$REPO_ROOT" cat-file -e "HEAD:${rel}" 2>/dev/null
+}
+
 # 判定单个文件是否超阈值；超阈值则 stdout 打印 "<kind>|<threshold>"
 # kind=hard 表示超硬上限，kind=over 表示超类型阈值
 classify() {
@@ -165,6 +178,28 @@ report_with_allowlist() {
       printf '  [allowlisted] %s (%s lines ≤ 登记 %s，存量待拆分)\n' "$rel" "$lines" "$registered"
     fi
     return 0
+  fi
+  if [[ "$file_kind" == test ]] && is_new_test_in_git "$rel"; then
+    if [[ -z "$FROM_REF" ]]; then
+      if (( lines > LIMIT_NEW_TEST )); then
+        printf '  [VIOLATION] %s: %s lines > 新建测试文件上限 %s（请按纯状态/Hook 单测与组件/集成测试拆分为多个聚焦 *.test.ts(x)）\n' \
+          "$rel" "$lines" "$LIMIT_NEW_TEST"
+        VIOL=$((VIOL+1))
+        return 0
+      fi
+      if (( lines > WARN_NEW_TEST )); then
+        remaining=$((LIMIT_NEW_TEST - lines))
+        printf '  [near-limit] %s (%s/%s lines，新建测试文件已超 %s 行预警线，距新文件上限仅剩 %s 行，建议拆建同目录聚焦 *.test.ts(x))\n' \
+          "$rel" "$lines" "$LIMIT_NEW_TEST" "$WARN_NEW_TEST" "$remaining"
+        return 0
+      fi
+      return 0
+    fi
+    if (( lines > LIMIT_NEW_TEST && lines <= LIMIT_TEST )); then
+      printf '  [new-test-large] %s (%s lines > 新建测试文件建议上限 %s，存量兼容上限 %s，后续新增用例请拆分聚焦文件)\n' \
+        "$rel" "$lines" "$LIMIT_NEW_TEST" "$LIMIT_TEST"
+      return 0
+    fi
   fi
   cls="$(classify "$f")"
   if [[ -n "$cls" ]]; then
@@ -296,13 +331,15 @@ usage() {
   check-frontend-file-size.sh --all --names-only  仅打印超阈值路径（维护白名单用）
 阈值与白名单棘轮:
   源码阈值: 常规 500 / 编排容器(*-activity.tsx, app/app.tsx) 800 / 硬上限 1000（scripts/frontend-file-size-allowlist.txt）。
-  测试阈值: 1500（*.test.ts(x) / *.spec.ts(x)，排除 src/test/；scripts/frontend-test-file-size-allowlist.txt）。
+  测试阈值: 存量 1500（*.test.ts(x) / *.spec.ts(x)，排除 src/test/；scripts/frontend-test-file-size-allowlist.txt）；新建测试文件默认 1000 行上限 / 900 行预警（--from 模式 1001–1500 仅提示 [new-test-large]）。
   条目格式 `<path> # <N> lines, registered <date>`；实际行数 > N 视为违规。
   文件回到阈值以内时须删除条目；维护时用 `--all` 复核登记行数。
 环境变量:
-  FFS_ROOT            仓库根路径（默认脚本上级目录）
-  FFS_ALLOWLIST       源码白名单路径（默认 scripts/frontend-file-size-allowlist.txt）
-  FFS_TEST_ALLOWLIST  测试白名单路径（默认 scripts/frontend-test-file-size-allowlist.txt）
+  FFS_ROOT                仓库根路径（默认脚本上级目录）
+  FFS_ALLOWLIST           源码白名单路径（默认 scripts/frontend-file-size-allowlist.txt）
+  FFS_TEST_ALLOWLIST      测试白名单路径（默认 scripts/frontend-test-file-size-allowlist.txt）
+  FFS_NEW_TEST_LIMIT      新建测试文件上限（默认 1000）
+  FFS_NEW_TEST_WARN_LINES 新建测试文件预警行数（默认 900）
 USAGE
 }
 
@@ -338,7 +375,29 @@ case "$mode" in
         else
           continue
         fi
-        cls="$(classify "$f")"
+        if [[ "$file_kind" == test ]] && is_new_test_in_git "$rel"; then
+    if [[ -z "$FROM_REF" ]]; then
+      if (( lines > LIMIT_NEW_TEST )); then
+        printf '  [VIOLATION] %s: %s lines > 新建测试文件上限 %s（请按纯状态/Hook 单测与组件/集成测试拆分为多个聚焦 *.test.ts(x)）\n' \
+          "$rel" "$lines" "$LIMIT_NEW_TEST"
+        VIOL=$((VIOL+1))
+        return 0
+      fi
+      if (( lines > WARN_NEW_TEST )); then
+        remaining=$((LIMIT_NEW_TEST - lines))
+        printf '  [near-limit] %s (%s/%s lines，新建测试文件已超 %s 行预警线，距新文件上限仅剩 %s 行，建议拆建同目录聚焦 *.test.ts(x))\n' \
+          "$rel" "$lines" "$LIMIT_NEW_TEST" "$WARN_NEW_TEST" "$remaining"
+        return 0
+      fi
+      return 0
+    fi
+    if (( lines > LIMIT_NEW_TEST && lines <= LIMIT_TEST )); then
+      printf '  [new-test-large] %s (%s lines > 新建测试文件建议上限 %s，存量兼容上限 %s，后续新增用例请拆分聚焦文件)\n' \
+        "$rel" "$lines" "$LIMIT_NEW_TEST" "$LIMIT_TEST"
+      return 0
+    fi
+  fi
+  cls="$(classify "$f")"
         [[ -n "$cls" ]] && printf '%s\n' "$rel"
       done < <(find "$SRC_ROOT" -type f \( -name '*.ts' -o -name '*.tsx' \) | sort)
       exit 0

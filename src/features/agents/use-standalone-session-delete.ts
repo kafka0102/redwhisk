@@ -20,6 +20,10 @@ import { clearComposerDraft } from "./composer/use-agent-composer";
 import { clearMessageStreamReturnState } from "./message-stream/message-stream-return-state";
 import { clearArchiveReviewScrollState } from "./session-pane/archive-review-scroll-state";
 import { clearSessionWorkspaceCache } from "./session-workspace/use-session-workspace-cache";
+import {
+  clearConfirmReturnScrollIntent,
+  sessionConfirmReturnScrollKey,
+} from "./single-window/confirm-return-scroll-intent";
 
 type Messages = ReturnType<typeof useI18n>["messages"];
 
@@ -93,6 +97,9 @@ export function useStandaloneSessionDelete({
           );
         }
         clearMessageStreamReturnState(deletedSessionId);
+        clearConfirmReturnScrollIntent(
+          sessionConfirmReturnScrollKey(deletedSessionId),
+        );
         clearArchiveReviewScrollState(deletedSessionId);
         clearTerminalViewState(
           agentTuiTerminalViewKey(deletedProjectId, deletedSessionId),
