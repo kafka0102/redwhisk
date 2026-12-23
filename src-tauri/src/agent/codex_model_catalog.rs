@@ -98,7 +98,31 @@ pub fn resolve_models(
         .or_else(|| codex_home.and_then(models_from_cli_cache))
         .unwrap_or_else(builtin_models);
     mark_selected(&mut models, selected_model_id.as_deref());
+    let configured_effort =
+        codex_home.and_then(codex_config::read_reasoning_effort_from_codex_home);
+    apply_configured_default_effort(&mut models, configured_effort.as_deref());
     models
+}
+
+fn apply_configured_default_effort(models: &mut [AgentModel], configured_effort: Option<&str>) {
+    let Some(configured) = configured_effort
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    else {
+        return;
+    };
+    for model in models {
+        if model.supported_reasoning_efforts.is_empty() {
+            model.default_reasoning_effort = Some(configured.to_string());
+        } else if let Some(matched) = model
+            .supported_reasoning_efforts
+            .iter()
+            .find(|effort| effort.eq_ignore_ascii_case(configured))
+            .cloned()
+        {
+            model.default_reasoning_effort = Some(matched);
+        }
+    }
 }
 
 /// 第 1 级来源：配置指向的模型目录文件。
@@ -274,5 +298,75 @@ mod tests {
             Some("gpt-custom-preview")
         );
         assert_eq!(models[0].is_default, Some(true));
+    }
+
+    #[test]
+    fn resolve_models_applies_configured_reasoning_effort_when_supported() {
+        let temp = tempfile::tempdir().expect("temp");
+        fs::write(
+            temp.path().join("config.toml"),
+            "model_reasoning_effort = \"HIGH\"\n",
+        )
+        .expect("write config");
+
+        let models = resolve_models(Some(temp.path()), None);
+        let astra = models
+            .iter()
+            .find(|model| model.model_id == "gpt-6-astra")
+            .expect("gpt-6-astra");
+        assert_eq!(astra.default_reasoning_effort.as_deref(), Some("high"));
+
+        // 配置了当前模型不支持的 effort 时保持原默认值不被污染
+        fs::write(
+            temp.path().join("config.toml"),
+            "model_reasoning_effort = \"ultra\"\n",
+        )
+        .expect("write config");
+        let unchanged = resolve_models(Some(temp.path()), None);
+        let legacy = unchanged
+            .iter()
+            .find(|model| model.model_id == "gpt-5.2")
+            .expect("gpt-5.2");
+        assert_eq!(legacy.default_reasoning_effort.as_deref(), Some("medium"));
+    }
+
+    #[test]
+    fn resolve_models_isolates_configured_effort_per_codex_home_and_keeps_empty_default() {
+        let home_high = tempfile::tempdir().expect("temp high");
+        fs::write(
+            home_high.path().join("config.toml"),
+            "model_reasoning_effort = \"high\"\n",
+        )
+        .expect("write high");
+        let home_empty = tempfile::tempdir().expect("temp empty");
+        fs::write(home_empty.path().join("config.toml"), "").expect("write empty");
+
+        let high_models = resolve_models(Some(home_high.path()), None);
+        let empty_models = resolve_models(Some(home_empty.path()), None);
+        assert_eq!(
+            high_models[0].default_reasoning_effort.as_deref(),
+            Some("high")
+        );
+        assert_eq!(
+            empty_models[0].default_reasoning_effort.as_deref(),
+            Some("low")
+        );
+    }
+
+    #[test]
+    fn apply_configured_default_effort_sets_value_when_supported_list_empty() {
+        let mut models = vec![AgentModel {
+            model_id: "bare-model".into(),
+            wire_model: None,
+            display_name: None,
+            is_default: Some(true),
+            default_reasoning_effort: None,
+            supported_reasoning_efforts: Vec::new(),
+            cost_tier: None,
+        }];
+        apply_configured_default_effort(&mut models, Some("high"));
+        assert_eq!(models[0].default_reasoning_effort.as_deref(), Some("high"));
+        apply_configured_default_effort(&mut models, Some("   "));
+        assert_eq!(models[0].default_reasoning_effort.as_deref(), Some("high"));
     }
 }

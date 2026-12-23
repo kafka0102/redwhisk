@@ -920,7 +920,7 @@ describe("useTeamCollabModelPicker — 竞态、卸载、重置与默认派生",
     expect(result.current.selectedModelId).toBeNull();
     expect(result.current.selectedEffort).toBeNull();
 
-    // 切换至无 defaultModel 的 Leader，派生列表默认模型与首个 thinkOption
+    // 切换至无 defaultModel 的 Leader，派生列表默认模型与缺省 effort（medium）
     listAgentProfileModelsMock.mockResolvedValueOnce(
       makeModelsResult({
         models: [
@@ -954,7 +954,7 @@ describe("useTeamCollabModelPicker — 竞态、卸载、重置与默认派生",
       "high",
       "xhigh",
     ]);
-    expect(result.current.selectedEffort).toBe("low");
+    expect(result.current.selectedEffort).toBe("medium");
 
     // 手动覆盖 effort 与 model，再切换 pickerMember.id 验证覆盖重置
     act(() => {

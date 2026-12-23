@@ -101,7 +101,8 @@ function liveActivityReducer(
   if (
     existing &&
     existing.isTurnRunning === action.activity.isTurnRunning &&
-    existing.summary === action.activity.summary
+    existing.summary === action.activity.summary &&
+    existing.effort === action.activity.effort
   ) {
     return prev;
   }
@@ -240,6 +241,12 @@ export function TeamCollabOverviewPanel(
       }),
     [activeTurnBusy, detail, feed, sessions],
   );
+  const activeSessionEffort =
+    runningKey !== null &&
+    runningNode?.teamMemberId != null &&
+    composerState.pickerMember?.id === runningNode.teamMemberId
+      ? (liveActivityByNodeId[runningKey]?.effort ?? null)
+      : null;
 
   const activeSlotAttempt = useMemo(() => {
     if (!composerState.targetNodeId) return 1;
@@ -454,6 +461,7 @@ export function TeamCollabOverviewPanel(
 
         <TeamCollabComposer
           key={detail.run.id}
+          activeSessionEffort={activeSessionEffort}
           activeSlotAttempt={activeSlotAttempt}
           composerState={composerState}
           projectId={detail.run.projectId}

@@ -127,25 +127,53 @@ pub fn parse_settings(content: &str) -> Option<AntigravitySettingsSnapshot> {
 /// - 文件缺失或损坏时回退内置模型目录，默认项落到首条（`gemini-4-neon`）；
 /// - 配置了不在内置目录里的模型时插入首位并标注默认，避免自定义模型被吞掉。
 pub fn resolve_models(home_dir: Option<&Path>, selected_model_id: Option<&str>) -> Vec<AgentModel> {
+    let settings = home_dir.and_then(read_settings_from_home);
     let selected = selected_model_id
         .map(str::trim)
         .filter(|value| !value.is_empty())
-        .map(str::to_string)
+        .map(normalize_model_alias)
         .or_else(|| {
-            home_dir
-                .and_then(read_settings_from_home)
-                .and_then(|snapshot| snapshot.model)
+            settings
+                .as_ref()
+                .and_then(|snapshot| snapshot.model.clone())
         });
     let mut models = builtin_models();
     mark_selected(&mut models, selected.as_deref());
+    apply_configured_default_effort(
+        &mut models,
+        settings
+            .as_ref()
+            .and_then(|snapshot| snapshot.effort.as_deref()),
+    );
     models
+}
+
+fn apply_configured_default_effort(models: &mut [AgentModel], configured_effort: Option<&str>) {
+    let Some(configured) = configured_effort
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    else {
+        return;
+    };
+    for model in models {
+        if model.supported_reasoning_efforts.is_empty() {
+            model.default_reasoning_effort = Some(configured.to_string());
+        } else if let Some(matched) = model
+            .supported_reasoning_efforts
+            .iter()
+            .find(|effort| effort.eq_ignore_ascii_case(configured))
+            .cloned()
+        {
+            model.default_reasoning_effort = Some(matched);
+        }
+    }
 }
 
 /// agy 的 `settings.json` 可能写入显示名（如 `Orchestrator (Neon)`），而 ACP 只接受模型 ID。
 ///
 /// 已知显示名（内置目录 + Orchestrator）映射为 ID，忽略大小写与末尾 `(Low|Medium|High|XHigh)` 强度后缀；
 /// 未识别的值原样返回（可能已是 ID 或自定义模型）。
-fn normalize_model_alias(raw: &str) -> String {
+pub(crate) fn normalize_model_alias(raw: &str) -> String {
     let trimmed = raw.trim();
     let mut base = trimmed;
     if let Some(open) = trimmed.rfind('(') {
@@ -427,3 +455,7 @@ mod tests {
         assert_eq!(models[0].is_default, Some(true));
     }
 }
+
+#[cfg(test)]
+#[path = "antigravity_config_effort_tests.rs"]
+mod effort_tests;

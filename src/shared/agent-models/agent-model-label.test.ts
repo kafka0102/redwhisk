@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  findAgentModelByIdOrAlias,
   formatSessionStartupModel,
   getAgentModelDisplayLabel,
   getAgentModelIdTooltip,
@@ -125,5 +126,51 @@ describe("agent-model-label", () => {
       }),
     ).toBeUndefined();
     expect(getSessionStartupModelTooltip(null)).toBeUndefined();
+  });
+
+  it("D4: findAgentModelByIdOrAlias 按精确 modelId -> 忽略大小写 modelId -> displayName/剥离强度后缀 -> wireModel 匹配", () => {
+    const models = [
+      {
+        modelId: "gemini-4-neon",
+        displayName: "Gemini 4 Neon",
+      },
+      {
+        modelId: "gemini-pro-orchestrator-neon",
+        displayName: "Orchestrator (Neon)",
+      },
+      {
+        modelId: "alias-grok",
+        wireModel: "grok-4.7",
+        displayName: "Grok Alias",
+      },
+    ];
+
+    expect(findAgentModelByIdOrAlias(models, "gemini-4-neon")?.modelId).toBe(
+      "gemini-4-neon",
+    );
+    expect(findAgentModelByIdOrAlias(models, "GEMINI-4-NEON")?.modelId).toBe(
+      "gemini-4-neon",
+    );
+    expect(
+      findAgentModelByIdOrAlias(models, " Orchestrator (Neon) ")?.modelId,
+    ).toBe("gemini-pro-orchestrator-neon");
+    expect(
+      findAgentModelByIdOrAlias(models, "Gemini 4 Neon (High)")?.modelId,
+    ).toBe("gemini-4-neon");
+    expect(
+      findAgentModelByIdOrAlias(models, "Gemini 4 Neon (Beta)"),
+    ).toBeUndefined();
+    expect(findAgentModelByIdOrAlias(models, "GROK-4.7")?.modelId).toBe(
+      "alias-grok",
+    );
+    expect(findAgentModelByIdOrAlias(models, "   ")).toBeUndefined();
+    expect(findAgentModelByIdOrAlias(models, null)).toBeUndefined();
+    expect(findAgentModelByIdOrAlias(models, undefined)).toBeUndefined();
+    expect(
+      findAgentModelByIdOrAlias(
+        [{ modelId: "  ", displayName: "  ", wireModel: "  " }],
+        "unknown",
+      ),
+    ).toBeUndefined();
   });
 });

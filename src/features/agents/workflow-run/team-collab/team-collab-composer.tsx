@@ -10,11 +10,13 @@ import {
 import type { DispatchWorkflowDirectiveResponse } from "../../../../shared/commands/workflow-directive-commands";
 import type { WorkflowRunEventRecord } from "../../../../shared/commands/workflow-run-commands";
 import {
+  findAgentModelByIdOrAlias,
   getAgentModelDisplayLabel,
   getAgentModelIdTooltip,
 } from "../../../../shared/agent-models/agent-model-label";
 import { useI18n } from "../../../../shared/i18n/i18n";
 import { AgentModelPicker } from "../../composer/agent-model-picker";
+import type { ComposerEffort } from "../../composer/composer-types";
 import type { ComposerTriggerMenuProps } from "../../composer/composer-trigger-menu";
 import { EffortSignalIcon } from "../../composer/effort-level-icon";
 import { getEffortLevelMeta } from "../../composer/effort-level-meta";
@@ -35,6 +37,7 @@ export interface TeamCollabComposerProps {
   runId: number;
   composerState: TeamCollabComposerState;
   activeSlotAttempt?: number;
+  activeSessionEffort?: ComposerEffort;
   onPendingSteerAdd?: (input: AddPendingSteerInput) => void;
   onPendingSteerConfirm?: (
     event: WorkflowRunEventRecord,
@@ -95,6 +98,7 @@ export function TeamCollabComposer({
   runId,
   composerState,
   activeSlotAttempt = 1,
+  activeSessionEffort,
   onPendingSteerAdd,
   onPendingSteerConfirm,
   onPendingSteerFail,
@@ -108,6 +112,7 @@ export function TeamCollabComposer({
     runId,
     composerState,
     activeSlotAttempt,
+    activeSessionEffort,
     textareaRef,
     onPendingSteerAdd,
     onPendingSteerConfirm,
@@ -149,9 +154,7 @@ export function TeamCollabComposer({
   const { modelPicker } = vm;
   const { capabilities, models, selectedModelId, isModelReadOnly } =
     modelPicker;
-  const currentModel = models.find(
-    (model) => model.modelId === selectedModelId,
-  );
+  const currentModel = findAgentModelByIdOrAlias(models, selectedModelId);
   const showModelSelect =
     vm.canDirective &&
     capabilities.canShowModel &&

@@ -71,3 +71,19 @@ export function getEffortLevelMeta(
       return EFFORT_META_MAP.high;
   }
 }
+
+/**
+ * 解析未显式覆写时的默认推理等级展示值：
+ * 优先保留模型自带 defaultReasoningEffort；缺失时按 medium -> high -> 首项 -> null 回退，
+ * 避免直接落到升序列表首项 "low"。
+ */
+export function resolveDefaultReasoningEffort(
+  defaultReasoningEffort: string | null | undefined,
+  thinkOptions: readonly string[],
+): string | null {
+  const trimmed = defaultReasoningEffort?.trim() ?? "";
+  if (trimmed !== "") return trimmed;
+  if (thinkOptions.includes("medium")) return "medium";
+  if (thinkOptions.includes("high")) return "high";
+  return thinkOptions[0] ?? null;
+}
