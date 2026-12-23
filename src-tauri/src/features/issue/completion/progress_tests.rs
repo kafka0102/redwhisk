@@ -444,3 +444,43 @@ fn current_branch_detached_head_omits_empty_detail() {
     assert_eq!(evs[0].no_merge_reason, Some(R::CurrentBranch));
     assert_eq!(evs[0].detail, None);
 }
+
+#[test]
+fn remote_close_gate_omits_closing_step_when_link_disallows_close_or_already_closed() {
+    let cases = [
+        (601, "mirror", "unstarted", "open", true),
+        (602, "origin", "closed", "closed", false),
+    ];
+    for (n, role, lifecycle, raw, add_mirror_off) in cases {
+        let flow_fx = Fx::current_branch(true);
+        if add_mirror_off {
+            flow_fx.add_mirror_source(false);
+        }
+        flow_fx.link_remote_with(n, role, lifecycle, raw);
+        let flow_evs = Mutex::new(Vec::new());
+        let flow_sink = |ev| flow_evs.lock().unwrap().push(ev);
+        let res = flow_fx.run_flow(inp(None, None, None), Some(&flow_sink));
+        assert_eq!(
+            res.expect("flow").action,
+            CompleteIssueFlowAction::Completed
+        );
+        let flow_evs = flow_evs.into_inner().unwrap();
+        assert_eq!(
+            phases(&flow_evs),
+            vec![P::DetectingWorkspace, P::ArchivingAndCompleting]
+        );
+        assert!(!flow_evs[0].steps.contains(&P::ClosingRemoteIssue));
+
+        let no_sess = Fx::current_branch(true);
+        no_sess.unlink_session();
+        if add_mirror_off {
+            no_sess.add_mirror_source(false);
+        }
+        no_sess.link_remote_with(n, role, lifecycle, raw);
+        let no_sess_evs = Mutex::new(Vec::new());
+        let no_sess_sink = |ev| no_sess_evs.lock().unwrap().push(ev);
+        let adv = no_sess.advance(IssueStatus::Completed, false, Some(&no_sess_sink));
+        assert_eq!(adv.expect("advance").status, IssueStatus::Completed);
+        assert!(no_sess_evs.into_inner().unwrap().is_empty());
+    }
+}

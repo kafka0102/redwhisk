@@ -105,6 +105,20 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
+function expectSingleDialogOverlay(): HTMLElement {
+  expect(
+    document.querySelectorAll('[data-slot="dialog-overlay"]'),
+  ).toHaveLength(1);
+  const dialogs = screen.getAllByRole("dialog", { hidden: true });
+  expect(dialogs).toHaveLength(1);
+  return dialogs[0];
+}
+
+function expectNonDismissibleDialog(dialog: HTMLElement): void {
+  expect(within(dialog).queryByRole("button")).not.toBeInTheDocument();
+  expect(document.querySelector('[data-slot="dialog-close"]')).toBeNull();
+}
+
 function makeRemoteCloseError(): CommandError {
   return {
     code: "FORGE_UNAVAILABLE",
@@ -179,9 +193,9 @@ describe("SingleWindowGlobalIssuesBoard 无 Session 完成多步进度", () => {
     const completedLane = screen.getByRole("region", { name: "已完成" });
     fireEvent.drop(completedLane, { dataTransfer: { getData: () => "21" } });
 
-    expect(await screen.findByRole("dialog")).toHaveTextContent(
-      "正在更新状态...",
-    );
+    const initialDialog = await waitFor(() => expectSingleDialogOverlay());
+    expect(initialDialog).toHaveTextContent("正在更新状态...");
+    expectNonDismissibleDialog(initialDialog);
     act(() => {
       emit({
         scope: "issue_no_session",
@@ -193,14 +207,14 @@ describe("SingleWindowGlobalIssuesBoard 无 Session 完成多步进度", () => {
         detail: "GH #202",
       });
     });
-    expect(screen.getAllByRole("dialog")).toHaveLength(1);
-    expect(screen.getByRole("dialog")).toHaveTextContent("1 / 2");
+    const stepDialog = expectSingleDialogOverlay();
+    expect(stepDialog).toHaveTextContent("1 / 2");
+    expectNonDismissibleDialog(stepDialog);
 
     await act(async () => {
       first.reject(makeRemoteCloseError());
     });
-    const retryDialog = await screen.findByRole("dialog");
-    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    const retryDialog = await waitFor(() => expectSingleDialogOverlay());
     expect(retryDialog).toHaveTextContent("GH #202");
 
     await user.click(within(retryDialog).getByRole("button", { name: "确认" }));
@@ -215,18 +229,22 @@ describe("SingleWindowGlobalIssuesBoard 无 Session 完成多步进度", () => {
         steps: ["closing_remote_issue", "committing_completion"],
       });
     });
-    expect(screen.getByRole("dialog")).toHaveTextContent("2 / 2");
+    const step2Dialog = expectSingleDialogOverlay();
+    expect(step2Dialog).toHaveTextContent("2 / 2");
+    expectNonDismissibleDialog(step2Dialog);
     await act(async () => {
       retry.reject(makeRemoteCloseError());
     });
 
-    const skipDialog = await screen.findByRole("dialog");
+    const skipDialog = await waitFor(() => expectSingleDialogOverlay());
     await user.click(
       skipDialog.querySelector('[role="checkbox"]') as HTMLElement,
     );
     await user.click(within(skipDialog).getByRole("button", { name: "确认" }));
     await waitFor(() => expect(advanceMock).toHaveBeenCalledTimes(3));
-    expect(screen.getByRole("dialog")).toHaveTextContent("正在更新状态...");
+    const skipLoadingDialog = expectSingleDialogOverlay();
+    expect(skipLoadingDialog).toHaveTextContent("正在更新状态...");
+    expectNonDismissibleDialog(skipLoadingDialog);
     await act(async () => {
       skip.resolve({ ...issue, status: "completed" });
     });
@@ -236,9 +254,9 @@ describe("SingleWindowGlobalIssuesBoard 无 Session 完成多步进度", () => {
 
     // 纯本地无事件 -> 保持单行不可关闭 LoadingDialog
     fireEvent.drop(completedLane, { dataTransfer: { getData: () => "22" } });
-    const localDialog = await screen.findByRole("dialog");
+    const localDialog = await waitFor(() => expectSingleDialogOverlay());
     expect(localDialog).toHaveTextContent("正在更新状态...");
-    expect(within(localDialog).queryByRole("button")).not.toBeInTheDocument();
+    expectNonDismissibleDialog(localDialog);
     await act(async () => {
       local.resolve({ ...localIssue, status: "completed" });
     });

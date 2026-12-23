@@ -5,6 +5,7 @@ import {
   renderHook,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useRef, useState, type ReactNode } from "react";
@@ -101,6 +102,20 @@ function deferred<T>() {
     reject = rej;
   });
   return { promise, resolve, reject };
+}
+
+function expectSingleDialogOverlay(): HTMLElement {
+  expect(
+    document.querySelectorAll('[data-slot="dialog-overlay"]'),
+  ).toHaveLength(1);
+  const dialogs = screen.getAllByRole("dialog", { hidden: true });
+  expect(dialogs).toHaveLength(1);
+  return dialogs[0];
+}
+
+function expectNonDismissibleDialog(dialog: HTMLElement): void {
+  expect(within(dialog).queryByRole("button")).not.toBeInTheDocument();
+  expect(document.querySelector('[data-slot="dialog-close"]')).toBeNull();
 }
 
 function makeRemoteCloseError(): CommandError {
@@ -265,10 +280,9 @@ describe("IssuesActivity 完成进度集成", () => {
     await user.click(screen.getByRole("button", { name: "确认" }));
 
     expect(screen.getByTestId("advancing-flag")).toHaveTextContent("false");
-    expect(screen.getAllByRole("dialog")).toHaveLength(1);
-    expect(screen.getByRole("dialog")).toHaveTextContent(
-      "正在切换至待验收状态…",
-    );
+    const reviewTransitionDialog = expectSingleDialogOverlay();
+    expect(reviewTransitionDialog).toHaveTextContent("正在切换至待验收状态…");
+    expectNonDismissibleDialog(reviewTransitionDialog);
 
     await act(async () => {
       pendingReview.resolve({ ...issue, status: "review" });
@@ -276,11 +290,10 @@ describe("IssuesActivity 完成进度集成", () => {
     expect(completeMock).toHaveBeenCalledTimes(1);
 
     // markIssueReview 返回后、首事件到达前仍保持单一 StepProgressDialog，不闪回 LoadingDialog("提交中...")
-    expect(screen.getAllByRole("dialog")).toHaveLength(1);
-    expect(screen.getByRole("dialog")).toHaveTextContent(
-      "正在切换至待验收状态…",
-    );
-    expect(screen.getByRole("dialog")).not.toHaveTextContent("提交中...");
+    const handoffDialog = expectSingleDialogOverlay();
+    expect(handoffDialog).toHaveTextContent("正在切换至待验收状态…");
+    expect(handoffDialog).not.toHaveTextContent("提交中...");
+    expectNonDismissibleDialog(handoffDialog);
 
     act(() => {
       emit({
@@ -300,10 +313,11 @@ describe("IssuesActivity 完成进度集成", () => {
       });
     });
 
-    const dialog = screen.getByRole("dialog");
+    const dialog = expectSingleDialogOverlay();
     expect(dialog).toHaveTextContent("2 / 4");
     expect(dialog).toHaveTextContent("变基并合并到目标分支");
     expect(dialog).not.toHaveTextContent("正在切换至待验收状态…");
+    expectNonDismissibleDialog(dialog);
 
     await act(async () => {
       pendingComplete.resolve(
@@ -358,9 +372,8 @@ describe("IssuesActivity 完成进度集成", () => {
     await user.click(screen.getByRole("button", { name: "完成" }));
     await user.click(screen.getByRole("button", { name: "确认" }));
     await waitFor(() => {
-      const dialogs = screen.getAllByRole("dialog");
-      expect(dialogs).toHaveLength(1);
-      expect(dialogs[0]).toHaveTextContent("boom");
+      const dialog = expectSingleDialogOverlay();
+      expect(dialog).toHaveTextContent("boom");
     });
   });
 
@@ -388,9 +401,8 @@ describe("IssuesActivity 完成进度集成", () => {
     );
 
     await user.click(screen.getByRole("button", { name: "完成" }));
-    const dirtyDialogs = await screen.findAllByRole("dialog");
-    expect(dirtyDialogs).toHaveLength(1);
-    expect(dirtyDialogs[0]).toHaveTextContent("未提交");
+    const dirtyDialog = await waitFor(() => expectSingleDialogOverlay());
+    expect(dirtyDialog).toHaveTextContent("未提交");
 
     await user.click(screen.getByRole("button", { name: /自动提交/ }));
     await waitFor(() => expect(completeMock).toHaveBeenCalledTimes(2));
@@ -422,8 +434,7 @@ describe("IssuesActivity 完成进度集成", () => {
       vi.useRealTimers();
     }
 
-    const continueDialog = await screen.findByRole("dialog");
-    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    const continueDialog = await waitFor(() => expectSingleDialogOverlay());
     expect(continueDialog).toHaveTextContent("已检测到提交");
     await user.click(screen.getByRole("button", { name: "继续" }));
     await waitFor(() => expect(completeMock).toHaveBeenCalledTimes(3));
@@ -456,13 +467,10 @@ describe("IssuesActivity 完成进度集成", () => {
       });
     });
 
-    const round2Dialog = screen.getByRole("dialog");
-    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    const round2Dialog = expectSingleDialogOverlay();
     expect(round2Dialog).toHaveTextContent("3 / 5");
     expect(round2Dialog).toHaveTextContent("变基并合并到目标分支");
-    expect(
-      screen.queryByRole("button", { name: "关闭完成进度" }),
-    ).not.toBeInTheDocument();
+    expectNonDismissibleDialog(round2Dialog);
     await user.keyboard("{Escape}");
     expect(screen.getByRole("dialog")).toHaveTextContent("3 / 5");
 
@@ -512,7 +520,7 @@ describe("IssuesActivity 完成进度集成", () => {
         ],
       });
     });
-    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    expectSingleDialogOverlay();
 
     await act(async () => {
       pendingFirst.resolve(
@@ -521,11 +529,10 @@ describe("IssuesActivity 完成进度集成", () => {
         }),
       );
     });
-    const closeoutDialogs = await screen.findAllByRole("dialog");
-    expect(closeoutDialogs).toHaveLength(1);
-    expect(closeoutDialogs[0]).toHaveTextContent("选择完成方式");
-    expect(closeoutDialogs[0]).not.toHaveTextContent("检测工作区状态");
-    expect(closeoutDialogs[0]).not.toHaveTextContent("提交中...");
+    const closeoutDialog = await waitFor(() => expectSingleDialogOverlay());
+    expect(closeoutDialog).toHaveTextContent("选择完成方式");
+    expect(closeoutDialog).not.toHaveTextContent("检测工作区状态");
+    expect(closeoutDialog).not.toHaveTextContent("提交中...");
 
     await user.click(screen.getByRole("button", { name: "取消" }));
     await waitFor(() =>
@@ -566,16 +573,15 @@ describe("IssuesActivity 完成进度集成", () => {
         steps: ["detecting_workspace", "archiving_and_completing"],
       });
     });
-    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    expectSingleDialogOverlay();
 
     await act(async () => {
       pendingFirst.resolve(makeFlowResult(issue, "confirm_worktree_cleanup"));
     });
-    const cleanupDialogs = await screen.findAllByRole("dialog");
-    expect(cleanupDialogs).toHaveLength(1);
-    expect(cleanupDialogs[0]).toHaveTextContent("删除 worktree");
-    expect(cleanupDialogs[0]).not.toHaveTextContent("检测工作区状态");
-    expect(cleanupDialogs[0]).not.toHaveTextContent("提交中...");
+    const cleanupDialog = await waitFor(() => expectSingleDialogOverlay());
+    expect(cleanupDialog).toHaveTextContent("删除 worktree");
+    expect(cleanupDialog).not.toHaveTextContent("检测工作区状态");
+    expect(cleanupDialog).not.toHaveTextContent("提交中...");
 
     await user.click(screen.getByRole("button", { name: "保留" }));
     await waitFor(() =>
@@ -632,6 +638,9 @@ describe("IssuesActivity 完成进度集成", () => {
     });
     expect(injectPromptMock).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(
+      document.querySelectorAll('[data-slot="dialog-overlay"]'),
+    ).toHaveLength(0);
   });
 
   it("无 Session 完成：收到 2 步事件渲染 StepProgressDialog，失败让位重试/跳过，纯本地单行回退", async () => {
@@ -659,7 +668,9 @@ describe("IssuesActivity 完成进度集成", () => {
 
     await user.click(screen.getByRole("button", { name: "完成" }));
     expect(screen.getByTestId("advancing-flag")).toHaveTextContent("false");
-    expect(screen.getByRole("dialog")).toHaveTextContent("正在更新状态...");
+    const initialNoSessionDialog = expectSingleDialogOverlay();
+    expect(initialNoSessionDialog).toHaveTextContent("正在更新状态...");
+    expectNonDismissibleDialog(initialNoSessionDialog);
 
     act(() => {
       emit({
@@ -672,14 +683,14 @@ describe("IssuesActivity 完成进度集成", () => {
         detail: "GH #101",
       });
     });
-    expect(screen.getAllByRole("dialog")).toHaveLength(1);
-    expect(screen.getByRole("dialog")).toHaveTextContent("1 / 2");
+    const step1Dialog = expectSingleDialogOverlay();
+    expect(step1Dialog).toHaveTextContent("1 / 2");
+    expectNonDismissibleDialog(step1Dialog);
 
     await act(async () => {
       firstAttempt.reject(makeRemoteCloseError());
     });
-    const retryDialog = await screen.findByRole("dialog");
-    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    const retryDialog = await waitFor(() => expectSingleDialogOverlay());
     expect(retryDialog).toHaveTextContent("GH #101");
 
     // 选重试（默认勾选）-> 恢复 2 步
@@ -713,7 +724,9 @@ describe("IssuesActivity 完成进度集成", () => {
       targetStatus: "completed",
       skipRemoteClose: true,
     });
-    expect(screen.getByRole("dialog")).toHaveTextContent("正在更新状态...");
+    const skipLoadingDialog = expectSingleDialogOverlay();
+    expect(skipLoadingDialog).toHaveTextContent("正在更新状态...");
+    expectNonDismissibleDialog(skipLoadingDialog);
     await act(async () => {
       skipAttempt.resolve({ ...issue, status: "completed" });
     });
@@ -723,7 +736,9 @@ describe("IssuesActivity 完成进度集成", () => {
 
     // 再次点击无事件 -> 单行 LoadingDialog
     await user.click(screen.getByRole("button", { name: "完成" }));
-    expect(screen.getByRole("dialog")).toHaveTextContent("正在更新状态...");
+    const localLoadingDialog = expectSingleDialogOverlay();
+    expect(localLoadingDialog).toHaveTextContent("正在更新状态...");
+    expectNonDismissibleDialog(localLoadingDialog);
     await act(async () => {
       localAttempt.resolve({ ...issue, status: "completed" });
     });

@@ -162,7 +162,22 @@ const plainSession = makeAgentSession({
   status: "stopped",
 });
 
-function Harness({ session }: { session: AgentSessionListItem }) {
+function expectSingleDialogOverlay(): HTMLElement {
+  expect(
+    document.querySelectorAll('[data-slot="dialog-overlay"]'),
+  ).toHaveLength(1);
+  const dialogs = screen.getAllByRole("dialog", { hidden: true });
+  expect(dialogs).toHaveLength(1);
+  return dialogs[0];
+}
+
+function Harness({
+  session,
+  refreshSessions,
+}: {
+  session: AgentSessionListItem;
+  refreshSessions?: () => Promise<AgentSessionListItem[]>;
+}) {
   const { locale, messages, t } = useI18n();
   const { confirm, confirmationDialog } = useConfirmDialog();
   const { alertDialog, showAlert } = useAlertDialog();
@@ -179,7 +194,7 @@ function Harness({ session }: { session: AgentSessionListItem }) {
     t,
     allSessions,
     setAllSessions,
-    refreshSessions: async () => allSessions,
+    refreshSessions: refreshSessions ?? (async () => allSessions),
     selectedSession: allSessions[0] ?? session,
     linkedIssue: null,
     currentSessionId: session.sessionId,
@@ -242,10 +257,13 @@ function Harness({ session }: { session: AgentSessionListItem }) {
   );
 }
 
-function renderHarness(session: AgentSessionListItem = worktreeSession) {
+function renderHarness(
+  session: AgentSessionListItem = worktreeSession,
+  refreshSessions?: () => Promise<AgentSessionListItem[]>,
+) {
   return render(
     <I18nProvider fixedLocale="zh">
-      <Harness session={session} />
+      <Harness session={session} refreshSessions={refreshSessions} />
     </I18nProvider>,
   );
 }
@@ -268,7 +286,7 @@ describe("独立 Session 完成多步进度与防叠加（AC-20/AC-21）", () =>
 
     renderHarness(worktreeSession);
     await user.click(screen.getByRole("button", { name: "完成独立会话" }));
-    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    expectSingleDialogOverlay();
     expect(
       screen.getByRole("dialog", { name: "完成独立会话" }),
     ).toBeInTheDocument();
@@ -577,7 +595,7 @@ describe("独立 Session 完成多步进度与防叠加（AC-20/AC-21）", () =>
       continuePromise = capturedPorts.confirmContinueAfterCommit();
     });
     await waitFor(() => {
-      expect(screen.getAllByRole("dialog")).toHaveLength(1);
+      expectSingleDialogOverlay();
     });
     await user.click(screen.getByRole("button", { name: "继续" }));
     await act(async () => {
@@ -651,6 +669,7 @@ describe("独立 Session 完成多步进度与防叠加（AC-20/AC-21）", () =>
         ports.onLoadingChange?.(true);
         ports.onLoadingChange?.(false);
         await ports.confirmWorktreeCleanup("main");
+        ports.onLoadingChange?.(true);
         throw new Error("boom standalone");
       },
     );
@@ -659,7 +678,7 @@ describe("独立 Session 完成多步进度与防叠加（AC-20/AC-21）", () =>
     await user.click(screen.getByRole("button", { name: "完成独立会话" }));
 
     await waitFor(() => {
-      expect(screen.getAllByRole("dialog")).toHaveLength(1);
+      expectSingleDialogOverlay();
     });
     expect(
       screen.getByRole("dialog", { name: "存在未提交改动" }),
@@ -669,7 +688,7 @@ describe("独立 Session 完成多步进度与防叠加（AC-20/AC-21）", () =>
     );
 
     await waitFor(() => {
-      expect(screen.getAllByRole("dialog")).toHaveLength(1);
+      expectSingleDialogOverlay();
     });
     expect(
       screen.getByRole("dialog", { name: "删除 worktree" }),
@@ -677,7 +696,7 @@ describe("独立 Session 完成多步进度与防叠加（AC-20/AC-21）", () =>
     await user.click(screen.getByRole("button", { name: "保留" }));
 
     await waitFor(() => {
-      expect(screen.getAllByRole("dialog")).toHaveLength(1);
+      expectSingleDialogOverlay();
     });
     expect(screen.getByText("boom standalone")).toBeInTheDocument();
     await user.keyboard("{Escape}");
@@ -710,14 +729,10 @@ describe("独立 Session 完成多步进度与防叠加（AC-20/AC-21）", () =>
 
       await user.click(screen.getByRole("button", { name: "完成独立会话" }));
       await waitFor(() => {
-        expect(screen.getAllByRole("dialog")).toHaveLength(1);
+        expectSingleDialogOverlay();
       });
       await user.click(screen.getByRole("button", { name: "自动合并" }));
-      expect(
-        document.querySelectorAll('[data-slot="dialog-overlay"]'),
-      ).toHaveLength(1);
-      expect(screen.getAllByRole("dialog", { hidden: true })).toHaveLength(1);
-      const loadingDialog = screen.getByRole("dialog");
+      const loadingDialog = expectSingleDialogOverlay();
       expect(loadingDialog).toHaveTextContent("正在提交....");
       expect(
         within(loadingDialog).queryByRole("button"),
@@ -733,6 +748,77 @@ describe("独立 Session 完成多步进度与防叠加（AC-20/AC-21）", () =>
         expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
       });
     }
+  });
+
+  it("异常抛错且未调用 onLoadingChange(false) 时，异步 refreshSessions 挂起期间仅显示错误 AlertDialog（零双层遮罩）", async () => {
+    const user = userEvent.setup();
+    const pendingRefresh = deferred<AgentSessionListItem[]>();
+    standaloneClientMock.mockImplementationOnce(
+      async (_input, ports: FlowPorts) => {
+        ports.onLoadingChange?.(true);
+        act(() => {
+          emit({
+            scope: "standalone_session",
+            projectId: 12,
+            sessionId: 701,
+            route: "standalone_worktree",
+            phase: "merging_worktree",
+            steps: [
+              "detecting_workspace",
+              "merging_worktree",
+              "cleaning_worktree",
+              "archiving_and_completing",
+            ],
+          });
+        });
+        throw new Error("network drop");
+      },
+    );
+
+    renderHarness(worktreeSession, () => pendingRefresh.promise);
+    await user.click(screen.getByRole("button", { name: "完成独立会话" }));
+    await user.click(
+      screen.getByRole("button", { name: "合并到 base 并完成" }),
+    );
+
+    await waitFor(() => {
+      const dialog = expectSingleDialogOverlay();
+      expect(dialog).toHaveTextContent("network drop");
+    });
+    expect(screen.queryByText("正在完成独立会话")).not.toBeInTheDocument();
+    expect(screen.queryByText("正在提交....")).not.toBeInTheDocument();
+
+    act(() => {
+      emit({
+        scope: "standalone_session",
+        projectId: 12,
+        sessionId: 701,
+        route: "standalone_worktree",
+        phase: "cleaning_worktree",
+        steps: [
+          "detecting_workspace",
+          "merging_worktree",
+          "cleaning_worktree",
+          "archiving_and_completing",
+        ],
+      });
+    });
+    const stillOnlyError = expectSingleDialogOverlay();
+    expect(stillOnlyError).toHaveTextContent("network drop");
+    expect(screen.queryByText("正在完成独立会话")).not.toBeInTheDocument();
+
+    await act(async () => {
+      pendingRefresh.resolve([worktreeSession]);
+    });
+    await user.keyboard("{Escape}");
+    await waitFor(() => {
+      expect(
+        document.querySelectorAll('[data-slot="dialog-overlay"]'),
+      ).toHaveLength(0);
+      expect(
+        screen.queryByRole("dialog", { hidden: true }),
+      ).not.toBeInTheDocument();
+    });
   });
 });
 

@@ -124,16 +124,45 @@ impl Fx {
             .expect("owner");
     }
 
+    pub(super) fn unlink_session(&self) {
+        self.conn
+            .execute("DELETE FROM agent_sessions WHERE id = 30", [])
+            .expect("unlink");
+    }
+
+    pub(super) fn add_mirror_source(&self, close_on_complete: bool) {
+        self.conn
+            .execute(
+                "INSERT INTO project_issue_sources (project_id, tracker_kind, tracker_instance, scope, enabled, writeback_close_on_complete, created_at, updated_at)
+                 VALUES (1, 'github', 'github.com', 'acme/rw', 1, ?1, 1, 1)",
+                params![i64::from(close_on_complete)],
+            )
+            .expect("mirror source");
+    }
+
     pub(super) fn link_remote(&self, n: i64) {
+        self.link_remote_with(n, "origin", "unstarted", "open");
+    }
+
+    pub(super) fn link_remote_with(
+        &self,
+        n: i64,
+        role: &str,
+        remote_lifecycle: &str,
+        remote_status_raw: &str,
+    ) {
         self.conn
             .execute(
                 "INSERT INTO issue_links (issue_id, project_id, tracker_kind, tracker_instance, scope, external_id, external_number, external_key, external_url, role, remote_lifecycle, remote_status_raw, sync_status, created_at, updated_at)
-                 VALUES (16, 1, 'github', 'github.com', 'acme/rw', ?1, ?2, ?3, ?4, 'origin', 'unstarted', 'open', 'synced', 10, 10)",
+                 VALUES (16, 1, 'github', 'github.com', 'acme/rw', ?1, ?2, ?3, ?4, ?5, ?6, ?7, 'synced', 10, 10)",
                 params![
                     format!("GH_{n}"),
                     n,
                     format!("GH #{n}"),
-                    format!("https://github.com/acme/rw/issues/{n}")
+                    format!("https://github.com/acme/rw/issues/{n}"),
+                    role,
+                    remote_lifecycle,
+                    remote_status_raw,
                 ],
             )
             .expect("link");

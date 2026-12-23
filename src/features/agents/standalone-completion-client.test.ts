@@ -319,6 +319,32 @@ describe("runStandaloneCompletionFlow", () => {
       }),
     ).rejects.toThrow("rebase active");
 
+    const detectBlockedEmptyMsg = vi.fn().mockResolvedValue({
+      outcome: "git_operation_blocked",
+      head: null,
+      message: "",
+    });
+    await expect(
+      runStandaloneCompletionFlow({ projectId: 1, sessionId: 100 }, ports(), {
+        completeStandaloneAgentSession: vi.fn().mockResolvedValueOnce(
+          standaloneResult("waiting_auto_commit", {
+            headBefore: null,
+            actualPath: null,
+          }),
+        ),
+        detectStandaloneAgentCommitCompletion: detectBlockedEmptyMsg,
+        delay: async () => undefined,
+        maxDetectAttempts: 2,
+        detectIntervalMs: 0,
+      }),
+    ).rejects.toThrow("git blocked");
+    expect(detectBlockedEmptyMsg).toHaveBeenCalledWith({
+      projectId: 1,
+      sessionId: 100,
+      headBefore: "",
+      actualPath: null,
+    });
+
     const detectDirty = vi.fn().mockResolvedValue({
       outcome: "commit_turn_finished_dirty",
       head: null,
@@ -393,6 +419,54 @@ describe("runStandaloneCompletionFlow", () => {
         actualPath: "/tmp/init",
       }),
     );
+  });
+
+  it("completeStandaloneAgentSession 抛错时必须回调 onLoadingChange(false)", async () => {
+    const onLoadingChange = vi.fn();
+    const complete = vi.fn().mockRejectedValueOnce(new Error("ipc failed"));
+
+    await expect(
+      runStandaloneCompletionFlow(
+        { projectId: 1, sessionId: 100 },
+        ports({ onLoadingChange }),
+        {
+          completeStandaloneAgentSession: complete,
+          delay: async () => undefined,
+          maxDetectAttempts: 1,
+          detectIntervalMs: 0,
+        },
+      ),
+    ).rejects.toThrow("ipc failed");
+
+    expect(onLoadingChange.mock.calls).toEqual([[true], [false]]);
+  });
+
+  it("waiting_auto_commit 轮询期间 detectStandaloneAgentCommitCompletion 抛错时同步复位 waiting 与 loading", async () => {
+    const onLoadingChange = vi.fn();
+    const onWaitingAutoCommitChange = vi.fn();
+    const complete = vi
+      .fn()
+      .mockResolvedValueOnce(
+        standaloneResult("waiting_auto_commit", { headBefore: "h1" }),
+      );
+    const detect = vi.fn().mockRejectedValueOnce(new Error("detect failed"));
+
+    await expect(
+      runStandaloneCompletionFlow(
+        { projectId: 1, sessionId: 100 },
+        ports({ onLoadingChange, onWaitingAutoCommitChange }),
+        {
+          completeStandaloneAgentSession: complete,
+          detectStandaloneAgentCommitCompletion: detect,
+          delay: async () => undefined,
+          maxDetectAttempts: 2,
+          detectIntervalMs: 0,
+        },
+      ),
+    ).rejects.toThrow("detect failed");
+
+    expect(onWaitingAutoCommitChange.mock.calls).toEqual([[true], [false]]);
+    expect(onLoadingChange.mock.calls).toEqual([[true], [false]]);
   });
 });
 

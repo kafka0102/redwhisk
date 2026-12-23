@@ -5068,6 +5068,7 @@ describe("IssuesActivity", () => {
     expect(
       within(progressDialog).queryByRole("button"),
     ).not.toBeInTheDocument();
+    expect(document.querySelector('[data-slot="dialog-close"]')).toBeNull();
     await user.keyboard("{Escape}");
     expect(progressDialog).toBeInTheDocument();
 

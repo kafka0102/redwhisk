@@ -121,6 +121,15 @@ function deferred<T = void>() {
   return { promise, resolve, reject };
 }
 
+function expectSingleDialogOverlay(): HTMLElement {
+  expect(
+    document.querySelectorAll('[data-slot="dialog-overlay"]'),
+  ).toHaveLength(1);
+  const dialogs = screen.getAllByRole("dialog", { hidden: true });
+  expect(dialogs).toHaveLength(1);
+  return dialogs[0];
+}
+
 async function clickMenuItem(
   user: ReturnType<typeof userEvent.setup>,
   label: string,
@@ -248,9 +257,9 @@ describe("ChangesBranchMoreMenu remote progress", () => {
       expect(screen.getByText("正在拉取远端更改")).toBeInTheDocument();
     });
     expect(screen.queryByText("正在拉取…")).not.toBeInTheDocument();
-    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    const pullStepDialog = expectSingleDialogOverlay();
     expect(
-      within(screen.getByRole("dialog")).queryByRole("button"),
+      within(pullStepDialog).queryByRole("button"),
     ).not.toBeInTheDocument();
     expect(document.querySelector('[data-slot="dialog-close"]')).toBeNull();
     expect(screen.getByText("1 / 2")).toBeInTheDocument();
@@ -532,7 +541,7 @@ describe("ChangesBranchMoreMenu remote progress", () => {
       await pendingErr.promise.catch(() => {});
     });
     expect(screen.queryByText("正在拉取远端更改")).not.toBeInTheDocument();
-    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    expectSingleDialogOverlay();
     await expectAlertDialog("network failed");
   });
 });
@@ -742,9 +751,9 @@ describe("useSyncChangesAction remote progress", () => {
       expect(screen.getByText("正在推送本地提交")).toBeInTheDocument();
     });
     expect(screen.queryByText("正在推送…")).not.toBeInTheDocument();
-    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    const pushStepDialog = expectSingleDialogOverlay();
     expect(
-      within(screen.getByRole("dialog")).queryByRole("button"),
+      within(pushStepDialog).queryByRole("button"),
     ).not.toBeInTheDocument();
     expect(document.querySelector('[data-slot="dialog-close"]')).toBeNull();
     expect(screen.getByText("1 / 2")).toBeInTheDocument();
@@ -809,10 +818,10 @@ describe("useSyncChangesAction remote progress", () => {
       detail: "git push origin HEAD:main",
     });
     expect(screen.getByText("3 / 3")).toBeInTheDocument();
-    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    const push3StepDialog = expectSingleDialogOverlay();
     expect(screen.queryByText("正在推送…")).not.toBeInTheDocument();
     expect(
-      within(screen.getByRole("dialog")).queryByRole("button"),
+      within(push3StepDialog).queryByRole("button"),
     ).not.toBeInTheDocument();
     expect(document.querySelector('[data-slot="dialog-close"]')).toBeNull();
 
@@ -923,7 +932,7 @@ describe("useSyncChangesAction remote progress", () => {
 
     expect(screen.queryByText("正在拉取远端更改")).not.toBeInTheDocument();
     expect(screen.queryByText("正在拉取…")).not.toBeInTheDocument();
-    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    expectSingleDialogOverlay();
     expect(onSuccess).not.toHaveBeenCalled();
     expect(onConflict).not.toHaveBeenCalled();
     await expectAlertDialog("git network timeout");

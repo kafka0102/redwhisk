@@ -110,6 +110,15 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
+function expectSingleDialogOverlay(): HTMLElement {
+  expect(
+    document.querySelectorAll('[data-slot="dialog-overlay"]'),
+  ).toHaveLength(1);
+  const dialogs = screen.getAllByRole("dialog", { hidden: true });
+  expect(dialogs).toHaveLength(1);
+  return dialogs[0];
+}
+
 function makeIssue(status: "review" | "completed" = "review") {
   return {
     id: 88,
@@ -421,7 +430,7 @@ describe("Agents 视图关联 Issue 完成多步进度与防叠加（AC-17/AC-18
     });
     expect(screen.getByTestId("pending")).toHaveTextContent("true");
     await waitFor(() => {
-      expect(screen.getAllByRole("dialog")).toHaveLength(1);
+      expectSingleDialogOverlay();
     });
     expect(
       screen.queryByText("正在完成并合入目标分支"),
@@ -437,7 +446,7 @@ describe("Agents 视图关联 Issue 完成多步进度与防叠加（AC-17/AC-18
       second.resolve(makeFlowResult("prompt_closeout_action"));
     });
     await waitFor(() => {
-      expect(screen.getAllByRole("dialog")).toHaveLength(1);
+      expectSingleDialogOverlay();
     });
     expect(
       screen.getByRole("dialog", { name: "选择完成方式" }),
@@ -555,7 +564,7 @@ describe("Agents 视图关联 Issue 完成多步进度与防叠加（AC-17/AC-18
       );
     });
     await waitFor(() => {
-      expect(screen.getAllByRole("dialog")).toHaveLength(1);
+      expectSingleDialogOverlay();
     });
     expect(
       screen.getByRole("dialog", { name: "远端 Issue 关闭失败" }),
@@ -583,7 +592,7 @@ describe("Agents 视图关联 Issue 完成多步进度与防叠加（AC-17/AC-18
       retryRun.resolve(makeFlowResult("confirm_worktree_cleanup"));
     });
     await waitFor(() => {
-      expect(screen.getAllByRole("dialog")).toHaveLength(1);
+      expectSingleDialogOverlay();
     });
     expect(
       screen.getByRole("dialog", { name: "删除 worktree" }),
@@ -636,7 +645,7 @@ describe("Agents 视图关联 Issue 完成多步进度与防叠加（AC-17/AC-18
 
       // 确认继续弹窗出现时零双层遮罩
       await waitFor(() => {
-        expect(screen.getAllByRole("dialog")).toHaveLength(1);
+        expectSingleDialogOverlay();
       });
       expect(
         screen.getByRole("dialog", {
@@ -707,7 +716,7 @@ describe("Agents 视图关联 Issue 完成多步进度与防叠加（AC-17/AC-18
       await user.click(screen.getByRole("button", { name: "完成任务" }));
 
       await waitFor(() => {
-        expect(screen.getAllByRole("dialog")).toHaveLength(1);
+        expectSingleDialogOverlay();
       });
       expect(
         screen.getByRole("dialog", { name: /合并|冲突/ }),
@@ -715,11 +724,7 @@ describe("Agents 视图关联 Issue 完成多步进度与防叠加（AC-17/AC-18
       expect(screen.queryByText("正在提交....")).not.toBeInTheDocument();
 
       await user.click(screen.getByRole("button", { name: "自动合并" }));
-      expect(
-        document.querySelectorAll('[data-slot="dialog-overlay"]'),
-      ).toHaveLength(1);
-      expect(screen.getAllByRole("dialog", { hidden: true })).toHaveLength(1);
-      const loadingDialog = screen.getByRole("dialog");
+      const loadingDialog = expectSingleDialogOverlay();
       expect(loadingDialog).toHaveTextContent("正在提交....");
       expect(
         within(loadingDialog).queryByRole("button"),
@@ -751,7 +756,7 @@ describe("Agents 视图关联 Issue 完成多步进度与防叠加（AC-17/AC-18
       run.reject(new Error("boom failure"));
     });
     await waitFor(() => {
-      expect(screen.getAllByRole("dialog")).toHaveLength(1);
+      expectSingleDialogOverlay();
     });
     expect(screen.getByText("boom failure")).toBeInTheDocument();
     expect(screen.queryByText("正在提交....")).not.toBeInTheDocument();
@@ -817,15 +822,11 @@ describe("Agents 视图关联 Issue 完成多步进度与防叠加（AC-17/AC-18
     renderHarness(standaloneSession, null);
     await user.click(screen.getByRole("button", { name: "完成独立会话" }));
     await waitFor(() => {
-      expect(screen.getAllByRole("dialog")).toHaveLength(1);
+      expectSingleDialogOverlay();
     });
 
     await user.click(screen.getByRole("button", { name: "自动合并" }));
-    expect(
-      document.querySelectorAll('[data-slot="dialog-overlay"]'),
-    ).toHaveLength(1);
-    expect(screen.getAllByRole("dialog", { hidden: true })).toHaveLength(1);
-    const loadingDialog = screen.getByRole("dialog");
+    const loadingDialog = expectSingleDialogOverlay();
     expect(loadingDialog).toHaveTextContent("正在提交....");
     expect(within(loadingDialog).queryByRole("button")).not.toBeInTheDocument();
     expect(document.querySelector('[data-slot="dialog-close"]')).toBeNull();

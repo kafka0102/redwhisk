@@ -94,105 +94,102 @@ export async function runStandaloneCompletionFlow(
   let continueAfterCommit: boolean | null = null;
   let worktreeCleanupDecision: boolean | null = null;
 
-  while (true) {
-    ports.onLoadingChange?.(true);
+  try {
+    while (true) {
+      ports.onLoadingChange?.(true);
 
-    const result = await deps.completeStandaloneAgentSession({
-      projectId: input.projectId,
-      sessionId: input.sessionId,
-      ...(ignoreDirty != null ? { ignoreDirty } : {}),
-      dirtyDecision,
-      branchName,
-      actualPath,
-      continueAfterCommit,
-      worktreeCleanupDecision,
-    });
+      const result = await deps.completeStandaloneAgentSession({
+        projectId: input.projectId,
+        sessionId: input.sessionId,
+        ...(ignoreDirty != null ? { ignoreDirty } : {}),
+        dirtyDecision,
+        branchName,
+        actualPath,
+        continueAfterCommit,
+        worktreeCleanupDecision,
+      });
 
-    // 每轮决策只消费一次；actualPath 延续给下一轮继续定位工作区。
-    dirtyDecision = null;
-    ignoreDirty = null;
-    branchName = null;
-    actualPath = result.actualPath ?? null;
-    continueAfterCommit = null;
-    worktreeCleanupDecision = null;
+      // 每轮决策只消费一次；actualPath 延续给下一轮继续定位工作区。
+      dirtyDecision = null;
+      ignoreDirty = null;
+      branchName = null;
+      actualPath = result.actualPath ?? null;
+      continueAfterCommit = null;
+      worktreeCleanupDecision = null;
 
-    if (result.action === "completed") {
-      ports.onLoadingChange?.(false);
-      return result;
-    }
-
-    if (result.action === "cancelled") {
-      ports.onLoadingChange?.(false);
-      throw new CompletionCancelledError();
-    }
-
-    if (result.action === "blocked") {
-      ports.onLoadingChange?.(false);
-      if (result.mergeBlockReason === "merge_conflict") {
-        throw toMergeConflictError(result);
+      if (result.action === "completed") {
+        return result;
       }
-      throw new CompletionFlowBlockedError(result);
-    }
 
-    if (result.action === "prompt_dirty_decision") {
-      ports.onLoadingChange?.(false);
-      const decision = await ports.requestDirtyDecision(result);
-      dirtyDecision = decision.decision;
-      branchName = decision.branchName;
-      continue;
-    }
+      if (result.action === "cancelled") {
+        throw new CompletionCancelledError();
+      }
 
-    if (result.action === "waiting_auto_commit") {
-      ports.onWaitingAutoCommitChange?.(true);
-      try {
-        const detection = await waitForStandaloneAgentCommit(
-          input.projectId,
-          input.sessionId,
-          result.headBefore ?? "",
-          result.actualPath ?? null,
-          deps,
-        );
-        if (detection.outcome === "blocked") {
-          ports.onLoadingChange?.(false);
-          throw new Error(
-            detection.message || ports.messages.gitOperationBlocked,
+      if (result.action === "blocked") {
+        if (result.mergeBlockReason === "merge_conflict") {
+          throw toMergeConflictError(result);
+        }
+        throw new CompletionFlowBlockedError(result);
+      }
+
+      if (result.action === "prompt_dirty_decision") {
+        ports.onLoadingChange?.(false);
+        const decision = await ports.requestDirtyDecision(result);
+        dirtyDecision = decision.decision;
+        branchName = decision.branchName;
+        continue;
+      }
+
+      if (result.action === "waiting_auto_commit") {
+        ports.onWaitingAutoCommitChange?.(true);
+        try {
+          const detection = await waitForStandaloneAgentCommit(
+            input.projectId,
+            input.sessionId,
+            result.headBefore ?? "",
+            result.actualPath ?? null,
+            deps,
           );
+          if (detection.outcome === "blocked") {
+            throw new Error(
+              detection.message || ports.messages.gitOperationBlocked,
+            );
+          }
+          if (detection.outcome === "no_commit_detected") {
+            throw new Error(ports.messages.noCommitDetected);
+          }
+          if (detection.outcome === "commit_turn_finished_dirty") {
+            throw new Error(ports.messages.commitTurnFinishedDirty);
+          }
+        } finally {
+          ports.onWaitingAutoCommitChange?.(false);
         }
-        if (detection.outcome === "no_commit_detected") {
-          ports.onLoadingChange?.(false);
-          throw new Error(ports.messages.noCommitDetected);
-        }
-        if (detection.outcome === "commit_turn_finished_dirty") {
-          ports.onLoadingChange?.(false);
-          throw new Error(ports.messages.commitTurnFinishedDirty);
-        }
-      } finally {
-        ports.onWaitingAutoCommitChange?.(false);
+
+        ports.onLoadingChange?.(false);
+        continueAfterCommit = await ports.confirmContinueAfterCommit();
+        continue;
       }
 
-      ports.onLoadingChange?.(false);
-      continueAfterCommit = await ports.confirmContinueAfterCommit();
-      continue;
-    }
+      if (result.action === "confirm_continue_after_commit") {
+        ports.onLoadingChange?.(false);
+        continueAfterCommit = await ports.confirmContinueAfterCommit();
+        continue;
+      }
 
-    if (result.action === "confirm_continue_after_commit") {
-      ports.onLoadingChange?.(false);
-      continueAfterCommit = await ports.confirmContinueAfterCommit();
-      continue;
-    }
+      if (result.action === "confirm_worktree_cleanup") {
+        ports.onLoadingChange?.(false);
+        // 后端无状态：必须保留当前轮 ignoreDirty，避免下一轮重新退回 prompt_dirty_decision。
+        ignoreDirty = result.ignoreDirty;
+        worktreeCleanupDecision = await ports.confirmWorktreeCleanup(
+          result.targetBranch,
+        );
+        continue;
+      }
 
-    if (result.action === "confirm_worktree_cleanup") {
-      ports.onLoadingChange?.(false);
-      // 后端无状态：必须保留当前轮 ignoreDirty，避免下一轮重新退回 prompt_dirty_decision。
-      ignoreDirty = result.ignoreDirty;
-      worktreeCleanupDecision = await ports.confirmWorktreeCleanup(
-        result.targetBranch,
-      );
-      continue;
+      throw new Error(result.message);
     }
-
+  } finally {
     ports.onLoadingChange?.(false);
-    throw new Error(result.message);
   }
 }
 

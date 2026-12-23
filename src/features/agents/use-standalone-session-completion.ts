@@ -206,38 +206,47 @@ export function useStandaloneSessionCompletion({
     let completed = false;
 
     try {
-      const result = await runStandaloneCompletionFlow(
-        { projectId: targetProjectId, sessionId: targetSessionId },
-        {
-          onLoadingChange: standaloneProgress.setFlowLoading,
-          onWaitingAutoCommitChange: setIsDetectingStandaloneCommitCompletion,
-          requestDirtyDecision: requestDirtyWorkspaceDecision,
-          confirmContinueAfterCommit: () =>
-            confirm({
-              title: messages.issues.completionContinueAfterCommitTitle,
-              message: messages.issues.completionContinueAfterCommitMessage,
-              confirmLabel: messages.issues.completionContinueLabel,
-              cancelLabel: messages.issues.completionCancel,
-              confirmVariant: "default",
-            }),
-          confirmWorktreeCleanup: (targetBranch) =>
-            confirm({
-              title: messages.issues.completionWorktreeCleanupTitle,
-              message: messages.issues.completionWorktreeCleanupMessage(
-                targetBranch ?? "",
-              ),
-              confirmLabel: messages.issues.completionWorktreeCleanupConfirm,
-              cancelLabel: messages.issues.completionWorktreeCleanupKeep,
-              confirmVariant: "destructive",
-            }),
-          messages: {
-            gitOperationBlocked: messages.issues.completionGitOperationBlocked,
-            noCommitDetected: messages.issues.completionNoCommitDetected,
-            commitTurnFinishedDirty:
-              messages.issues.completionCommitTurnFinishedDirty,
+      let result: CompleteStandaloneAgentSessionResult;
+      try {
+        result = await runStandaloneCompletionFlow(
+          { projectId: targetProjectId, sessionId: targetSessionId },
+          {
+            onLoadingChange: standaloneProgress.setFlowLoading,
+            onWaitingAutoCommitChange: setIsDetectingStandaloneCommitCompletion,
+            requestDirtyDecision: requestDirtyWorkspaceDecision,
+            confirmContinueAfterCommit: () =>
+              confirm({
+                title: messages.issues.completionContinueAfterCommitTitle,
+                message: messages.issues.completionContinueAfterCommitMessage,
+                confirmLabel: messages.issues.completionContinueLabel,
+                cancelLabel: messages.issues.completionCancel,
+                confirmVariant: "default",
+              }),
+            confirmWorktreeCleanup: (targetBranch) =>
+              confirm({
+                title: messages.issues.completionWorktreeCleanupTitle,
+                message: messages.issues.completionWorktreeCleanupMessage(
+                  targetBranch ?? "",
+                ),
+                confirmLabel: messages.issues.completionWorktreeCleanupConfirm,
+                cancelLabel: messages.issues.completionWorktreeCleanupKeep,
+                confirmVariant: "destructive",
+              }),
+            messages: {
+              gitOperationBlocked:
+                messages.issues.completionGitOperationBlocked,
+              noCommitDetected: messages.issues.completionNoCommitDetected,
+              commitTurnFinishedDirty:
+                messages.issues.completionCommitTurnFinishedDirty,
+            },
           },
-        },
-      );
+        );
+      } finally {
+        standaloneProgress.clearTarget();
+        setIsDetectingStandaloneCommitCompletion(false);
+        dirtyWorkspaceDecisionRef.current = null;
+        setDirtyWorkspaceDialog(null);
+      }
 
       completed = true;
       applyCompletedStandaloneSession(targetSessionId, result.archiveLogPath);
@@ -281,10 +290,6 @@ export function useStandaloneSessionCompletion({
       }
       return;
     } finally {
-      standaloneProgress.clearTarget();
-      setIsDetectingStandaloneCommitCompletion(false);
-      dirtyWorkspaceDecisionRef.current = null;
-      setDirtyWorkspaceDialog(null);
       if (!completed) {
         setIsCompletingStandalone(false);
       }

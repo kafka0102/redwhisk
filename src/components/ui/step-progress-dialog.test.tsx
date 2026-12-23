@@ -86,9 +86,7 @@ describe("StepProgressDialog", () => {
     await waitFor(() => {
       expect(dialog).toHaveFocus();
     });
-    expect(
-      within(dialog).queryByRole("button", { name: "关闭提交进度" }),
-    ).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole("button")).not.toBeInTheDocument();
     expect(document.querySelector('[data-slot="dialog-close"]')).toBeNull();
 
     await user.keyboard("{Escape}");

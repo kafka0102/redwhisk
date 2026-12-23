@@ -617,6 +617,7 @@ describe("CompletionProgressDialog", () => {
     const dialog = screen.getByRole("dialog");
     expect(dialog).toHaveTextContent("正在提交...");
     expect(within(dialog).queryByRole("button")).not.toBeInTheDocument();
+    expect(document.querySelector('[data-slot="dialog-close"]')).toBeNull();
   });
 
   it("有步骤且非 waiting_auto_commit 不可关闭，title 缺省使用默认标题", async () => {
@@ -642,6 +643,7 @@ describe("CompletionProgressDialog", () => {
     const dialog = screen.getByRole("dialog");
     expect(dialog).toHaveTextContent("正在完成任务");
     expect(within(dialog).queryByRole("button")).not.toBeInTheDocument();
+    expect(document.querySelector('[data-slot="dialog-close"]')).toBeNull();
     await user.keyboard("{Escape}");
     expect(onDismiss).not.toHaveBeenCalled();
   });
