@@ -2,7 +2,7 @@
 
 ## 状态
 
-采纳（待执行）。
+已实施。
 
 ## 背景
 
@@ -48,4 +48,4 @@
 - 现有进度与加载组件：`src/components/ui/step-progress-dialog.tsx`（`StepProgressDialog`）、`src/components/ui/loading-dialog.tsx`（`LoadingDialog`）、`src/shared/agents/session-start-progress.ts`（`buildSessionStartSteps`）
 - 完成流程前端：`src/features/issues/issues-activity.tsx`、`src/features/issues/use-issue-completion-flow.ts`（`useIssueCompletionFlow`）、`src/features/issues/issue-completion/completion-flow-client.ts`（`runCompletionFlow`）、`src/features/agents/session-pane/session-action-dialogs.tsx`（`SessionActionDialogs`）、`src/features/agents/use-agent-session-completion-flow.ts`（`useAgentSessionCompletionFlow`）、`src/features/agents/use-standalone-session-completion.ts`（`useStandaloneSessionCompletion`）
 - 变更页远端操作前端：`src/features/changes/changes-branch-more-menu.tsx`（`ChangesBranchMoreMenu`）、`src/features/changes/use-sync-changes-action.tsx`（`useSyncChangesAction`）、`src/shared/workspace/workspace-commands.ts`（`BranchSyncStatus`）
-- 完成流程与远端操作后端：`src-tauri/src/features/issue/commands.rs`（`complete_issue_flow`）、`src-tauri/src/features/issue/completion/state_machine.rs`（`Effect`、`advance`）、`src-tauri/src/features/issue/completion/effect_interpreter.rs`、`src-tauri/src/git/worktree.rs`（`reconcile_worktree`、`rebase_and_fast_forward`、`cleanup_worktree`、`discard_worktree_changes`）、`src-tauri/src/git/change_request.rs`（`publish_change_request`）、`src-tauri/src/features/agent_session/standalone_complete.rs`、`src-tauri/src/features/agent_session/workspace_commands.rs`（`pull_project_worktree`、`push_project_worktree`）、`src-tauri/src/git/remote/mod.rs`（`pull`、`push`）
+- 完成流程与远端操作后端：`src-tauri/src/features/issue/commands.rs`（`complete_issue_flow`）、`src-tauri/src/features/issue/completion/state_machine.rs`（`Effect`、`advance`）、`src-tauri/src/features/issue/completion/effect_interpreter.rs`、`src-tauri/src/git/worktree.rs`（`reconcile_worktree`、`rebase_and_fast_forward`、`cleanup_worktree`、`discard_worktree_changes`）、`src-tauri/src/git/change_request.rs`（`publish_change_request`）、`src-tauri/src/features/agent_session/standalone_complete.rs`、`src-tauri/src/features/agent_session/workspace_commands.rs`（`pull_project_worktree`、`push_project_worktree`）、`src-tauri/src/git/remote/mod.rs`（`pull_with_progress`、`push_with_progress`）
