@@ -4,8 +4,9 @@ use crate::agent::pty_session_manager::PtySessionManager;
 use crate::db::project_repository::ProjectRepository;
 use crate::types::errors::CommandError;
 use crate::types::project_terminal::{
-    ClearProjectTerminalsInput, ClearProjectTerminalsResult, EnsureProjectTerminalFailure,
-    ListProjectTerminalsInput, ResetProjectTerminalsInput, ResetProjectTerminalsResult,
+    ClearProjectTerminalsInput, ClearProjectTerminalsResult, CloseProjectTerminalsInput,
+    CloseProjectTerminalsResult, EnsureProjectTerminalFailure, ListProjectTerminalsInput,
+    ResetProjectTerminalsInput, ResetProjectTerminalsResult,
 };
 
 use super::log::remove_terminal_log_file;
@@ -166,6 +167,61 @@ impl<'connection> ProjectTerminalService<'connection> {
             pty_sessions,
         )
     }
+
+    /// 关闭当前项目全部已配置终端的运行中 PTY、清理内存会话与日志，完整保留数据库配置（不影响临时 Session 终端）。
+    pub fn close_project_terminals(
+        &self,
+        input: CloseProjectTerminalsInput,
+        registry: &ProjectTerminalRegistry,
+        pty_sessions: &PtySessionManager,
+    ) -> Result<CloseProjectTerminalsResult, CommandError> {
+        self.project_by_id(input.project_id)?;
+        let configs = registry.with_project_lock(input.project_id, || {
+            self.project_repository
+                .list_project_terminal_configs(input.project_id)
+                .map_err(project_terminal_database_error)
+        })?;
+
+        let mut closed_config_ids = Vec::with_capacity(configs.len());
+        for config in configs {
+            run_before_close_config_lock_hook(input.project_id, config.id);
+            let closed = registry.with_config_lock(input.project_id, config.id, || {
+                let Some(current_config) =
+                    self.project_terminal_config_by_id(input.project_id, config.id)?
+                else {
+                    return Ok(false);
+                };
+                kill_active_config_ptys(
+                    input.project_id,
+                    current_config.id,
+                    registry,
+                    pty_sessions,
+                )?;
+                clear_registry_and_logs(input.project_id, current_config.id, registry)?;
+                Ok(true)
+            })?;
+            if closed {
+                closed_config_ids.push(config.id);
+            }
+        }
+
+        Ok(CloseProjectTerminalsResult { closed_config_ids })
+    }
+
+    pub fn close_project_terminals_in_data_dir(
+        data_dir: impl AsRef<Path>,
+        input: CloseProjectTerminalsInput,
+        registry: &ProjectTerminalRegistry,
+        pty_sessions: &PtySessionManager,
+    ) -> Result<CloseProjectTerminalsResult, CommandError> {
+        let database = open_project_database(data_dir.as_ref())?;
+        let repository = ProjectRepository::new(&database.connection);
+        ProjectTerminalService::new(repository).close_project_terminals(
+            input,
+            registry,
+            pty_sessions,
+        )
+    }
 }
 
 fn kill_active_config_ptys(
@@ -197,3 +253,62 @@ fn clear_registry_and_logs(
     }
     Ok(())
 }
+
+#[cfg(test)]
+pub(super) struct BeforeCloseConfigLockGuard {
+    target: (i64, i64),
+}
+
+#[cfg(test)]
+mod close_test_hooks {
+    use std::collections::HashMap;
+    use std::sync::{Arc, Mutex, OnceLock};
+
+    use super::BeforeCloseConfigLockGuard;
+
+    type BeforeCloseConfigLockHook = Arc<dyn Fn() + Send + Sync>;
+
+    fn hooks() -> &'static Mutex<HashMap<(i64, i64), BeforeCloseConfigLockHook>> {
+        static HOOKS: OnceLock<Mutex<HashMap<(i64, i64), BeforeCloseConfigLockHook>>> =
+            OnceLock::new();
+        HOOKS.get_or_init(|| Mutex::new(HashMap::new()))
+    }
+
+    impl BeforeCloseConfigLockGuard {
+        pub(in crate::features::project_terminal) fn install(
+            project_id: i64,
+            config_id: i64,
+            hook: impl Fn() + Send + Sync + 'static,
+        ) -> Self {
+            let mut map = hooks().lock().expect("before_close_config_lock hooks");
+            map.insert((project_id, config_id), Arc::new(hook));
+            Self {
+                target: (project_id, config_id),
+            }
+        }
+    }
+
+    impl Drop for BeforeCloseConfigLockGuard {
+        fn drop(&mut self) {
+            if let Ok(mut map) = hooks().lock() {
+                map.remove(&self.target);
+            }
+        }
+    }
+
+    pub(super) fn run_before_close_config_lock_hook(project_id: i64, config_id: i64) {
+        let hook = hooks()
+            .lock()
+            .ok()
+            .and_then(|map| map.get(&(project_id, config_id)).cloned());
+        if let Some(hook) = hook {
+            hook();
+        }
+    }
+}
+
+#[cfg(test)]
+use close_test_hooks::run_before_close_config_lock_hook;
+
+#[cfg(not(test))]
+fn run_before_close_config_lock_hook(_project_id: i64, _config_id: i64) {}

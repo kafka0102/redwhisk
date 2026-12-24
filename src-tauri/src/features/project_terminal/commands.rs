@@ -10,7 +10,8 @@ use crate::types::app_theme::{AppThemePreferenceChangedEvent, SetAppThemeInput};
 use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
 use crate::types::project_terminal::{
     ClearProjectTerminalsInput, ClearProjectTerminalsResult, CloseProjectTerminalInput,
-    CreateProjectTerminalInput, CreateProjectTerminalResult, CreateTemporaryProjectTerminalInput,
+    CloseProjectTerminalsInput, CloseProjectTerminalsResult, CreateProjectTerminalInput,
+    CreateProjectTerminalResult, CreateTemporaryProjectTerminalInput,
     CreateTemporaryProjectTerminalResult, DeleteProjectTerminalConfigInput,
     DeleteProjectTerminalConfigResult, EnsureProjectTerminalsInput, EnsureProjectTerminalsResult,
     ListProjectTerminalsInput, ListProjectTerminalsResult, ReadProjectTerminalInput,
@@ -293,6 +294,25 @@ pub async fn clear_project_terminals(
     let pty_sessions = state.pty_sessions.clone();
     run_project_terminal_blocking_with_data_dir(&app, &state, "saveFailed", move |data_dir| {
         ProjectTerminalService::clear_project_terminals_in_data_dir(
+            data_dir,
+            input,
+            &project_terminals,
+            &pty_sessions,
+        )
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn close_project_terminals(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    input: CloseProjectTerminalsInput,
+) -> Result<CloseProjectTerminalsResult, CommandError> {
+    let project_terminals = state.project_terminals.clone();
+    let pty_sessions = state.pty_sessions.clone();
+    run_project_terminal_blocking_with_data_dir(&app, &state, "saveFailed", move |data_dir| {
+        ProjectTerminalService::close_project_terminals_in_data_dir(
             data_dir,
             input,
             &project_terminals,

@@ -1,3 +1,6 @@
+#[cfg(test)]
+#[path = "close_lifecycle_tests.rs"]
+mod close_lifecycle_tests;
 pub mod commands;
 mod lifecycle;
 #[cfg(test)]

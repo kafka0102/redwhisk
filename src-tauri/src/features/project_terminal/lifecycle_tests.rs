@@ -41,15 +41,15 @@ impl Drop for EnvGuard {
     }
 }
 
-struct Harness {
-    dir: tempfile::TempDir,
-    db: Database,
-    reg: ProjectTerminalRegistry,
-    pty: PtySessionManager,
+pub(super) struct Harness {
+    pub(super) dir: tempfile::TempDir,
+    pub(super) db: Database,
+    pub(super) reg: ProjectTerminalRegistry,
+    pub(super) pty: PtySessionManager,
 }
 
 impl Harness {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         let dir = tempfile::tempdir().expect("temp dir");
         let db = DatabaseConfig::new(dir.path()).open().expect("open db");
         MigrationRunner::default()
@@ -63,11 +63,11 @@ impl Harness {
         }
     }
 
-    fn svc(&self) -> ProjectTerminalService<'_> {
+    pub(super) fn svc(&self) -> ProjectTerminalService<'_> {
         ProjectTerminalService::new(ProjectRepository::new(&self.db.connection))
     }
 
-    fn project(&self, name: &str, rel: &str) -> ProjectSummary {
+    pub(super) fn project(&self, name: &str, rel: &str) -> ProjectSummary {
         let repo = self.dir.path().join(rel);
         std::fs::create_dir_all(repo.join(".git")).expect("git dir");
         ProjectService::create_project_in_data_dir(
@@ -83,13 +83,13 @@ impl Harness {
         .expect("create project")
     }
 
-    fn cfg(&self, pid: i64, name: &str, dir: &str, cmd: &str) -> ProjectTerminalConfig {
+    pub(super) fn cfg(&self, pid: i64, name: &str, dir: &str, cmd: &str) -> ProjectTerminalConfig {
         ProjectRepository::new(&self.db.connection)
             .insert_project_terminal_config(pid, name, dir, cmd)
             .expect("insert cfg")
     }
 
-    fn create_term(&self, pid: i64) -> CreateProjectTerminalResult {
+    pub(super) fn create_term(&self, pid: i64) -> CreateProjectTerminalResult {
         self.svc()
             .create_terminal(
                 self.dir.path(),
@@ -115,7 +115,12 @@ impl Harness {
             &self.pty,
         )
     }
-    fn assert_isolated(&self, owner: i64, temp: i64, other: i64) -> ListProjectTerminalsResult {
+    pub(super) fn assert_isolated(
+        &self,
+        owner: i64,
+        temp: i64,
+        other: i64,
+    ) -> ListProjectTerminalsResult {
         let listed = self
             .svc()
             .list_project_terminals(
@@ -129,7 +134,7 @@ impl Harness {
         listed
     }
 
-    fn reg_session(&self, pid: i64, cfg_id: i64, active: bool, fail_kill: bool) -> i64 {
+    pub(super) fn reg_session(&self, pid: i64, cfg_id: i64, active: bool, fail_kill: bool) -> i64 {
         let sid = self.reg.allocate_session_id();
         if fail_kill {
             self.pty.insert_failing_session_for_test(sid);
@@ -153,14 +158,14 @@ impl Harness {
         sid
     }
 
-    fn log_of(&self, pid: i64, cfg_id: i64) -> String {
+    pub(super) fn log_of(&self, pid: i64, cfg_id: i64) -> String {
         self.reg.sessions_by_config_id(pid, cfg_id).expect("s")[0]
             .1
             .log_path
             .clone()
     }
 
-    fn assert_active(&self, t: &ProjectTerminalSummary, cfg: &ProjectTerminalConfig) {
+    pub(super) fn assert_active(&self, t: &ProjectTerminalSummary, cfg: &ProjectTerminalConfig) {
         assert_eq!(
             (t.config_id, &t.name, &t.working_dir, &t.launch_command),
             (cfg.id, &cfg.name, &cfg.working_dir, &cfg.launch_command)
@@ -168,7 +173,7 @@ impl Harness {
         assert!(t.session_id < 0 && self.pty.contains(t.session_id));
     }
 
-    fn assert_exited(&self, sids: &[i64]) {
+    pub(super) fn assert_exited(&self, sids: &[i64]) {
         for &sid in sids {
             for _ in 0..20 {
                 if !self.pty.contains(sid) {
@@ -180,7 +185,7 @@ impl Harness {
         }
     }
 
-    fn kill_all(&self, ids: &[i64]) {
+    pub(super) fn kill_all(&self, ids: &[i64]) {
         for &id in ids {
             let _ = self.pty.kill(id);
         }

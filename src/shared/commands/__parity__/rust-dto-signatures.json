@@ -503,6 +503,16 @@
         "sessionId": "required"
       }
     },
+    "CloseProjectTerminalsInput": {
+      "fields": {
+        "projectId": "required"
+      }
+    },
+    "CloseProjectTerminalsResult": {
+      "fields": {
+        "closedConfigIds": "required"
+      }
+    },
     "CodeLanguageDefinitionInput": {
       "fields": {
         "position": "required",

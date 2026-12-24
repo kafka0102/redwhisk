@@ -136,6 +136,14 @@ export interface ClearProjectTerminalsResult {
   deletedConfigIds: number[];
 }
 
+export interface CloseProjectTerminalsInput {
+  projectId: number;
+}
+
+export interface CloseProjectTerminalsResult {
+  closedConfigIds: number[];
+}
+
 export function createProjectTerminal(
   input: CreateProjectTerminalInput,
 ): Promise<CreateProjectTerminalResult> {
