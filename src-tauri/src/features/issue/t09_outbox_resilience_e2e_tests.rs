@@ -61,6 +61,7 @@ fn scenario_2_offline_and_rate_limit_coalesces_card_updates_on_recovery() {
                 action_required: None,
                 artifacts: vec![],
                 findings: vec![],
+                blocking: vec![],
                 now_ms: base_now + 3_000,
             },
         )

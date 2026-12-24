@@ -14,6 +14,7 @@ pub const MCP_PROTOCOL_VERSION: &str = "2024-11-05";
 pub const SUBMIT_GATE_RESULT_TOOL_NAME: &str = "submit_gate_result";
 const MAX_SUMMARY_CHARS: usize = 4000;
 const MAX_ACTION_REQUIRED_CHARS: usize = 2000;
+const MAX_BLOCKING_LOCATION_CHARS: usize = 500;
 const MAX_ARRAY_ITEMS: usize = 50;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -44,6 +45,19 @@ pub struct GateSubmissionPayload {
     pub artifacts: Vec<String>,
     #[serde(default)]
     pub findings: Vec<GateSubmissionFinding>,
+    #[serde(default)]
+    pub blocking: Vec<GateSubmissionBlockingItem>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GateSubmissionBlockingItem {
+    pub category: String,
+    pub location: String,
+    pub blocking: bool,
+    pub message: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fix_requirement: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -174,7 +188,7 @@ where
             }
             match validate_submit_gate_arguments(args) {
                 Ok(payload) => GateSocketAction::SubmitGateResult(payload),
-                Err(msg) => return tool_err(id, "invalidArguments", msg),
+                Err((code, msg)) => return tool_err(id, code, msg),
             }
         }
         GateMcpMode::Directive => match parse_directive_tool_action(name, args) {
@@ -196,42 +210,58 @@ where
     }
 }
 
-fn validate_submit_gate_arguments(arguments: &Value) -> Result<GateSubmissionPayload, String> {
+fn validate_submit_gate_arguments(
+    arguments: &Value,
+) -> Result<GateSubmissionPayload, (&'static str, String)> {
+    let invalid = |msg: String| ("invalidArguments", msg);
     let map = arguments
         .as_object()
-        .ok_or("arguments must be a JSON object")?;
+        .ok_or_else(|| invalid("arguments must be a JSON object".to_string()))?;
     for key in map.keys() {
         if !matches!(
             key.as_str(),
-            "decision" | "summary" | "actionRequired" | "artifacts" | "findings"
+            "decision" | "summary" | "actionRequired" | "artifacts" | "findings" | "blocking"
         ) {
-            return Err(format!("unexpected property in arguments: {key}"));
+            return Err(invalid(format!("unexpected property in arguments: {key}")));
         }
     }
     let decision = map
         .get("decision")
         .and_then(Value::as_str)
         .map(str::trim)
-        .ok_or("decision is required")?;
+        .ok_or_else(|| invalid("decision is required".to_string()))?;
     if !matches!(decision, "pass" | "rework" | "fail" | "human") {
-        return Err(format!("invalid decision: {decision}"));
+        return Err(invalid(format!("invalid decision: {decision}")));
     }
     let raw_summary = map
         .get("summary")
         .and_then(Value::as_str)
-        .ok_or("summary is required")?;
-    let summary =
-        truncate_trimmed(raw_summary, MAX_SUMMARY_CHARS).ok_or("summary must not be empty")?;
-    let action_required = opt_trimmed_str(map.get("actionRequired"), "actionRequired")?;
+        .ok_or_else(|| invalid("summary is required".to_string()))?;
+    let summary = truncate_trimmed(raw_summary, MAX_SUMMARY_CHARS)
+        .ok_or_else(|| invalid("summary must not be empty".to_string()))?;
+    let action_required =
+        opt_trimmed_str(map.get("actionRequired"), "actionRequired").map_err(invalid)?;
     if decision == "human" && action_required.is_none() {
-        return Err("actionRequired is required when decision is human".to_string());
+        return Err(invalid(
+            "actionRequired is required when decision is human".to_string(),
+        ));
+    }
+    let artifacts = parse_artifacts(map.get("artifacts")).map_err(invalid)?;
+    let findings = parse_findings(map.get("findings")).map_err(invalid)?;
+    let blocking = parse_blocking(map.get("blocking")).map_err(invalid)?;
+    if decision == "rework" && !blocking.iter().any(|item| item.blocking) {
+        return Err((
+            "gateBlockingRequired",
+            "rework decision requires at least one blocking item with blocking=true".to_string(),
+        ));
     }
     Ok(GateSubmissionPayload {
         decision: decision.to_string(),
         summary,
         action_required,
-        artifacts: parse_artifacts(map.get("artifacts"))?,
-        findings: parse_findings(map.get("findings"))?,
+        artifacts,
+        findings,
+        blocking,
     })
 }
 
@@ -313,6 +343,66 @@ fn parse_findings(raw: Option<&Value>) -> Result<Vec<GateSubmissionFinding>, Str
         .collect()
 }
 
+fn parse_blocking(raw: Option<&Value>) -> Result<Vec<GateSubmissionBlockingItem>, String> {
+    let Some(items) = raw.filter(|v| !v.is_null()) else {
+        return Ok(Vec::new());
+    };
+    let items = items.as_array().ok_or("blocking must be an array")?;
+    if items.len() > MAX_ARRAY_ITEMS {
+        return Err("blocking exceeds maximum of 50 items".to_string());
+    }
+    items
+        .iter()
+        .map(|item| {
+            let obj = item
+                .as_object()
+                .ok_or("each blocking item must be an object")?;
+            for key in obj.keys() {
+                if !matches!(
+                    key.as_str(),
+                    "category" | "location" | "blocking" | "message" | "fixRequirement"
+                ) {
+                    return Err(format!("unexpected property in blocking item: {key}"));
+                }
+            }
+            let category = obj
+                .get("category")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .ok_or("blocking.category is required")?;
+            if !matches!(
+                category,
+                "correctness" | "spec" | "test_quality" | "docs" | "evidence" | "other"
+            ) {
+                return Err(format!("invalid blocking.category: {category}"));
+            }
+            let location = obj
+                .get("location")
+                .and_then(Value::as_str)
+                .and_then(|s| truncate_trimmed(s, MAX_BLOCKING_LOCATION_CHARS))
+                .ok_or("blocking.location is required")?;
+            let blocking = obj
+                .get("blocking")
+                .and_then(Value::as_bool)
+                .ok_or("blocking.blocking must be a boolean")?;
+            let message = obj
+                .get("message")
+                .and_then(Value::as_str)
+                .and_then(|s| truncate_trimmed(s, MAX_ACTION_REQUIRED_CHARS))
+                .ok_or("blocking.message is required")?;
+            let fix_requirement =
+                opt_trimmed_str(obj.get("fixRequirement"), "blocking.fixRequirement")?;
+            Ok(GateSubmissionBlockingItem {
+                category: category.to_string(),
+                location,
+                blocking,
+                message,
+                fix_requirement,
+            })
+        })
+        .collect()
+}
+
 pub(super) fn truncate_trimmed(raw: &str, max_chars: usize) -> Option<String> {
     let trimmed = raw.trim();
     (!trimmed.is_empty()).then(|| trimmed.chars().take(max_chars).collect())
@@ -336,6 +426,20 @@ fn submit_gate_result_tool() -> Value {
                         "properties": {
                             "severity": { "type": "string", "enum": ["info", "warn", "error"] },
                             "title": { "type": "string" }, "evidence": { "type": "string" }
+                        }
+                    }
+                },
+                "blocking": {
+                    "type": "array", "maxItems": MAX_ARRAY_ITEMS,
+                    "items": {
+                        "type": "object", "additionalProperties": false,
+                        "required": ["category", "location", "blocking", "message"],
+                        "properties": {
+                            "category": { "type": "string", "enum": ["correctness", "spec", "test_quality", "docs", "evidence", "other"] },
+                            "location": { "type": "string", "minLength": 1, "maxLength": MAX_BLOCKING_LOCATION_CHARS },
+                            "blocking": { "type": "boolean" },
+                            "message": { "type": "string", "minLength": 1, "maxLength": MAX_ACTION_REQUIRED_CHARS },
+                            "fixRequirement": { "type": "string", "maxLength": MAX_ACTION_REQUIRED_CHARS }
                         }
                     }
                 }

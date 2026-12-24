@@ -25,6 +25,7 @@ use crate::types::workflow_run::{
 };
 
 use super::effects::RunEventDraft;
+use super::node_prompt::{build_node_prompt, LaunchNodeArgs};
 use super::runtime_events::{
     emit_workflow_code_workspace_roots_updated, emit_workflow_issue_session_start_progress,
     emit_workflow_issue_timeline_changed, emit_workflow_node_updated, emit_workflow_progress_event,
@@ -33,8 +34,7 @@ use super::runtime_events::{
 };
 use super::runtime_service::WorkflowEngineService;
 use super::runtime_support::{
-    build_node_prompt, current_epoch_millis, load_run_detail, persistence_err, require_issue,
-    validation_err, LaunchNodeArgs,
+    current_epoch_millis, load_run_detail, persistence_err, require_issue, validation_err,
 };
 use super::script_runner::run_script;
 use crate::features::workflow::telemetry::collector::{

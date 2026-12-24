@@ -145,6 +145,7 @@ fn scenario_1_multi_link_backfill_and_workflow_progress_card_with_milestones() {
                 action_required: None,
                 artifacts: vec![],
                 findings: vec![],
+                blocking: vec![],
                 now_ms: base_now + 4_000,
             },
         )
@@ -197,6 +198,7 @@ fn scenario_1_multi_link_backfill_and_workflow_progress_card_with_milestones() {
                 action_required: None,
                 artifacts: vec![],
                 findings: vec![],
+                blocking: vec![],
                 now_ms: base_now + 9_000,
             },
         )

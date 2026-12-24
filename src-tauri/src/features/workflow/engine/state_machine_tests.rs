@@ -6,7 +6,8 @@ use crate::types::workflow_run::{
 };
 
 use super::state_machine_test_fixtures::{
-    complete_node, gate_input, init_input, make_snapshot, node_cfg, script_exit, session_end,
+    complete_node, gate_input, init_input, make_snapshot, node_cfg, rework_blocking, script_exit,
+    session_end,
 };
 use super::*;
 
@@ -303,7 +304,10 @@ fn auto_rework_keeps_strictly_downstream_pending_nodes_untouched() {
     let tr1 = complete_interactive_node(tr0.state, complete_node("n0", None, 2_000)).expect("n0");
     let rw = submit_gate_result(
         tr1.state,
-        gate_input("n1", 1, GateDecisionInput::Rework, "redo n0", 3_000),
+        SubmitGateResultInput {
+            blocking: rework_blocking("redo n0"),
+            ..gate_input("n1", 1, GateDecisionInput::Rework, "redo n0", 3_000)
+        },
     )
     .expect("rework");
     assert_eq!(rw.state.nodes[0].status, WorkflowRunNodeStatus::Running);

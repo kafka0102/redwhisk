@@ -13,7 +13,7 @@ use crate::db::migrations::MigrationRunner;
 use crate::db::project_repository::ProjectRepository;
 use crate::db::user_profile_repository::UserProfileRepository;
 use crate::db::workflow_repository::WorkflowRepository;
-use crate::db::workflow_run_repository::{format_initial_issue_prompt, WorkflowRunRepository};
+use crate::db::workflow_run_repository::WorkflowRunRepository;
 use crate::db::worktree_refcount_repository::{
     RegisterWorktreeLeaseInput, WorktreeRefcountRepository,
 };
@@ -31,21 +31,6 @@ use crate::types::workflow_run::{
 use super::effects::{EngineEffect, EngineError, EngineTransition};
 use super::runtime_events::emit_workflow_issue_timeline_changed;
 use super::runtime_manager::WorkflowRuntimeManager;
-
-pub(super) struct LaunchNodeArgs<'a> {
-    pub(super) run_id: i64,
-    pub(super) node_id: &'a str,
-    pub(super) attempt: i64,
-    pub(super) force_structured: bool,
-    pub(super) enable_gate_mcp: bool,
-    pub(super) workflow_run_node_id: String,
-    pub(super) team_member_id: Option<i64>,
-    pub(super) agent_profile_id: Option<i64>,
-    pub(super) model: Option<String>,
-    pub(super) instruction: String,
-    pub(super) gate_reason: Option<String>,
-    pub(super) rework_source_summary: Option<String>,
-}
 
 pub(super) fn open_db(data_dir: &Path) -> Result<Database, CommandError> {
     let db = DatabaseConfig::new(data_dir)
@@ -208,6 +193,7 @@ pub(super) fn rewrite_effects_run_id(effects: Vec<EngineEffect>, run_id: i64) ->
                 instruction,
                 gate_reason,
                 rework_source_summary,
+                blocking,
                 report_mode,
                 workspace_path,
                 ..
@@ -225,6 +211,7 @@ pub(super) fn rewrite_effects_run_id(effects: Vec<EngineEffect>, run_id: i64) ->
                 instruction,
                 gate_reason,
                 rework_source_summary,
+                blocking,
                 report_mode,
                 workspace_path,
             },
@@ -368,38 +355,6 @@ fn resolve_comment_actor(conn: &Connection, node: &WorkflowRunNodeRecord) -> Iss
         .map(|p| p.id)
         .unwrap_or(1);
     IssueActionActor::User { profile_id }
-}
-
-pub(super) fn build_node_prompt(
-    issue: &IssueRecord,
-    run: &WorkflowRunRecord,
-    args: &LaunchNodeArgs<'_>,
-) -> String {
-    let mut parts = vec![format_initial_issue_prompt(
-        issue.number,
-        &issue.title,
-        &issue.description,
-        run.snapshot.source_context_summary.as_deref(),
-    )];
-    if !args.instruction.trim().is_empty() {
-        parts.push(format!(
-            "Workflow step instruction:\n{}",
-            args.instruction.trim()
-        ));
-    }
-    if let Some(reason) = args.gate_reason.as_deref() {
-        parts.push(format!("Rework / rerun reason:\n{reason}"));
-    }
-    if let Some(src_summary) = args.rework_source_summary.as_deref() {
-        parts.push(format!("Upstream feedback summary:\n{src_summary}"));
-    }
-    if args.enable_gate_mcp {
-        parts.push(
-            "When finished, you MUST submit your result via the `submit_gate_result` MCP tool with `decision` (`pass` | `rework` | `fail` | `human`) and `summary`."
-                .to_string(),
-        );
-    }
-    parts.join("\n\n")
 }
 
 pub(super) fn bind_standalone_worktree_to_issue(

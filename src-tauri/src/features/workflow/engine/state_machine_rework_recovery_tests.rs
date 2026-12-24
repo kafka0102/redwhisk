@@ -3,7 +3,7 @@ use crate::types::workflow_run::{WorkflowRunEventType, WorkflowRunNodeStatus, Wo
 
 use super::state_machine_test_fixtures::{
     approve_gate, complete_node, gate_input, init_input, make_snapshot, node_cfg, reject_gate,
-    rerun_gate, script_exit, session_end, single_node_state,
+    rerun_gate, rework_blocking, script_exit, session_end, single_node_state,
 };
 use super::*;
 
@@ -25,7 +25,10 @@ fn agent_rework_marks_intermediate_stale_closes_sessions_and_escalates_over_limi
 
     let rw1 = submit_gate_result(
         tr.state,
-        gate_input("n1", 1, GateDecisionInput::Rework, "Need tests", 3_000),
+        SubmitGateResultInput {
+            blocking: rework_blocking("Need tests"),
+            ..gate_input("n1", 1, GateDecisionInput::Rework, "Need tests", 3_000)
+        },
     )
     .expect("rework 1");
     assert_eq!(rw1.state.nodes[1].rework_count, 1);
@@ -57,7 +60,10 @@ fn agent_rework_marks_intermediate_stale_closes_sessions_and_escalates_over_limi
 
     let rw2 = submit_gate_result(
         n0_v2.state,
-        gate_input("n1", 2, GateDecisionInput::Rework, "Still bad", 5_000),
+        SubmitGateResultInput {
+            blocking: rework_blocking("Still bad"),
+            ..gate_input("n1", 2, GateDecisionInput::Rework, "Still bad", 5_000)
+        },
     )
     .expect("escalate");
     assert_eq!(
@@ -84,7 +90,10 @@ fn rework_with_skipped_or_missing_target_escalates_to_invalid_reject_target() {
     .expect("init");
     let res = submit_gate_result(
         tr.state,
-        gate_input("n1", 1, GateDecisionInput::Rework, "Try", 2_000),
+        SubmitGateResultInput {
+            blocking: rework_blocking("Try"),
+            ..gate_input("n1", 1, GateDecisionInput::Rework, "Try", 2_000)
+        },
     )
     .expect("escalate");
     assert_eq!(

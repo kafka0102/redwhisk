@@ -7,7 +7,8 @@ use crate::types::workflow_run::{
 };
 
 use super::effects::{
-    EngineEffect, EngineError, EngineErrorKind, EngineState, RunEventDraft, MAX_SUBWORKFLOW_DEPTH,
+    EngineEffect, EngineError, EngineErrorKind, EngineState, GateBlockingItem, RunEventDraft,
+    MAX_SUBWORKFLOW_DEPTH,
 };
 use super::init::resolve_member_and_profile;
 
@@ -124,7 +125,16 @@ pub(super) fn advance_or_complete(
             WorkflowRunNodeStatus::Pending | WorkflowRunNodeStatus::Stale
         )
     }) {
-        dispatch_node(state, next_idx, now_ms, None, None, effects, events);
+        dispatch_node(
+            state,
+            next_idx,
+            now_ms,
+            None,
+            None,
+            Vec::new(),
+            effects,
+            events,
+        );
         return;
     }
     state.run.status = WorkflowRunStatus::Completed;
@@ -148,12 +158,14 @@ pub(super) fn advance_or_complete(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn dispatch_node(
     state: &mut EngineState,
     idx: usize,
     now_ms: i64,
     gate_reason: Option<String>,
     rework_source_summary: Option<String>,
+    blocking: Vec<GateBlockingItem>,
     effects: &mut Vec<EngineEffect>,
     events: &mut Vec<RunEventDraft>,
 ) {
@@ -214,6 +226,7 @@ pub(super) fn dispatch_node(
                 instruction: cfg.instruction,
                 gate_reason,
                 rework_source_summary,
+                blocking,
                 report_mode: cfg.report_mode,
                 workspace_path: state.run.workspace_path.clone(),
             });

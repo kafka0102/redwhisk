@@ -39,6 +39,7 @@ fn submit_pass_outcome(
             action_required: None,
             artifacts: Vec::new(),
             findings: Vec::new(),
+            blocking: Vec::new(),
         }),
     })
 }

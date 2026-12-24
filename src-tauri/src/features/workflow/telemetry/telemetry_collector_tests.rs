@@ -125,7 +125,16 @@ fn collector_preserves_attempt_1_and_creates_attempt_2_on_rerun_and_evaluates_on
         run.id,
         "n1",
         1,
-        serde_json::json!({ "decision": "rework", "summary": "missing test coverage" }),
+        serde_json::json!({
+            "decision": "rework",
+            "summary": "missing test coverage",
+            "blocking": [{
+                "category": "test_quality",
+                "location": "src/lib.rs:1",
+                "blocking": true,
+                "message": "missing test coverage"
+            }]
+        }),
     );
     assert!(out_rework.accepted);
 

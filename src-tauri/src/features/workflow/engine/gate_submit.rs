@@ -10,8 +10,8 @@ use super::dispatch::{
     push_close_session_effect,
 };
 use super::effects::{
-    EngineError, EngineErrorKind, EngineState, EngineTransition, GateDecisionInput, RunEventDraft,
-    SubmitGateResultInput,
+    EngineError, EngineErrorKind, EngineState, EngineTransition, GateBlockingItem,
+    GateDecisionInput, RunEventDraft, SubmitGateResultInput,
 };
 use super::rework::apply_auto_rework;
 
@@ -58,11 +58,19 @@ pub(super) fn submit_gate_result_impl(
             "actionRequired is required for human gate decisions.",
         ));
     }
-    if input.artifacts.len() > 50 || input.findings.len() > 50 {
+    if input.artifacts.len() > 50 || input.findings.len() > 50 || input.blocking.len() > 50 {
         return Err(EngineError::new(
             EngineErrorKind::Validation,
             "gateResultTooManyItems",
-            "Gate artifacts and findings must each have at most 50 items.",
+            "Gate artifacts, findings, and blocking items must each have at most 50 items.",
+        ));
+    }
+    let blocking = normalize_blocking_items(input.blocking)?;
+    if input.decision == GateDecisionInput::Rework && !blocking.iter().any(|item| item.blocking) {
+        return Err(EngineError::new(
+            EngineErrorKind::Validation,
+            "gateBlockingRequired",
+            "At least one blocking item with blocking=true is required for rework decisions.",
         ));
     }
     let findings_json: Vec<Value> = input
@@ -76,6 +84,7 @@ pub(super) fn submit_gate_result_impl(
         "actionRequired": action_required,
         "artifacts": input.artifacts,
         "findings": findings_json,
+        "blocking": blocking,
     });
     let mut effects = Vec::new();
     push_close_session_effect(&mut effects, state.run.id, &state.nodes[idx]);
@@ -122,6 +131,7 @@ pub(super) fn submit_gate_result_impl(
                 summary,
                 "agent_rework",
                 None,
+                blocking,
                 input.now_ms,
                 &mut effects,
                 &mut events,
@@ -159,4 +169,35 @@ pub(super) fn submit_gate_result_impl(
         effects,
         events,
     })
+}
+
+fn normalize_blocking_items(
+    items: Vec<GateBlockingItem>,
+) -> Result<Vec<GateBlockingItem>, EngineError> {
+    items
+        .into_iter()
+        .map(|item| {
+            let location = normalize_opt(Some(item.location.as_str()), 500).ok_or_else(|| {
+                EngineError::new(
+                    EngineErrorKind::Validation,
+                    "gateBlockingRequired",
+                    "Blocking item location must not be empty.",
+                )
+            })?;
+            let message = normalize_opt(Some(item.message.as_str()), 2000).ok_or_else(|| {
+                EngineError::new(
+                    EngineErrorKind::Validation,
+                    "gateBlockingRequired",
+                    "Blocking item message must not be empty.",
+                )
+            })?;
+            Ok(GateBlockingItem {
+                category: item.category,
+                location,
+                blocking: item.blocking,
+                message,
+                fix_requirement: normalize_opt(item.fix_requirement.as_deref(), 2000),
+            })
+        })
+        .collect()
 }

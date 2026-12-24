@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use serde_json::json;
 
 use crate::types::workflow_run::{
@@ -5,7 +7,19 @@ use crate::types::workflow_run::{
 };
 
 use super::dispatch::{dispatch_node, park_waiting};
-use super::effects::{EngineEffect, EngineState, RunEventDraft};
+use super::effects::{EngineEffect, EngineState, GateBlockingItem, RunEventDraft};
+
+pub(super) fn count_blocking_by_category(items: &[GateBlockingItem]) -> BTreeMap<String, i64> {
+    let mut counts = BTreeMap::new();
+    for item in items {
+        if item.blocking {
+            *counts
+                .entry(item.category.as_str().to_string())
+                .or_insert(0) += 1;
+        }
+    }
+    counts
+}
 
 pub(super) fn find_rework_target(
     nodes: &[WorkflowRunNodeRecord],
@@ -20,22 +34,27 @@ pub(super) fn find_rework_target(
     })
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn apply_auto_rework(
     state: &mut EngineState,
     source_idx: usize,
     reason: String,
     trigger: &str,
     exit_code: Option<i32>,
+    blocking: Vec<GateBlockingItem>,
     now_ms: i64,
     effects: &mut Vec<EngineEffect>,
     events: &mut Vec<RunEventDraft>,
 ) {
+    let blocking_counts = count_blocking_by_category(&blocking);
     let Some(target_idx) = find_rework_target(&state.nodes, source_idx) else {
         let payload = json!({
             "decision": "rework",
             "waitingReason": "invalid_reject_target",
             "rejectToNodeId": state.nodes[source_idx].reject_to_node_id,
             "summary": reason,
+            "blocking": blocking,
+            "blockingCategoryCounts": blocking_counts,
         });
         park_waiting(
             state,
@@ -55,6 +74,8 @@ pub(super) fn apply_auto_rework(
             "maxReworks": state.nodes[source_idx].max_reworks,
             "summary": reason,
             "exitCode": exit_code,
+            "blocking": blocking,
+            "blockingCategoryCounts": blocking_counts,
         });
         park_waiting(
             state,
@@ -86,6 +107,8 @@ pub(super) fn apply_auto_rework(
             "reason": reason,
             "trigger": trigger,
             "exitCode": exit_code,
+            "blocking": blocking,
+            "blockingCategoryCounts": blocking_counts,
         }),
         now_ms,
     ));
@@ -93,8 +116,9 @@ pub(super) fn apply_auto_rework(
         state,
         target_idx,
         now_ms,
-        Some(reason.clone()),
         Some(reason),
+        None,
+        blocking,
         effects,
         events,
     );

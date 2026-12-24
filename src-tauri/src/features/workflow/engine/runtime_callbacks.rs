@@ -6,8 +6,8 @@ use crate::types::errors::CommandError;
 use crate::types::workflow_run::WorkflowRunDetail;
 
 use super::effects::{
-    EngineErrorKind, EngineTransition, GateDecisionInput, GateFinding, GateFindingSeverity,
-    SubmitGateResultInput,
+    EngineErrorKind, EngineTransition, GateBlockingCategory, GateBlockingItem, GateDecisionInput,
+    GateFinding, GateFindingSeverity, SubmitGateResultInput,
 };
 use super::runtime_service::WorkflowEngineService;
 use super::runtime_support::open_db;
@@ -128,6 +128,24 @@ impl WorkflowEngineService<'_> {
                 evidence: f.evidence,
             })
             .collect();
+        let mut blocking = Vec::with_capacity(payload.blocking.len());
+        for item in payload.blocking {
+            let Some(category) = GateBlockingCategory::parse(&item.category) else {
+                return GateSubmissionOutcome {
+                    accepted: false,
+                    error_code: Some("invalidArguments".to_string()),
+                    message: Some(format!("invalid blocking.category: {}", item.category)),
+                    data: None,
+                };
+            };
+            blocking.push(GateBlockingItem {
+                category,
+                location: item.location,
+                blocking: item.blocking,
+                message: item.message,
+                fix_requirement: item.fix_requirement,
+            });
+        }
         let input = SubmitGateResultInput {
             node_id,
             attempt,
@@ -136,6 +154,7 @@ impl WorkflowEngineService<'_> {
             action_required: payload.action_required,
             artifacts: payload.artifacts,
             findings,
+            blocking,
             now_ms: 0,
         };
         match self.apply_transition_with_kind(run_id, |state, now_ms| {

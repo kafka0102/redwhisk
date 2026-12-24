@@ -7,6 +7,7 @@ pub mod effects;
 mod gate_submit;
 mod human_gate;
 mod init;
+mod node_prompt;
 mod plan_revision_apply;
 mod plan_revision_service;
 pub mod recovery;
@@ -28,8 +29,9 @@ mod subworkflow_runtime;
 
 #[cfg(test)]
 pub use effects::{
-    EngineEffect, EngineError, EngineErrorKind, EngineState, EngineTransition, GateDecisionInput,
-    GateFinding, GateFindingSeverity, HumanGateAction, SubmitGateResultInput,
+    EngineEffect, EngineError, EngineErrorKind, EngineState, EngineTransition,
+    GateBlockingCategory, GateBlockingItem, GateDecisionInput, GateFinding, GateFindingSeverity,
+    HumanGateAction, SubmitGateResultInput,
 };
 #[cfg(test)]
 pub use recovery::recover_runs_on_startup;
@@ -42,6 +44,8 @@ pub use state_machine::{
     ScriptOutcome,
 };
 
+#[cfg(test)]
+mod runtime_blocking_socket_tests;
 #[cfg(test)]
 mod runtime_command_and_event_tests;
 #[cfg(test)]
@@ -68,6 +72,8 @@ mod runtime_steer_fallback_tests;
 mod runtime_steer_tests;
 #[cfg(test)]
 pub(super) mod runtime_test_fixtures;
+#[cfg(test)]
+mod state_machine_blocking_tests;
 #[cfg(test)]
 mod state_machine_boundary_tests;
 #[cfg(test)]

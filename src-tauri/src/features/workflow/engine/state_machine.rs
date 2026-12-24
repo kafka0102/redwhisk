@@ -202,6 +202,7 @@ pub fn handle_script_finished(
                     summary,
                     "script_nonzero_exit",
                     Some(exit_code),
+                    Vec::new(),
                     input.now_ms,
                     &mut effects,
                     &mut events,

@@ -145,6 +145,16 @@ pub fn init_input(run_id: i64, snapshot: WorkflowSnapshotPayload) -> InitializeR
     }
 }
 
+pub fn rework_blocking(message: &str) -> Vec<GateBlockingItem> {
+    vec![GateBlockingItem {
+        category: GateBlockingCategory::Correctness,
+        location: "src/lib.rs:1".to_string(),
+        blocking: true,
+        message: message.to_string(),
+        fix_requirement: None,
+    }]
+}
+
 pub fn gate_input(
     node_id: &str,
     attempt: i64,
@@ -160,6 +170,7 @@ pub fn gate_input(
         action_required: None,
         artifacts: vec![],
         findings: vec![],
+        blocking: vec![],
         now_ms,
     }
 }

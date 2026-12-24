@@ -7,6 +7,8 @@ pub mod socket;
 pub use server::run_gate_mcp_command_from_process;
 
 #[cfg(test)]
+mod gate_mcp_blocking_tests;
+#[cfg(test)]
 mod gate_mcp_directive_tests;
 #[cfg(test)]
 mod gate_mcp_protocol_edge_tests;

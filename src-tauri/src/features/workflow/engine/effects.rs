@@ -1,3 +1,4 @@
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::types::workflow::{WorkflowNodeType, WorkflowReportMode};
@@ -56,6 +57,7 @@ pub enum EngineEffect {
         instruction: String,
         gate_reason: Option<String>,
         rework_source_summary: Option<String>,
+        blocking: Vec<GateBlockingItem>,
         report_mode: WorkflowReportMode,
         workspace_path: Option<String>,
     },
@@ -203,6 +205,53 @@ pub struct GateFinding {
     pub evidence: Option<String>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GateBlockingCategory {
+    Correctness,
+    Spec,
+    TestQuality,
+    Docs,
+    Evidence,
+    Other,
+}
+
+impl GateBlockingCategory {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Correctness => "correctness",
+            Self::Spec => "spec",
+            Self::TestQuality => "test_quality",
+            Self::Docs => "docs",
+            Self::Evidence => "evidence",
+            Self::Other => "other",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim() {
+            "correctness" => Some(Self::Correctness),
+            "spec" => Some(Self::Spec),
+            "test_quality" => Some(Self::TestQuality),
+            "docs" => Some(Self::Docs),
+            "evidence" => Some(Self::Evidence),
+            "other" => Some(Self::Other),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GateBlockingItem {
+    pub category: GateBlockingCategory,
+    pub location: String,
+    pub blocking: bool,
+    pub message: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fix_requirement: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SubmitGateResultInput {
     pub node_id: String,
@@ -212,6 +261,7 @@ pub struct SubmitGateResultInput {
     pub action_required: Option<String>,
     pub artifacts: Vec<String>,
     pub findings: Vec<GateFinding>,
+    pub blocking: Vec<GateBlockingItem>,
     pub now_ms: i64,
 }
 

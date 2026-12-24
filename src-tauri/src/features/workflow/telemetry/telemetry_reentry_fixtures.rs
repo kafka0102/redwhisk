@@ -124,16 +124,21 @@ pub(super) fn agent_env() -> TestRuntimeEnv {
 }
 
 pub(super) fn submit(sock: &std::path::Path, rid: i64, nid: &str, att: i64, dec: &str, sum: &str) {
-    assert!(
-        call_gate_mcp_submit(
-            sock,
-            rid,
-            nid,
-            att,
-            json!({ "decision": dec, "summary": sum })
-        )
-        .accepted
-    );
+    let args = if dec == "rework" {
+        json!({
+            "decision": dec,
+            "summary": sum,
+            "blocking": [{
+                "category": "correctness",
+                "location": "src/lib.rs:1",
+                "blocking": true,
+                "message": sum
+            }]
+        })
+    } else {
+        json!({ "decision": dec, "summary": sum })
+    };
+    assert!(call_gate_mcp_submit(sock, rid, nid, att, args).accepted);
 }
 
 pub(super) fn decide(

@@ -143,7 +143,16 @@ fn submit_gate_result_branches_rework_worktree_reuse_and_idempotency() {
         run.run.id,
         "n1",
         1,
-        json!({ "decision": "rework", "summary": "Missing edge test" }),
+        json!({
+            "decision": "rework",
+            "summary": "Missing edge test",
+            "blocking": [{
+                "category": "test_quality",
+                "location": "src/lib.rs:1",
+                "blocking": true,
+                "message": "Missing edge test"
+            }]
+        }),
     );
     assert!(rework_res.accepted);
     let dup = call_gate_mcp_submit(

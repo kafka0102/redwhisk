@@ -4,7 +4,7 @@ use crate::types::workflow_run::{WorkflowNodeOverride, WorkflowRunNodeStatus, Wo
 
 use super::state_machine_test_fixtures::{
     approve_gate, complete_node, gate_input, init_input, make_snapshot, node_cfg, rerun_gate,
-    session_end, single_node_state,
+    rework_blocking, session_end, single_node_state,
 };
 use super::*;
 
@@ -64,7 +64,10 @@ fn find_rework_target_rejects_self_and_downstream_targets() {
     .expect("init");
     let res_self = submit_gate_result(
         tr_self.state,
-        gate_input("n0", 1, GateDecisionInput::Rework, "self", 2_000),
+        SubmitGateResultInput {
+            blocking: rework_blocking("self"),
+            ..gate_input("n0", 1, GateDecisionInput::Rework, "self", 2_000)
+        },
     )
     .expect("escalates self target");
     assert_eq!(
@@ -86,7 +89,10 @@ fn find_rework_target_rejects_self_and_downstream_targets() {
     .expect("init");
     let res_down = submit_gate_result(
         tr_down.state,
-        gate_input("n0", 1, GateDecisionInput::Rework, "downstream", 2_000),
+        SubmitGateResultInput {
+            blocking: rework_blocking("downstream"),
+            ..gate_input("n0", 1, GateDecisionInput::Rework, "downstream", 2_000)
+        },
     )
     .expect("escalates downstream target");
     assert_eq!(
@@ -200,7 +206,10 @@ fn rework_closes_source_session_exactly_once_without_duplicate_close() {
 
     let rw = submit_gate_result(
         tr.state,
-        gate_input("n2", 1, GateDecisionInput::Rework, "redo", 3_000),
+        SubmitGateResultInput {
+            blocking: rework_blocking("redo"),
+            ..gate_input("n2", 1, GateDecisionInput::Rework, "redo", 3_000)
+        },
     )
     .expect("rework");
     let closed_ids: Vec<i64> = rw

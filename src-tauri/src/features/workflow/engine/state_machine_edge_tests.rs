@@ -3,7 +3,7 @@ use crate::types::workflow_run::{WorkflowNodeOverride, WorkflowRunNodeStatus, Wo
 
 use super::state_machine_test_fixtures::{
     approve_gate, complete_node, gate_input, init_input, make_snapshot, node_cfg, reject_gate,
-    rerun_gate, script_exit, session_end,
+    rerun_gate, rework_blocking, script_exit, session_end,
 };
 use super::*;
 
@@ -203,7 +203,10 @@ fn rework_marks_intermediate_executable_stale_preserves_skipped_and_missing_targ
     .expect("n1");
     let rw = submit_gate_result(
         tr2.state,
-        gate_input("n3", 1, GateDecisionInput::Rework, "redo", 4_000),
+        SubmitGateResultInput {
+            blocking: rework_blocking("redo"),
+            ..gate_input("n3", 1, GateDecisionInput::Rework, "redo", 4_000)
+        },
     )
     .expect("rework n3 -> n0");
     assert_eq!(rw.state.nodes[0].status, WorkflowRunNodeStatus::Running);
@@ -223,7 +226,10 @@ fn rework_marks_intermediate_executable_stale_preserves_skipped_and_missing_targ
     tr_missing.state.nodes[0].reject_to_node_id = None;
     let invalid = submit_gate_result(
         tr_missing.state,
-        gate_input("a0", 1, GateDecisionInput::Rework, "no target", 2_000),
+        SubmitGateResultInput {
+            blocking: rework_blocking("no target"),
+            ..gate_input("a0", 1, GateDecisionInput::Rework, "no target", 2_000)
+        },
     )
     .expect("missing target escalates");
     assert_eq!(

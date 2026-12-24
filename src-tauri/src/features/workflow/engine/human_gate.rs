@@ -10,8 +10,8 @@ use super::dispatch::{
     normalize_opt,
 };
 use super::effects::{
-    EngineEffect, EngineError, EngineErrorKind, EngineState, EngineTransition, HumanGateAction,
-    RunEventDraft,
+    EngineEffect, EngineError, EngineErrorKind, EngineState, EngineTransition, GateBlockingItem,
+    HumanGateAction, RunEventDraft,
 };
 use super::rework::mark_nodes_stale;
 
@@ -22,6 +22,7 @@ struct CapturedRejectSource {
     session_id: Option<i64>,
     gate_reason: Option<String>,
     summary: Option<String>,
+    blocking: Vec<GateBlockingItem>,
     started_at: Option<i64>,
     finished_at: Option<i64>,
 }
@@ -104,6 +105,7 @@ pub(super) fn apply_human_gate_decision_impl(
                 now_ms,
                 reason_clean,
                 None,
+                Vec::new(),
                 &mut effects,
                 &mut events,
             );
@@ -133,6 +135,11 @@ pub(super) fn apply_human_gate_decision_impl(
             let source_idx = resolve_reject_source(&state, target_idx, from_completed)?;
             let reason_clean = normalize_opt(reason.as_deref(), 2000);
             let src_node = &state.nodes[source_idx];
+            let blocking = if from_completed {
+                Vec::new()
+            } else {
+                extract_blocking_items(src_node.gate_result.as_ref())
+            };
             let captured = CapturedRejectSource {
                 node_id: src_node.node_id.clone(),
                 attempt: src_node.attempt.max(1),
@@ -140,6 +147,7 @@ pub(super) fn apply_human_gate_decision_impl(
                 session_id: src_node.session_id,
                 gate_reason: normalize_opt(src_node.gate_reason.as_deref(), 2000),
                 summary: normalize_opt(src_node.summary.as_deref(), 2000),
+                blocking,
                 started_at: src_node.started_at,
                 finished_at: src_node.finished_at,
             };
@@ -193,6 +201,7 @@ pub(super) fn apply_human_gate_decision_impl(
                 now_ms,
                 reason_clean,
                 None,
+                captured.blocking,
                 &mut effects,
                 &mut events,
             );
@@ -203,6 +212,16 @@ pub(super) fn apply_human_gate_decision_impl(
         effects,
         events,
     })
+}
+
+fn extract_blocking_items(gate_result: Option<&serde_json::Value>) -> Vec<GateBlockingItem> {
+    let Some(raw) = gate_result.and_then(|value| value.get("blocking")) else {
+        return Vec::new();
+    };
+    match serde_json::from_value::<Vec<GateBlockingItem>>(raw.clone()) {
+        Ok(items) => items,
+        Err(_) => Vec::new(),
+    }
 }
 
 fn resolve_rerun_target(

@@ -118,6 +118,7 @@ fn socket_server_rebinds_after_delayed_listener_drop() {
                 action_required: None,
                 artifacts: vec![],
                 findings: vec![],
+                blocking: vec![],
             }),
         },
         Duration::from_secs(2),

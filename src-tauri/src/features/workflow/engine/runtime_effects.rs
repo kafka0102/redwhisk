@@ -17,11 +17,12 @@ use crate::types::workflow_run::{
 };
 
 use super::effects::{EngineEffect, EngineTransition};
+use super::node_prompt::LaunchNodeArgs;
 use super::runtime_events::{
     emit_workflow_project_list_changed, emit_workflow_session_list_changed,
 };
 use super::runtime_service::WorkflowEngineService;
-use super::runtime_support::{load_run_detail, persistence_err, post_node_comment, LaunchNodeArgs};
+use super::runtime_support::{load_run_detail, persistence_err, post_node_comment};
 use super::subworkflow_runtime::DeferredCrossRunAction;
 use crate::features::workflow::telemetry::run_eval::maybe_evaluate_terminal_run_eval;
 
@@ -230,6 +231,7 @@ impl WorkflowEngineService<'_> {
                     instruction,
                     gate_reason,
                     rework_source_summary,
+                    blocking,
                     ..
                 } => {
                     let res = self.launch_node_session(
@@ -248,6 +250,7 @@ impl WorkflowEngineService<'_> {
                             instruction,
                             gate_reason,
                             rework_source_summary,
+                            blocking,
                         },
                     );
                     if let Err(err) = res {
