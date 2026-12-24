@@ -125,7 +125,7 @@ export function IssueDetailSideCards({
           </p>
           {canLaunch ? (
             <Button
-              className="w-full"
+              className="h-auto min-h-[33px] w-full py-[4px]"
               size="sm"
               type="button"
               onClick={(event) => onRunIssue(event.currentTarget)}

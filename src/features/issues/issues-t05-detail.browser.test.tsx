@@ -273,7 +273,24 @@ async function runReadonlyDetail(root) {
     }
   }
   const launchBtns = [...side.querySelectorAll("button")].filter((b) => b.textContent.includes("启动执行"));
-  if (launchBtns.length !== 1) failures.push("expected 1 启动执行 button in side panel, got " + launchBtns.length);
+  if (launchBtns.length !== 1) {
+    failures.push("expected 1 启动执行 button in side panel, got " + launchBtns.length);
+  } else {
+    const launchBtn = launchBtns[0];
+    const launchStyle = window.getComputedStyle(launchBtn);
+    const launchHeight = launchBtn.getBoundingClientRect().height;
+    const rootFontSize = window.getComputedStyle(document.documentElement).fontSize;
+    if (launchStyle.paddingTop !== "4px" || launchStyle.paddingBottom !== "4px") {
+      failures.push("launch button expected vertical padding 4px, got top=" + launchStyle.paddingTop + " bottom=" + launchStyle.paddingBottom);
+    }
+    if (Math.round(launchHeight) !== 33 || launchHeight < 32.5) {
+      failures.push("launch button expected height 33px, got " + launchHeight);
+    }
+    if (launchStyle.fontSize !== rootFontSize) {
+      failures.push("launch button expected fontSize " + rootFontSize + ", got " + launchStyle.fontSize);
+    }
+    checkNoOverflow(launchBtn, "launch button", failures, side.getBoundingClientRect());
+  }
   const linkRemoteBtn = [...side.querySelectorAll("button")].find((b) => b.textContent.includes("关联远端"));
   if (!linkRemoteBtn) {
     failures.push("missing 关联远端 button");

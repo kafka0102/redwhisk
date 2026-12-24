@@ -184,6 +184,10 @@ describe("IssueDetailSideCards pre-execution & properties", () => {
         name: "启动执行",
       });
       expect(launchButton.className).toContain("w-full");
+      expect(launchButton.classList.contains("h-auto")).toBe(true);
+      expect(launchButton.classList.contains("min-h-[33px]")).toBe(true);
+      expect(launchButton.classList.contains("py-[4px]")).toBe(true);
+      expect(launchButton.classList.contains("h-7")).toBe(false);
       await user.click(launchButton);
       expect(onRunIssue).toHaveBeenCalledTimes(1);
       expect(onRunIssue).toHaveBeenCalledWith(launchButton);
