@@ -23,6 +23,7 @@ import ${src("app/app.css")};
 import ${src("app/single-window/single-window-workbench-styles.css")};
 import { I18nProvider } from ${src("shared/i18n/i18n")};
 import { IssueReadOnlyPage } from ${src("features/issues/issue-detail/issue-read-only-page")};
+import { IssueProjectLinkRow } from ${src("features/issues/issue-detail/issue-project-link-row")};
 
 const out = document.getElementById("out");
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -246,7 +247,7 @@ async function runReadonlyDetail(root) {
   press(submitBtn);
   await waitFor(() => page.querySelectorAll(".issue-timeline__entry").length === 4, "4 timeline entries after comment");
 
-  // 6. 右侧边栏「执行状态」唯一按钮、「Issue 属性」标签行及「项目与关联」+ 关联远端 Portal 弹窗
+  // 6. 右侧边栏「执行状态」唯一按钮、「Issue 属性」标签行及「远端 Issue」+ 关联远端 Portal 弹窗
   const side = page.querySelector(".issue-page__side--readonly");
   if (page.querySelector(".issue-page__main--readonly .issue-detail__readonly-labels")) {
     failures.push("labels should not render inside main description area");
@@ -305,10 +306,59 @@ async function runReadonlyDetail(root) {
   return { failures };
 }
 
+async function runLinkedBadgeColorCheck(root) {
+  const failures = [];
+  const linkedMultica = {
+    id: 1, trackerKind: "multica", trackerInstance: "multica.app", scope: "acme/redwhisk",
+    externalId: "ext-1", externalNumber: 42, externalKey: "RW-42",
+    externalUrl: "https://multica.app/acme/redwhisk/issues/42", role: "origin",
+    remoteLifecycle: "open", remoteStatusRaw: "open", remoteRevision: null,
+    authorLogin: "alice", assignees: [], labels: [], textSync: "off", progressMode: "off",
+    syncStatus: "synced", canWrite: true, canEditComment: true,
+    pendingOutboxCount: 0, failedOutboxCount: 0, lastOutboxError: null, syncedAt: NOW,
+  };
+  root.render(
+    <I18nProvider fixedLocale="zh">
+      <div className="activity-surface activity-surface--issues">
+        <span id="muted-color-probe" style={{ color: "var(--color-text-muted)" }}>probe</span>
+        <IssueProjectLinkRow
+          isBusy={false}
+          isProjectionFallback={false}
+          link={linkedMultica}
+          linkError={null}
+          pendingMerge={false}
+          writebackError={null}
+          writebackPending={false}
+          onRefreshCapabilities={() => undefined}
+          onRetryOutbox={() => undefined}
+        />
+      </div>
+    </I18nProvider>,
+  );
+  const badges = await waitFor(() => {
+    const els = [...document.querySelectorAll(".issue-project-links__item-title .issue-detail-side-card__badge")];
+    return els.length === 2 ? els : null;
+  }, "linked project row badges");
+  const expectedMuted = window.getComputedStyle(document.getElementById("muted-color-probe")).color;
+  const texts = badges.map((el) => el.textContent);
+  if (texts.join("|") !== "MUL|来源") {
+    failures.push("unexpected linked badges: " + texts.join("|"));
+  }
+  for (const badge of badges) {
+    const color = window.getComputedStyle(badge).color;
+    if (color !== expectedMuted) {
+      failures.push("linked badge " + badge.textContent + " color expected " + expectedMuted + ", got " + color);
+    }
+  }
+  return failures;
+}
+
 async function main() {
   const root = createRoot(document.getElementById("root"));
   try {
-    out.textContent = JSON.stringify(await runReadonlyDetail(root));
+    const detail = await runReadonlyDetail(root);
+    const badgeFailures = await runLinkedBadgeColorCheck(root);
+    out.textContent = JSON.stringify({ failures: [...detail.failures, ...badgeFailures] });
   } catch (error) {
     out.textContent = JSON.stringify({
       failures: ["harness error: " + String(error && error.message).replace(/[<>&]/g, "_")],

@@ -278,7 +278,7 @@ describe("closed unmerged reopen", () => {
       screen.getByRole("menuitem", { name: "重新打开 Issue" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("region", { name: "项目与关联" }),
+      screen.getByRole("region", { name: "GitHub Issue" }),
     ).toHaveTextContent("open");
   });
 
@@ -329,7 +329,7 @@ describe("closed unmerged reopen", () => {
     );
 
     await user.click(await screen.findByRole("button", { name: issue.title }));
-    const host = await screen.findByRole("region", { name: "项目与关联" });
+    const host = await screen.findByRole("region", { name: "GitHub Issue" });
     await screen.findByText("open");
     expect(host).toHaveTextContent("open");
     expect(screen.getByText("PR/MR 已关闭未合并")).toBeInTheDocument();

@@ -22,7 +22,7 @@ import { IssueReadonlySessionPanel } from "./issue-readonly-session-panel";
 export function IssueDetailSideCards({
   projection,
   links = [],
-  availableSources = [],
+  availableSources,
   linkedChangeRequests,
   linkedSessionId,
   projectId,
@@ -142,6 +142,7 @@ export function IssueDetailSideCards({
       ) : null}
 
       <IssueProjectLinksCard
+        availableSources={availableSources}
         issueId={issueId}
         links={links}
         pendingMerge={pendingMerge}
@@ -168,7 +169,7 @@ export function IssueDetailSideCards({
       ))}
 
       <IssueLinkRemoteDialog
-        availableSources={availableSources}
+        availableSources={availableSources ?? []}
         issueId={issueId}
         open={isLinkRemoteOpen}
         projectId={projectId}

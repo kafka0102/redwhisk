@@ -620,7 +620,7 @@ describe("IssueReadOnlyPage 性能与复用优化", () => {
     });
 
     expect(
-      within(screen.getByRole("region", { name: "项目与关联" })).getByText(
+      within(screen.getByRole("region", { name: "GitHub Issue" })).getByText(
         "acme/issue-a-v1",
       ),
     ).toBeInTheDocument();
@@ -644,7 +644,7 @@ describe("IssueReadOnlyPage 性能与复用优化", () => {
     });
 
     expect(
-      within(screen.getByRole("region", { name: "项目与关联" })).getByText(
+      within(screen.getByRole("region", { name: "GitHub Issue" })).getByText(
         "acme/issue-a-v1-ready",
       ),
     ).toBeInTheDocument();
@@ -684,7 +684,7 @@ describe("IssueReadOnlyPage 性能与复用优化", () => {
     });
 
     expect(
-      within(screen.getByRole("region", { name: "项目与关联" })).getByText(
+      within(screen.getByRole("region", { name: "GitHub Issue" })).getByText(
         "acme/issue-a-v2",
       ),
     ).toBeInTheDocument();
@@ -712,7 +712,7 @@ describe("IssueReadOnlyPage 性能与复用优化", () => {
     });
 
     expect(
-      within(screen.getByRole("region", { name: "项目与关联" })).getByText(
+      within(screen.getByRole("region", { name: "GitHub Issue" })).getByText(
         "acme/issue-a-v2-latest",
       ),
     ).toBeInTheDocument();
@@ -742,7 +742,7 @@ describe("IssueReadOnlyPage 性能与复用优化", () => {
     });
 
     expect(
-      within(screen.getByRole("region", { name: "项目与关联" })).getByText(
+      within(screen.getByRole("region", { name: "GitHub Issue" })).getByText(
         "acme/issue-a-v2-latest",
       ),
     ).toBeInTheDocument();
@@ -814,7 +814,7 @@ describe("IssueReadOnlyPage 性能与复用优化", () => {
       await Promise.resolve();
     });
     expect(
-      within(screen.getByRole("region", { name: "项目与关联" })).getByText(
+      within(screen.getByRole("region", { name: "GitHub Issue" })).getByText(
         "acme/issue-a-initial",
       ),
     ).toBeInTheDocument();
@@ -840,7 +840,7 @@ describe("IssueReadOnlyPage 性能与复用优化", () => {
       await Promise.resolve();
     });
     expect(
-      within(screen.getByRole("region", { name: "项目与关联" })).getByText(
+      within(screen.getByRole("region", { name: "GitHub Issue" })).getByText(
         "acme/issue-b-pending-refresh",
       ),
     ).toBeInTheDocument();
@@ -876,7 +876,7 @@ describe("IssueReadOnlyPage 性能与复用优化", () => {
     });
 
     expect(
-      within(screen.getByRole("region", { name: "项目与关联" })).getByText(
+      within(screen.getByRole("region", { name: "GitHub Issue" })).getByText(
         "acme/issue-a-fresh",
       ),
     ).toBeInTheDocument();
@@ -925,7 +925,7 @@ describe("IssueReadOnlyPage 性能与复用优化", () => {
     });
 
     expect(
-      within(screen.getByRole("region", { name: "项目与关联" })).getByText(
+      within(screen.getByRole("region", { name: "GitHub Issue" })).getByText(
         "acme/issue-a-fresh",
       ),
     ).toBeInTheDocument();
@@ -958,7 +958,7 @@ describe("IssueReadOnlyPage 性能与复用优化", () => {
     });
 
     expect(
-      within(screen.getByRole("region", { name: "项目与关联" })).getByText(
+      within(screen.getByRole("region", { name: "GitHub Issue" })).getByText(
         "acme/issue-a-fresh-latest",
       ),
     ).toBeInTheDocument();

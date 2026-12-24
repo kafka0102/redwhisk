@@ -138,7 +138,7 @@ describe("IssueDetailSideCards pre-execution & properties", () => {
     expect(screen.queryByRole("region", { name: "Issue 属性" })).toBeNull();
   });
 
-  it("renders Issue 属性 between card 1 and 项目与关联 when issueProperties is provided", () => {
+  it("renders Issue 属性 between card 1 and 远端 Issue when issueProperties is provided", () => {
     renderSideCards({
       issueStatus: "backlog",
       issueProperties: SAMPLE_PROPERTIES,
@@ -147,7 +147,7 @@ describe("IssueDetailSideCards pre-execution & properties", () => {
 
     const readyCard = screen.getByRole("region", { name: "准备执行" });
     const propertiesCard = screen.getByRole("region", { name: "Issue 属性" });
-    const linksCard = screen.getByRole("region", { name: "项目与关联" });
+    const linksCard = screen.getByRole("region", { name: "远端 Issue" });
 
     expect(
       readyCard.compareDocumentPosition(propertiesCard) &

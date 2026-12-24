@@ -12,17 +12,10 @@ export interface IssueProjectLinkRowProps {
   pendingMerge: boolean;
   writebackPending: boolean;
   writebackError: string | null;
-  showUnlinkConfirm: boolean;
-  showConflictConfirm: boolean;
   linkError: string | null;
   onRetryWriteback?: () => void;
   onRefreshCapabilities: (linkId: number) => void;
   onRetryOutbox: (linkId: number) => void;
-  onPushText: (link: IssueLinkRecord, forceOverwrite: boolean) => void;
-  onRequestUnlink: (linkId: number) => void;
-  onConfirmUnlink: (linkId: number) => void;
-  onCancelUnlink: () => void;
-  onDismissConflict: () => void;
 }
 
 export function IssueProjectLinkRow({
@@ -32,19 +25,18 @@ export function IssueProjectLinkRow({
   pendingMerge,
   writebackPending,
   writebackError,
-  showUnlinkConfirm,
-  showConflictConfirm,
   linkError,
   onRetryWriteback,
   onRefreshCapabilities,
   onRetryOutbox,
-  onPushText,
-  onRequestUnlink,
-  onConfirmUnlink,
-  onCancelUnlink,
-  onDismissConflict,
 }: IssueProjectLinkRowProps): JSX.Element {
   const { t } = useI18n();
+  const cardTitle =
+    link.trackerKind === "gitlab"
+      ? t("issues.gitlabIssueCardTitle")
+      : link.trackerKind === "multica"
+        ? t("issues.multicaIssueCardTitle")
+        : t("issues.githubIssueCardTitle");
   const openLabel =
     link.trackerKind === "gitlab"
       ? t("issues.openGitlab")
@@ -57,21 +49,12 @@ export function IssueProjectLinkRow({
   const showLegacyWriteback = isProjectionFallback && writebackPending;
 
   return (
-    <div className="issue-project-links__item">
-      <div className="issue-project-links__item-head">
-        <div className="issue-project-links__item-title">
-          <strong className="issue-project-links__key">
-            {link.externalKey}
-          </strong>
-          {link.trackerKind === "multica" ? (
-            <span className="issue-detail-side-card__badge">MUL</span>
-          ) : null}
-          {!isProjectionFallback ? (
-            <span className="issue-detail-side-card__badge">
-              {roleLabel(link.role, t)}
-            </span>
-          ) : null}
-        </div>
+    <section
+      aria-label={cardTitle}
+      className="issue-detail-side-card session-issue-panel__card"
+    >
+      <div className="session-issue-panel__header">
+        <h3 className="issue-detail__title">{cardTitle}</h3>
         <div className="issue-project-links__item-actions">
           {!isProjectionFallback && link.syncStatus === "read_only" ? (
             <Button
@@ -96,8 +79,25 @@ export function IssueProjectLinkRow({
           </Button>
         </div>
       </div>
+      <div aria-hidden="true" className="issue-detail__divider" />
 
       <dl className="session-issue-panel__meta-list">
+        <div className="session-issue-panel__meta-row">
+          <dt>{t("issues.detailRemoteKey")}</dt>
+          <dd className="issue-project-links__item-title">
+            <strong className="issue-project-links__key">
+              {link.externalKey}
+            </strong>
+            {link.trackerKind === "multica" ? (
+              <span className="issue-detail-side-card__badge">MUL</span>
+            ) : null}
+            {!isProjectionFallback ? (
+              <span className="issue-detail-side-card__badge">
+                {roleLabel(link.role, t)}
+              </span>
+            ) : null}
+          </dd>
+        </div>
         <div className="session-issue-panel__meta-row">
           <dt>{t("issues.detailRepo")}</dt>
           <dd>{link.scope}</dd>
@@ -178,93 +178,12 @@ export function IssueProjectLinkRow({
         </div>
       ) : null}
 
-      {!isProjectionFallback && link.textSync === "pull" ? (
-        <p className="issue-detail-side-card__hint">
-          {t("issues.linkTextSyncPullHint")}
-        </p>
-      ) : null}
-
-      {!isProjectionFallback ? (
-        <div className="issue-project-links__footer-actions">
-          {link.textSync === "manual_push" ? (
-            <Button
-              disabled={isBusy}
-              size="xs"
-              type="button"
-              variant="outline"
-              onClick={() => onPushText(link, false)}
-            >
-              {t("issues.linkPushText")}
-            </Button>
-          ) : null}
-          <Button
-            disabled={isBusy}
-            size="xs"
-            type="button"
-            variant="ghost"
-            onClick={() => onRequestUnlink(link.id)}
-          >
-            {t("issues.linkUnlink")}
-          </Button>
-        </div>
-      ) : null}
-
-      {showUnlinkConfirm ? (
-        <div className="issue-project-links__confirm">
-          <p className="issue-detail-side-card__hint">
-            {t("issues.linkUnlinkConfirmQuestion")}
-          </p>
-          <div className="issue-project-links__confirm-actions">
-            <Button
-              disabled={isBusy}
-              size="xs"
-              type="button"
-              variant="destructive"
-              onClick={() => onConfirmUnlink(link.id)}
-            >
-              {t("issues.linkUnlinkConfirmAction")}
-            </Button>
-            <Button
-              disabled={isBusy}
-              size="xs"
-              type="button"
-              variant="outline"
-              onClick={onCancelUnlink}
-            >
-              {t("issues.completionCancel")}
-            </Button>
-          </div>
-        </div>
-      ) : null}
-
       {linkError != null ? (
         <div className="issue-project-links__error" role="alert">
           <p className="issue-project-links__error-text">{linkError}</p>
-          {showConflictConfirm ? (
-            <div className="issue-project-links__confirm-actions">
-              <Button
-                disabled={isBusy}
-                size="xs"
-                type="button"
-                variant="destructive"
-                onClick={() => onPushText(link, true)}
-              >
-                {t("issues.linkForceOverwrite")}
-              </Button>
-              <Button
-                disabled={isBusy}
-                size="xs"
-                type="button"
-                variant="outline"
-                onClick={onDismissConflict}
-              >
-                {t("issues.completionCancel")}
-              </Button>
-            </div>
-          ) : null}
         </div>
       ) : null}
-    </div>
+    </section>
   );
 }
 

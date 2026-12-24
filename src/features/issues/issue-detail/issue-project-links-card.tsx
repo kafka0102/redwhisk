@@ -2,20 +2,16 @@ import { Plus } from "lucide-react";
 import { useState, type JSX } from "react";
 
 import { Button } from "@/components/ui/button";
-import {
-  getCommandErrorMessage,
-  toCommandError,
-} from "../../../shared/commands/command-error";
+import { getCommandErrorMessage } from "../../../shared/commands/command-error";
 import { useI18n } from "../../../shared/i18n/i18n";
 import type {
   IssueDetailProjection,
   IssueLinkRecord,
+  ProjectIssueSourceSummary,
 } from "./issue-detail-commands";
 import {
-  pushIssueTextToRemote,
   refreshIssueLinkCapabilities,
   retryIssueLinkOutbox,
-  unlinkIssueLink,
 } from "./issue-link-commands";
 import { IssueProjectLinkRow } from "./issue-project-link-row";
 
@@ -24,6 +20,7 @@ export interface IssueProjectLinksCardProps {
   issueId: number;
   projectName: string;
   links: IssueLinkRecord[];
+  availableSources?: ProjectIssueSourceSummary[];
   projection?: IssueDetailProjection | null;
   pendingMerge?: boolean;
   writebackPending?: boolean;
@@ -43,6 +40,7 @@ export function IssueProjectLinksCard({
   issueId,
   projectName,
   links,
+  availableSources = [],
   projection = null,
   pendingMerge = false,
   writebackPending = false,
@@ -53,10 +51,6 @@ export function IssueProjectLinksCard({
 }: IssueProjectLinksCardProps): JSX.Element {
   const { t } = useI18n();
   const [busyLinkId, setBusyLinkId] = useState<number | null>(null);
-  const [confirmUnlinkId, setConfirmUnlinkId] = useState<number | null>(null);
-  const [revisionConflictLinkId, setRevisionConflictLinkId] = useState<
-    number | null
-  >(null);
   const [actionError, setActionError] = useState<{
     linkId: number;
     message: string;
@@ -69,16 +63,11 @@ export function IssueProjectLinksCard({
     action: () => Promise<unknown>,
   ): Promise<void> {
     setBusyLinkId(linkId);
-    setRevisionConflictLinkId(null);
     setActionError(null);
     try {
       await action();
       await onRefreshDetail?.();
     } catch (error: unknown) {
-      const commandError = toCommandError(error);
-      if (commandError.reason === "issueLinkRevisionConflict") {
-        setRevisionConflictLinkId(linkId);
-      }
       setActionError({
         linkId,
         message: getCommandErrorMessage(error, t),
@@ -88,99 +77,90 @@ export function IssueProjectLinksCard({
     }
   }
 
-  function handlePushText(
-    link: IssueLinkRecord,
-    forceOverwrite: boolean,
-  ): void {
-    void runLinkAction(link.id, () =>
-      pushIssueTextToRemote({
-        projectId,
-        issueId,
-        linkId: link.id,
-        expectedRev: link.remoteRevision,
-        forceOverwrite,
-      }),
+  if (displayItems.length === 0) {
+    return (
+      <section
+        aria-label={t("issues.remoteIssueCardTitle")}
+        className="issue-detail-side-card session-issue-panel__card"
+      >
+        <div className="session-issue-panel__header">
+          <h3 className="issue-detail__title">
+            {t("issues.remoteIssueCardTitle")}
+          </h3>
+          <Button
+            className="session-issue-panel__action"
+            size="xs"
+            type="button"
+            variant="outline"
+            onClick={onOpenLinkRemote}
+          >
+            <Plus aria-hidden="true" size={12} strokeWidth={2} />
+            <span>{t(resolveLinkRemoteActionKey(availableSources))}</span>
+          </Button>
+        </div>
+        <div aria-hidden="true" className="issue-detail__divider" />
+        <dl className="session-issue-panel__meta-list">
+          <div className="session-issue-panel__meta-row">
+            <dt>{t("issues.linkedProject")}</dt>
+            <dd>{projectName}</dd>
+          </div>
+        </dl>
+        <p className="issue-detail-side-card__hint">
+          {t("issues.localTrackingOnly")}
+        </p>
+      </section>
     );
   }
 
   return (
-    <section
-      aria-label={t("issues.projectAndLinksTitle")}
-      className="issue-detail-side-card session-issue-panel__card"
-    >
-      <div className="session-issue-panel__header">
-        <h3 className="issue-detail__title">
-          {t("issues.projectAndLinksTitle")}
-        </h3>
-        <Button
-          className="session-issue-panel__action"
-          size="xs"
-          type="button"
-          variant="outline"
-          onClick={onOpenLinkRemote}
-        >
-          <Plus aria-hidden="true" size={12} strokeWidth={2} />
-          <span>{t("issues.linkRemoteAction")}</span>
-        </Button>
-      </div>
-      <div aria-hidden="true" className="issue-detail__divider" />
-      <dl className="session-issue-panel__meta-list">
-        <div className="session-issue-panel__meta-row">
-          <dt>{t("issues.linkedProject")}</dt>
-          <dd>{projectName}</dd>
-        </div>
-      </dl>
-
-      {displayItems.length === 0 ? (
-        <p className="issue-detail-side-card__hint">
-          {t("issues.localTrackingOnly")}
-        </p>
-      ) : (
-        <div className="issue-project-links__list">
-          {displayItems.map(({ link, isProjectionFallback }) => (
-            <IssueProjectLinkRow
-              isBusy={busyLinkId === link.id}
-              isProjectionFallback={isProjectionFallback}
-              key={link.id}
-              link={link}
-              linkError={
-                actionError?.linkId === link.id ? actionError.message : null
-              }
-              pendingMerge={pendingMerge}
-              showConflictConfirm={revisionConflictLinkId === link.id}
-              showUnlinkConfirm={confirmUnlinkId === link.id}
-              writebackError={writebackError}
-              writebackPending={writebackPending}
-              onCancelUnlink={() => setConfirmUnlinkId(null)}
-              onConfirmUnlink={(linkId) =>
-                void runLinkAction(linkId, async () => {
-                  await unlinkIssueLink({ projectId, issueId, linkId });
-                  setConfirmUnlinkId(null);
-                })
-              }
-              onDismissConflict={() => {
-                setRevisionConflictLinkId(null);
-                setActionError(null);
-              }}
-              onPushText={handlePushText}
-              onRefreshCapabilities={(linkId) =>
-                void runLinkAction(linkId, () =>
-                  refreshIssueLinkCapabilities({ projectId, issueId, linkId }),
-                )
-              }
-              onRequestUnlink={(linkId) => setConfirmUnlinkId(linkId)}
-              onRetryOutbox={(linkId) =>
-                void runLinkAction(linkId, () =>
-                  retryIssueLinkOutbox({ projectId, issueId, linkId }),
-                )
-              }
-              onRetryWriteback={onRetryWriteback}
-            />
-          ))}
-        </div>
-      )}
-    </section>
+    <>
+      {displayItems.map(({ link, isProjectionFallback }) => (
+        <IssueProjectLinkRow
+          isBusy={busyLinkId === link.id}
+          isProjectionFallback={isProjectionFallback}
+          key={link.id}
+          link={link}
+          linkError={
+            actionError?.linkId === link.id ? actionError.message : null
+          }
+          pendingMerge={pendingMerge}
+          writebackError={writebackError}
+          writebackPending={writebackPending}
+          onRefreshCapabilities={(linkId) =>
+            void runLinkAction(linkId, () =>
+              refreshIssueLinkCapabilities({ projectId, issueId, linkId }),
+            )
+          }
+          onRetryOutbox={(linkId) =>
+            void runLinkAction(linkId, () =>
+              retryIssueLinkOutbox({ projectId, issueId, linkId }),
+            )
+          }
+          onRetryWriteback={onRetryWriteback}
+        />
+      ))}
+    </>
   );
+}
+
+function resolveLinkRemoteActionKey(
+  availableSources: ProjectIssueSourceSummary[],
+): string {
+  const enabledSources = availableSources.filter((source) => source.enabled);
+  if (enabledSources.length !== 1) {
+    return "issues.linkRemoteAction";
+  }
+  const trackerKind = enabledSources[0]?.trackerKind;
+  if (trackerKind === "github") {
+    return "issues.linkGithubAction";
+  }
+  if (trackerKind === "gitlab") {
+    return "issues.linkGitlabAction";
+  }
+  if (trackerKind === "multica") {
+    return "issues.linkMulticaAction";
+  }
+  return "issues.linkRemoteAction";
 }
 
 function buildDisplayItems(

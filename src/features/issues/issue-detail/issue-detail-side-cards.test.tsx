@@ -25,7 +25,7 @@ vi.mock("@tauri-apps/plugin-opener", () => ({
   openUrl: vi.fn(),
 }));
 
-const hostLabels = ["仓库", "远端状态", "作者", "指派"] as const;
+const hostLabels = ["编号", "仓库", "远端状态", "作者", "指派"] as const;
 
 function projection(): IssueDetailProjection {
   return {
@@ -74,7 +74,7 @@ function renderHostCard(): void {
 }
 
 function rowFor(label: string): HTMLElement {
-  const host = screen.getByRole("region", { name: "项目与关联" });
+  const host = screen.getByRole("region", { name: "GitHub Issue" });
   const row = withinHostRow(host, label);
   if (row == null) {
     throw new Error(`${label} 没有和值放在同一行`);
@@ -174,7 +174,7 @@ describe("Issue 详情标签与远程侧栏", () => {
       </I18nProvider>,
     );
 
-    const github = screen.getByRole("region", { name: "项目与关联" });
+    const github = screen.getByRole("region", { name: "GitHub Issue" });
     const sessionHeading = await screen.findByRole("heading", {
       name: "会话信息",
     });
@@ -221,7 +221,7 @@ describe("Issue 详情标签与远程侧栏", () => {
     );
 
     const card = screen.getByRole("region", { name: "关联 PR #12" });
-    const hostCard = screen.getByRole("region", { name: "项目与关联" });
+    const hostCard = screen.getByRole("region", { name: "GitHub Issue" });
     const cardStyle = window.getComputedStyle(card);
     const hostCardStyle = window.getComputedStyle(hostCard);
     expect(card).toHaveClass("session-issue-panel__card");
@@ -616,7 +616,7 @@ describe("Issue 详情标签与远程侧栏", () => {
 });
 
 describe("IssueDetailSideCards 常驻卡片与可选 prop 隔离", () => {
-  it("纯本地无远端无会话时仍常驻渲染执行状态与项目与关联卡片", () => {
+  it("纯本地无远端无会话时仍常驻渲染执行状态与远端 Issue 卡片", () => {
     render(
       <I18nProvider fixedLocale="zh">
         <IssueDetailSideCards
@@ -642,7 +642,7 @@ describe("IssueDetailSideCards 常驻卡片与可选 prop 隔离", () => {
       within(execCard).queryByRole("button", { name: "启动执行" }),
     ).toBeNull();
 
-    const projectCard = screen.getByRole("region", { name: "项目与关联" });
+    const projectCard = screen.getByRole("region", { name: "远端 Issue" });
     expect(within(projectCard).getByText("#7")).toBeInTheDocument();
     expect(
       within(projectCard).getByText("仅本地追踪（尚未关联远端）"),
@@ -762,7 +762,7 @@ describe("IssueDetailSideCards 常驻卡片与可选 prop 隔离", () => {
 
     const sideRoot = document.querySelector(".issue-page__side");
     expect(
-      within(screen.getByRole("region", { name: "项目与关联" })).getByText(
+      within(screen.getByRole("region", { name: "远端 Issue" })).getByText(
         "#9",
       ),
     ).toBeInTheDocument();
@@ -799,7 +799,7 @@ describe("IssueDetailSideCards 常驻卡片与可选 prop 隔离", () => {
       </I18nProvider>,
     );
     expect(
-      within(screen.getByRole("region", { name: "项目与关联" })).getByText(
+      within(screen.getByRole("region", { name: "远端 Issue" })).getByText(
         "RedWhisk",
       ),
     ).toBeInTheDocument();
@@ -815,11 +815,64 @@ describe("IssueDetailSideCards 常驻卡片与可选 prop 隔离", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  it("带 projection 打开 + 关联远端弹窗时单卡展示宿主投影且弹窗渲染来源引导", async () => {
+  it("透传 availableSources 给未关联卡片并在已关联态隐藏关联按钮", async () => {
     const user = userEvent.setup();
-    render(
+    const { rerender } = render(
       <I18nProvider fixedLocale="zh">
         <IssueDetailSideCards
+          availableSources={[
+            {
+              id: 1,
+              trackerKind: "github",
+              trackerInstance: "github.com",
+              scope: "acme/redwhisk",
+              enabled: true,
+              defaultProgressMode: "off",
+            },
+          ]}
+          canOpenSession={false}
+          issueStatus="backlog"
+          linkedChangeRequests={[]}
+          linkedSessionId={null}
+          projectId={9}
+          projection={null}
+          writebackError={null}
+          writebackPending={false}
+          onOpenSession={vi.fn()}
+          onRetryWriteback={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    const emptyCard = screen.getByRole("region", { name: "远端 Issue" });
+    await user.click(
+      within(emptyCard).getByRole("button", { name: "关联 GitHub" }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      within(dialog).getByRole("tab", { name: "推送到远端" }),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByRole("tab", { name: "关联已有条目" }),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).queryByText(/当前项目尚未配置可用的远端 Issue 来源/),
+    ).toBeNull();
+    await user.click(screen.getByRole("button", { name: "关闭" }));
+
+    rerender(
+      <I18nProvider fixedLocale="zh">
+        <IssueDetailSideCards
+          availableSources={[
+            {
+              id: 1,
+              trackerKind: "github",
+              trackerInstance: "github.com",
+              scope: "acme/redwhisk",
+              enabled: true,
+              defaultProgressMode: "off",
+            },
+          ]}
           canOpenSession={false}
           issueStatus="backlog"
           linkedChangeRequests={[]}
@@ -834,21 +887,15 @@ describe("IssueDetailSideCards 常驻卡片与可选 prop 隔离", () => {
       </I18nProvider>,
     );
 
-    const projectCard = screen.getByRole("region", { name: "项目与关联" });
+    const githubCard = screen.getByRole("region", { name: "GitHub Issue" });
     expect(
-      within(projectCard).queryByText("仅本地追踪（尚未关联远端）"),
+      within(githubCard).queryByText("仅本地追踪（尚未关联远端）"),
     ).toBeNull();
     expect(
-      within(projectCard).getByText("kafka0102/rumengling"),
+      within(githubCard).getByText("kafka0102/rumengling"),
     ).toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: "关联远端" }));
-    const dialog = await screen.findByRole("dialog");
-    expect(
-      within(dialog).getByText(
-        "当前项目尚未配置可用的远端 Issue 来源，请先在项目 Issue 设置中启用 GitHub 或 GitLab。",
-      ),
-    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "关联远端" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "关联 GitHub" })).toBeNull();
   });
 
   it("传入多条 links 且存在 open PR 时显示 PR 待合并", () => {
@@ -903,7 +950,7 @@ describe("IssueDetailSideCards 常驻卡片与可选 prop 隔离", () => {
     );
 
     expect(
-      within(screen.getByRole("region", { name: "项目与关联" })).getByText(
+      within(screen.getByRole("region", { name: "GitHub Issue" })).getByText(
         "PR 待合并",
       ),
     ).toBeInTheDocument();
@@ -986,8 +1033,11 @@ describe("IssueDetailSideCards 常驻卡片与可选 prop 隔离", () => {
       </I18nProvider>,
     );
 
-    const projectCard = screen.getByRole("region", { name: "项目与关联" });
-    expect(within(projectCard).queryByText("PR 待合并")).toBeNull();
-    expect(within(projectCard).getAllByText("closed")).toHaveLength(2);
+    const githubCard = screen.getByRole("region", { name: "GitHub Issue" });
+    const gitlabCard = screen.getByRole("region", { name: "GitLab Issue" });
+    expect(within(githubCard).queryByText("PR 待合并")).toBeNull();
+    expect(within(gitlabCard).queryByText("PR 待合并")).toBeNull();
+    expect(within(githubCard).getByText("closed")).toBeInTheDocument();
+    expect(within(gitlabCard).getByText("closed")).toBeInTheDocument();
   });
 });

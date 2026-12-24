@@ -133,7 +133,7 @@ describe("外部 Issue 宿主卡片", () => {
 
     renderPage();
 
-    const host = await screen.findByRole("region", { name: "项目与关联" });
+    const host = await screen.findByRole("region", { name: "GitHub Issue" });
     expect(
       await screen.findByRole("heading", { name: "会话信息" }),
     ).toBeInTheDocument();
@@ -166,7 +166,7 @@ describe("外部 Issue 宿主卡片", () => {
       await screen.findByRole("button", { name: "保留为本地" }),
     ).toBeInTheDocument();
     expect(
-      within(screen.getByRole("region", { name: "项目与关联" })).getByText(
+      within(screen.getByRole("region", { name: "GitHub Issue" })).getByText(
         "不可用",
       ),
     ).toBeInTheDocument();
@@ -184,7 +184,7 @@ describe("外部 Issue 宿主卡片", () => {
     await waitFor(() => expect(getIssueDetailMock).toHaveBeenCalled());
     expect(refreshMock).not.toHaveBeenCalled();
     expect(
-      within(screen.getByRole("region", { name: "项目与关联" })).getByText(
+      within(screen.getByRole("region", { name: "远端 Issue" })).getByText(
         "仅本地追踪（尚未关联远端）",
       ),
     ).toBeInTheDocument();
@@ -196,11 +196,11 @@ describe("外部 Issue 宿主卡片", () => {
 
     renderPage();
 
-    const host = await screen.findByRole("region", { name: "项目与关联" });
+    const host = await screen.findByRole("region", { name: "GitHub Issue" });
     await waitFor(() => expect(refreshMock).toHaveBeenCalled());
     expect(within(host).getByText("open")).toBeInTheDocument();
     expect(
-      within(screen.getByRole("region", { name: "项目与关联" })).getByText(
+      within(screen.getByRole("region", { name: "GitHub Issue" })).getByText(
         "acme/redwhisk",
       ),
     ).toBeInTheDocument();

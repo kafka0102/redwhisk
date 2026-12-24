@@ -238,7 +238,7 @@ describe("IssueReadOnlyPage stageSettings 默认值与透传隔离", () => {
     ).toHaveTextContent("待规划");
     expect(screen.queryByRole("button", { name: "启动执行" })).toBeNull();
     expect(
-      within(screen.getByRole("region", { name: "项目与关联" })).getByText(
+      within(screen.getByRole("region", { name: "远端 Issue" })).getByText(
         "#3",
       ),
     ).toBeInTheDocument();
@@ -347,7 +347,7 @@ describe("IssueReadOnlyPage stageSettings 默认值与透传隔离", () => {
     );
 
     expect(
-      within(screen.getByRole("region", { name: "项目与关联" })).getByText(
+      within(screen.getByRole("region", { name: "远端 Issue" })).getByText(
         "AlphaRepo",
       ),
     ).toBeInTheDocument();
@@ -589,7 +589,7 @@ describe("IssueReadOnlyPage stageSettings 默认值与透传隔离", () => {
     );
 
     const githubCard = await screen.findByRole("region", {
-      name: "项目与关联",
+      name: "GitHub Issue",
     });
     expect(
       within(githubCard).getByText("acme/fresh-recovery"),
@@ -616,7 +616,7 @@ describe("IssueReadOnlyPage stageSettings 默认值与透传隔离", () => {
     });
 
     expect(
-      within(screen.getByRole("region", { name: "项目与关联" })).getByText(
+      within(screen.getByRole("region", { name: "GitHub Issue" })).getByText(
         "acme/fresh-recovery",
       ),
     ).toBeInTheDocument();
@@ -779,7 +779,7 @@ describe("IssueReadOnlyPage stageSettings 默认值与透传隔离", () => {
     );
 
     const githubCard = await screen.findByRole("region", {
-      name: "项目与关联",
+      name: "GitHub Issue",
     });
     expect(
       within(githubCard).getByText("acme/fresh-writeback"),
@@ -794,7 +794,7 @@ describe("IssueReadOnlyPage stageSettings 默认值与透传隔离", () => {
     });
 
     expect(
-      within(screen.getByRole("region", { name: "项目与关联" })).getByText(
+      within(screen.getByRole("region", { name: "GitHub Issue" })).getByText(
         "acme/fresh-writeback",
       ),
     ).toBeInTheDocument();
@@ -923,7 +923,7 @@ describe("IssueReadOnlyPage stageSettings 默认值与透传隔离", () => {
     );
 
     const githubCardB = await screen.findByRole("region", {
-      name: "项目与关联",
+      name: "GitHub Issue",
     });
     expect(within(githubCardB).getByText("acme/issue-b")).toBeInTheDocument();
 
@@ -950,7 +950,7 @@ describe("IssueReadOnlyPage stageSettings 默认值与透传隔离", () => {
     });
 
     expect(
-      within(screen.getByRole("region", { name: "项目与关联" })).getByText(
+      within(screen.getByRole("region", { name: "GitHub Issue" })).getByText(
         "acme/issue-b",
       ),
     ).toBeInTheDocument();
@@ -1099,7 +1099,7 @@ describe("IssueReadOnlyPage stageSettings 默认值与透传隔离", () => {
 
     expect(
       await within(
-        await screen.findByRole("region", { name: "项目与关联" }),
+        await screen.findByRole("region", { name: "GitHub Issue" }),
       ).findByText("acme/initial-a"),
     ).toBeInTheDocument();
 
@@ -1109,7 +1109,7 @@ describe("IssueReadOnlyPage stageSettings 默认值与透传隔离", () => {
     emitDetailChanged({ issueId: 431 });
     expect(
       await within(
-        await screen.findByRole("region", { name: "项目与关联" }),
+        await screen.findByRole("region", { name: "GitHub Issue" }),
       ).findByText("acme/updated-a"),
     ).toBeInTheDocument();
 
@@ -1139,7 +1139,7 @@ describe("IssueReadOnlyPage stageSettings 默认值与透传隔离", () => {
 
     expect(
       await within(
-        await screen.findByRole("region", { name: "项目与关联" }),
+        await screen.findByRole("region", { name: "GitHub Issue" }),
       ).findByText("acme/initial-b"),
     ).toBeInTheDocument();
 
@@ -1166,7 +1166,7 @@ describe("IssueReadOnlyPage stageSettings 默认值与透传隔离", () => {
     });
 
     expect(
-      within(screen.getByRole("region", { name: "项目与关联" })).getByText(
+      within(screen.getByRole("region", { name: "GitHub Issue" })).getByText(
         "acme/initial-b",
       ),
     ).toBeInTheDocument();
