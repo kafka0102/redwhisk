@@ -26,6 +26,7 @@ pub struct RemoteIssue {
     pub assignees: Vec<String>,
     pub remote_assignee: Option<crate::types::issue_mirror::IssueBoardAssignee>,
     pub labels: Vec<String>,
+    pub created_at: i64,
     pub updated_at: i64,
 }
 

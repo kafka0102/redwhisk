@@ -150,6 +150,7 @@ fn create_issue_retry_claims_existing_issue_via_find_issue_by_token() {
             assignees: Vec::new(),
             remote_assignee: None,
             labels: Vec::new(),
+            created_at: 0,
             updated_at: 500,
         }))),
         ..Default::default()
@@ -200,6 +201,7 @@ fn create_issue_retry_claims_existing_issue_via_find_issue_by_token() {
             assignees: Vec::new(),
             remote_assignee: None,
             labels: Vec::new(),
+            created_at: 0,
             updated_at: 600,
         })),
         ..Default::default()

@@ -77,6 +77,7 @@ fn outbox_multica_link_ref_set_parent_pin_progress_and_unmapped_state_work() {
         assignees: vec![],
         remote_assignee: None,
         labels: vec![],
+        created_at: 0,
         updated_at: 100,
     };
     claim_created_remote_issue(&conn, &link, &remote, 200).expect("claim");

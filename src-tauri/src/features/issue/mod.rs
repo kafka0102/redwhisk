@@ -63,6 +63,10 @@ mod host_attachment_upload_test;
 #[cfg(test)]
 mod remote_create_test;
 #[cfg(test)]
+mod remote_created_at_immutability_tests;
+#[cfg(test)]
+mod remote_created_at_tests;
+#[cfg(test)]
 mod sync_delete_host_test;
 
 #[cfg(test)]

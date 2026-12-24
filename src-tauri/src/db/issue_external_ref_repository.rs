@@ -235,6 +235,26 @@ impl<'connection> IssueExternalRefRepository<'connection> {
         Ok(())
     }
 
+    pub fn sync_remote_created_at(
+        &self,
+        issue_id: i64,
+        remote_created_at: i64,
+    ) -> rusqlite::Result<bool> {
+        if remote_created_at <= 0 {
+            return Ok(false);
+        }
+        let changed = self.connection.execute(
+            "UPDATE issues
+             SET created_at = ?1
+             WHERE id = ?2
+               AND del = 0
+               AND source = 'remote'
+               AND created_at != ?1",
+            params![remote_created_at, issue_id],
+        )?;
+        Ok(changed > 0)
+    }
+
     pub fn insert_ref(&self, row: &NewIssueExternalRef<'_>) -> rusqlite::Result<()> {
         with_savepoint(self.connection, "insert_external_ref_dual_write", || {
             self.connection.execute(

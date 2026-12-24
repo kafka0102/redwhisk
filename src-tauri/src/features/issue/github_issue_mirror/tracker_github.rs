@@ -188,7 +188,8 @@ impl<'a> TrackerPort for GithubTrackerClient<'a> {
             "--limit".to_string(),
             "10".to_string(),
             "--json".to_string(),
-            "id,number,title,body,state,updatedAt,url,author,assignees,labels".to_string(),
+            "id,number,title,body,state,createdAt,updatedAt,url,author,assignees,labels"
+                .to_string(),
         ];
         let stdout = capture_forge_stdout("gh", &args, self.repo_dir)?;
         let issues = parse_github_issue_list(&stdout)?;

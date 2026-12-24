@@ -296,7 +296,7 @@ pub fn github_issue_list_args(query: &ForgeIssueListQuery) -> Vec<String> {
     }
     args.extend([
         "--json".to_string(),
-        "id,number,title,body,state,updatedAt,url,author,assignees,labels".to_string(),
+        "id,number,title,body,state,createdAt,updatedAt,url,author,assignees,labels".to_string(),
     ]);
     args
 }

@@ -101,8 +101,8 @@ pub(super) fn parse_issue_value(
         });
     let (assignees, remote_assignee) = parse_assignees(obj);
     let labels = parse_labels(obj);
-    let updated_at = parse_timestamp_millis(obj.get("updated_at"))
-        .max(parse_timestamp_millis(obj.get("created_at")));
+    let created_at = parse_timestamp_millis(obj.get("created_at"));
+    let updated_at = parse_timestamp_millis(obj.get("updated_at")).max(created_at);
 
     Ok(RemoteIssue {
         external_id,
@@ -116,6 +116,7 @@ pub(super) fn parse_issue_value(
         assignees,
         remote_assignee,
         labels,
+        created_at,
         updated_at,
     })
 }

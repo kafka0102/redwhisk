@@ -7,8 +7,15 @@ use super::super::github_issue_mirror::{
 };
 use super::super::time::current_epoch_millis;
 use super::super::validation::{issue_database_error, issue_not_found};
-use super::{sync_status, RemoteProbeKind};
+use super::{apply_issue_recovery_request, sync_status, IssueRecoveryRequest, RemoteProbeKind};
 use crate::types::errors::CommandError;
+use crate::types::issue_mirror::{IssueSyncChangedEvent, IssueSyncOutcome};
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct ProbeApplyOutcome {
+    pub(crate) status_changed: bool,
+    pub(crate) created_at_changed: bool,
+}
 
 pub(in crate::features::issue) fn apply_probe_remote_issue_if_active(
     connection: &Connection,
@@ -16,15 +23,15 @@ pub(in crate::features::issue) fn apply_probe_remote_issue_if_active(
     issue_id: i64,
     provider: &str,
     stdout: &str,
-) -> Result<bool, CommandError> {
+) -> Result<ProbeApplyOutcome, CommandError> {
     if matches!(
         sync_status(connection, issue_id)?.as_deref(),
         Some("kept_local" | "unlinked")
     ) {
-        return Ok(false);
+        return Ok(ProbeApplyOutcome::default());
     }
     let Ok(remote) = parse_remote_issue_view(provider, stdout) else {
-        return Ok(false);
+        return Ok(ProbeApplyOutcome::default());
     };
     let identity: Option<(String, String)> = connection
         .query_row(
@@ -35,19 +42,19 @@ pub(in crate::features::issue) fn apply_probe_remote_issue_if_active(
         .optional()
         .map_err(issue_database_error)?;
     let Some((host, repo)) = identity else {
-        return Ok(false);
+        return Ok(ProbeApplyOutcome::default());
     };
-    let read_status = || -> Result<Option<String>, CommandError> {
+    let read_state = || -> Result<Option<(String, i64)>, CommandError> {
         connection
             .query_row(
-                "SELECT status FROM issues WHERE id = ?1 AND project_id = ?2",
+                "SELECT status, created_at FROM issues WHERE id = ?1 AND project_id = ?2",
                 rusqlite::params![issue_id, project_id],
-                |r| r.get(0),
+                |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .optional()
             .map_err(issue_database_error)
     };
-    let before = read_status()?;
+    let before = read_state()?;
     apply_remote(
         connection,
         project_id,
@@ -57,7 +64,14 @@ pub(in crate::features::issue) fn apply_probe_remote_issue_if_active(
         &remote,
         current_epoch_millis()?,
     )?;
-    Ok(before != read_status()?)
+    let after = read_state()?;
+    Ok(match (before, after) {
+        (Some((b_status, b_created)), Some((a_status, a_created))) => ProbeApplyOutcome {
+            status_changed: b_status != a_status,
+            created_at_changed: b_created != a_created,
+        },
+        _ => ProbeApplyOutcome::default(),
+    })
 }
 
 pub(super) fn probe_for_retry(
@@ -96,4 +110,82 @@ pub(super) fn probe_for_retry(
             Err(_) => (RemoteProbeKind::Failed, None),
         },
     )
+}
+
+pub(super) fn run_retry_recovery(
+    connection: &Connection,
+    project_id: i64,
+    issue_id: i64,
+) -> Result<ProbeApplyOutcome, CommandError> {
+    let (probe, viewed) = probe_for_retry(connection, project_id, issue_id)?;
+    if matches!(
+        sync_status(connection, issue_id)?.as_deref(),
+        Some("kept_local" | "unlinked")
+    ) {
+        return Ok(ProbeApplyOutcome::default());
+    }
+    apply_issue_recovery_request(
+        connection,
+        project_id,
+        issue_id,
+        IssueRecoveryRequest::Retry(probe),
+    )?;
+    let Some((provider, stdout)) = viewed else {
+        return Ok(ProbeApplyOutcome::default());
+    };
+    apply_probe_remote_issue_if_active(connection, project_id, issue_id, &provider, &stdout)
+}
+
+fn should_emit_sync_changed(outcome: ProbeApplyOutcome) -> bool {
+    outcome.status_changed || outcome.created_at_changed
+}
+
+pub(super) fn emit_probe_outcome_events(
+    app: &tauri::AppHandle,
+    project_id: i64,
+    issue_id: i64,
+    outcome: ProbeApplyOutcome,
+) {
+    if should_emit_sync_changed(outcome) {
+        super::super::commands::emit_issue_sync_changed(
+            app,
+            &IssueSyncChangedEvent {
+                project_id,
+                outcome: IssueSyncOutcome::Synced,
+            },
+        );
+    }
+    if outcome.status_changed {
+        super::super::outbox_worker::emit_issue_detail_changed(app, issue_id);
+        crate::features::project::commands::emit_project_list_changed(
+            app,
+            project_id,
+            "issue_activity",
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{should_emit_sync_changed, ProbeApplyOutcome};
+
+    #[test]
+    fn should_emit_sync_changed_when_either_status_or_created_at_changed() {
+        assert!(!should_emit_sync_changed(ProbeApplyOutcome {
+            status_changed: false,
+            created_at_changed: false,
+        }));
+        assert!(should_emit_sync_changed(ProbeApplyOutcome {
+            status_changed: true,
+            created_at_changed: false,
+        }));
+        assert!(should_emit_sync_changed(ProbeApplyOutcome {
+            status_changed: false,
+            created_at_changed: true,
+        }));
+        assert!(should_emit_sync_changed(ProbeApplyOutcome {
+            status_changed: true,
+            created_at_changed: true,
+        }));
+    }
 }

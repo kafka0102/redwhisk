@@ -21,7 +21,7 @@
 
 Issue 状态变化由 Rust 后端 编排；前端不得直接写 SQLite 或伪造状态。新增状态变更必须同时写入 `issue_actions`、`session_events` 或完成记录中的适当审计事实。
 
-GitHub / GitLab Issue 镜像另有一条远端开/关轴，不替代本地工作流状态（初次导入优先以 `remote.updated_at > 0` 否则 `now_ms` 写入 `created_at` / `updated_at` / `status_changed_at`）。同步规则：
+GitHub / GitLab Issue 镜像另有一条远端开/关轴，不替代本地工作流状态（初次导入 `created_at` 优先取 `remote.created_at > 0`，缺失时依次回退 `remote.updated_at > 0` 与 `now_ms`；`updated_at` 与初始 `status_changed_at` 优先取 `remote.updated_at > 0` 且不早于 `created_at`，缺失时回退 `created_at`；本地编辑/改态不改变 `created_at`，存量 `source = 'remote'` 镜像在后续同步或单条探测获得 `remote.created_at > 0` 时纠偏为远端创建时间，Multica 仅限 `role = 'origin'`）。同步规则：
 
 | 远端事实 | 本地状态 | 结果 |
 | --- | --- | --- |

@@ -133,3 +133,25 @@ pub(super) fn ref_row<'value>(
 pub(in crate::features::issue) fn json_list(values: &[String]) -> String {
     serde_json::to_string(values).unwrap_or_else(|_| "[]".to_string())
 }
+
+/// 解析远端镜像初次导入时的 `(created_at, updated_at)`：
+/// - `created_at` 优先取 `remote.created_at > 0`，缺失时依次回退 `remote.updated_at > 0` 与 `now_ms`；
+/// - `updated_at`（同时作为初始 `status_changed_at`）优先取 `remote.updated_at > 0`（且不早于 `created_at`），缺失时回退 `created_at`。
+pub(in crate::features::issue) fn resolve_remote_import_timestamps(
+    remote: &RemoteIssue,
+    now_ms: i64,
+) -> (i64, i64) {
+    let created_at = if remote.created_at > 0 {
+        remote.created_at
+    } else if remote.updated_at > 0 {
+        remote.updated_at
+    } else {
+        now_ms
+    };
+    let updated_at = if remote.updated_at > 0 {
+        remote.updated_at.max(created_at)
+    } else {
+        created_at
+    };
+    (created_at, updated_at)
+}

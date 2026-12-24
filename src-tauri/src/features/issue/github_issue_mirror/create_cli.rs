@@ -25,7 +25,7 @@ pub(super) fn github_issue_view_args(number: i64) -> Vec<String> {
         "view".to_string(),
         number.to_string(),
         "--json".to_string(),
-        "id,number,title,body,state,url,author,assignees,labels,updatedAt".to_string(),
+        "id,number,title,body,state,url,author,assignees,labels,createdAt,updatedAt".to_string(),
     ]
 }
 
@@ -265,7 +265,7 @@ mod tests {
     }
 
     #[test]
-    fn github_issue_view_args_includes_updated_at_and_parses_timestamp() {
+    fn github_issue_view_args_includes_created_and_updated_at_and_parses_timestamps() {
         let args = super::github_issue_view_args(128);
         let fields_index = args
             .iter()
@@ -273,14 +273,19 @@ mod tests {
             .expect("--json flag");
         let fields: Vec<&str> = args[fields_index + 1].split(',').collect();
         assert!(
+            fields.contains(&"createdAt"),
+            "github_issue_view_args --json fields must include createdAt, got: {fields:?}"
+        );
+        assert!(
             fields.contains(&"updatedAt"),
             "github_issue_view_args --json fields must include updatedAt, got: {fields:?}"
         );
 
         let issue = parse_github_issue_view(
-            r#"{"id":"ISSUE_128","number":128,"title":"Mirror","body":"body","state":"OPEN","url":"https://github.com/acme/redwhisk/issues/128","author":{"login":"lin"},"assignees":[{"login":"yujianjia"}],"labels":[{"name":"sync"}],"updatedAt":"2026-01-02T03:04:05Z"}"#,
+            r#"{"id":"ISSUE_128","number":128,"title":"Mirror","body":"body","state":"OPEN","url":"https://github.com/acme/redwhisk/issues/128","author":{"login":"lin"},"assignees":[{"login":"yujianjia"}],"labels":[{"name":"sync"}],"createdAt":"2026-01-01T00:00:00Z","updatedAt":"2026-01-02T03:04:05Z"}"#,
         )
-        .expect("view with updatedAt");
+        .expect("view with createdAt and updatedAt");
+        assert_eq!(issue.created_at, 1_767_225_600_000);
         assert_eq!(issue.updated_at, 1_767_323_045_000);
     }
 

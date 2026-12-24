@@ -217,7 +217,8 @@ pub(super) fn parse_gitlab_issue(value: &serde_json::Value) -> Option<RemoteIssu
         assignees,
         remote_assignee,
         labels: label_names(value.get("labels")),
-        updated_at: parse_updated_at(value.get("updated_at")).unwrap_or(0),
+        created_at: super::tracker_port::parse_timestamp_millis(value.get("created_at")),
+        updated_at: super::tracker_port::parse_timestamp_millis(value.get("updated_at")),
     })
 }
 
@@ -245,16 +246,6 @@ fn label_names(value: Option<&serde_json::Value>) -> Vec<String> {
             _ => None,
         })
         .collect()
-}
-
-fn parse_updated_at(value: Option<&serde_json::Value>) -> Option<i64> {
-    match value? {
-        serde_json::Value::Number(number) => number.as_i64(),
-        serde_json::Value::String(text) => chrono::DateTime::parse_from_rfc3339(text)
-            .ok()
-            .map(|parsed| parsed.timestamp_millis()),
-        _ => None,
-    }
 }
 
 fn millis_to_utc_timestamp(millis: i64) -> String {
@@ -323,6 +314,33 @@ mod tests {
         assert_eq!(issues[1].state, RemoteIssueState::Closed);
         assert_eq!(issues[1].body, "");
         assert_eq!(issues[1].external_id, "gid-9");
+    }
+
+    #[test]
+    fn parses_gitlab_created_at_separately_from_updated_at() {
+        let json = r#"[
+          {
+            "id": 101,
+            "iid": 101,
+            "title": "Separate",
+            "state": "opened",
+            "created_at": "2026-11-01T08:00:00Z",
+            "updated_at": "2026-11-05T12:00:00Z"
+          },
+          {
+            "id": 102,
+            "iid": 102,
+            "title": "Missing",
+            "state": "opened",
+            "created_at": "invalid",
+            "updated_at": 0
+          }
+        ]"#;
+        let issues = parse_gitlab_issue_list(json).expect("gitlab issues");
+        assert_eq!(issues[0].created_at, utc_millis("2026-11-01T08:00:00Z"));
+        assert_eq!(issues[0].updated_at, utc_millis("2026-11-05T12:00:00Z"));
+        assert_eq!(issues[1].created_at, 0);
+        assert_eq!(issues[1].updated_at, 0);
     }
 
     #[test]

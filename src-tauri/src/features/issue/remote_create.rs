@@ -50,6 +50,7 @@ struct MirrorFields {
     author_login: Option<String>,
     assignees_json: String,
     labels_json: String,
+    remote_created_at: i64,
     remote_updated_at: i64,
     synced_at: i64,
 }
@@ -244,6 +245,7 @@ fn mirror_fields(remote: &RemoteIssue, target: &RemoteTarget, synced_at: i64) ->
         assignees_json: serde_json::to_string(&remote.assignees)
             .unwrap_or_else(|_| "[]".to_string()),
         labels_json: serde_json::to_string(&remote.labels).unwrap_or_else(|_| "[]".to_string()),
+        remote_created_at: remote.created_at,
         remote_updated_at: remote.updated_at,
         synced_at,
     }
@@ -318,12 +320,15 @@ fn insert_created_issue(
         "status": issue_status_to_str(&saved_issue.status),
     })
     .to_string();
+    let created_action_at = mirror
+        .filter(|m| m.remote_created_at > 0)
+        .map_or(saved_issue.created_at, |m| m.remote_created_at);
     EventRepository::insert_issue_action_in_transaction(
         &transaction,
         saved_issue.id,
         IssueActionType::IssueCreated,
         &payload_json,
-        saved_issue.created_at,
+        created_action_at,
         IssueActionActor::User { profile_id: 1 },
     )
     .map_err(issue_database_error)?;
@@ -366,6 +371,7 @@ pub(crate) fn write_mirror_for_test(
         author_login: None,
         assignees_json: "[]".to_string(),
         labels_json: "[]".to_string(),
+        remote_created_at: 0,
         remote_updated_at: 100,
         synced_at: 100,
     };
@@ -380,8 +386,8 @@ fn write_mirror(
 ) -> Result<(), CommandError> {
     transaction
         .execute(
-            "UPDATE issues SET source = 'remote' WHERE id = ?1",
-            params![issue_id],
+            "UPDATE issues SET source = 'remote', created_at = CASE WHEN ?2 > 0 THEN ?2 ELSE created_at END WHERE id = ?1",
+            params![issue_id, mirror.remote_created_at],
         )
         .map_err(issue_database_error)?;
     transaction

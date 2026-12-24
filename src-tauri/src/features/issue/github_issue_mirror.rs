@@ -32,7 +32,9 @@ pub use port::{
     RemotePostedComment, RemoteTargetState, RemoteTimelineComment, RemoteTimelineEvent,
     TrackerCapabilities, TrackerPort,
 };
-pub(in crate::features::issue) use sync_decision::{decide, json_list};
+pub(in crate::features::issue) use sync_decision::{
+    decide, json_list, resolve_remote_import_timestamps,
+};
 pub(in crate::features::issue) use sync_upsert::apply_remote;
 pub(crate) use tracker_github::GithubTrackerClient;
 pub(crate) use tracker_gitlab::GitlabTrackerClient;

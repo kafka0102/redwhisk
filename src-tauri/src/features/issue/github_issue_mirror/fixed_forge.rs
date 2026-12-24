@@ -378,6 +378,7 @@ pub fn open_issue(number: i64, title: &str) -> RemoteIssue {
         assignees: Vec::new(),
         remote_assignee: None,
         labels: Vec::new(),
+        created_at: 0,
         updated_at: 1,
     }
 }

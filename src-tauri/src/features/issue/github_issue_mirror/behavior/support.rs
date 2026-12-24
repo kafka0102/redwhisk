@@ -172,6 +172,7 @@ pub fn remote_issue(number: i64, state: RemoteIssueState, title: &str) -> Remote
         assignees: vec!["me".to_string()],
         remote_assignee: None,
         labels: vec!["bug".to_string()],
+        created_at: 0,
         updated_at: 30,
     }
 }

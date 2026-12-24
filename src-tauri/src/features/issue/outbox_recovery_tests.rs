@@ -50,6 +50,7 @@ fn startup_recovery_requeues_sending_create_issue_and_claims_by_token() {
             assignees: Vec::new(),
             remote_assignee: None,
             labels: Vec::new(),
+            created_at: 0,
             updated_at: 200,
         }))),
         ..Default::default()
@@ -168,6 +169,7 @@ fn drain_single_link_refreshes_link_after_create_issue_for_subsequent_comment() 
             assignees: Vec::new(),
             remote_assignee: None,
             labels: Vec::new(),
+            created_at: 0,
             updated_at: 300,
         })),
         ..Default::default()

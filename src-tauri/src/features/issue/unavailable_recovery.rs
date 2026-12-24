@@ -17,7 +17,6 @@ use crate::types::issue_detail::{
     ApplyIssueRecoveryInput, GetIssueDetailInput, IssueDetailRecord, RecoveryAction,
     UnavailableBanner,
 };
-use crate::types::issue_mirror::{IssueSyncChangedEvent, IssueSyncOutcome};
 
 use super::archive::open_issue_database;
 use super::detail_read::read_issue_detail;
@@ -29,12 +28,13 @@ mod probe;
 pub(super) use probe::apply_probe_remote_issue_if_active;
 #[cfg(not(test))]
 use probe::apply_probe_remote_issue_if_active;
-use probe::probe_for_retry;
+use probe::{emit_probe_outcome_events, run_retry_recovery, ProbeApplyOutcome};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct AvailabilityRefreshOutcome {
     pub(crate) timeline_updated: bool,
     pub(crate) status_changed: bool,
+    pub(crate) created_at_changed: bool,
 }
 
 /// What a per-issue remote probe observed.
@@ -134,7 +134,7 @@ pub(crate) fn refresh_remote_availability_with_outcomes_with_secrets(
     let Some(stdout) = viewed_stdout else {
         return Ok(AvailabilityRefreshOutcome::default());
     };
-    let status_changed =
+    let probe_outcome =
         apply_probe_remote_issue_if_active(connection, project_id, issue_id, &provider, &stdout)?;
     let timeline_updated = super::remote_timeline_sync::sync_remote_issue_timeline_with_secrets(
         connection,
@@ -149,7 +149,8 @@ pub(crate) fn refresh_remote_availability_with_outcomes_with_secrets(
     .unwrap_or(false);
     Ok(AvailabilityRefreshOutcome {
         timeline_updated,
-        status_changed,
+        status_changed: probe_outcome.status_changed,
+        created_at_changed: probe_outcome.created_at_changed,
     })
 }
 
@@ -204,57 +205,37 @@ pub(crate) fn refresh_issue_remote_availability_in_data_dir(
         .map(|(detail, _timeline_updated)| detail)
 }
 
+#[cfg(test)]
 pub(crate) fn apply_issue_recovery_in_data_dir_with_status(
     data_dir: &Path,
     input: ApplyIssueRecoveryInput,
 ) -> Result<(IssueDetailRecord, bool), CommandError> {
+    apply_issue_recovery_in_data_dir_with_outcome(data_dir, input)
+        .map(|(detail, outcome)| (detail, outcome.status_changed))
+}
+
+pub(crate) fn apply_issue_recovery_in_data_dir_with_outcome(
+    data_dir: &Path,
+    input: ApplyIssueRecoveryInput,
+) -> Result<(IssueDetailRecord, ProbeApplyOutcome), CommandError> {
     let database = open_issue_database(data_dir)?;
-    let status_changed = match input.action {
-        RecoveryAction::KeepLocal => {
+    let outcome = match input.action {
+        RecoveryAction::KeepLocal | RecoveryAction::Unlink => {
+            let req = if matches!(input.action, RecoveryAction::KeepLocal) {
+                IssueRecoveryRequest::KeepLocal
+            } else {
+                IssueRecoveryRequest::Unlink
+            };
             apply_issue_recovery_request(
                 &database.connection,
                 input.project_id,
                 input.issue_id,
-                IssueRecoveryRequest::KeepLocal,
+                req,
             )?;
-            false
-        }
-        RecoveryAction::Unlink => {
-            apply_issue_recovery_request(
-                &database.connection,
-                input.project_id,
-                input.issue_id,
-                IssueRecoveryRequest::Unlink,
-            )?;
-            false
+            ProbeApplyOutcome::default()
         }
         RecoveryAction::Retry => {
-            let (probe, viewed) =
-                probe_for_retry(&database.connection, input.project_id, input.issue_id)?;
-            if matches!(
-                sync_status(&database.connection, input.issue_id)?.as_deref(),
-                Some("kept_local" | "unlinked")
-            ) {
-                false
-            } else {
-                apply_issue_recovery_request(
-                    &database.connection,
-                    input.project_id,
-                    input.issue_id,
-                    IssueRecoveryRequest::Retry(probe),
-                )?;
-                if let Some((provider, stdout)) = viewed {
-                    apply_probe_remote_issue_if_active(
-                        &database.connection,
-                        input.project_id,
-                        input.issue_id,
-                        &provider,
-                        &stdout,
-                    )?
-                } else {
-                    false
-                }
-            }
+            run_retry_recovery(&database.connection, input.project_id, input.issue_id)?
         }
     };
     let detail = read_issue_detail(
@@ -264,23 +245,7 @@ pub(crate) fn apply_issue_recovery_in_data_dir_with_status(
             issue_id: input.issue_id,
         },
     )?;
-    Ok((detail, status_changed))
-}
-
-fn emit_status_changed_events(app: &tauri::AppHandle, project_id: i64, issue_id: i64) {
-    super::commands::emit_issue_sync_changed(
-        app,
-        &IssueSyncChangedEvent {
-            project_id,
-            outcome: IssueSyncOutcome::Synced,
-        },
-    );
-    super::outbox_worker::emit_issue_detail_changed(app, issue_id);
-    crate::features::project::commands::emit_project_list_changed(
-        app,
-        project_id,
-        "issue_activity",
-    );
+    Ok((detail, outcome))
 }
 
 #[tauri::command]
@@ -312,9 +277,15 @@ pub async fn refresh_issue_remote_availability(
     if outcome.timeline_updated {
         super::completion_comment::emit_issue_timeline_changed(&app, Some(issue_id), None);
     }
-    if outcome.status_changed {
-        emit_status_changed_events(&app, project_id, issue_id);
-    }
+    emit_probe_outcome_events(
+        &app,
+        project_id,
+        issue_id,
+        ProbeApplyOutcome {
+            status_changed: outcome.status_changed,
+            created_at_changed: outcome.created_at_changed,
+        },
+    );
     Ok(detail)
 }
 
@@ -327,8 +298,8 @@ pub async fn apply_issue_recovery(
     let data_dir = super::commands::prepare_issue_data_dir(&app, &state)?;
     let project_id = input.project_id;
     let issue_id = input.issue_id;
-    let (detail, status_changed) = tauri::async_runtime::spawn_blocking(move || {
-        apply_issue_recovery_in_data_dir_with_status(&data_dir, input)
+    let (detail, outcome) = tauri::async_runtime::spawn_blocking(move || {
+        apply_issue_recovery_in_data_dir_with_outcome(&data_dir, input)
     })
     .await
     .map_err(|error| {
@@ -339,9 +310,7 @@ pub async fn apply_issue_recovery(
         .with_reason("recoveryFailed")
         .with_detail(ErrorDetail::new("Cause").with_value("message", error.to_string()))
     })??;
-    if status_changed {
-        emit_status_changed_events(&app, project_id, issue_id);
-    }
+    emit_probe_outcome_events(&app, project_id, issue_id, outcome);
     Ok(detail)
 }
 

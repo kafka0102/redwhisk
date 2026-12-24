@@ -57,7 +57,8 @@ pub(super) fn parse_github_issue(
         assignees,
         remote_assignee,
         labels: label_names(value.get("labels")),
-        updated_at: parse_updated_at(value.get("updatedAt")).unwrap_or(0),
+        created_at: super::tracker_port::parse_timestamp_millis(value.get("createdAt")),
+        updated_at: super::tracker_port::parse_timestamp_millis(value.get("updatedAt")),
     })
 }
 
@@ -98,16 +99,6 @@ fn label_names(value: Option<&serde_json::Value>) -> Vec<String> {
             _ => None,
         })
         .collect()
-}
-
-fn parse_updated_at(value: Option<&serde_json::Value>) -> Option<i64> {
-    match value? {
-        serde_json::Value::Number(number) => number.as_i64(),
-        serde_json::Value::String(text) => chrono::DateTime::parse_from_rfc3339(text)
-            .ok()
-            .map(|parsed| parsed.timestamp_millis()),
-        _ => None,
-    }
 }
 
 #[cfg(test)]
@@ -220,5 +211,78 @@ mod tests {
             photo.avatar_url.as_deref(),
             Some("https://gitlab.example/w.png")
         );
+    }
+
+    #[test]
+    fn github_list_and_parse_separate_created_and_updated_timestamps() {
+        let query = super::super::port::ForgeIssueListQuery {
+            assignee: None,
+            states: vec![super::super::port::RemoteIssueState::Open],
+            label: None,
+            limit: 50,
+            updated_after: None,
+        };
+        let list_args = super::super::cli::github_issue_list_args(&query);
+        let fields_idx = list_args
+            .iter()
+            .position(|arg| arg == "--json")
+            .expect("--json flag");
+        let fields: Vec<&str> = list_args[fields_idx + 1].split(',').collect();
+        assert!(
+            fields.contains(&"createdAt"),
+            "github_issue_list_args --json fields must include createdAt, got: {fields:?}"
+        );
+        assert!(
+            fields.contains(&"updatedAt"),
+            "github_issue_list_args --json fields must include updatedAt, got: {fields:?}"
+        );
+
+        let github = r#"[
+            {
+                "id": "GH_1",
+                "number": 1,
+                "title": "Separate timestamps",
+                "state": "OPEN",
+                "createdAt": "2026-01-01T00:00:00Z",
+                "updatedAt": "2026-01-05T12:00:00Z"
+            },
+            {
+                "id": "GH_2",
+                "number": 2,
+                "title": "Missing or invalid",
+                "state": "OPEN",
+                "createdAt": "not-a-timestamp",
+                "updatedAt": -5
+            }
+        ]"#;
+        let issues = parse_github_issue_list(github).expect("github issues");
+        assert_eq!(issues[0].created_at, 1_767_225_600_000);
+        assert_eq!(issues[0].updated_at, 1_767_614_400_000);
+        assert_eq!(issues[1].created_at, 0);
+        assert_eq!(issues[1].updated_at, 0);
+
+        let gh_tracker = super::super::tracker_github::GithubTrackerClient::new(
+            std::path::Path::new("/tmp/redwhisk"),
+        );
+        let (found, invocations) = super::super::forge_process::with_scripted_forge_output(
+            vec![Ok(r#"[{"id":"GH_3","number":3,"title":"Token","body":"<!-- redwhisk:client_token=tok-1 -->","state":"OPEN","createdAt":"2026-01-02T00:00:00Z","updatedAt":"2026-01-06T00:00:00Z"}]"#.to_string())],
+            || {
+                super::super::port::TrackerPort::find_issue_by_token(&gh_tracker, "tok-1")
+                    .expect("find by token")
+            },
+        );
+        let find_args = &invocations[0].args;
+        let find_fields_idx = find_args
+            .iter()
+            .position(|arg| arg == "--json")
+            .expect("find --json flag");
+        let find_fields: Vec<&str> = find_args[find_fields_idx + 1].split(',').collect();
+        assert!(
+            find_fields.contains(&"createdAt"),
+            "find_issue_by_token --json fields must include createdAt, got: {find_fields:?}"
+        );
+        let found = found.expect("matched issue");
+        assert_eq!(found.created_at, 1_767_312_000_000);
+        assert_eq!(found.updated_at, 1_767_657_600_000);
     }
 }

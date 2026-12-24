@@ -310,3 +310,22 @@ fn find_issue_by_token_paginates_and_set_state_maps_open_and_closed_reasons() {
     assert_eq!(reqs[3].body["status"], json!("cancelled"));
     assert_eq!(reqs[4].body["status"], json!("done"));
 }
+
+#[test]
+fn parses_multica_created_at_separately_from_updated_at() {
+    let (base_url, handle) = spawn_sequence_server(vec![(
+        200,
+        r#"{"items":[{"id":"uuid-ts","identifier":"MUL-7","title":"TS","description":"Desc","status":"todo","created_at":"2026-12-01T00:00:00Z","updated_at":"2026-12-15T01:00:00Z"},{"id":"uuid-missing","title":"Missing","status":"todo","created_at":"bad","updated_at":0}],"has_next":false}"#.into(),
+    )]);
+    let client =
+        MulticaTrackerClient::new(base_url, "mul_tok", None, Some("p-1".into())).expect("client");
+
+    let page = client
+        .list_issues_incremental(None, None, None, Some(10))
+        .expect("issues");
+    assert_eq!(page.issues[0].created_at, 1_796_083_200_000);
+    assert_eq!(page.issues[0].updated_at, 1_797_296_400_000);
+    assert_eq!(page.issues[1].created_at, 0);
+    assert_eq!(page.issues[1].updated_at, 0);
+    let _ = handle.join();
+}

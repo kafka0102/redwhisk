@@ -9,6 +9,7 @@ use crate::types::issue::{issue_status_from_str, issue_status_to_str, IssueStatu
 use super::port::{RemoteIssue, RemoteIssueState};
 use super::sync_decision::{
     decide, json_list, pending_watermark, previously_remote_closed, ref_row,
+    resolve_remote_import_timestamps,
 };
 
 struct RemoteRepoCtx<'a> {
@@ -95,11 +96,7 @@ fn insert_new(
         false,
         false,
     );
-    let imported_at = if remote.updated_at > 0 {
-        remote.updated_at
-    } else {
-        now_ms
-    };
+    let (created_at, updated_at) = resolve_remote_import_timestamps(remote, now_ms);
     let staged_updated_at = pending_watermark(None, remote.updated_at);
     let tx = connection.unchecked_transaction().map_err(persistence)?;
     let issue_id = IssueStageRepository::insert_remote_mirror_in_transaction(
@@ -108,7 +105,8 @@ fn insert_new(
         remote.title.trim(),
         &remote.body,
         decision.next,
-        imported_at,
+        created_at,
+        updated_at,
     )
     .map_err(persistence)?;
     let refs = IssueExternalRefRepository::new(connection);
@@ -164,6 +162,8 @@ fn update_existing(
     );
     let tx = connection.unchecked_transaction().map_err(persistence)?;
     refs.update_visible_text(issue_id, remote.title.trim(), &remote.body)
+        .map_err(persistence)?;
+    refs.sync_remote_created_at(issue_id, remote.created_at)
         .map_err(persistence)?;
     if decision.next != local {
         IssueRepository::update_status_in_transaction(&tx, ctx.project_id, issue_id, decision.next)

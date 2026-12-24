@@ -6,7 +6,7 @@ use crate::db::issue_repository::IssueRepository;
 use crate::db::issue_stage_repository::IssueStageRepository;
 use crate::db::project_issue_source_multi_repository::StoredProjectIssueSource;
 use crate::features::issue::github_issue_mirror::{
-    decide, json_list, RemoteIssue, RemoteIssueState,
+    decide, json_list, resolve_remote_import_timestamps, RemoteIssue, RemoteIssueState,
 };
 use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
 use crate::types::issue::{issue_status_from_str, issue_status_to_str, IssueStatus};
@@ -70,6 +70,10 @@ pub(super) fn upsert_multica_issue(
         let tx = connection.unchecked_transaction().map_err(persistence)?;
         refs.update_visible_text(link.issue_id, remote.title.trim(), &remote.body)
             .map_err(persistence)?;
+        if link.role == "origin" {
+            refs.sync_remote_created_at(link.issue_id, remote.created_at)
+                .map_err(persistence)?;
+        }
         if decision.next != local {
             IssueRepository::update_status_in_transaction(
                 &tx,
@@ -126,11 +130,7 @@ pub(super) fn upsert_multica_issue(
             false,
             false,
         );
-        let imported_at = if remote.updated_at > 0 {
-            remote.updated_at
-        } else {
-            now_ms
-        };
+        let (created_at, updated_at) = resolve_remote_import_timestamps(remote, now_ms);
         let tx = connection.unchecked_transaction().map_err(persistence)?;
         let issue_id = IssueStageRepository::insert_remote_mirror_in_transaction(
             &tx,
@@ -138,7 +138,8 @@ pub(super) fn upsert_multica_issue(
             remote.title.trim(),
             &remote.body,
             decision.next,
-            imported_at,
+            created_at,
+            updated_at,
         )
         .map_err(persistence)?;
         tx.execute(

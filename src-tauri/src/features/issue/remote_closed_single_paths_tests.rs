@@ -221,7 +221,7 @@ fn refresh_availability_applies_closed_github_and_gitlab_json_and_keeps_non_json
         let (raced_temp, raced_project, raced_issue) =
             seed_file_issue_with_status(repo.path(), "github", "backlog", raced_status);
         let raced_db = open_issue_database(raced_temp.path()).expect("db");
-        let changed = super::unavailable_recovery::apply_probe_remote_issue_if_active(
+        let outcome = super::unavailable_recovery::apply_probe_remote_issue_if_active(
             &raced_db.connection,
             raced_project,
             raced_issue,
@@ -229,7 +229,7 @@ fn refresh_availability_applies_closed_github_and_gitlab_json_and_keeps_non_json
             &gh_view_json(128, "CLOSED"),
         )
         .expect("race guard");
-        assert!(!changed);
+        assert!(!outcome.status_changed && !outcome.created_at_changed);
         assert_eq!(issue_status(&raced_db.connection, raced_issue), "backlog");
     }
 
