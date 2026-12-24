@@ -399,17 +399,30 @@ describe("AllProjectsTerminalsSidebar", () => {
     await user.click(
       screen.getByRole("button", { name: "redwhisk 终端更多操作" }),
     );
-    await user.click(await screen.findByRole("menuitem", { name: "重置终端" }));
+    const omittedMenu = await screen.findByRole("menu");
+    expect(
+      within(omittedMenu)
+        .getAllByRole("menuitem")
+        .map((item) => item.textContent?.trim()),
+    ).toEqual(["添加终端", "重置终端", "移除终端", "清空终端"]);
+    await user.click(
+      within(omittedMenu).getByRole("menuitem", { name: "重置终端" }),
+    );
+    await user.click(
+      screen.getByRole("button", { name: "redwhisk 终端更多操作" }),
+    );
+    await user.click(await screen.findByRole("menuitem", { name: "移除终端" }));
     await user.click(
       screen.getByRole("button", { name: "redwhisk 终端更多操作" }),
     );
     await user.click(await screen.findByRole("menuitem", { name: "清空终端" }));
   });
 
-  it("isolates creatingProjectId and mutatingProjectId disabling and forwards add/reset/clear callbacks per projectId", async () => {
+  it("isolates creatingProjectId and mutatingProjectId disabling and forwards add/reset/remove/clear callbacks per projectId", async () => {
     const user = userEvent.setup();
     const onCreateTerminalInProject = vi.fn();
     const onResetTerminalsInProject = vi.fn();
+    const onRemoveTerminalsInProject = vi.fn();
     const onClearTerminalsInProject = vi.fn();
     const groups = [
       {
@@ -450,6 +463,7 @@ describe("AllProjectsTerminalsSidebar", () => {
           onSelectTerminal={vi.fn()}
           onCreateTerminalInProject={onCreateTerminalInProject}
           onResetTerminalsInProject={onResetTerminalsInProject}
+          onRemoveTerminalsInProject={onRemoveTerminalsInProject}
           onClearTerminalsInProject={onClearTerminalsInProject}
           onEditTerminal={vi.fn()}
           onDeleteTerminal={vi.fn()}
@@ -474,6 +488,7 @@ describe("AllProjectsTerminalsSidebar", () => {
           onSelectTerminal={vi.fn()}
           onCreateTerminalInProject={onCreateTerminalInProject}
           onResetTerminalsInProject={onResetTerminalsInProject}
+          onRemoveTerminalsInProject={onRemoveTerminalsInProject}
           onClearTerminalsInProject={onClearTerminalsInProject}
           onEditTerminal={vi.fn()}
           onDeleteTerminal={vi.fn()}
@@ -499,6 +514,18 @@ describe("AllProjectsTerminalsSidebar", () => {
     );
     await user.click(await screen.findByRole("menuitem", { name: "重置终端" }));
     expect(onResetTerminalsInProject).toHaveBeenCalledWith(1);
+
+    await user.click(
+      screen.getByRole("button", { name: "redwhisk 终端更多操作" }),
+    );
+    const menu = await screen.findByRole("menu");
+    expect(
+      within(menu)
+        .getAllByRole("menuitem")
+        .map((item) => item.textContent?.trim()),
+    ).toEqual(["添加终端", "重置终端", "移除终端", "清空终端"]);
+    await user.click(within(menu).getByRole("menuitem", { name: "移除终端" }));
+    expect(onRemoveTerminalsInProject).toHaveBeenCalledWith(1);
 
     await user.click(
       screen.getByRole("button", { name: "redwhisk 终端更多操作" }),

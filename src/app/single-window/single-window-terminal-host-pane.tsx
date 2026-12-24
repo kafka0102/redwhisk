@@ -40,6 +40,7 @@ export interface ProjectTerminalHostPaneProps {
     succeeded: boolean,
     token?: number,
   ) => void;
+  onProjectTerminalsRemoved: (projectId: number) => void;
   onProjectTerminalsStateChange: (
     projectId: number,
     nextState: SetStateAction<ProjectTerminalsActivityState>,
@@ -61,6 +62,7 @@ export const ProjectTerminalHostPane = memo(function ProjectTerminalHostPane({
   terminalPanelsBySessionId,
   terminalsState,
   onPendingCreateSettled,
+  onProjectTerminalsRemoved,
   onProjectTerminalsStateChange,
   onSyncTerminalProjectActiveState,
 }: ProjectTerminalHostPaneProps): ReactElement {
@@ -68,6 +70,7 @@ export const ProjectTerminalHostPane = memo(function ProjectTerminalHostPane({
 
   const syncCallbacksRef = useRef({
     onPendingCreateSettled,
+    onProjectTerminalsRemoved,
     onProjectTerminalsStateChange,
     onSyncTerminalProjectActiveState,
   });
@@ -75,11 +78,13 @@ export const ProjectTerminalHostPane = memo(function ProjectTerminalHostPane({
   useEffect(() => {
     syncCallbacksRef.current = {
       onPendingCreateSettled,
+      onProjectTerminalsRemoved,
       onProjectTerminalsStateChange,
       onSyncTerminalProjectActiveState,
     };
   }, [
     onPendingCreateSettled,
+    onProjectTerminalsRemoved,
     onProjectTerminalsStateChange,
     onSyncTerminalProjectActiveState,
   ]);
@@ -140,6 +145,10 @@ export const ProjectTerminalHostPane = memo(function ProjectTerminalHostPane({
     [project.id],
   );
 
+  const handleRemoveTerminalsCompleted = useCallback(() => {
+    syncCallbacksRef.current.onProjectTerminalsRemoved(project.id);
+  }, [project.id]);
+
   useEffect(() => {
     if (!terminalsState.hasHydrated) {
       return;
@@ -178,6 +187,7 @@ export const ProjectTerminalHostPane = memo(function ProjectTerminalHostPane({
       state={terminalsState}
       sessionTerminals={sessionTerminals}
       onExternalCreateSettled={handleExternalCreateSettled}
+      onRemoveTerminalsCompleted={handleRemoveTerminalsCompleted}
       onStateChange={handleStateChange}
       onSyncActiveSessionTerminalIds={handleSyncActiveSessionTerminalIds}
     />

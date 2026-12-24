@@ -102,7 +102,7 @@ vi.mock("../../features/terminals/project-terminals-activity", async () => {
             ...prev,
             externalTerminalAction,
           ]);
-          if (externalTerminalAction.kind === "create") {
+          if (["create", "activate"].includes(externalTerminalAction.kind)) {
             const actionToken = externalTerminalAction.token;
             const applySuccess = () => {
               const nextConfigId = projectId * 100 + actionToken + 10;
@@ -802,7 +802,7 @@ describe("SingleWindowTerminalsHost", () => {
     );
     expect(mountedRedwhisk).toHaveAttribute("data-visible", "true");
     expect(mountedRedwhisk).toHaveAttribute("data-hide-sidebar", "true");
-    expect(mountedRedwhisk).toHaveAttribute("data-last-action", "create:1");
+    expect(mountedRedwhisk).toHaveAttribute("data-last-action", "activate:1");
 
     // 经顶部全局 + 再选尚未活跃的项目 2（较大 id）触发项目 2 create action，并置顶到列表首位
     await user.click(screen.getByRole("button", { name: "选择项目新建终端" }));
@@ -811,7 +811,7 @@ describe("SingleWindowTerminalsHost", () => {
     const mountedAcme = await screen.findByTestId("mock-terminals-activity:2");
     expect(mountedAcme).toHaveAttribute("data-visible", "true");
     expect(mountedAcme).toHaveAttribute("data-hide-sidebar", "true");
-    expect(mountedAcme).toHaveAttribute("data-last-action", "create:2");
+    expect(mountedAcme).toHaveAttribute("data-last-action", "activate:2");
 
     await waitFor(() => {
       const headings = Array.from(

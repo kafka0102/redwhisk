@@ -18,7 +18,6 @@ import { AllProjectsTerminalsSidebar } from "../../features/terminals/all-projec
 import type { ProjectTerminalExternalAction } from "../../features/terminals/project-terminals-activity";
 import {
   getDefaultProjectTerminalsActivityState,
-  type ProjectTerminalCardState,
   type ProjectTerminalsActivityState,
 } from "../../features/terminals/project-terminals-activity-state";
 import { useI18n } from "../../shared/i18n/i18n";
@@ -233,6 +232,24 @@ export const SingleWindowTerminalsHost = memo(
       [],
     );
 
+    const dispatchExternalAction = useCallback(
+      (
+        projectId: number,
+        action:
+          | { kind: "create" | "activate" | "reset" | "remove" | "clear" }
+          | { kind: "edit" | "delete"; configId: number },
+      ): number => {
+        const token = ++actionTokenRef.current;
+        setActionTargetProjectId(projectId);
+        setExternalActionByProjectId((current) => ({
+          ...current,
+          [projectId]: { ...action, token },
+        }));
+        return token;
+      },
+      [],
+    );
+
     const handleCreateTerminalInAllProject = useCallback(
       (projectId: number) => {
         if (pendingCreateProjectId === projectId) {
@@ -244,7 +261,9 @@ export const SingleWindowTerminalsHost = memo(
           projectTerminalsStateByProjectId[projectId]?.terminalCards.some(
             (card) => card.sessionId !== 0,
           ) ?? false;
-        const token = ++actionTokenRef.current;
+        const token = dispatchExternalAction(projectId, {
+          kind: alreadyHasActive ? "create" : "activate",
+        });
 
         if (alreadyHasActive) {
           setPendingCreate(null);
@@ -253,14 +272,9 @@ export const SingleWindowTerminalsHost = memo(
           onTouchProjectMru(projectId);
           setPendingCreate({ projectId, token });
         }
-
-        setActionTargetProjectId(projectId);
-        setExternalActionByProjectId((current) => ({
-          ...current,
-          [projectId]: { kind: "create", token },
-        }));
       },
       [
+        dispatchExternalAction,
         onMarkTerminalProjectOpened,
         onTouchProjectMru,
         pendingCreateProjectId,
@@ -282,47 +296,33 @@ export const SingleWindowTerminalsHost = memo(
       [onProjectTerminalsStateChange],
     );
 
-    const handleEditTerminalInAll = useCallback(
-      (projectId: number, terminal: ProjectTerminalCardState) => {
-        const token = ++actionTokenRef.current;
-        setActionTargetProjectId(projectId);
-        setExternalActionByProjectId((current) => ({
-          ...current,
-          [projectId]: { kind: "edit", configId: terminal.configId, token },
+    const handleProjectTerminalsRemoved = useCallback(
+      (projectId: number) => {
+        onSyncTerminalProjectActiveState(projectId, false);
+        onProjectTerminalsStateChange(projectId, (currentState) => ({
+          ...currentState,
+          hasHydrated: false,
+          selectedConfigId: null,
+          selectedSessionTerminalId: null,
+          terminalCards: [],
         }));
+        setVisitedProjectIds((current) =>
+          current.filter((id) => id !== projectId),
+        );
+        setSelectedAllProjectId((current) =>
+          current === projectId ? null : current,
+        );
+        setActionTargetProjectId((current) =>
+          current === projectId ? null : current,
+        );
+        setExternalActionByProjectId((current) => {
+          const next = { ...current };
+          delete next[projectId];
+          return next;
+        });
       },
-      [],
+      [onProjectTerminalsStateChange, onSyncTerminalProjectActiveState],
     );
-
-    const handleDeleteTerminalInAll = useCallback(
-      (projectId: number, configId: number) => {
-        const token = ++actionTokenRef.current;
-        setActionTargetProjectId(projectId);
-        setExternalActionByProjectId((current) => ({
-          ...current,
-          [projectId]: { kind: "delete", configId, token },
-        }));
-      },
-      [],
-    );
-
-    const handleResetTerminalsInAll = useCallback((projectId: number) => {
-      const token = ++actionTokenRef.current;
-      setActionTargetProjectId(projectId);
-      setExternalActionByProjectId((current) => ({
-        ...current,
-        [projectId]: { kind: "reset", token },
-      }));
-    }, []);
-
-    const handleClearTerminalsInAll = useCallback((projectId: number) => {
-      const token = ++actionTokenRef.current;
-      setActionTargetProjectId(projectId);
-      setExternalActionByProjectId((current) => ({
-        ...current,
-        [projectId]: { kind: "clear", token },
-      }));
-    }, []);
 
     if (!isTerminalsView && renderedProjects.length === 0) {
       return null;
@@ -375,11 +375,25 @@ export const SingleWindowTerminalsHost = memo(
                 onSelectProject={handleCreateTerminalInAllProject}
               />
             )}
-            onClearTerminalsInProject={handleClearTerminalsInAll}
+            onClearTerminalsInProject={(id) =>
+              dispatchExternalAction(id, { kind: "clear" })
+            }
             onCreateTerminalInProject={handleCreateTerminalInAllProject}
-            onDeleteTerminal={handleDeleteTerminalInAll}
-            onEditTerminal={handleEditTerminalInAll}
-            onResetTerminalsInProject={handleResetTerminalsInAll}
+            onDeleteTerminal={(id, configId) =>
+              dispatchExternalAction(id, { kind: "delete", configId })
+            }
+            onEditTerminal={(id, terminal) =>
+              dispatchExternalAction(id, {
+                kind: "edit",
+                configId: terminal.configId,
+              })
+            }
+            onRemoveTerminalsInProject={(id) =>
+              dispatchExternalAction(id, { kind: "remove" })
+            }
+            onResetTerminalsInProject={(id) =>
+              dispatchExternalAction(id, { kind: "reset" })
+            }
             onSelectTerminal={handleSelectTerminalInAll}
           />
         ) : null}
@@ -435,6 +449,7 @@ export const SingleWindowTerminalsHost = memo(
                     terminalPanelsBySessionId={terminalPanelsBySessionId}
                     terminalsState={terminalsState}
                     onPendingCreateSettled={handlePendingCreateSettled}
+                    onProjectTerminalsRemoved={handleProjectTerminalsRemoved}
                     onProjectTerminalsStateChange={
                       onProjectTerminalsStateChange
                     }

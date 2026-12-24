@@ -26,6 +26,7 @@ export interface AllProjectsTerminalsSidebarProps {
   onSelectTerminal: (projectId: number, configId: number) => void;
   onCreateTerminalInProject: (projectId: number) => void;
   onResetTerminalsInProject?: (projectId: number) => void;
+  onRemoveTerminalsInProject?: (projectId: number) => void;
   onClearTerminalsInProject?: (projectId: number) => void;
   onEditTerminal: (
     projectId: number,
@@ -48,6 +49,7 @@ export function AllProjectsTerminalsSidebar({
   onSelectTerminal,
   onCreateTerminalInProject,
   onResetTerminalsInProject = NOOP,
+  onRemoveTerminalsInProject = NOOP,
   onClearTerminalsInProject = NOOP,
   onEditTerminal,
   onDeleteTerminal,
@@ -144,6 +146,9 @@ export function AllProjectsTerminalsSidebar({
                     }}
                     onClear={() => {
                       onClearTerminalsInProject(group.projectId);
+                    }}
+                    onRemove={() => {
+                      onRemoveTerminalsInProject(group.projectId);
                     }}
                     onReset={() => {
                       onResetTerminalsInProject(group.projectId);
