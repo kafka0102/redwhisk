@@ -105,6 +105,7 @@ pub(super) fn sample_snapshot() -> WorkflowSnapshotPayload {
         target_branch: None,
         worktree_setup_command: None,
         source_context_summary: None,
+        base_commit_sha: None,
     }
 }
 

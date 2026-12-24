@@ -133,6 +133,8 @@ pub struct WorkflowSnapshotPayload {
     pub target_branch: Option<String>,
     pub worktree_setup_command: Option<String>,
     pub source_context_summary: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_commit_sha: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

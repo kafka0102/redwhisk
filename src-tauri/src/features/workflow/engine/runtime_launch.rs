@@ -77,6 +77,19 @@ impl WorkflowEngineService<'_> {
                 .or_else(|| m.available_skills.first())
                 .map(|s| s.name.clone())
         });
+        let mut args = args;
+        let diff_root = run.workspace_path.clone().or_else(|| {
+            ProjectRepository::new(conn)
+                .find_by_id(run.project_id)
+                .ok()
+                .flatten()
+                .map(|p| p.repo_path)
+        });
+        args.baseline_isolation_section = super::baseline_rules::build_baseline_isolation_for_node(
+            run,
+            args.node_id,
+            diff_root.as_deref(),
+        );
         let prompt_snapshot = build_node_prompt(&issue, run, &args);
         let ws_mode = match run.workspace_mode {
             WorkflowWorkspaceMode::Worktree => WorkspaceMode::Worktree,

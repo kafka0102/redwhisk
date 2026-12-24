@@ -251,6 +251,7 @@ impl WorkflowEngineService<'_> {
                             gate_reason,
                             rework_source_summary,
                             blocking,
+                            baseline_isolation_section: None,
                         },
                     );
                     if let Err(err) = res {

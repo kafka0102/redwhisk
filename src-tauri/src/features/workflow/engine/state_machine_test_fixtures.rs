@@ -125,6 +125,7 @@ pub fn make_snapshot(
         target_branch: Some("main".to_string()),
         worktree_setup_command: None,
         source_context_summary: None,
+        base_commit_sha: None,
     }
 }
 

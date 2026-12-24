@@ -198,6 +198,8 @@ struct StoredSnapshotPayload {
     target_branch: Option<String>,
     worktree_setup_command: Option<String>,
     source_context_summary: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    base_commit_sha: Option<String>,
 }
 
 #[derive(Serialize)]

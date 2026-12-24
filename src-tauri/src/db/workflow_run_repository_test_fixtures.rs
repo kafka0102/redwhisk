@@ -80,6 +80,7 @@ pub(super) fn open_db_with_fixtures() -> (Connection, TestFixtures) {
         target_branch: Some("main".to_string()),
         worktree_setup_command: Some("pnpm install".to_string()),
         source_context_summary: Some("carryover summary".to_string()),
+        base_commit_sha: None,
     };
     (
         connection,

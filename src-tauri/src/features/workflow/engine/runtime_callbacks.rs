@@ -157,11 +157,43 @@ impl WorkflowEngineService<'_> {
             blocking,
             now_ms: 0,
         };
-        match self.apply_transition_with_kind(run_id, |state, now_ms| {
-            let mut filled = input;
-            filled.now_ms = now_ms;
-            submit_gate_result(state, filled)
-        }) {
+        let is_rework = matches!(input.decision, GateDecisionInput::Rework);
+        let blocking_snapshot = input.blocking.clone();
+        match self.apply_transition_with_precheck(
+            run_id,
+            |_conn, prev| {
+                if !is_rework {
+                    return Ok(());
+                }
+                let Some(base_sha) = prev.run.snapshot.base_commit_sha.as_deref() else {
+                    return Ok(());
+                };
+                let Some(ws_path) = prev.run.workspace_path.as_deref() else {
+                    return Ok(());
+                };
+                if let Some(citation) = super::baseline_rules::find_blocking_citing_new_rule(
+                    ws_path,
+                    base_sha,
+                    &blocking_snapshot,
+                ) {
+                    let short_base: String = base_sha.chars().take(8).collect();
+                    let msg = format!(
+                        "Blocking item ({}) cites newly added rule {}:{} introduced in this run (base {short_base}); cite the baseline standard instead.",
+                        citation.field, citation.rel_path, citation.line
+                    );
+                    return Err(super::runtime_support::validation_err(
+                        "gateBlockingCitesNewRunRule",
+                        &msg,
+                    ));
+                }
+                Ok(())
+            },
+            |state, now_ms| {
+                let mut filled = input;
+                filled.now_ms = now_ms;
+                submit_gate_result(state, filled)
+            },
+        ) {
             Ok(_) => GateSubmissionOutcome {
                 accepted: true,
                 error_code: None,

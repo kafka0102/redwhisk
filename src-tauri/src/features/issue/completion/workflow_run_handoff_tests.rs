@@ -94,6 +94,7 @@ fn insert_run(conn: &Connection, status: WorkflowRunStatus, updated_at: i64) -> 
         target_branch: Some("main".to_string()),
         worktree_setup_command: None,
         source_context_summary: None,
+        base_commit_sha: None,
     };
     let created = WorkflowRunRepository::new(conn)
         .create_run(

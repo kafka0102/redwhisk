@@ -399,6 +399,7 @@ fn build_node_prompt_renders_checklist_dedups_summary_and_updates_footer() {
         gate_reason: gate_reason.map(str::to_string),
         rework_source_summary: upstream.map(str::to_string),
         blocking,
+        baseline_isolation_section: None,
     };
 
     let same_prompt = build_node_prompt(

@@ -1751,6 +1751,7 @@
       "alreadySubmitted": "当前节点尝试已提交过门禁结果。",
       "gateActionRequiredMissing": "转人工门禁决策必须填写处理说明。",
       "gateBlockingRequired": "打回返工决策必须至少包含 1 条 blocking=true 的阻塞项，且位置与说明不能为空。",
+      "gateBlockingCitesNewRunRule": "阻塞项引用了本轮运行期间新增或修改的规范行，请改用启动基线 SHA 对应的旧规范，或将非阻塞建议设为 blocking=false。",
       "gateResultTooManyItems": "门禁产物、问题与阻塞条目均不能超过 50 项。",
       "gateSummaryRequired": "门禁结论摘要不能为空。",
       "workflowDirectivePromptRequired": "协作指令内容不能为空。",

@@ -18,6 +18,7 @@ pub(super) struct LaunchNodeArgs<'a> {
     pub(super) gate_reason: Option<String>,
     pub(super) rework_source_summary: Option<String>,
     pub(super) blocking: Vec<GateBlockingItem>,
+    pub(super) baseline_isolation_section: Option<String>,
 }
 
 pub(super) fn build_node_prompt(
@@ -57,6 +58,14 @@ pub(super) fn build_node_prompt(
     }
     if !args.blocking.is_empty() {
         parts.push(format_blocking_checklist(&args.blocking));
+    }
+    if let Some(baseline) = args
+        .baseline_isolation_section
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        parts.push(baseline.to_string());
     }
     if args.enable_gate_mcp {
         parts.push(

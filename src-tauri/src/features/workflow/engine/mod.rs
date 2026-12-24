@@ -1,3 +1,4 @@
+mod baseline_rules;
 mod circuit_breaker;
 mod directive_rerun;
 mod directive_service;
@@ -44,6 +45,10 @@ pub use state_machine::{
     ScriptOutcome,
 };
 
+#[cfg(test)]
+mod baseline_rules_runtime_tests;
+#[cfg(test)]
+mod baseline_rules_tests;
 #[cfg(test)]
 mod runtime_blocking_socket_tests;
 #[cfg(test)]

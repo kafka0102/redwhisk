@@ -141,6 +141,9 @@ impl<'a> WorkflowEngineService<'a> {
         } else {
             Some(project.repo_path.clone())
         };
+        let base_commit_sha = super::baseline_rules::resolve_git_head_sha(
+            reusable_ws.as_deref().unwrap_or(&project.repo_path),
+        );
         let now_ms = current_epoch_millis()?;
         let snapshot = WorkflowSnapshotPayload {
             execution,
@@ -154,6 +157,7 @@ impl<'a> WorkflowEngineService<'a> {
             source_context_summary: input
                 .source_context_summary
                 .filter(|s| !s.trim().is_empty()),
+            base_commit_sha,
         };
         let transition = initialize_run(InitializeRunInput {
             run_id: 0,
@@ -396,7 +400,7 @@ impl<'a> WorkflowEngineService<'a> {
         self.apply_transition_with_precheck(run_id, |_, _| Ok(()), op)
     }
 
-    fn apply_transition_with_precheck<P, F>(
+    pub(super) fn apply_transition_with_precheck<P, F>(
         &self,
         run_id: i64,
         precheck: P,

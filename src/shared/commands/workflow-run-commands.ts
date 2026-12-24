@@ -81,6 +81,7 @@ export interface WorkflowSnapshotPayload {
   targetBranch: string | null;
   worktreeSetupCommand: string | null;
   sourceContextSummary: string | null;
+  baseCommitSha?: string | null;
 }
 
 export interface WorkflowRunRecord {
