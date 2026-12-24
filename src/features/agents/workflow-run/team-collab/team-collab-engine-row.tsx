@@ -2,6 +2,7 @@ import type { ReactElement } from "react";
 
 import { useI18n } from "../../../../shared/i18n/i18n";
 import { WORKFLOW_REASON_I18N_KEY } from "../workflow-run-node-labels";
+import { TeamCollabBlockingList } from "./team-collab-blocking-list";
 import type { TeamCollabEngineHandoffItem } from "./team-collab-types";
 
 export interface TeamCollabEngineRowProps {
@@ -63,12 +64,25 @@ export function TeamCollabEngineRow({
       : null;
 
   const line = [summary, reasonText, timeText].filter(Boolean).join(" · ");
+  const hasBlockingDetails =
+    item.eventType === "rework" &&
+    ((item.blocking?.length ?? 0) > 0 ||
+      Object.keys(item.blockingCategoryCounts ?? {}).length > 0);
 
   return (
-    <div className="tf-engine-row" data-handoff-type={item.eventType}>
-      <span className="tf-engine-row__line" />
-      <span className="tf-engine-row__text">{line}</span>
-      <span className="tf-engine-row__line" />
-    </div>
+    <>
+      <div className="tf-engine-row" data-handoff-type={item.eventType}>
+        <span className="tf-engine-row__line" />
+        <span className="tf-engine-row__text">{line}</span>
+        <span className="tf-engine-row__line" />
+      </div>
+      {hasBlockingDetails ? (
+        <TeamCollabBlockingList
+          categoryCounts={item.blockingCategoryCounts}
+          compact
+          items={item.blocking}
+        />
+      ) : null}
+    </>
   );
 }

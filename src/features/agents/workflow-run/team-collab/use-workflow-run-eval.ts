@@ -4,6 +4,7 @@ import { getCommandErrorMessage } from "../../../../shared/commands/command-erro
 import {
   applyRunEvalRecommendation,
   getWorkflowRunTelemetryAndEval,
+  recalculateWorkflowRunEval,
   type WorkflowRunEvalRecord,
   type WorkflowRunNodeTelemetryRecord,
 } from "../../../../shared/commands/workflow-eval-commands";
@@ -30,7 +31,10 @@ export interface UseWorkflowRunEvalResult {
   errorMessage: string | null;
   applyingRecommendationId: string | null;
   applyErrorById: Record<string, string>;
+  isRecalculating: boolean;
+  recalculateErrorMessage: string | null;
   applyRecommendation: (recommendationId: string) => Promise<void>;
+  recalculate: () => Promise<void>;
   reload: () => void;
 }
 
@@ -57,9 +61,15 @@ export function useWorkflowRunEval({
   const [applyErrorById, setApplyErrorById] = useState<Record<string, string>>(
     {},
   );
+  const [isRecalculating, setIsRecalculating] = useState(false);
+  const [recalculateErrorMessage, setRecalculateErrorMessage] = useState<
+    string | null
+  >(null);
   const [reloadNonce, setReloadNonce] = useState(0);
 
   const activeRunIdRef = useRef(runId);
+  const epochRef = useRef(0);
+  const isRecalculatingRef = useRef(false);
   const mountedRef = useRef(true);
   useEffect(() => {
     mountedRef.current = true;
@@ -69,9 +79,13 @@ export function useWorkflowRunEval({
   }, []);
 
   useEffect(() => {
+    epochRef.current += 1;
     activeRunIdRef.current = runId;
+    isRecalculatingRef.current = false;
     setApplyingRecommendationId(null);
     setApplyErrorById({});
+    setIsRecalculating(false);
+    setRecalculateErrorMessage(null);
 
     if (!isTerminal) {
       setEvalRecord(null);
@@ -102,6 +116,7 @@ export function useWorkflowRunEval({
 
     return () => {
       cancelled = true;
+      epochRef.current += 1;
     };
   }, [isTerminal, reloadNonce, runId, t]);
 
@@ -150,6 +165,31 @@ export function useWorkflowRunEval({
     [applyingRecommendationId, evalRecord, runId, t],
   );
 
+  const recalculate = useCallback(async () => {
+    if (!isTerminal || isRecalculatingRef.current) return;
+    const requestRunId = runId;
+    const requestEpoch = epochRef.current;
+    isRecalculatingRef.current = true;
+    setIsRecalculating(true);
+    setRecalculateErrorMessage(null);
+
+    try {
+      const updated = await recalculateWorkflowRunEval({ runId: requestRunId });
+      if (epochRef.current === requestEpoch) {
+        setEvalRecord(updated);
+      }
+    } catch (error: unknown) {
+      if (epochRef.current === requestEpoch) {
+        setRecalculateErrorMessage(getCommandErrorMessage(error, t));
+      }
+    } finally {
+      if (epochRef.current === requestEpoch) {
+        isRecalculatingRef.current = false;
+        setIsRecalculating(false);
+      }
+    }
+  }, [isTerminal, runId, t]);
+
   return {
     evalRecord,
     telemetry,
@@ -157,7 +197,10 @@ export function useWorkflowRunEval({
     errorMessage,
     applyingRecommendationId,
     applyErrorById,
+    isRecalculating,
+    recalculateErrorMessage,
     applyRecommendation,
+    recalculate,
     reload,
   };
 }

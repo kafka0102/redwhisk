@@ -30,12 +30,21 @@ export interface BuildTeamCollabConversationTurnsResult {
   liveStatus: string | null;
 }
 
-type PromptSection = "issue" | "instruction" | "rework" | "upstream" | "footer";
+type PromptSection =
+  | "issue"
+  | "instruction"
+  | "rework"
+  | "upstream"
+  | "blocking"
+  | "baseline"
+  | "footer";
 
 const SECTION_HEADERS = new Map<string, PromptSection>([
   ["Workflow step instruction:", "instruction"],
   ["Rework / rerun reason:", "rework"],
   ["Upstream feedback summary:", "upstream"],
+  ["Blocking checklist to resolve:", "blocking"],
+  ["Baseline review standard (Auto Retro isolation):", "baseline"],
 ]);
 const FOOTER_PREFIX = "When finished, you MUST submit your result";
 

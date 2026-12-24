@@ -30,10 +30,28 @@ export interface TeamCollabFinding {
   evidence: string | null;
 }
 
+export type TeamCollabBlockingCategory =
+  | "correctness"
+  | "spec"
+  | "test_quality"
+  | "docs"
+  | "evidence"
+  | "other";
+
+export interface TeamCollabBlockingItem {
+  category: TeamCollabBlockingCategory;
+  location: string;
+  blocking: boolean;
+  message: string;
+  fixRequirement: string | null;
+}
+
 export interface TeamCollabParsedGateResult {
   artifacts: TeamCollabArtifact[];
   findings: TeamCollabFinding[];
   actionRequired: string | null;
+  blocking?: TeamCollabBlockingItem[];
+  blockingCategoryCounts?: Record<string, number>;
 }
 
 export interface TeamCollabLiveActivity {
@@ -133,6 +151,8 @@ export interface TeamCollabEngineHandoffItem {
   action: string | null;
   reason: string | null;
   trigger: string | null;
+  blocking?: TeamCollabBlockingItem[];
+  blockingCategoryCounts?: Record<string, number>;
 }
 
 export interface TeamCollabUserSteerItem {

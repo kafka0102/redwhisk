@@ -1,6 +1,7 @@
 import type {
   SaveWorkflowDefinitionInput,
   WorkflowDefinitionRecord,
+  WorkflowGateEvidenceMode,
   WorkflowNodeConfig,
   WorkflowNodeType,
   WorkflowReportMode,
@@ -26,6 +27,15 @@ function cloneNode(node: WorkflowNodeConfig): WorkflowNodeConfig {
   return { ...node };
 }
 
+function normalizeNodeForSave(node: WorkflowNodeConfig): WorkflowNodeConfig {
+  const trimmedCmd = node.preSubmitCheckCommand?.trim() ?? "";
+  return {
+    ...node,
+    gateEvidenceMode: node.gateEvidenceMode ?? "auto",
+    preSubmitCheckCommand: trimmedCmd.length > 0 ? trimmedCmd : null,
+  };
+}
+
 export function workflowRecordToDraft(
   record: WorkflowDefinitionRecord,
 ): WorkflowDraft {
@@ -47,7 +57,7 @@ export function workflowDraftToSaveInput(
     name: draft.name,
     defaultTeamId: draft.defaultTeamId,
     templateKey: draft.templateKey,
-    nodes: draft.nodes.map(cloneNode),
+    nodes: draft.nodes.map(normalizeNodeForSave),
   };
 }
 
@@ -90,6 +100,8 @@ export function createDefaultWorkflowNode(
     timeoutSec: 300,
     approvalChecklist: "",
     subWorkflowId: null,
+    gateEvidenceMode: "auto",
+    preSubmitCheckCommand: null,
   };
 }
 
@@ -298,5 +310,19 @@ export function getWorkflowReportModeLabel(
       return t("studio.workflows.reportModeComment");
     case "none":
       return t("studio.workflows.reportModeNone");
+  }
+}
+
+export function getWorkflowGateEvidenceModeLabel(
+  t: (key: string) => string,
+  mode: WorkflowGateEvidenceMode,
+): string {
+  switch (mode) {
+    case "auto":
+      return t("studio.workflows.gateEvidenceModeAuto");
+    case "required":
+      return t("studio.workflows.gateEvidenceModeRequired");
+    case "disabled":
+      return t("studio.workflows.gateEvidenceModeDisabled");
   }
 }

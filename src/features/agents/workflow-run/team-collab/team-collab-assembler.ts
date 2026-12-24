@@ -7,7 +7,11 @@ import type {
   WorkflowSteerDeliveryMode,
 } from "../../../../shared/commands/workflow-run-commands";
 import type { AgentSessionListItem } from "../../agent-session-commands";
-import { parseWorkflowArtifacts } from "./team-collab-artifacts";
+import {
+  parseBlockingCategoryCounts,
+  parseBlockingItems,
+  parseWorkflowArtifacts,
+} from "./team-collab-artifacts";
 import {
   collectCompletedDirectiveSeqByRound,
   ensureBarrierItem,
@@ -20,6 +24,7 @@ import type {
   AssembleTeamCollabFeedInput,
   TeamCollabFeedItem,
   TeamCollabMemberSlotItem,
+  TeamCollabParsedGateResult,
   TeamCollabPendingSteer,
   TeamCollabSlotPhase,
 } from "./team-collab-types";
@@ -73,6 +78,36 @@ function readDeliveryMode(
   if (!record) return undefined;
   const val = record.deliveryMode;
   return val === "steered" || val === "sent" ? val : undefined;
+}
+
+function mergeBlockingIntoGateResult(
+  current: TeamCollabParsedGateResult,
+  payload: Record<string, unknown> | null,
+): TeamCollabParsedGateResult {
+  if (!payload) return current;
+  const blocking = parseBlockingItems(payload.blocking);
+  const blockingCategoryCounts = parseBlockingCategoryCounts(
+    payload.blockingCategoryCounts,
+  );
+  const nextBlocking =
+    current.blocking && current.blocking.length > 0
+      ? current.blocking
+      : blocking;
+  const nextCounts =
+    current.blockingCategoryCounts &&
+    Object.keys(current.blockingCategoryCounts).length > 0
+      ? current.blockingCategoryCounts
+      : blockingCategoryCounts;
+  if (nextBlocking.length === 0 && Object.keys(nextCounts).length === 0) {
+    return current;
+  }
+  return {
+    ...current,
+    ...(nextBlocking.length > 0 ? { blocking: nextBlocking } : {}),
+    ...(Object.keys(nextCounts).length > 0
+      ? { blockingCategoryCounts: nextCounts }
+      : {}),
+  };
 }
 
 function deriveAbbr(name: string): string {
@@ -265,7 +300,18 @@ export function assembleTeamCollabFeed(
           ensureBarrierItem(extCtx, node, evt.createdAt);
           return;
         }
-        ensureSlot(node, evt.attempt, evt.reworkCount, evt.createdAt);
+        const slot = ensureSlot(
+          node,
+          evt.attempt,
+          evt.reworkCount,
+          evt.createdAt,
+        );
+        if (evt.eventType === "gate_waiting") {
+          slot.parsedGateResult = mergeBlockingIntoGateResult(
+            slot.parsedGateResult,
+            payload,
+          );
+        }
         return;
       }
       case "node_succeeded":
@@ -309,6 +355,14 @@ export function assembleTeamCollabFeed(
         const targetNode = targetNodeId
           ? nodeById.get(targetNodeId)
           : undefined;
+        const blocking =
+          evt.eventType === "rework"
+            ? parseBlockingItems(payload?.blocking)
+            : [];
+        const blockingCategoryCounts =
+          evt.eventType === "rework"
+            ? parseBlockingCategoryCounts(payload?.blockingCategoryCounts)
+            : {};
         feed.push({
           kind: "engine_handoff",
           id: `handoff:${evt.seq}`,
@@ -322,6 +376,10 @@ export function assembleTeamCollabFeed(
           action: readString(payload, "action"),
           reason: readString(payload, "reason"),
           trigger: readString(payload, "trigger"),
+          ...(blocking.length > 0 ? { blocking } : {}),
+          ...(Object.keys(blockingCategoryCounts).length > 0
+            ? { blockingCategoryCounts }
+            : {}),
         });
         return;
       }

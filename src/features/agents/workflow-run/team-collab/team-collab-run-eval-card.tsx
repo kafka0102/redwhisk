@@ -1,4 +1,4 @@
-import { Award, CheckCircle2, Sparkles } from "lucide-react";
+import { Award, CheckCircle2, RefreshCw, Sparkles } from "lucide-react";
 import type { ReactElement } from "react";
 
 import { Badge } from "@/components/ui/badge";
@@ -10,6 +10,8 @@ import type {
   WorkflowRunNodeTelemetryRecord,
 } from "../../../../shared/commands/workflow-eval-commands";
 import { useI18n } from "../../../../shared/i18n/i18n";
+import { parseBlockingCategoryCounts } from "./team-collab-artifacts";
+import { TeamCollabBlockingCategoryBadges } from "./team-collab-blocking-list";
 
 export interface TeamCollabRunEvalCardProps {
   evalRecord: WorkflowRunEvalRecord | null;
@@ -18,7 +20,10 @@ export interface TeamCollabRunEvalCardProps {
   errorMessage?: string | null;
   applyingRecommendationId?: string | null;
   applyErrorById?: Readonly<Record<string, string>>;
+  isRecalculating?: boolean;
+  recalculateErrorMessage?: string | null;
   onApplyRecommendation?: (recommendationId: string) => void;
+  onRecalculate?: () => void;
   onRetryLoad?: () => void;
 }
 
@@ -86,7 +91,7 @@ function summarizeTelemetry(rows: readonly WorkflowRunNodeTelemetryRecord[]): {
 }
 
 /**
- * 流程级 RunEval 终态评分卡：展示 6 维评分、准入线徽标、Telemetry 汇总与模板改进建议。
+ * 流程级 RunEval 终态评分卡：展示 5 维/历史 6 维评分、准入线徽标、Telemetry 汇总、阻塞分布与一键重算。
  */
 export function TeamCollabRunEvalCard({
   evalRecord,
@@ -95,7 +100,10 @@ export function TeamCollabRunEvalCard({
   errorMessage = null,
   applyingRecommendationId = null,
   applyErrorById = {},
+  isRecalculating = false,
+  recalculateErrorMessage = null,
   onApplyRecommendation,
+  onRecalculate,
   onRetryLoad,
 }: TeamCollabRunEvalCardProps): ReactElement | null {
   const { t } = useI18n();
@@ -130,8 +138,14 @@ export function TeamCollabRunEvalCard({
     return null;
   }
 
-  const passed = evalRecord.totalScore >= 70;
+  const passed = evalRecord.passedThreshold;
   const telSummary = summarizeTelemetry(telemetry);
+  const autoReworkCount = evalRecord.autoReworkCount ?? telSummary.reworks;
+  const humanRejectCount = evalRecord.humanRejectCount ?? 0;
+  const blockingCounts = parseBlockingCategoryCounts(
+    evalRecord.blockingByCategory,
+  );
+  const hasBlockingDistribution = Object.keys(blockingCounts).length > 0;
   const isApplyingAny = applyingRecommendationId !== null;
 
   return (
@@ -162,7 +176,32 @@ export function TeamCollabRunEvalCard({
             )}
           </Badge>
         </div>
+        {onRecalculate ? (
+          <Button
+            type="button"
+            size="xs"
+            variant="outline"
+            disabled={isRecalculating}
+            onClick={onRecalculate}
+          >
+            <RefreshCw
+              aria-hidden="true"
+              className={isRecalculating ? "size-3 animate-spin" : "size-3"}
+            />
+            {t(
+              isRecalculating
+                ? "agentsFeature.workflowRun.runEvalRecalculatingButton"
+                : "agentsFeature.workflowRun.runEvalRecalculateButton",
+            )}
+          </Button>
+        ) : null}
       </div>
+
+      {recalculateErrorMessage ? (
+        <p className="tf-directive-card__alert" role="alert">
+          {recalculateErrorMessage}
+        </p>
+      ) : null}
 
       {evalRecord.summary ? (
         <p className="tf-eval-card__summary">{evalRecord.summary}</p>
@@ -187,11 +226,28 @@ export function TeamCollabRunEvalCard({
           })}
         </span>
         <span>
-          {t("agentsFeature.workflowRun.runEvalTelemetryReworks", {
-            count: telSummary.reworks,
+          {t("agentsFeature.workflowRun.runEvalTelemetryAutoReworks", {
+            count: autoReworkCount,
+          })}
+        </span>
+        <span>
+          {t("agentsFeature.workflowRun.runEvalTelemetryHumanRejects", {
+            count: humanRejectCount,
           })}
         </span>
       </div>
+
+      {hasBlockingDistribution ? (
+        <div
+          className="tf-eval-blocking"
+          data-testid="run-eval-blocking-distribution"
+        >
+          <span className="tf-eval-blocking__label">
+            {t("agentsFeature.workflowRun.runEvalBlockingDistributionLabel")}
+          </span>
+          <TeamCollabBlockingCategoryBadges counts={blockingCounts} />
+        </div>
+      ) : null}
 
       <div className="tf-eval-dimensions">
         {evalRecord.dimensions.map((dim) => {

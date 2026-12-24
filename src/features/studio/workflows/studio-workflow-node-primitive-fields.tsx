@@ -15,12 +15,19 @@ import { AgentModelCombobox } from "../../../shared/agent-models/agent-model-com
 import type { TeamMemberRecord } from "../../../shared/commands/agent-team-commands";
 import type {
   WorkflowDefinitionRecord,
+  WorkflowGateEvidenceMode,
   WorkflowNodeConfig,
 } from "../../../shared/commands/workflow-commands";
 import { useI18n } from "../../../shared/i18n/i18n";
 import type { ProfileModelsCacheEntry } from "../../../shared/agent-models/use-agent-profile-models-cache";
+import { getWorkflowGateEvidenceModeLabel } from "./workflow-draft-utils";
 
 const UNASSIGNED_VALUE = "__none__";
+const GATE_EVIDENCE_MODES: readonly WorkflowGateEvidenceMode[] = [
+  "auto",
+  "required",
+  "disabled",
+];
 
 interface StudioWorkflowNodePrimitiveFieldsProps {
   node: WorkflowNodeConfig;
@@ -276,15 +283,73 @@ export function StudioWorkflowNodePrimitiveFields({
       </div>
 
       {node.nodeType === "agent" ? (
-        <label className="flex cursor-pointer items-center gap-2 text-[13px]">
-          <Checkbox
-            checked={node.requireConfirmAfter}
-            onCheckedChange={(checked) =>
-              onUpdateNode({ requireConfirmAfter: checked === true })
-            }
-          />
-          <span>{t("studio.workflows.requireConfirmAfterLabel")}</span>
-        </label>
+        <div className="grid gap-3">
+          <label className="flex cursor-pointer items-center gap-2 text-[13px]">
+            <Checkbox
+              checked={node.requireConfirmAfter}
+              onCheckedChange={(checked) =>
+                onUpdateNode({ requireConfirmAfter: checked === true })
+              }
+            />
+            <span>{t("studio.workflows.requireConfirmAfterLabel")}</span>
+          </label>
+
+          <div className="grid gap-3 sm:grid-cols-[200px_minmax(0,1fr)]">
+            <div className="grid min-w-0 gap-1.5">
+              <Label htmlFor="studio-wf-node-gate-evidence-mode">
+                {t("studio.workflows.gateEvidenceModeLabel")}
+              </Label>
+              <Select
+                value={node.gateEvidenceMode ?? "auto"}
+                onValueChange={(nextValue) =>
+                  onUpdateNode({
+                    gateEvidenceMode: nextValue as WorkflowGateEvidenceMode,
+                  })
+                }
+              >
+                <SelectTrigger
+                  id="studio-wf-node-gate-evidence-mode"
+                  aria-label={t("studio.workflows.gateEvidenceModeLabel")}
+                  className="w-full"
+                >
+                  <SelectValue>
+                    {getWorkflowGateEvidenceModeLabel(
+                      t,
+                      node.gateEvidenceMode ?? "auto",
+                    )}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  {GATE_EVIDENCE_MODES.map((mode) => (
+                    <SelectItem key={mode} value={mode}>
+                      {getWorkflowGateEvidenceModeLabel(t, mode)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="grid min-w-0 gap-1.5">
+              <Label htmlFor="studio-wf-node-pre-submit-check">
+                {t("studio.workflows.preSubmitCheckCommandLabel")}
+              </Label>
+              <Input
+                id="studio-wf-node-pre-submit-check"
+                className="font-mono"
+                value={node.preSubmitCheckCommand ?? ""}
+                placeholder={t(
+                  "studio.workflows.preSubmitCheckCommandPlaceholder",
+                )}
+                onChange={(event) =>
+                  onUpdateNode({
+                    preSubmitCheckCommand:
+                      event.target.value.length > 0 ? event.target.value : null,
+                  })
+                }
+              />
+            </div>
+          </div>
+        </div>
       ) : null}
     </>
   );

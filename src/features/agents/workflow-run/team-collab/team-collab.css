@@ -473,6 +473,74 @@
   font-size: 11px;
 }
 
+.tf-blocking {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.tf-blocking--compact {
+  margin: -2px 0 6px;
+  padding: 6px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-panel);
+}
+
+.tf-blocking-cats {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.tf-blocking-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tf-blocking-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12px;
+}
+
+.tf-blocking-item__fix {
+  min-width: 0;
+  max-width: 100%;
+  color: var(--color-text-muted);
+  font-size: 11.5px;
+  overflow-wrap: anywhere;
+}
+
+.tf-blocking .tf-finding__title,
+.tf-blocking .tf-finding__evidence {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.tf-eval-blocking {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.tf-eval-blocking__label {
+  color: var(--color-text-subtle);
+  font-size: 11.5px;
+}
+
 .tf-artifacts {
   display: flex;
   flex-wrap: wrap;

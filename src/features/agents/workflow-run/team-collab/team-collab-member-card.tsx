@@ -20,6 +20,7 @@ import {
   WORKFLOW_NODE_STATUS_I18N_KEY,
   WORKFLOW_REASON_I18N_KEY,
 } from "../workflow-run-node-labels";
+import { TeamCollabBlockingList } from "./team-collab-blocking-list";
 import { buildTeamCollabConversationTurns } from "./team-collab-conversation";
 import { TeamCollabConversationList } from "./team-collab-conversation-list";
 import { TeamCollabAgentCardShell } from "./team-collab-header";
@@ -181,7 +182,13 @@ export const TeamCollabMemberCard = memo(function TeamCollabMemberCard({
     ? [waitText, slot.gateReason].filter(Boolean).join(" · ")
     : "";
 
-  const { artifacts, findings, actionRequired } = slot.parsedGateResult;
+  const {
+    artifacts,
+    findings,
+    actionRequired,
+    blocking,
+    blockingCategoryCounts,
+  } = slot.parsedGateResult;
 
   const handleArtifactClick = (artifact: TeamCollabArtifact): void => {
     if (artifact.kind === "pr") {
@@ -303,6 +310,11 @@ export const TeamCollabMemberCard = memo(function TeamCollabMemberCard({
               </AgentMarkdown>
             </div>
           ) : null}
+
+          <TeamCollabBlockingList
+            categoryCounts={blockingCategoryCounts}
+            items={blocking}
+          />
 
           {findings.length > 0 ? (
             <ul className="tf-findings">

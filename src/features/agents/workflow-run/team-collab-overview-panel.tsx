@@ -310,13 +310,19 @@ export function TeamCollabOverviewPanel(
     [rejectPlanRevision],
   );
 
-  const { applyRecommendation: applyEvalRecommendation } = runEval;
+  const {
+    applyRecommendation: applyEvalRecommendation,
+    recalculate: recalculateEval,
+  } = runEval;
   const handleApplyRecommendation = useCallback(
     (id: string) => {
       void applyEvalRecommendation(id);
     },
     [applyEvalRecommendation],
   );
+  const handleRecalculateEval = useCallback(() => {
+    void recalculateEval();
+  }, [recalculateEval]);
 
   const handleDirectiveDispatched = useCallback(
     (res: DispatchWorkflowDirectiveResponse) => {
@@ -438,7 +444,10 @@ export function TeamCollabOverviewPanel(
               errorMessage={runEval.errorMessage}
               applyingRecommendationId={runEval.applyingRecommendationId}
               applyErrorById={runEval.applyErrorById}
+              isRecalculating={runEval.isRecalculating}
+              recalculateErrorMessage={runEval.recalculateErrorMessage}
               onApplyRecommendation={handleApplyRecommendation}
+              onRecalculate={handleRecalculateEval}
               onRetryLoad={runEval.reload}
             />
           ) : null}

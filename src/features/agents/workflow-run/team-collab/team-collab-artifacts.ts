@@ -1,8 +1,19 @@
 import type {
   TeamCollabArtifact,
+  TeamCollabBlockingCategory,
+  TeamCollabBlockingItem,
   TeamCollabFinding,
   TeamCollabParsedGateResult,
 } from "./team-collab-types";
+
+const BLOCKING_CATEGORIES = new Set<string>([
+  "correctness",
+  "spec",
+  "test_quality",
+  "docs",
+  "evidence",
+  "other",
+]);
 
 const DIFF_PREFIX = "diff:";
 const HTTP_URL_RE = /^https?:\/\//i;
@@ -84,8 +95,76 @@ function parseFindings(rawFindings: unknown): TeamCollabFinding[] {
   return result;
 }
 
+function toBlockingCategory(value: unknown): TeamCollabBlockingCategory {
+  if (typeof value === "string" && BLOCKING_CATEGORIES.has(value)) {
+    return value as TeamCollabBlockingCategory;
+  }
+  return "other";
+}
+
 /**
- * 解析节点 gateResult 中的 artifacts / findings / actionRequired，
+ * 解析结构化 blocking 阻塞清单条目，过滤非法记录并归一化未知类别为 other。
+ */
+export function parseBlockingItems(
+  rawBlocking: unknown,
+): TeamCollabBlockingItem[] {
+  if (!Array.isArray(rawBlocking)) return [];
+  const result: TeamCollabBlockingItem[] = [];
+  for (const item of rawBlocking) {
+    if (!isPlainRecord(item)) continue;
+    const location =
+      typeof item.location === "string" ? item.location.trim() : "";
+    const message = typeof item.message === "string" ? item.message.trim() : "";
+    if (
+      location.length === 0 ||
+      message.length === 0 ||
+      typeof item.blocking !== "boolean"
+    ) {
+      continue;
+    }
+    const fixRequirement =
+      typeof item.fixRequirement === "string" &&
+      item.fixRequirement.trim().length > 0
+        ? item.fixRequirement.trim()
+        : null;
+    result.push({
+      category: toBlockingCategory(item.category),
+      location,
+      blocking: item.blocking,
+      message,
+      fixRequirement,
+    });
+  }
+  return result;
+}
+
+/**
+ * 解析阻塞类别计数映射，仅保留非空键及有限正整数计数。
+ */
+export function parseBlockingCategoryCounts(
+  rawCounts: unknown,
+): Record<string, number> {
+  if (!isPlainRecord(rawCounts)) return {};
+  const result: Record<string, number> = {};
+  for (const [rawKey, rawValue] of Object.entries(rawCounts)) {
+    const key = rawKey.trim();
+    if (
+      key.length === 0 ||
+      typeof rawValue !== "number" ||
+      !Number.isFinite(rawValue)
+    ) {
+      continue;
+    }
+    const normalized = Math.trunc(rawValue);
+    if (normalized > 0) {
+      result[key] = normalized;
+    }
+  }
+  return result;
+}
+
+/**
+ * 解析节点 gateResult 中的 artifacts / findings / actionRequired / blocking / blockingCategoryCounts，
  * 自动归类 diff:<path>、PR/MR 链接与普通文件路径并去重。
  */
 export function parseWorkflowArtifacts(
@@ -114,6 +193,18 @@ export function parseWorkflowArtifacts(
     gateResult.actionRequired.trim().length > 0
       ? gateResult.actionRequired.trim()
       : null;
+  const blocking = parseBlockingItems(gateResult.blocking);
+  const blockingCategoryCounts = parseBlockingCategoryCounts(
+    gateResult.blockingCategoryCounts,
+  );
 
-  return { artifacts, findings, actionRequired };
+  return {
+    artifacts,
+    findings,
+    actionRequired,
+    ...(blocking.length > 0 ? { blocking } : {}),
+    ...(Object.keys(blockingCategoryCounts).length > 0
+      ? { blockingCategoryCounts }
+      : {}),
+  };
 }
