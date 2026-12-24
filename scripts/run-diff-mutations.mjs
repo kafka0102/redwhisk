@@ -25,11 +25,12 @@ function printHelp() {
   console.log(
     [
       "用法:",
-      "  node scripts/run-diff-mutations.mjs --tests <t1> [t2 ...] [--cached | --from <ref> | --base <ref> | --files f1 ...] [--rerun-survived | --only <file[:line]> ...] [--dry-run] [--json]",
+      "  node scripts/run-diff-mutations.mjs [--tests <t1> [t2 ...] | --auto-tests] [--cached | --from <ref> | --base <ref> | --files f1 ...] [--rerun-survived | --only <file[:line]> ...] [--dry-run] [--json]",
       "  node scripts/run-diff-mutations.mjs --print-stamp [--json]",
       "",
       "选项:",
-      "  --tests <t1> [t2 ...]     聚焦单测文件路径（支持空格或逗号分隔；非 --dry-run / --print-stamp 时必填）",
+      "  --tests <t1> [t2 ...]     聚焦单测文件路径（支持空格或逗号分隔；非 --dry-run / --print-stamp / --auto-tests 时必填）",
+      "  --auto-tests              自动合并上次凭证测试、当前 diff 变更单测与同目录/共享跨目录引用单测（可与 --tests 取并集）",
       "  --cached                  仅变异暂存区 diff 检出项",
       "  --from / --base <ref>     变异 <ref>..HEAD diff 检出项",
       "  --files <f1> [f2 ...]     变异显式指定的生产文件",
@@ -64,6 +65,7 @@ function parseArgs(argv) {
   let dryRun = false;
   let json = false;
   let rerunSurvived = false;
+  let autoTests = false;
   let printStamp = false;
 
   for (let i = 0; i < argv.length; i += 1) {
@@ -102,6 +104,8 @@ function parseArgs(argv) {
       fromRef = arg.slice(arg.indexOf("=") + 1);
     } else if (arg === "--rerun-survived") {
       rerunSurvived = true;
+    } else if (arg === "--auto-tests") {
+      autoTests = true;
     } else if (arg === "--print-stamp") {
       printStamp = true;
     } else if (arg === "--dry-run") {
@@ -122,11 +126,12 @@ function parseArgs(argv) {
     (tests.length > 0 ||
       dryRun ||
       rerunSurvived ||
+      autoTests ||
       onlySpecs.length > 0 ||
       mode !== "worktree")
   ) {
     console.error(
-      "参数冲突: --print-stamp 不能与 --tests / --dry-run / --rerun-survived / --only / --cached / --from / --files 同时使用",
+      "参数冲突: --print-stamp 不能与 --tests / --auto-tests / --dry-run / --rerun-survived / --only / --cached / --from / --files 同时使用",
     );
     process.exit(2);
   }
@@ -134,8 +139,8 @@ function parseArgs(argv) {
     console.error("参数冲突: --rerun-survived 不能与 --only 同时使用");
     process.exit(2);
   }
-  if (!printStamp && !dryRun && tests.length === 0) {
-    console.error("错误: 非 --dry-run / --print-stamp 模式下必须通过 --tests 指定聚焦单测文件");
+  if (!printStamp && !dryRun && !autoTests && tests.length === 0) {
+    console.error("错误: 非 --dry-run / --print-stamp / --auto-tests 模式下必须通过 --tests 指定聚焦单测文件");
     process.exit(2);
   }
   if (mode === "from" && !fromRef) {
@@ -156,6 +161,7 @@ function parseArgs(argv) {
     dryRun,
     json,
     rerunSurvived,
+    autoTests,
     printStamp,
   };
 }
@@ -660,6 +666,130 @@ function runFocusedTests(tests) {
   return { status: proc.status ?? 1, stdout: proc.stdout ?? "", stderr: proc.stderr ?? "" };
 }
 
+function escapeRegex(raw) {
+  return String(raw).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function normalizeRelPath(raw) {
+  return String(raw).replace(/\\/g, "/").replace(/^\.\//, "").trim();
+}
+
+function isUnitTestFile(relRaw) {
+  const rel = normalizeRelPath(relRaw);
+  if (!/^src\/.*\.(?:test|spec)\.(?:ts|tsx)$/.test(rel)) return false;
+  if (/\.browser\.(?:test|spec)\.(?:ts|tsx)$/.test(rel)) return false;
+  const abs = path.join(REPO_ROOT, rel);
+  return fs.existsSync(abs) && fs.statSync(abs).isFile();
+}
+
+function listScopedChangedPaths(opts) {
+  if (opts.mode === "from") {
+    return runGit(["diff", "--name-only", `${opts.fromRef}..HEAD`], {
+      allowFailure: true,
+    })
+      .split(/\r?\n/)
+      .map(normalizeRelPath)
+      .filter((p) => p && !p.startsWith(".scratch/"));
+  }
+  if (opts.mode === "cached") {
+    return runGit(["diff", "--cached", "--name-only"], { allowFailure: true })
+      .split(/\r?\n/)
+      .map(normalizeRelPath)
+      .filter((p) => p && !p.startsWith(".scratch/"));
+  }
+  if (opts.mode === "worktree") {
+    return listWorktreeChangedPaths().map(normalizeRelPath);
+  }
+  return [];
+}
+
+function discoverAutoTests(opts, prodPaths, prevStamp) {
+  const collected = new Set();
+  const addIfUnitTest = (candidate) => {
+    const rel = normalizeRelPath(candidate);
+    if (isUnitTestFile(rel)) {
+      collected.add(rel);
+    }
+  };
+
+  for (const explicit of opts.tests) {
+    collected.add(normalizeRelPath(explicit));
+  }
+
+  if (
+    prevStamp &&
+    prevStamp.mode === opts.mode &&
+    (prevStamp.fromRef ?? "") === opts.fromRef &&
+    Array.isArray(prevStamp.tests)
+  ) {
+    for (const prevTest of prevStamp.tests) {
+      addIfUnitTest(prevTest);
+    }
+  }
+
+  for (const rawProd of prodPaths) {
+    const rel = normalizeRelPath(rawProd);
+    if (!rel) continue;
+    const dir = path.posix.dirname(rel);
+    const base = path.posix.basename(rel);
+    const stem = base.replace(/\.[^.]+$/, "");
+    let localFound = false;
+
+    for (const ext of ["test.ts", "test.tsx", "spec.ts", "spec.tsx"]) {
+      const candidate = dir === "." ? `${stem}.${ext}` : `${dir}/${stem}.${ext}`;
+      if (isUnitTestFile(candidate)) {
+        collected.add(candidate);
+        localFound = true;
+      }
+    }
+
+    if (stem.length >= 3) {
+      const escapedStem = escapeRegex(stem);
+      const localMatches = runGit(
+        [
+          "grep",
+          "-l",
+          "-E",
+          `(from|import).*['"]\\./${escapedStem}(['"]|\\.[a-z]+['"])`,
+          "--",
+          dir,
+        ],
+        { allowFailure: true },
+      );
+      for (const match of localMatches.split(/\r?\n/)) {
+        const norm = normalizeRelPath(match);
+        if (isUnitTestFile(norm)) {
+          collected.add(norm);
+          localFound = true;
+        }
+      }
+
+      if (!localFound || rel.startsWith("src/shared/")) {
+        const crossMatches = runGit(
+          [
+            "grep",
+            "-l",
+            "-E",
+            `(from|import).*['"][^'"]*/${escapedStem}(['"]|\\.[a-z]+['"])`,
+            "--",
+            "src",
+          ],
+          { allowFailure: true },
+        );
+        for (const match of crossMatches.split(/\r?\n/)) {
+          addIfUnitTest(match);
+        }
+      }
+    }
+  }
+
+  for (const changed of listScopedChangedPaths(opts)) {
+    addIfUnitTest(changed);
+  }
+
+  return [...collected].sort((a, b) => a.localeCompare(b));
+}
+
 function isSameStringList(a, b) {
   if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
   const sa = [...a].sort();
@@ -681,6 +811,27 @@ function main() {
   const treeFingerprint = computeTreeFingerprint(opts.mode, opts.fromRef, headSha);
   const prodFingerprint = computeProdFingerprint(sourceCache);
   const prevStamp = readStampFile(stampPath);
+
+  if (opts.autoTests && !opts.dryRun) {
+    const autoProdPaths =
+      sourceCache.size > 0
+        ? [...sourceCache.keys()]
+        : opts.mode === "files"
+          ? opts.files
+          : [];
+    opts.tests = discoverAutoTests(opts, autoProdPaths, prevStamp);
+    if (mutations.length > 0 && opts.tests.length === 0) {
+      console.error(
+        "错误: --auto-tests 未匹配到任何关联单元测试，请通过 --tests <file> 显式指定。",
+      );
+      process.exit(2);
+    }
+    if (!opts.json) {
+      console.log(
+        `自动匹配单测（${opts.tests.length} 个）: ${opts.tests.join(", ") || "(无)"}`,
+      );
+    }
+  }
 
   if (opts.dryRun) {
     const selected =

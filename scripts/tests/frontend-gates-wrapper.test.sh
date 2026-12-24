@@ -74,6 +74,9 @@ fi
 if [[ "${1:-}" == "exec" && "${2:-}" == "vitest" && "${3:-}" == "related" && "${FAKE_RELATED_VITEST_FAIL:-0}" == "1" ]]; then
   exit 1
 fi
+if [[ "${1:-}" == "test:browser" && "${FAKE_BROWSER_FAIL:-0}" == "1" ]]; then
+  exit 1
+fi
 
 is_vitest_unit=0
 if [[ "${1:-}" == "test" ]]; then
@@ -1603,5 +1606,101 @@ grep -Eq '^pnpm test --reporter=dot --reporter=json --outputFile=[^ ]+$' "${call
   fail "--related-only 无 src/ 生产与单测改动时应回落全量 pnpm test：$(cat "${calls_file}")"
 [[ -f "${related_repo}/.git/redwhisk-full-frontend-test-stamp" ]] ||
   fail "--related-only 回落全量后应写入全量指纹"
+
+echo "==> --resume-browser 参数冲突、阶段凭证 browser=pending、同内容树续跑与变更回落"
+help_out="$(bash "${source_script}" --help)"
+[[ "${help_out}" == *"单元测试阶段不申请重门禁锁"* ]] || fail "--help 缺少更新后的 --related-only 锁说明"
+[[ "${help_out}" == *"默认 600"* ]] || fail "--help 缺少默认 600 秒锁超时说明"
+[[ "${help_out}" == *"--resume-browser"* ]] || fail "--help 缺少 --resume-browser 说明"
+
+set +e
+bash "${source_script}" --resume-browser --static-only >/dev/null 2>&1
+rc_res_static=$?
+bash "${source_script}" --resume-browser --skip-browser >/dev/null 2>&1
+rc_res_skip=$?
+bash "${source_script}" --resume-browser --related-only >/dev/null 2>&1
+rc_res_related=$?
+bash "${source_script}" --resume-browser --changed-tests-only >/dev/null 2>&1
+rc_res_changed=$?
+bash "${source_script}" --resume-browser --print-stamp >/dev/null 2>&1
+rc_res_print=$?
+set -e
+[[ "${rc_res_static}" == "2" && "${rc_res_skip}" == "2" && "${rc_res_related}" == "2" && "${rc_res_changed}" == "2" && "${rc_res_print}" == "2" ]] ||
+  fail "--resume-browser 冲突选项均应退出 2（static=${rc_res_static}, skip=${rc_res_skip}, related=${rc_res_related}, changed=${rc_res_changed}, print=${rc_res_print}）"
+
+resume_repo="${tmp_dir}/resume-repo"
+mkdir -p "${resume_repo}/scripts" "${resume_repo}/src"
+cp "${source_script}" "${resume_repo}/scripts/check-frontend-gates.sh"
+cp "${repo_root}/scripts/gate-runtime.sh" "${resume_repo}/scripts/gate-runtime.sh"
+cat >"${resume_repo}/scripts/check-frontend-file-size.sh" <<'SH'
+#!/usr/bin/env bash
+exit 0
+SH
+for stub in check-frontend-feature-boundaries.mjs check-test-case-deletions.mjs check-css-reduced-motion.mjs check-css-tokens.mjs check-css-shrink-chain.mjs check-frontend-suppressions.mjs check-unused-i18n-keys.mjs check-unused-exports.mjs check-diff-gate-checklist.mjs check-browser-test-contract.mjs check-eslint-exemptions.mjs check-doc-links.mjs; do
+  printf 'process.exit(0);\n' >"${resume_repo}/scripts/${stub}"
+done
+cat >"${resume_repo}/scripts/check-changed-branch-coverage.sh" <<'SH'
+#!/usr/bin/env bash
+echo "check-changed-branch-coverage $*" >>"${GATES_CALLS}"
+exit 0
+SH
+chmod +x "${resume_repo}/scripts/"*.sh
+printf '%s\n' "export const v = 1;" >"${resume_repo}/src/app-view.ts"
+printf '%s\n' "it('u', () => {});" >"${resume_repo}/src/app-view.test.ts"
+printf '%s\n' "it('b', () => {});" >"${resume_repo}/src/app-view.browser.test.tsx"
+git -C "${resume_repo}" init -q
+git -C "${resume_repo}" config user.email "redwhisk@example.test"
+git -C "${resume_repo}" config user.name "RedWhisk Test"
+git -C "${resume_repo}" add .
+git -C "${resume_repo}" -c commit.gpgsign=false commit -q -m "init resume repo"
+
+printf '%s\n' "it('b2', () => {});" >"${resume_repo}/src/app-view.browser.test.tsx"
+: >"${calls_file}"
+set +e
+res_fail_out="$(
+  cd "${resume_repo}" && PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
+    GATES_SAMPLE_ROOT="${resume_repo}" FAKE_BROWSER_FAIL=1 \
+    bash "${resume_repo}/scripts/check-frontend-gates.sh" 2>&1
+)"
+res_fail_rc=$?
+set -e
+[[ "${res_fail_rc}" != "0" ]] || fail "浏览器测试失败时门禁应退出非 0"
+pending_stamp="$(cd "${resume_repo}" && bash "${resume_repo}/scripts/check-frontend-gates.sh" --print-stamp)"
+[[ "${pending_stamp}" == *"treeMatch=true"* && "${pending_stamp}" == *"coverage=passed"* && "${pending_stamp}" == *"unit=full"* && "${pending_stamp}" == *"browser=pending"* ]] ||
+  fail "全量单测通过后浏览器失败应留下 browser=pending 阶段凭证：${pending_stamp}"
+
+# 同内容树执行 --resume-browser：跳过 5a/5，仅跑 5b 并升级凭证为 browser=incremental
+: >"${calls_file}"
+res_ok_out="$(
+  cd "${resume_repo}" && PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
+    GATES_SAMPLE_ROOT="${resume_repo}" \
+    bash "${resume_repo}/scripts/check-frontend-gates.sh" --resume-browser 2>&1
+)" || fail "同内容树 --resume-browser 应通过：${res_ok_out}"
+if grep -Fq -- 'check-changed-branch-coverage' "${calls_file}"; then
+  fail "--resume-browser 命中凭证时应跳过覆盖率检查：$(cat "${calls_file}")"
+fi
+if grep -Fq -- 'pnpm test --reporter=dot' "${calls_file}"; then
+  fail "--resume-browser 命中凭证时应跳过全量 pnpm test：$(cat "${calls_file}")"
+fi
+grep -Fqx -- 'pnpm test:browser --reporter=dot src/app-view.browser.test.tsx' "${calls_file}" ||
+  fail "--resume-browser 应执行增量 pnpm test:browser：$(cat "${calls_file}")"
+done_stamp="$(cd "${resume_repo}" && bash "${resume_repo}/scripts/check-frontend-gates.sh" --print-stamp)"
+[[ "${done_stamp}" == *"treeMatch=true"* && "${done_stamp}" == *"coverage=passed"* && "${done_stamp}" == *"unit=full"* && "${done_stamp}" == *"browser=incremental"* ]] ||
+  fail "--resume-browser 完成后应升级为 browser=incremental 凭证：${done_stamp}"
+
+# 内容树变化后执行 --resume-browser：自动回落 5a + 全量 pnpm test + 5b
+printf '%s\n' "it('b3', () => {});" >"${resume_repo}/src/app-view.browser.test.tsx"
+: >"${calls_file}"
+res_fb_out="$(
+  cd "${resume_repo}" && PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
+    GATES_SAMPLE_ROOT="${resume_repo}" \
+    bash "${resume_repo}/scripts/check-frontend-gates.sh" --resume-browser 2>&1
+)" || fail "内容树变化后 --resume-browser 回落全量应通过：${res_fb_out}"
+grep -Fq -- 'check-changed-branch-coverage --allow-unmatched' "${calls_file}" ||
+  fail "内容树变化后 --resume-browser 应回落覆盖率检查：$(cat "${calls_file}")"
+grep -Eq '^pnpm test --reporter=dot --reporter=json --outputFile=[^ ]+$' "${calls_file}" ||
+  fail "内容树变化后 --resume-browser 应回落全量 pnpm test：$(cat "${calls_file}")"
+grep -Fqx -- 'pnpm test:browser --reporter=dot src/app-view.browser.test.tsx' "${calls_file}" ||
+  fail "内容树变化后 --resume-browser 仍应运行浏览器测试：$(cat "${calls_file}")"
 
 echo "PASS: 前端门禁包装器测试全部通过"

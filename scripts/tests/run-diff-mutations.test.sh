@@ -293,4 +293,106 @@ fallback_out="$(
 )" || fail "prodFingerprint 变化后 --rerun-survived 应回落全量并通过：${fallback_out}"
 node -e 'const d = JSON.parse(process.argv[1]); if (d.modeNote !== "rerun-fallback-full" || d.rerunCount !== 7) process.exit(1);' "${fallback_out}"
 
+echo "==> 5. --auto-tests 冲突校验、自动发现同目录命名/引用测试、继承上轮凭证与无匹配退出 2"
+set +e
+node "${script}" --print-stamp --auto-tests >/dev/null 2>&1
+rc_conflict_auto=$?
+set -e
+[[ "${rc_conflict_auto}" == "2" ]] || fail "--print-stamp 与 --auto-tests 冲突应退出 2，实际 ${rc_conflict_auto}"
+
+auto_repo="${tmp_dir}/auto-repo"
+mkdir -p "${auto_repo}/src/auto" "${auto_repo}/scripts"
+cp "${repo_root}/scripts/check-diff-gate-checklist.mjs" "${auto_repo}/scripts/"
+cat >"${auto_repo}/src/auto/feature.ts" <<'TS'
+export function calc(a: boolean, b: boolean): boolean {
+  return a && b;
+}
+TS
+cat >"${auto_repo}/src/auto/feature.test.ts" <<'TS'
+export {};
+TS
+cat >"${auto_repo}/src/auto/feature-consumer.test.ts" <<'TS'
+import { calc } from "./feature";
+export const ref = calc;
+TS
+git -C "${auto_repo}" init -q
+git -C "${auto_repo}" config user.email "test@example.com"
+git -C "${auto_repo}" config user.name "Test"
+git -C "${auto_repo}" add .
+git -C "${auto_repo}" commit -q -m "init auto repo"
+
+cat >"${auto_repo}/src/auto/feature.ts" <<'TS'
+export function calc(a: boolean, b: boolean): boolean {
+  if (a && b) return true;
+  return false;
+}
+TS
+
+auto_stamp="${tmp_dir}/auto-stamp.json"
+auto_log="${tmp_dir}/auto-runs.log"
+: >"${auto_log}"
+auto_strong_cmd="echo run >> '${auto_log}'; if grep -q '(true)' '${auto_repo}/src/auto/feature.ts'; then exit 1; fi; exit 0"
+auto_out="$(
+  DIFF_MUTATIONS_REPO_ROOT="${auto_repo}" DIFF_MUTATIONS_STAMP_FILE="${auto_stamp}" \
+    DIFF_MUTATIONS_TEST_CMD="${auto_strong_cmd}" \
+    node "${script}" --auto-tests --json
+)" || fail "--auto-tests 自动发现测试全杀应退出 0：${auto_out}"
+auto_stamp_out="$(
+  DIFF_MUTATIONS_REPO_ROOT="${auto_repo}" DIFF_MUTATIONS_STAMP_FILE="${auto_stamp}" \
+    node "${script}" --print-stamp --json
+)"
+node - "${auto_stamp_out}" <<'NODE'
+import assert from "node:assert/strict";
+const d = JSON.parse(process.argv[2]);
+assert.equal(d.complete, true);
+assert.equal(d.survived, 0);
+assert.ok(d.tests.includes("src/auto/feature.test.ts"), `缺少命名测试: ${JSON.stringify(d.tests)}`);
+assert.ok(
+  d.tests.includes("src/auto/feature-consumer.test.ts"),
+  `缺少引用测试: ${JSON.stringify(d.tests)}`,
+);
+NODE
+
+# 结合 --rerun-survived --auto-tests 继承上轮凭证并直接复用（0 次测试调用）
+: >"${auto_log}"
+auto_reuse_out="$(
+  DIFF_MUTATIONS_REPO_ROOT="${auto_repo}" DIFF_MUTATIONS_STAMP_FILE="${auto_stamp}" \
+    DIFF_MUTATIONS_TEST_CMD="${auto_strong_cmd}" \
+    node "${script}" --rerun-survived --auto-tests --json
+)" || fail "--rerun-survived --auto-tests 复用应退出 0：${auto_reuse_out}"
+auto_reuse_calls="$(wc -l <"${auto_log}" | tr -d '[:space:]')"
+[[ "${auto_reuse_calls}" == "0" ]] || fail "--auto-tests 全杀复用不应重跑测试，实际 ${auto_reuse_calls}"
+node -e 'const d = JSON.parse(process.argv[1]); if (!d.reused) process.exit(1);' "${auto_reuse_out}"
+
+# 生产文件无任何关联测试且当前 diff 无单测时退出 2
+orphan_repo="${tmp_dir}/orphan-repo"
+mkdir -p "${orphan_repo}/src/orphan" "${orphan_repo}/scripts"
+cp "${repo_root}/scripts/check-diff-gate-checklist.mjs" "${orphan_repo}/scripts/"
+cat >"${orphan_repo}/src/orphan/lonely.ts" <<'TS'
+export function lonely(a: boolean): boolean {
+  return a;
+}
+TS
+git -C "${orphan_repo}" init -q
+git -C "${orphan_repo}" config user.email "test@example.com"
+git -C "${orphan_repo}" config user.name "Test"
+git -C "${orphan_repo}" add .
+git -C "${orphan_repo}" commit -q -m "init orphan repo"
+cat >"${orphan_repo}/src/orphan/lonely.ts" <<'TS'
+export function lonely(a: boolean, b: boolean): boolean {
+  if (a && b) return true;
+  return false;
+}
+TS
+set +e
+orphan_out="$(
+  DIFF_MUTATIONS_REPO_ROOT="${orphan_repo}" DIFF_MUTATIONS_STAMP_FILE="${tmp_dir}/orphan-stamp.json" \
+    DIFF_MUTATIONS_TEST_CMD="exit 0" \
+    node "${script}" --auto-tests 2>&1
+)"
+orphan_rc=$?
+set -e
+[[ "${orphan_rc}" == "2" ]] || fail "无关联测试时 --auto-tests 应退出 2，实际 ${orphan_rc}：${orphan_out}"
+[[ "${orphan_out}" == *"--tests"* ]] || fail "无关联测试错误应提示显式 --tests：${orphan_out}"
+
 echo "PASS: run-diff-mutations.mjs 契约测试全部通过"

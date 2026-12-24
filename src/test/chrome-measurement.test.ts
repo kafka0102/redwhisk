@@ -19,6 +19,7 @@ import {
   isTransientChromeEmptyMeasurement,
   isTransientChromeTeardownWatchdogError,
   isTransientChromeTimeoutError,
+  resolveEffectiveChromeTimeoutMs,
   runChromeMeasurement,
 } from "./chrome-measurement";
 
@@ -572,6 +573,67 @@ describe("chrome-measurement", () => {
       expect(fallback.length).toBeGreaterThan(0);
     } finally {
       rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
+
+  it("resolveEffectiveChromeTimeoutMs 支持倍率缩放、上限夹逼与非法值回落，并在 runChromeMeasurement 中生效", () => {
+    expect(resolveEffectiveChromeTimeoutMs(30_000, {})).toBe(30_000);
+    expect(
+      resolveEffectiveChromeTimeoutMs(30_000, {
+        CHROME_MEASUREMENT_TIMEOUT_SCALE: "1.5",
+      }),
+    ).toBe(45_000);
+    expect(
+      resolveEffectiveChromeTimeoutMs(30_000, {
+        CHROME_MEASUREMENT_TIMEOUT_SCALE: "2",
+      }),
+    ).toBe(60_000);
+    expect(
+      resolveEffectiveChromeTimeoutMs(30_000, {
+        CHROME_MEASUREMENT_TIMEOUT_SCALE: "9",
+      }),
+    ).toBe(120_000);
+    expect(
+      resolveEffectiveChromeTimeoutMs(30_000, {
+        CHROME_MEASUREMENT_TIMEOUT_SCALE: "0.5",
+      }),
+    ).toBe(30_000);
+    expect(
+      resolveEffectiveChromeTimeoutMs(30_000, {
+        CHROME_MEASUREMENT_TIMEOUT_SCALE: "invalid",
+      }),
+    ).toBe(30_000);
+
+    const prevScale = process.env.CHROME_MEASUREMENT_TIMEOUT_SCALE;
+    process.env.CHROME_MEASUREMENT_TIMEOUT_SCALE = "2";
+    try {
+      const spawnScaled = vi.fn(
+        (
+          _cmd: string,
+          _args: readonly string[],
+          options: { timeout?: number },
+        ) => {
+          expect(options.timeout).toBe(60_000);
+          return makeSpawnResult({
+            stdout: '<pre id="out">{"scaled":true}</pre>',
+          });
+        },
+      );
+      expect(
+        runChromeMeasurement<{ scaled: boolean }>({
+          html: "<p>scaled</p>",
+          tempPrefix: "redwhisk-test-chrome-",
+          timeoutMs: 30_000,
+          spawn: spawnScaled as never,
+          resolveBinary: () => "/mock/chrome",
+        }),
+      ).toEqual({ scaled: true });
+    } finally {
+      if (prevScale === undefined) {
+        delete process.env.CHROME_MEASUREMENT_TIMEOUT_SCALE;
+      } else {
+        process.env.CHROME_MEASUREMENT_TIMEOUT_SCALE = prevScale;
+      }
     }
   });
 

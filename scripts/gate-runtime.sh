@@ -204,7 +204,7 @@ acquire_heavy_gate_lock() {
           GATE_LOCK_LABEL="${label}" \
           GATE_LOCK_DOMAIN="${domain:-shared}" \
           GATE_LOCK_HEARTBEAT="${REDWHISK_GATE_LOCK_HEARTBEAT_SECS:-15}" \
-          GATE_LOCK_TIMEOUT="${REDWHISK_GATE_LOCK_TIMEOUT_SECS:-180}" \
+          GATE_LOCK_TIMEOUT="${REDWHISK_GATE_LOCK_TIMEOUT_SECS:-600}" \
           GATE_LOCK_ON_TIMEOUT="${REDWHISK_GATE_LOCK_ON_TIMEOUT:-fail}" \
           GATE_LOCK_WAIT_START="${wait_start}" \
           GATE_LOCK_LAST_LOG="${last_log}" \
@@ -233,9 +233,9 @@ except ValueError:
     heartbeat = 15.0
 
 try:
-    timeout = float(os.environ.get("GATE_LOCK_TIMEOUT", "180"))
+    timeout = float(os.environ.get("GATE_LOCK_TIMEOUT", "600"))
 except ValueError:
-    timeout = 180.0
+    timeout = 600.0
 
 raw_on_timeout = os.environ.get("GATE_LOCK_ON_TIMEOUT", "fail").strip().lower()
 if raw_on_timeout in ("fail", "proceed"):
@@ -731,6 +731,39 @@ gate_resolve_vitest_max_workers() {
   fi
 
   _gate_resolve_pressure_limit "${repo_root}" "vitest"
+}
+
+gate_resolve_chrome_timeout_scale() {
+  if [[ -n "${CHROME_MEASUREMENT_TIMEOUT_SCALE:-}" ]]; then
+    return 0
+  fi
+  if ! command -v python3 >/dev/null 2>&1; then
+    return 0
+  fi
+
+  local ncpu
+  ncpu="$(gate_resolve_cpu_count)"
+  GATE_SCALE_NCPU="${ncpu}" python3 - <<'PY'
+import os
+
+ncpu = int(os.environ.get("GATE_SCALE_NCPU", "4"))
+raw_load = os.environ.get("REDWHISK_GATE_LOAD_1M", "").strip()
+if raw_load:
+    try:
+        load_1m = float(raw_load)
+    except ValueError:
+        load_1m = 0.0
+else:
+    try:
+        load_1m = os.getloadavg()[0]
+    except OSError:
+        load_1m = 0.0
+
+if load_1m >= ncpu * 2:
+    print("2")
+elif load_1m >= ncpu:
+    print("1.5")
+PY
 }
 
 gate_resolve_cargo_test_threads() {

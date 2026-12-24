@@ -51,6 +51,28 @@ describe("no-direct-window-focus-listener rule", () => {
     expect(messages).toHaveLength(2);
     for (const msg of messages) {
       expect(msg.message).toContain("useWindowFocus");
+      expect(msg.message).toContain("useAppWindowFocus");
+    }
+  });
+
+  it("allows useAppWindowFocus and forbids direct useDocumentFocus imports or re-exports", () => {
+    expect(
+      messagesFor(`
+        import { useAppWindowFocus } from "../../shared/window/use-app-window-focus";
+        export const Demo = () => useAppWindowFocus();
+      `),
+    ).toEqual([]);
+
+    const flagged = messagesFor(`
+      import { useDocumentFocus } from "../../shared/window/use-document-focus";
+      import * as df from "./use-document-focus.ts";
+      export { useDocumentFocus } from "./use-document-focus";
+      export * from "./use-document-focus";
+      export const Demo = () => [useDocumentFocus(), df];
+    `);
+    expect(flagged).toHaveLength(4);
+    for (const msg of flagged) {
+      expect(msg.message).toContain("useAppWindowFocus");
     }
   });
 });

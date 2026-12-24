@@ -6,12 +6,40 @@ import { promisify } from "node:util";
 
 import {
   CHROME_MEASUREMENT_TEST_TIMEOUT_MS,
+  isTransientChromeTimeoutError,
+  resolveEffectiveChromeTimeoutMs,
   runChromeMeasurement,
   type ChromeMeasurementOptions,
 } from "./chrome-measurement";
 
 export { CHROME_MEASUREMENT_TEST_TIMEOUT_MS };
-export const CHROME_REACT_BUILD_TIMEOUT_MS = 150_000;
+export const DEFAULT_CHROME_REACT_BUILD_TIMEOUT_MS = 150_000;
+export const CHROME_REACT_BUILD_TIMEOUT_MS = resolveEffectiveChromeTimeoutMs(
+  DEFAULT_CHROME_REACT_BUILD_TIMEOUT_MS,
+);
+
+/**
+ * 识别 Vite 虚拟入口构建子进程的瞬态超时错误（`ETIMEDOUT`、`killed + SIGTERM` 或消息含 `timed out`）。
+ */
+export function isTransientChromeBuildTimeoutError(error: unknown): boolean {
+  if (
+    !(error instanceof Error) &&
+    (typeof error !== "object" || error === null)
+  ) {
+    return false;
+  }
+  const err = error as NodeJS.ErrnoException & {
+    killed?: boolean;
+    signal?: string | null;
+  };
+  if (isTransientChromeTimeoutError(err)) {
+    return true;
+  }
+  if (err.killed === true && err.signal === "SIGTERM") {
+    return true;
+  }
+  return typeof err.message === "string" && /\btimed out\b/i.test(err.message);
+}
 
 const execFileAsync = promisify(execFile);
 
@@ -100,6 +128,8 @@ export interface BuildChromeReactAssetsOptions {
   tempPrefix?: string;
   /** 子进程 Vite 构建超时（毫秒）。 */
   buildTimeoutMs?: number;
+  /** 构建遇到瞬态超时时的最大重试次数，默认 `1`。 */
+  maxBuildTimeoutRetries?: number;
   /** 可选注入命令执行器（单测替身用）。 */
   execBuild?: (
     command: string,
@@ -141,9 +171,15 @@ export async function buildChromeReactAssets(
     moduleStubs = {},
     rootDir = process.cwd(),
     tempPrefix = "redwhisk-chrome-react-build-",
-    buildTimeoutMs = CHROME_REACT_BUILD_TIMEOUT_MS,
+    buildTimeoutMs,
+    maxBuildTimeoutRetries = 1,
     execBuild = execFileAsync,
   } = options;
+
+  const effectiveTimeoutMs =
+    buildTimeoutMs !== undefined
+      ? resolveEffectiveChromeTimeoutMs(buildTimeoutMs)
+      : CHROME_REACT_BUILD_TIMEOUT_MS;
 
   const entryFile = resolve(rootDir, entryPath);
   const files: Array<[string, string]> = [[entryFile, entrySource]];
@@ -163,33 +199,45 @@ export async function buildChromeReactAssets(
     }
   });
 
-  const outDir = mkdtempSync(join(tmpdir(), tempPrefix));
-  try {
-    await execBuild(
-      process.execPath,
-      ["--input-type=module", "-e", VITE_BUILD_SCRIPT],
-      {
-        cwd: rootDir,
-        encoding: "utf8",
-        timeout: buildTimeoutMs,
-        env: {
-          ...process.env,
-          HARNESS_FILES: JSON.stringify(files),
-          HARNESS_EXACT_STUBS: JSON.stringify(exactStubs),
-          HARNESS_SUFFIX_STUBS: JSON.stringify(suffixStubs),
-          HARNESS_ENTRY: entryFile,
-          HARNESS_OUT_DIR: outDir,
+  let timeoutRetries = 0;
+  for (;;) {
+    const outDir = mkdtempSync(join(tmpdir(), tempPrefix));
+    try {
+      await execBuild(
+        process.execPath,
+        ["--input-type=module", "-e", VITE_BUILD_SCRIPT],
+        {
+          cwd: rootDir,
+          encoding: "utf8",
+          timeout: effectiveTimeoutMs,
+          env: {
+            ...process.env,
+            HARNESS_FILES: JSON.stringify(files),
+            HARNESS_EXACT_STUBS: JSON.stringify(exactStubs),
+            HARNESS_SUFFIX_STUBS: JSON.stringify(suffixStubs),
+            HARNESS_ENTRY: entryFile,
+            HARNESS_OUT_DIR: outDir,
+          },
         },
-      },
-    );
-    const js = readFileSync(join(outDir, "harness.js"), "utf8");
-    const css = readFileSync(join(outDir, "harness.css"), "utf8");
-    if (js === "" || css === "") {
-      throw new Error("Chrome React harness build produced empty assets");
+      );
+      const js = readFileSync(join(outDir, "harness.js"), "utf8");
+      const css = readFileSync(join(outDir, "harness.css"), "utf8");
+      if (js === "" || css === "") {
+        throw new Error("Chrome React harness build produced empty assets");
+      }
+      return { js, css };
+    } catch (error) {
+      if (
+        isTransientChromeBuildTimeoutError(error) &&
+        timeoutRetries < maxBuildTimeoutRetries
+      ) {
+        timeoutRetries += 1;
+        continue;
+      }
+      throw error;
+    } finally {
+      rmSync(outDir, { recursive: true, force: true });
     }
-    return { js, css };
-  } finally {
-    rmSync(outDir, { recursive: true, force: true });
   }
 }
 

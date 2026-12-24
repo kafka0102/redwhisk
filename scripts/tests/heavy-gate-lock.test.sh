@@ -995,7 +995,7 @@ status_domains="$(
 : >"${dom_st_stop}"
 wait "${dom_st_pid}"
 
-echo "==> 未设 REDWHISK_GATE_LOCK_TIMEOUT_SECS 时默认启用 180s 有限上限提示"
+echo "==> 未设 REDWHISK_GATE_LOCK_TIMEOUT_SECS 时默认启用 600s 有限上限提示"
 timeout_lock="${tmp_dir}/timeout-mode.lock"
 default_ready="${tmp_dir}/default.ready"
 default_stop="${tmp_dir}/default.stop"
@@ -1036,7 +1036,7 @@ default_waiter_pid=$!
 extra_bg_pids+=("${default_waiter_pid}")
 
 for _ in $(seq 1 300); do
-  if grep -Fq '上限 180s' "${default_err}" 2>/dev/null; then
+  if grep -Fq '上限 600s' "${default_err}" 2>/dev/null; then
     break
   fi
   if ! kill -0 "${default_waiter_pid}" 2>/dev/null; then
@@ -1045,10 +1045,10 @@ for _ in $(seq 1 300); do
   sleep 0.05
 done
 : >"${default_stop}"
-wait "${default_waiter_pid}" || fail "默认 180s 超时等待者在锁释放后应通过：$(cat "${default_err}")"
+wait "${default_waiter_pid}" || fail "默认 600s 超时等待者在锁释放后应通过：$(cat "${default_err}")"
 wait "${default_holder_pid}"
-grep -Fq '上限 180s' "${default_err}" ||
-  fail "未设 REDWHISK_GATE_LOCK_TIMEOUT_SECS 时应提示 上限 180s：$(cat "${default_err}")"
+grep -Fq '上限 600s' "${default_err}" ||
+  fail "未设 REDWHISK_GATE_LOCK_TIMEOUT_SECS 时应提示 上限 600s：$(cat "${default_err}")"
 
 echo "==> 显式 REDWHISK_GATE_LOCK_TIMEOUT_SECS=0 表示无限等待且心跳不含上限"
 inf_ready="${tmp_dir}/inf.ready"
@@ -1434,5 +1434,31 @@ wait "${step_pid}"
 [[ "${step_waiter_rc}" == "124" ]] || fail "step 等待者应超时 124，实际 ${step_waiter_rc}"
 grep -Fq 'step=5-full-unit-test' "${step_waiter_err}" ||
   fail "排队心跳 stderr 应包含持锁方 step=5-full-unit-test：$(cat "${step_waiter_err}")"
+
+echo "==> gate_resolve_chrome_timeout_scale 随负载自适应并在显式环境变量存在时退让"
+scale_low="$(
+  source "${runtime_sh}"
+  env -u CHROME_MEASUREMENT_TIMEOUT_SCALE REDWHISK_GATE_CPU_COUNT=8 REDWHISK_GATE_LOAD_1M=4.0 \
+    bash -c 'source "$1"; gate_resolve_chrome_timeout_scale' _ "${runtime_sh}"
+)"
+[[ -z "${scale_low}" ]] || fail "低负载不应缩放 Chrome 超时，实际：${scale_low}"
+
+scale_mid="$(
+  env -u CHROME_MEASUREMENT_TIMEOUT_SCALE REDWHISK_GATE_CPU_COUNT=8 REDWHISK_GATE_LOAD_1M=8.0 \
+    bash -c 'source "$1"; gate_resolve_chrome_timeout_scale' _ "${runtime_sh}"
+)"
+[[ "${scale_mid}" == "1.5" ]] || fail "load >= ncpu 应返回 1.5，实际：${scale_mid}"
+
+scale_high="$(
+  env -u CHROME_MEASUREMENT_TIMEOUT_SCALE REDWHISK_GATE_CPU_COUNT=8 REDWHISK_GATE_LOAD_1M=16.5 \
+    bash -c 'source "$1"; gate_resolve_chrome_timeout_scale' _ "${runtime_sh}"
+)"
+[[ "${scale_high}" == "2" ]] || fail "load >= 2*ncpu 应返回 2，实际：${scale_high}"
+
+scale_override="$(
+  CHROME_MEASUREMENT_TIMEOUT_SCALE=3 REDWHISK_GATE_CPU_COUNT=8 REDWHISK_GATE_LOAD_1M=24.0 \
+    bash -c 'source "$1"; gate_resolve_chrome_timeout_scale' _ "${runtime_sh}"
+)"
+[[ -z "${scale_override}" ]] || fail "已显式设置 CHROME_MEASUREMENT_TIMEOUT_SCALE 时应返回空，实际：${scale_override}"
 
 echo "PASS: 跨 worktree 重型门禁运行时测试全部通过"

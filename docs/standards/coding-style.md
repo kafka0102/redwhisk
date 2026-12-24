@@ -66,7 +66,7 @@
 - 把 `utils` 当作任意逻辑的垃圾桶
 - 为了“未来可能会用”提前堆砌过深抽象
 - 在一个文件中混合多个层次的职责
-- 在 `useEffect` 体内同步调用 `setState`（触发 ESLint `react-hooks/set-state-in-effect`）；派生状态应在渲染期直接计算，或仅在事件处理 / 异步回调中更新
+- 在 `useEffect` 体内同步调用 `setState`（触发 ESLint `react-hooks/set-state-in-effect`）；派生状态应在渲染期直接计算，或仅在事件处理 / 异步回调中更新；若 hook 的主状态在 `useEffect` 内按异步初始化流程 `RESET`/`RESTORE`，需同批复位的伴随标志应放在同一 `useEffect` 内联 `async` 函数首个 `await` 之前重置，不单独拆入渲染期引发 1 帧状态撕裂
 
 ## 表单文案与视觉约束
 
