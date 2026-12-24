@@ -156,6 +156,7 @@ export interface UpdateIssueInput {
   description: string;
   attachments: IssueAttachmentDraftInput[];
   labelIds: number[];
+  skipRemoteSync?: boolean;
 }
 
 export interface MarkIssueReviewInput {

@@ -3013,6 +3013,7 @@
         "issueId": "required",
         "labelIds": "required",
         "projectId": "required",
+        "skipRemoteSync": "optional",
         "title": "required"
       }
     },

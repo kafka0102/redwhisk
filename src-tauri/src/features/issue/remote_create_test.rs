@@ -282,6 +282,7 @@ fn later_edits_do_not_write_back_to_the_forge() {
             description: "edited body".to_string(),
             attachments: Vec::new(),
             label_ids: vec![docs],
+            skip_remote_sync: true,
         })
         .expect("edit");
     assert_eq!(label_names(&edited.labels), vec!["docs"]);

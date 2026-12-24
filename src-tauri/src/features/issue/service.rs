@@ -447,11 +447,39 @@ impl<'connection> IssueService<'connection> {
     }
 
     pub fn update_issue(&self, input: UpdateIssueInput) -> Result<IssueRecord, CommandError> {
+        self.update_issue_inner(input, super::remote_update::sync_remote_links_before_update)
+    }
+
+    pub(super) fn update_issue_inner(
+        &self,
+        input: UpdateIssueInput,
+        sync_remote: impl FnOnce(
+            &rusqlite::Connection,
+            i64,
+            i64,
+            &str,
+            &str,
+        ) -> Result<(), CommandError>,
+    ) -> Result<IssueRecord, CommandError> {
         self.require_project(input.project_id)?;
         let title = validate_title(&input.title)?;
         let description = input.description.trim().to_string();
         let label_ids = self.validate_issue_label_ids(input.project_id, &input.label_ids)?;
         let label_ids_json = serialize_label_ids(&label_ids)?;
+        self.issue_repository
+            .find_by_id(input.issue_id)
+            .map_err(issue_database_error)?
+            .filter(|issue| issue.project_id == input.project_id)
+            .ok_or_else(|| issue_not_found(input.issue_id))?;
+        if !input.skip_remote_sync {
+            sync_remote(
+                self.issue_repository.connection(),
+                input.project_id,
+                input.issue_id,
+                &title,
+                &description,
+            )?;
+        }
         let transaction = self
             .issue_repository
             .connection()

@@ -48,6 +48,8 @@ pub struct UpdateIssueInput {
     pub attachments: Vec<IssueAttachmentInput>,
     #[serde(default)]
     pub label_ids: Vec<i64>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub skip_remote_sync: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]

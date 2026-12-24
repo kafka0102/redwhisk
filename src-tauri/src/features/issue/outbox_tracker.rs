@@ -96,6 +96,13 @@ pub(crate) fn resolve_tracker_port_for_link_with_secrets(
     if link.tracker_kind == "multica" {
         return build_multica_tracker_for_link(conn, link, secret_store);
     }
+    resolve_forge_tracker_port_for_link(conn, link)
+}
+
+pub(crate) fn resolve_forge_tracker_port_for_link(
+    conn: &Connection,
+    link: &IssueLinkRecord,
+) -> Result<Box<dyn TrackerPort>, ForgeIssueError> {
     let project = ProjectRepository::new(conn)
         .find_by_id(link.project_id)
         .map_err(|_| ForgeIssueError::CommandFailed)?

@@ -533,6 +533,7 @@ fn update_issue_trims_fields_and_advances_updated_at() {
             description: "  Next description  ".to_string(),
             attachments: Vec::new(),
             label_ids: Vec::new(),
+            skip_remote_sync: false,
         })
         .expect("updated issue");
 
@@ -572,6 +573,7 @@ fn update_issue_is_scoped_to_project() {
             description: "Should fail".to_string(),
             attachments: Vec::new(),
             label_ids: Vec::new(),
+            skip_remote_sync: false,
         })
         .expect_err("cross-project update should fail");
 
@@ -602,6 +604,7 @@ fn update_issue_rejects_missing_issue() {
             description: "Missing".to_string(),
             attachments: Vec::new(),
             label_ids: Vec::new(),
+            skip_remote_sync: false,
         })
         .expect_err("missing issue should fail");
 
@@ -860,6 +863,7 @@ fn update_issue_removes_deleted_attachments_and_keeps_referenced_ones() {
                 mime_type: kept_attachment.mime_type.clone(),
             }],
             label_ids: Vec::new(),
+            skip_remote_sync: false,
         })
         .expect("update issue");
 
@@ -3886,6 +3890,7 @@ fn update_issue_advances_timestamp_monotonically_from_future_timestamp() {
             description: "".to_string(),
             attachments: Vec::new(),
             label_ids: Vec::new(),
+            skip_remote_sync: false,
         })
         .expect("updated issue");
 
@@ -4053,6 +4058,7 @@ fn update_issue_rejects_label_from_another_project() {
             description: "Description".to_string(),
             attachments: Vec::new(),
             label_ids: vec![foreign_label_id],
+            skip_remote_sync: false,
         })
         .expect_err("foreign label should fail");
 

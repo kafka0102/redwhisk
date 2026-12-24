@@ -299,6 +299,7 @@ fn issue_create_update_and_child_create_delete_draft_only_after_commit() {
                 mime_type: None,
             }],
             label_ids: Vec::new(),
+            skip_remote_sync: false,
         },
     )
     .expect_err("update missing marker must roll back");
@@ -327,6 +328,7 @@ fn issue_create_update_and_child_create_delete_draft_only_after_commit() {
                 mime_type: None,
             }],
             label_ids: Vec::new(),
+            skip_remote_sync: false,
         },
     )
     .expect("update ok");

@@ -10,7 +10,7 @@ use super::writeback::{
     CompletionWriteback, WritebackBook,
 };
 
-pub(super) fn ensure_links_backfilled_from_legacy_ref(
+pub(crate) fn ensure_links_backfilled_from_legacy_ref(
     connection: &Connection,
     issue_id: i64,
 ) -> Result<(), CommandError> {

@@ -342,7 +342,7 @@ fn map_outbox_error_to_writeback_reason(last_error: Option<&str>) -> &'static st
     }
 }
 
-pub(super) fn active_writeback_links(
+pub(crate) fn active_writeback_links(
     connection: &Connection,
     issue_id: i64,
 ) -> Result<Vec<IssueLinkRecord>, CommandError> {

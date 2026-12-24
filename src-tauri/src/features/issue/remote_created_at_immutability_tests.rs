@@ -153,6 +153,7 @@ fn local_edits_status_changes_comments_resync_and_recovery_keep_remote_created_a
             description: "Edited body".to_string(),
             attachments: Vec::new(),
             label_ids: vec![label_id],
+            skip_remote_sync: true,
         })
         .expect("update_issue");
     assert_eq!(edited.created_at, t_create);
@@ -216,6 +217,7 @@ fn local_edits_status_changes_comments_resync_and_recovery_keep_remote_created_a
             description: "Local body".to_string(),
             attachments: Vec::new(),
             label_ids: vec![],
+            skip_remote_sync: false,
         })
         .expect("edit after keep_local");
     assert_eq!(after_keep.created_at, t_create);
@@ -235,6 +237,7 @@ fn local_edits_status_changes_comments_resync_and_recovery_keep_remote_created_a
             description: "Local body 2".to_string(),
             attachments: Vec::new(),
             label_ids: vec![],
+            skip_remote_sync: false,
         })
         .expect("edit after unlink");
     assert_eq!(after_unlink.created_at, t_create);

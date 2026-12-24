@@ -31,6 +31,7 @@ pub(crate) mod remote_create;
 mod remote_label_attach;
 mod remote_timeline;
 mod remote_timeline_sync;
+mod remote_update;
 mod service;
 mod session_runtime_cleanup;
 mod stage_transition;
@@ -66,6 +67,10 @@ mod remote_create_test;
 mod remote_created_at_immutability_tests;
 #[cfg(test)]
 mod remote_created_at_tests;
+#[cfg(test)]
+mod remote_update_test_support;
+#[cfg(test)]
+mod remote_update_tests;
 #[cfg(test)]
 mod sync_delete_host_test;
 
