@@ -32,6 +32,8 @@ pub fn node_cfg(id: &str, node_type: WorkflowNodeType) -> WorkflowNodeConfig {
         timeout_sec: 120,
         approval_checklist: String::new(),
         sub_workflow_id: None,
+        gate_evidence_mode: crate::types::workflow::WorkflowGateEvidenceMode::Auto,
+        pre_submit_check_command: None,
     }
 }
 

@@ -158,10 +158,18 @@ impl WorkflowEngineService<'_> {
             now_ms: 0,
         };
         let is_rework = matches!(input.decision, GateDecisionInput::Rework);
+        let is_pass = matches!(input.decision, GateDecisionInput::Pass);
         let blocking_snapshot = input.blocking.clone();
+        let node_id_snapshot = input.node_id.clone();
         match self.apply_transition_with_precheck(
             run_id,
             |_conn, prev| {
+                if is_pass {
+                    return super::gate_precheck::run_gate_evidence_precheck(
+                        prev,
+                        &node_id_snapshot,
+                    );
+                }
                 if !is_rework {
                     return Ok(());
                 }

@@ -5,6 +5,7 @@ mod directive_service;
 mod directive_tools_handler;
 mod dispatch;
 pub mod effects;
+mod gate_precheck;
 mod gate_submit;
 mod human_gate;
 mod init;
@@ -49,6 +50,10 @@ pub use state_machine::{
 mod baseline_rules_runtime_tests;
 #[cfg(test)]
 mod baseline_rules_tests;
+#[cfg(test)]
+mod gate_precheck_edge_tests;
+#[cfg(test)]
+mod gate_precheck_tests;
 #[cfg(test)]
 mod runtime_blocking_socket_tests;
 #[cfg(test)]

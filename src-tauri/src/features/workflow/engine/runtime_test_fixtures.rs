@@ -241,6 +241,8 @@ pub fn make_node(
         timeout_sec: 10,
         approval_checklist: String::new(),
         sub_workflow_id: None,
+        gate_evidence_mode: crate::types::workflow::WorkflowGateEvidenceMode::Auto,
+        pre_submit_check_command: None,
     }
 }
 

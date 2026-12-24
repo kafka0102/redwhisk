@@ -23,7 +23,7 @@ use super::protocol::{GateMcpMode, GateSubmissionOutcome, GateSubmissionPayload}
 
 pub const WORKFLOW_GATE_SOCKET_FILE_NAME: &str = "workflow-gate.sock";
 const MAX_SOCKET_LINE_BYTES: u64 = 262_144;
-const SOCKET_IO_TIMEOUT: Duration = Duration::from_secs(5);
+const SOCKET_IO_TIMEOUT: Duration = Duration::from_secs(15);
 const STALE_SOCKET_REBIND_RETRIES: usize = 6;
 const STALE_SOCKET_REBIND_DELAY: Duration = Duration::from_millis(15);
 

@@ -16,6 +16,10 @@ fn default_timeout_sec() -> i64 {
     300
 }
 
+fn is_default_gate_evidence_mode(mode: &WorkflowGateEvidenceMode) -> bool {
+    *mode == WorkflowGateEvidenceMode::Auto
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum WorkflowNodeType {
@@ -80,6 +84,15 @@ impl WorkflowReportMode {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WorkflowGateEvidenceMode {
+    #[default]
+    Auto,
+    Required,
+    Disabled,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkflowNodeConfig {
@@ -112,6 +125,10 @@ pub struct WorkflowNodeConfig {
     pub approval_checklist: String,
     #[serde(default)]
     pub sub_workflow_id: Option<i64>,
+    #[serde(default, skip_serializing_if = "is_default_gate_evidence_mode")]
+    pub gate_evidence_mode: WorkflowGateEvidenceMode,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pre_submit_check_command: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

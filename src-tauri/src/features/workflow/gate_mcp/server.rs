@@ -13,7 +13,7 @@ pub const ENV_WORKFLOW_ATTEMPT: &str = "REDWHISK_WORKFLOW_ATTEMPT";
 pub const ENV_GATE_MODE: &str = "REDWHISK_GATE_MODE";
 pub const ENV_DIRECTIVE_MEMBER_ID: &str = "REDWHISK_DIRECTIVE_MEMBER_ID";
 
-const GATE_SOCKET_REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
+const GATE_SOCKET_REQUEST_TIMEOUT: Duration = Duration::from_secs(20);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GateMcpProcessEnv {

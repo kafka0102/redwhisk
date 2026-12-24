@@ -3237,6 +3237,7 @@
         "approvalChecklist": "required",
         "command": "required",
         "enabled": "required",
+        "gateEvidenceMode": "optional",
         "id": "required",
         "instruction": "required",
         "maxReworks": "required",
@@ -3244,6 +3245,7 @@
         "name": "required",
         "nodeType": "required",
         "optional": "required",
+        "preSubmitCheckCommand": "optional",
         "rejectToNodeId": "required",
         "reportMode": "required",
         "requireConfirmAfter": "required",
@@ -4430,6 +4432,14 @@
         "network",
         "invalidResponse",
         "unknown"
+      ]
+    },
+    "WorkflowGateEvidenceMode": {
+      "rename": "snake_case",
+      "variants": [
+        "auto",
+        "required",
+        "disabled"
       ]
     },
     "WorkflowNodeType": {

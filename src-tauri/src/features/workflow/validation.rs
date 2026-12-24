@@ -109,6 +109,17 @@ pub(super) fn validate_and_prepare_save_workflow(
         node.instruction = node.instruction.trim().to_string();
         node.command = node.command.trim().to_string();
         node.approval_checklist = node.approval_checklist.trim().to_string();
+        node.pre_submit_check_command =
+            normalize_optional_string(node.pre_submit_check_command.as_deref());
+        if let Some(cmd) = node.pre_submit_check_command.as_deref() {
+            if cmd.chars().count() > 500 {
+                return Err(validation_error(
+                    "Pre-submit check command must be at most 500 characters.",
+                    "workflowPreSubmitCheckCommandTooLong",
+                    "preSubmitCheckCommand",
+                ));
+            }
+        }
 
         if node.enabled && node.node_type == WorkflowNodeType::Script && node.command.is_empty() {
             return Err(validation_error(

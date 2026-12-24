@@ -42,6 +42,8 @@ fn sample_node(id: &str, name: &str, node_type: WorkflowNodeType) -> WorkflowNod
         timeout_sec: 300,
         approval_checklist: String::new(),
         sub_workflow_id: None,
+        gate_evidence_mode: crate::types::workflow::WorkflowGateEvidenceMode::Auto,
+        pre_submit_check_command: None,
     }
 }
 

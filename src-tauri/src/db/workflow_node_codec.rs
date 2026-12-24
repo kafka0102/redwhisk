@@ -1,6 +1,8 @@
 use serde::{Deserialize, Serialize};
 
-use crate::types::workflow::{WorkflowNodeConfig, WorkflowNodeType, WorkflowReportMode};
+use crate::types::workflow::{
+    WorkflowGateEvidenceMode, WorkflowNodeConfig, WorkflowNodeType, WorkflowReportMode,
+};
 
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -20,6 +22,15 @@ enum StoredReportMode {
     Card,
     Comment,
     None,
+}
+
+#[derive(Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+enum StoredGateEvidenceMode {
+    #[default]
+    Auto,
+    Required,
+    Disabled,
 }
 
 fn default_max_reworks() -> i64 {
@@ -57,6 +68,10 @@ struct StoredWorkflowNode {
     approval_checklist: String,
     #[serde(default)]
     sub_workflow_id: Option<i64>,
+    #[serde(default)]
+    gate_evidence_mode: StoredGateEvidenceMode,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pre_submit_check_command: Option<String>,
 }
 
 pub(crate) fn encode_workflow_nodes(nodes: &[WorkflowNodeConfig]) -> rusqlite::Result<String> {
@@ -90,6 +105,12 @@ pub(crate) fn encode_workflow_nodes(nodes: &[WorkflowNodeConfig]) -> rusqlite::R
             timeout_sec: node.timeout_sec,
             approval_checklist: node.approval_checklist.clone(),
             sub_workflow_id: node.sub_workflow_id,
+            gate_evidence_mode: match node.gate_evidence_mode {
+                WorkflowGateEvidenceMode::Auto => StoredGateEvidenceMode::Auto,
+                WorkflowGateEvidenceMode::Required => StoredGateEvidenceMode::Required,
+                WorkflowGateEvidenceMode::Disabled => StoredGateEvidenceMode::Disabled,
+            },
+            pre_submit_check_command: node.pre_submit_check_command.clone(),
         })
         .collect();
     serde_json::to_string(&stored).map_err(|_| rusqlite::Error::InvalidQuery)
@@ -128,6 +149,12 @@ pub(crate) fn decode_workflow_nodes(nodes_json: &str) -> rusqlite::Result<Vec<Wo
             timeout_sec: node.timeout_sec,
             approval_checklist: node.approval_checklist,
             sub_workflow_id: node.sub_workflow_id,
+            gate_evidence_mode: match node.gate_evidence_mode {
+                StoredGateEvidenceMode::Auto => WorkflowGateEvidenceMode::Auto,
+                StoredGateEvidenceMode::Required => WorkflowGateEvidenceMode::Required,
+                StoredGateEvidenceMode::Disabled => WorkflowGateEvidenceMode::Disabled,
+            },
+            pre_submit_check_command: node.pre_submit_check_command,
         })
         .collect())
 }

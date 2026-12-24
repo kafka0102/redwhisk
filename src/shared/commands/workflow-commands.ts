@@ -13,6 +13,8 @@ export type WorkflowNodeType =
 
 export type WorkflowReportMode = "card" | "comment" | "none";
 
+export type WorkflowGateEvidenceMode = "auto" | "required" | "disabled";
+
 export interface WorkflowNodeConfig {
   id: string;
   name: string;
@@ -30,6 +32,8 @@ export interface WorkflowNodeConfig {
   timeoutSec: number;
   approvalChecklist: string;
   subWorkflowId: number | null;
+  gateEvidenceMode?: WorkflowGateEvidenceMode;
+  preSubmitCheckCommand?: string | null;
 }
 
 export interface WorkflowDefinitionRecord {

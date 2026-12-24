@@ -9,13 +9,17 @@ cd "${REPO_ROOT}"
 
 from_ref=""
 static_only=0
+print_stamp=0
+json_output=0
 
 usage() {
   cat <<'USAGE'
 用法:
-  check-rust-gates.sh                      检查未提交改动
-  check-rust-gates.sh --from <ref>         已提交后按 <ref>..HEAD 复查 diff 类门禁（支持 --base 别名）
-  check-rust-gates.sh --static-only        仅跑第 1–15 与第 19 项静态/契约检查（跳过第 16–18 项 cargo 编译/迁移/DTO 校验，适用于纯文档或只读沙盒；可与 --from <ref> 联用）
+  check-rust-gates.sh                      检查未提交改动（完整通过后写入 <git-dir>/redwhisk-rust-gate-stamp.json）
+  check-rust-gates.sh --from <ref>         已提交后按 <ref>..HEAD 复查 diff 类门禁（支持 --base 别名，不覆盖全量凭证）
+  check-rust-gates.sh --static-only        仅跑第 1–15 与第 19 项静态/契约检查（跳过第 16–18 项 cargo 编译/迁移/DTO 校验，不覆盖全量凭证；可与 --from <ref> 联用）
+  check-rust-gates.sh --print-stamp        只读查询最近一次 Rust 门禁凭证（兼容 linked worktree，不写锁也不跑检查）
+  check-rust-gates.sh --print-stamp --json 以 JSON 输出只读门禁凭证查询结果
 
 顺序:
   1. check-rustfmt.sh
@@ -43,6 +47,176 @@ check-rust-compile.sh 不看 diff，也不接受 --from。其余 cargo test（--
 USAGE
 }
 
+list_worktree_diff_paths_from_head() {
+  {
+    git diff --name-only HEAD 2>/dev/null || true
+    git diff --cached --name-only 2>/dev/null || true
+    git ls-files --others --exclude-standard 2>/dev/null | grep -v '^\.scratch/' || true
+  } | sed '/^$/d' | LC_ALL=C sort -u
+}
+
+compute_content_tree_fingerprint() {
+  local delta_paths="$1"
+  node - "${REPO_ROOT}" "${delta_paths}" <<'NODE'
+import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { execFileSync } from "node:child_process";
+
+const repoRoot = process.argv[2];
+const deltaRaw = process.argv[3] ?? "";
+const deltaPaths = deltaRaw
+  .split(/\r?\n/)
+  .map((s) => s.trim())
+  .filter((s) => s.length > 0 && !s.startsWith(".scratch/"));
+
+const entries = new Map();
+try {
+  const rawTree = execFileSync("git", ["ls-tree", "-r", "-z", "HEAD"], {
+    cwd: repoRoot,
+    maxBuffer: 64 * 1024 * 1024,
+    stdio: ["ignore", "pipe", "ignore"],
+  });
+  for (const record of rawTree.toString("utf8").split("\0")) {
+    if (!record) continue;
+    const tabIdx = record.indexOf("\t");
+    if (tabIdx === -1) continue;
+    const meta = record.slice(0, tabIdx).split(" ");
+    const filePath = record.slice(tabIdx + 1);
+    if (!filePath || filePath.startsWith(".scratch/")) continue;
+    const blobSha = meta[2];
+    if (blobSha) {
+      entries.set(filePath, blobSha);
+    }
+  }
+} catch {
+  // 无 HEAD 提交时以空树为起点
+}
+
+function hashGitBlob(contentBuf) {
+  const header = Buffer.from(`blob ${contentBuf.length}\0`, "utf8");
+  return crypto.createHash("sha1").update(header).update(contentBuf).digest("hex");
+}
+
+for (const relPath of deltaPaths) {
+  const absPath = path.join(repoRoot, relPath);
+  let stat;
+  try {
+    stat = fs.lstatSync(absPath);
+  } catch {
+    entries.delete(relPath);
+    continue;
+  }
+  if (stat.isSymbolicLink()) {
+    entries.set(relPath, hashGitBlob(Buffer.from(fs.readlinkSync(absPath), "utf8")));
+  } else if (stat.isFile()) {
+    entries.set(relPath, hashGitBlob(fs.readFileSync(absPath)));
+  } else {
+    entries.delete(relPath);
+  }
+}
+
+const sortedPaths = [...entries.keys()].sort((a, b) =>
+  Buffer.compare(Buffer.from(a, "utf8"), Buffer.from(b, "utf8")),
+);
+
+const fullHash = crypto.createHash("sha1");
+for (const relPath of sortedPaths) {
+  fullHash.update(`${relPath}\t${entries.get(relPath)}\n`, "utf8");
+}
+process.stdout.write(`${fullHash.digest("hex")}\n`);
+NODE
+}
+
+write_rust_gate_stamp() {
+  local git_dir stamp_path tmp_stamp head_sha ct_fp
+  git_dir="$(git rev-parse --git-dir 2>/dev/null || true)"
+  if [[ -z "${git_dir}" ]]; then
+    return 0
+  fi
+  stamp_path="${git_dir}/redwhisk-rust-gate-stamp.json"
+  tmp_stamp="${stamp_path}.tmp.$$"
+  head_sha="$(git rev-parse HEAD 2>/dev/null || echo 'NO_HEAD')"
+  ct_fp="$(compute_content_tree_fingerprint "$(list_worktree_diff_paths_from_head)")"
+  mkdir -p "${git_dir}"
+  node - "${tmp_stamp}" "${head_sha}" "${ct_fp}" <<'NODE'
+import fs from "node:fs";
+
+const [outPath, head, contentTreeFingerprint] = process.argv.slice(2);
+const payload = {
+  mode: "full",
+  head,
+  contentTreeFingerprint,
+  createdAt: new Date().toISOString(),
+};
+fs.writeFileSync(outPath, `${JSON.stringify(payload, null, 2)}\n`, "utf8");
+NODE
+  mv -f "${tmp_stamp}" "${stamp_path}"
+}
+
+print_rust_gate_stamp() {
+  local git_dir stamp_path head_sha ct_fp
+  git_dir="$(git rev-parse --git-dir 2>/dev/null || true)"
+  if [[ -z "${git_dir}" ]]; then
+    echo "错误：当前不在 Git 仓库中，无法读取 Rust 门禁凭证" >&2
+    return 1
+  fi
+  stamp_path="${git_dir}/redwhisk-rust-gate-stamp.json"
+  head_sha="$(git rev-parse HEAD 2>/dev/null || echo 'NO_HEAD')"
+  ct_fp="$(compute_content_tree_fingerprint "$(list_worktree_diff_paths_from_head)")"
+  node - "${stamp_path}" "${head_sha}" "${ct_fp}" "${json_output}" <<'NODE'
+import fs from "node:fs";
+
+const [stampPath, currentHead, currentCtFp, asJsonRaw] = process.argv.slice(2);
+const asJson = asJsonRaw === "1";
+let found = false;
+let mode = null;
+let head = null;
+let contentTreeFingerprint = null;
+let createdAt = null;
+let treeMatch = false;
+
+if (fs.existsSync(stampPath)) {
+  try {
+    const data = JSON.parse(fs.readFileSync(stampPath, "utf8"));
+    if (data && typeof data === "object") {
+      found = true;
+      mode = typeof data.mode === "string" ? data.mode : null;
+      head = typeof data.head === "string" ? data.head : null;
+      contentTreeFingerprint =
+        typeof data.contentTreeFingerprint === "string"
+          ? data.contentTreeFingerprint
+          : null;
+      createdAt = typeof data.createdAt === "string" ? data.createdAt : null;
+      treeMatch = contentTreeFingerprint !== null && contentTreeFingerprint === currentCtFp;
+    }
+  } catch {
+    found = false;
+  }
+}
+
+if (asJson) {
+  process.stdout.write(
+    `${JSON.stringify({
+      found,
+      mode,
+      treeMatch,
+      head,
+      currentHead,
+      contentTreeFingerprint,
+      currentContentTreeFingerprint: currentCtFp,
+      createdAt,
+      stampPath,
+    })}\n`,
+  );
+} else {
+  process.stdout.write(
+    `found=${found ? "true" : "false"} mode=${mode ?? "none"} treeMatch=${treeMatch ? "true" : "false"} currentHead=${currentHead} stampPath=${stampPath}\n`,
+  );
+}
+NODE
+}
+
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --from|--base)
@@ -67,10 +241,33 @@ while [[ $# -gt 0 ]]; do
       static_only=1
       shift
       ;;
+    --print-stamp)
+      print_stamp=1
+      shift
+      ;;
+    --json)
+      json_output=1
+      shift
+      ;;
     -h|--help) usage; exit 0;;
     *) echo "未知参数：$1" >&2; usage >&2; exit 2;;
   esac
 done
+
+if (( print_stamp )) && { (( static_only )) || [[ -n "${from_ref}" ]]; }; then
+  echo "参数冲突：--print-stamp 不能与 --static-only 或 --from / --base 同时使用" >&2
+  usage >&2
+  exit 2
+fi
+if (( json_output && !print_stamp )); then
+  echo "参数冲突：--json 仅支持与 --print-stamp 联用" >&2
+  usage >&2
+  exit 2
+fi
+if (( print_stamp )); then
+  print_rust_gate_stamp
+  exit $?
+fi
 
 static_tmp_dir="$(mktemp -d 2>/dev/null || true)"
 cleanup_static_tmp() {
@@ -262,5 +459,8 @@ fi
 if (( static_only )); then
   printf '\nRust 静态门禁通过（已加 --static-only，跳过 cargo 编译/迁移/DTO 快照门禁）\n'
 else
+  if [[ -z "${from_ref}" ]]; then
+    write_rust_gate_stamp
+  fi
   printf '\nRust 门禁通过\n'
 fi
