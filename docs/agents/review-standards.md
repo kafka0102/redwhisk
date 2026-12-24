@@ -70,7 +70,7 @@ diff 里每个改动文件都要能对上本票验收。对不上的，Standards
 
 ## 文档路径与符号核对
 
-现行文档（`AGENTS.md`、`CONTEXT.md`、`docs/{README.md,architecture-design,domain,standards,testing,agents}`）中的反引号代码路径存在性、新增裸文件名、显式路径+符号定义存在性、新增行未导出符号（缺「内部」/「未导出」定语）、`app_preferences` 键值以及触及 `docs/superpowers/plans/` 目录下的 `README.md` 与任务状态一致性已由 `node scripts/check-doc-links.mjs` 确定性拦截（复用同树态门禁）；人工审查集中于：组件职责、调用边界与语义表述是否与定义文件一致，不沿用原计划草案命名或错配归属文件。修改既有术语或契约时，须同步检查并更新同文件（含紧随的 `_Avoid_` 行）及关联文档中与新事实直接矛盾的邻近条目，并以被取代旧表述在 `CONTEXT.md` 与 `docs/architecture-design/tauri-contract.md` 做一次全局 `rg` 验证单一事实源一致；修改 `tauri-contract.md` 事件广播说明时，对照对应 `*_commands.rs` 的 `emit_*` 实际 `if` 门控核对无条件与条件触发边界。文档凡声称清理或移除 `scripts/*allowlist.txt` 条目，须先运行 `rg -n "<file>" scripts/*allowlist.txt` 核实真实剩余条目，不得将部分移除写成彻底清零。纯文档增量复审仅重读上一轮被打回并发生修改的文档及其所涉定义文件，不再重读已通过的其他文档与无关源码。
+现行文档（`AGENTS.md`、`CONTEXT.md`、`docs/{README.md,architecture-design,domain,standards,testing,agents}`）中的反引号代码路径存在性、新增裸文件名、显式路径+符号定义存在性、新增行未导出符号（缺「内部」/「未导出」定语）、`app_preferences` 键值以及触及 `docs/superpowers/plans/` 目录下的 `README.md` 与任务状态一致性已由 `node scripts/check-doc-links.mjs` 确定性拦截（复用同树态门禁）；人工审查集中于：组件职责、调用边界与语义表述是否与定义文件一致，不沿用原计划草案命名或错配归属文件。修改既有术语或契约时，须同步检查并更新同文件（含紧随的 `_Avoid_` 行）及关联文档中与新事实直接矛盾的邻近条目，并以被取代旧表述在 `CONTEXT.md` 与 `docs/architecture-design/tauri-contract.md` 做一次全局 `rg` 验证单一事实源一致；修改 `tauri-contract.md` 事件广播说明时，对照对应 `*_commands.rs` 的 `emit_*` 实际 `if` 门控核对无条件与条件触发边界，并逐项核对真实事件枚举名（如 `WorkflowRunEventType`）与 `payload.trigger` 取值的区分及全分支载荷键是否统一（避免把 `trigger` 误写成事件名或写窄适用分支）。文档凡声称清理或移除 `scripts/*allowlist.txt` 条目，须先运行 `rg -n "<file>" scripts/*allowlist.txt` 核实真实剩余条目，不得将部分移除写成彻底清零。纯文档增量复审仅重读上一轮被打回并发生修改的文档及其所涉定义文件，不再重读已通过的其他文档与无关源码。
 
 ## CSS 布局与作用域
 

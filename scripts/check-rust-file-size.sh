@@ -186,8 +186,17 @@ report_file() {
       printf '  [VIOLATION] %s: %s lines > 阈值 %s\n' "$rel" "$note" "$thr"
     fi
     VIOL=$((VIOL+1))
-  elif [[ "$mode" == "files" ]]; then
-    printf '  [ok] %s (%s / %s lines)\n' "$rel" "$note" "$(threshold_for "$rel")"
+  else
+    local limit warn_at remaining
+    limit="$(threshold_for "$rel")"
+    warn_at=$((limit * 88 / 100))
+    if (( lines >= warn_at )); then
+      remaining=$((limit - lines))
+      printf '  [near-limit] %s (%s / %s lines，已超 88%% 预警线，距阈值仅剩 %s 行，建议提前拆分)\n' \
+        "$rel" "$note" "$limit" "$remaining"
+    elif [[ "$mode" == "files" ]]; then
+      printf '  [ok] %s (%s / %s lines)\n' "$rel" "$note" "$limit"
+    fi
   fi
 }
 

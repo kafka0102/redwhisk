@@ -141,7 +141,7 @@ function isProdRustFile(relPath) {
     return false;
   }
   if (
-    /(?:_tests|_test_fixtures|_test_helpers)\.rs$/.test(relPath) ||
+    /(?:_tests|_test_fixtures|_test_helpers|_fixtures)\.rs$/.test(relPath) ||
     relPath.endsWith("/tests.rs") ||
     /\/[^/]*_tests\//.test(relPath)
   ) {
@@ -571,7 +571,9 @@ const IGNORED_JSX_PROP_NAMES = new Set([
   "value",
   "name",
 ]);
-const UNMOUNT_REF_CLAUSE_RE = /^!\s*[A-Za-z_$][\w$]*MountedRef\.current$/;
+const MOUNTED_REF_CLAUSE_RE = /^(?:[A-Za-z_$][\w$]*)?[Mm]ountedRef\.current$/;
+const UNMOUNT_REF_CLAUSE_RE =
+  /^!\s*(?:[A-Za-z_$][\w$]*)?[Mm]ountedRef\.current$/;
 const IGNORED_OPTIONAL_CALL_METHODS = new Set([
   "scrollIntoView",
   "showModal",
@@ -971,7 +973,7 @@ function isDereferencedInStatements(targetExpr, statements, sourceFile) {
 }
 
 function checkUntestableUnmountSetState(ifNode, remainingStatements) {
-    if (ifNode.elseStatement || !statementAlwaysExits(ifNode.thenStatement)) {
+    if (ifNode.elseStatement) {
       return;
     }
     const stmtStartLine =
@@ -987,25 +989,45 @@ function checkUntestableUnmountSetState(ifNode, remainingStatements) {
     if (!isLineTouched(changedLines, stmtStartLine, exprEndLine)) {
       return;
     }
-    const matchedClause = collectAtomicOrClauses(
+    const isEarlyExit = statementAlwaysExits(ifNode.thenStatement);
+    if (isEarlyExit) {
+      const matchedClause = collectAtomicOrClauses(
+        ifNode.expression,
+        sourceFile,
+      ).find((clauseNode) =>
+        UNMOUNT_REF_CLAUSE_RE.test(
+          clauseNode.getText(sourceFile).replace(/\s+/g, " ").trim(),
+        ),
+      );
+      if (!matchedClause || !isPureReactSetStateTail(remainingStatements)) {
+        return;
+      }
+      const clauseText = compactSnippet(matchedClause.getText(sourceFile), 64);
+      addFinding(
+        "untestable-unmount-setstate",
+        stmtStartLine,
+        `早退守卫 "${clauseText}" 后续仅调用 React setState（React 19 卸载后 setState 为 no-op，该条件不可测红；请改用 epochRef/requestSeq/scope 守卫或移除）`,
+      );
+      return;
+    }
+    const matchedWrapped = collectAtomicAndClauses(
       ifNode.expression,
       sourceFile,
-    ).find((clauseNode) =>
-      UNMOUNT_REF_CLAUSE_RE.test(
-        clauseNode.getText(sourceFile).replace(/\s+/g, " ").trim(),
-      ),
-    );
-    if (!matchedClause) {
+    ).find((clauseText) => MOUNTED_REF_CLAUSE_RE.test(clauseText));
+    if (!matchedWrapped) {
       return;
     }
-    if (!isPureReactSetStateTail(remainingStatements)) {
+    const bodyStatements = ts.isBlock(ifNode.thenStatement)
+      ? ifNode.thenStatement.statements
+      : [ifNode.thenStatement];
+    if (!isPureReactSetStateTail(bodyStatements)) {
       return;
     }
-    const clauseText = compactSnippet(matchedClause.getText(sourceFile), 64);
+    const clauseText = compactSnippet(matchedWrapped, 64);
     addFinding(
       "untestable-unmount-setstate",
       stmtStartLine,
-      `早退守卫 "${clauseText}" 后续仅调用 React setState（React 19 卸载后 setState 为 no-op，该条件不可测红；请改用 requestSeq/scope 守卫或移除）`,
+      `包裹守卫 "${clauseText}" 块内仅调用 React setState（React 19 卸载后 setState 为 no-op，该条件不可测红；请改用 epochRef/requestSeq/scope 守卫或移除）`,
     );
   }
 
@@ -2481,6 +2503,33 @@ function inspectRustVacuousOrRedundancy(
             "stacked-gate",
             line,
             `空真冗余条件 "${recv}.is_empty()" 已被 "${recv}...all(...)" 包含`,
+          );
+        }
+        continue;
+      }
+      const normalizeRustPathArg = (raw) =>
+        raw
+          .trim()
+          .replace(/^&+/, "")
+          .trim()
+          .replace(/\.as_str\(\)$/, "");
+      const pathGuard = texts.find((other, otherIdx) => {
+        if (otherIdx === idx) return false;
+        const pathMatch = other.match(
+          /^!\s*(?:std::path::)?Path::new\(\s*(.+?)\s*\)\.(is_dir|exists|is_file)\(\)$/,
+        );
+        return pathMatch !== null && normalizeRustPathArg(pathMatch[1]) === recv;
+      });
+      if (pathGuard) {
+        const line = lineAtOffset(
+          lineOffsets,
+          exprOffset + orSegments[idx].start,
+        );
+        if (isLineTouched(changedLines, line, line)) {
+          addFinding(
+            "stacked-gate",
+            line,
+            `等价冗余条件 "${recv}.is_empty()" 已被 "${pathGuard}" 包含（空路径恒返回 false）`,
           );
         }
       }

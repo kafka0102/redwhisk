@@ -113,4 +113,34 @@ CSS
 CSS_GATE_REPO_ROOT="${tmp_dir}" node "${checker}" >/dev/null ||
   fail "带 allow-no-min-width-zero 豁免注释的规则应放行"
 
+echo "==> 6. 无 flex:1 的纵向/换行 flex 容器缺 min-width:0 须拦截，inline-flex 与固定尺寸放行"
+cat >"${tmp_dir}/src/app/container.css" <<'CSS'
+.col-card {
+  display: flex;
+  flex-direction: column;
+}
+.wrap-row {
+  display: flex;
+  flex-wrap: wrap;
+}
+.badge-inline {
+  display: inline-flex;
+  flex-wrap: wrap;
+}
+.fixed-col {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+}
+CSS
+if out_container="$(CSS_GATE_REPO_ROOT="${tmp_dir}" node "${checker}" 2>&1)"; then
+  fail "纵向/换行 flex 容器缺 min-width: 0 应退出非 0：${out_container}"
+fi
+[[ "${out_container}" == *".col-card"* && "${out_container}" == *".wrap-row"* ]] ||
+  fail "错误信息应指出 .col-card 与 .wrap-row：${out_container}"
+if [[ "${out_container}" == *".badge-inline"* || "${out_container}" == *".fixed-col"* ]]; then
+  fail "inline-flex 与 flex-shrink: 0 不应误报：${out_container}"
+fi
+rm -f "${tmp_dir}/src/app/container.css"
+
 echo "PASS: CSS flex 收缩链门禁契约测试全部通过"

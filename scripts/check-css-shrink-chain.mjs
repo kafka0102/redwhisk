@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // Diff 级静态门禁：
-// 改动或新增的 src/**/*.css 规则块若同时声明可伸展项（flex: 1 / auto 或 flex-grow >= 1）
-// 且含 text-overflow: ellipsis / overflow(-x): hidden|auto|scroll / display: (inline-)flex|grid，
-// 必须声明 min-width: 0（或显式 min-width），防止 flex 子项撑破容器；可用 /* allow-no-min-width-zero: <原因> */ 豁免。
+// 改动或新增的 src/**/*.css 规则块若满足以下任一条件，必须声明 min-width: 0（或显式 min-width）：
+//   1) 含可伸展项（flex: 1 / auto 或 flex-grow >= 1）且含 text-overflow: ellipsis / overflow(-x): hidden|auto|scroll / display: (inline-)flex|grid；
+//   2) 显式声明 display: flex | grid（排除 inline-flex / inline-grid），未声明 flex: 0 0 auto / flex-shrink: 0，且含 flex-direction: column / flex-wrap: wrap / overflow(-x): hidden|auto|scroll / text-overflow: ellipsis。
+// 可用 /* allow-no-min-width-zero: <原因> */ 豁免。
 //
 // 用法:
 //   node scripts/check-css-shrink-chain.mjs              检查工作区未提交/未跟踪改动
@@ -277,24 +278,35 @@ function checkBlockViolatesShrinkChain(block, rawLines) {
   }
 
   const body = block.body;
+  const hasMinWidth = /(?:^|[;\s])min-width\s*:/i.test(body);
+  if (hasMinWidth) {
+    return false;
+  }
+
   const hasFlexGrow =
     /(?:^|[;\s])flex\s*:\s*(?:1(?:\s|$|;)|auto(?:\s|$|;))|(?:^|[;\s])flex-grow\s*:\s*[1-9]/i.test(
       body,
     );
-  if (!hasFlexGrow) {
-    return false;
-  }
-
   const hasTruncOrOverflowOrFlex =
     /(?:^|[;\s])text-overflow\s*:\s*ellipsis\b|(?:^|[;\s])overflow(?:-x)?\s*:\s*(?:hidden|auto|scroll)\b|(?:^|[;\s])display\s*:\s*(?:inline-)?(?:flex|grid)\b/i.test(
       body,
     );
-  if (!hasTruncOrOverflowOrFlex) {
-    return false;
+  if (hasFlexGrow && hasTruncOrOverflowOrFlex) {
+    return true;
   }
 
-  const hasMinWidth = /(?:^|[;\s])min-width\s*:/i.test(body);
-  return !hasMinWidth;
+  const hasBlockFlexOrGrid = /(?:^|[;\s])display\s*:\s*(?:flex|grid)\b/i.test(
+    body,
+  );
+  const hasFixedFlex =
+    /(?:^|[;\s])flex\s*:\s*0\s+0\s+auto\b|(?:^|[;\s])flex-shrink\s*:\s*0\b/i.test(
+      body,
+    );
+  const hasShrinkRiskLayout =
+    /(?:^|[;\s])flex-direction\s*:\s*column\b|(?:^|[;\s])flex-wrap\s*:\s*wrap\b|(?:^|[;\s])overflow(?:-x)?\s*:\s*(?:hidden|auto|scroll)\b|(?:^|[;\s])text-overflow\s*:\s*ellipsis\b/i.test(
+      body,
+    );
+  return hasBlockFlexOrGrid && !hasFixedFlex && hasShrinkRiskLayout;
 }
 
 function main() {
@@ -318,7 +330,7 @@ function main() {
       }
       if (checkBlockViolatesShrinkChain(block, rawLines)) {
         errors.push(
-          `${relPath}:${block.startLine} (${block.selector || "<rule>"}) 同时含可伸展 flex 与 flex/grid/overflow/ellipsis，缺少 min-width: 0；请补充 min-width: 0; 或加 /* allow-no-min-width-zero: <原因> */`,
+          `${relPath}:${block.startLine} (${block.selector || "<rule>"}) 存在 flex/grid 收缩链风险但缺少 min-width: 0；请补充 min-width: 0; 或加 /* allow-no-min-width-zero: <原因> */`,
         );
       }
     }

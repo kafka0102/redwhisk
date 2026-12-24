@@ -222,4 +222,18 @@ fi
 [[ "${out_no_head}" == *"白名单包含新建文件 src-tauri/src/unborn.rs"* ]] ||
   fail "无 HEAD 仓库缺少白名单新文件拦截提示：${out_no_head}"
 
+echo "==> 达 88% 预警线（常规 440/500）输出 [near-limit] 且退出码 0"
+near_limit="${tmp_dir}/near_limit.rs"
+{
+  i=1
+  while [[ "$i" -le 450 ]]; do
+    printf 'pub const C_%s: i32 = %s;\n' "$i" "$i"
+    i=$((i + 1))
+  done
+} >"${near_limit}"
+write_allowlist ""
+out_near="$(run_gate "${near_limit}")" || fail "450 行文件应退出 0：${out_near}"
+[[ "${out_near}" == *"[near-limit]"* ]] || fail "450 行文件应输出 [near-limit]：${out_near}"
+[[ "${out_near}" == *"距阈值仅剩 50 行"* ]] || fail "缺少剩余行数说明：${out_near}"
+
 echo "PASS: Rust 文件大小白名单棘轮行为符合预期"

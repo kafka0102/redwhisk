@@ -892,4 +892,65 @@ assert.equal(text.slice(effectGuards[0].meta.start, effectGuards[0].meta.end), "
 NODE
 rm -f "${sample}/src/demo/retro-blindspots.tsx"
 
+echo "==> 20. 包裹型 mountedRef setState 预警、Rust is_empty||!Path::new 冗余拦截与 *_fixtures.rs 排除"
+cat >"${sample}/src/demo/wrapped_mounted.ts" <<'TS'
+import { useState } from "react";
+export function useDemo(mountedRef: { current: boolean }, epochRef: { current: number }) {
+  const [value, setValue] = useState(0);
+  const run = (reqEpoch: number) => {
+    if (mountedRef.current && epochRef.current === reqEpoch) {
+      setValue(1);
+    }
+    if (mountedRef.current) {
+      doSideEffect();
+    }
+  };
+  return { value, run };
+}
+function doSideEffect() {}
+TS
+wrapped_out="$(run_check --scope frontend --files src/demo/wrapped_mounted.ts --fail-on-stacking)" ||
+  fail "包裹型 mountedRef 仅作非阻断预警不应使 --fail-on-stacking 退出非 0：${wrapped_out}"
+wrapped_count="$(printf '%s\n' "${wrapped_out}" | grep -c '\[untestable-unmount-setstate\]' || true)"
+[[ "${wrapped_count}" == "1" ]] ||
+  fail "仅纯 setState 包裹块应命中 1 次 untestable-unmount-setstate，实际 ${wrapped_count}：${wrapped_out}"
+grep -Fq 'src/demo/wrapped_mounted.ts:5 -> [untestable-unmount-setstate]' <<<"${wrapped_out}" ||
+  fail "缺少第 5 行包裹型 mountedRef 预警：${wrapped_out}"
+
+cat >"${sample}/src-tauri/src/redundant_path.rs" <<'RS'
+use std::path::Path;
+pub fn bad_dir(raw: &str) -> bool {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || !Path::new(trimmed).is_dir() {
+        return false;
+    }
+    true
+}
+pub fn ok_other(raw: &str, other: &str) -> bool {
+    raw.is_empty() || !Path::new(other).is_dir()
+}
+RS
+set +e
+path_out="$(run_check --scope rust --files src-tauri/src/redundant_path.rs --fail-on-stacking 2>&1)"
+path_rc=$?
+set -e
+[[ "${path_rc}" == "1" ]] || fail "Rust is_empty || !Path::new(x).is_dir() 应触发 --fail-on-stacking 退出 1：${path_out}"
+grep -Fq 'src-tauri/src/redundant_path.rs:4 -> [stacked-gate]' <<<"${path_out}" ||
+  fail "缺少第 4 行等价冗余 [stacked-gate]：${path_out}"
+if grep -Fq 'src-tauri/src/redundant_path.rs:10 -> [stacked-gate]' <<<"${path_out}"; then
+  fail "不同变量 raw 与 other 不应误报 [stacked-gate]：${path_out}"
+fi
+
+cat >"${sample}/src-tauri/src/demo_fixtures.rs" <<'RS'
+pub fn make(flag: Option<bool>) -> bool {
+    flag.unwrap_or(false)
+}
+RS
+fixture_out="$(run_check --scope rust --files src-tauri/src/demo_fixtures.rs)" ||
+  fail "扫描 *_fixtures.rs 应退出 0：${fixture_out}"
+if grep -Fq 'demo_fixtures.rs' <<<"${fixture_out}"; then
+  fail "*_fixtures.rs 应被排除不进入生产门控清单：${fixture_out}"
+fi
+rm -f "${sample}/src/demo/wrapped_mounted.ts" "${sample}/src-tauri/src/redundant_path.rs" "${sample}/src-tauri/src/demo_fixtures.rs"
+
 echo "PASS: diff 静态核对清单脚本符合预期"
