@@ -268,6 +268,14 @@ export function clearProjectTerminals(
   });
 }
 
+export function closeProjectTerminals(
+  input: CloseProjectTerminalsInput,
+): Promise<CloseProjectTerminalsResult> {
+  return invokeCommand<CloseProjectTerminalsResult>("close_project_terminals", {
+    input,
+  });
+}
+
 export interface ProjectTerminalShortcutCommandRecord {
   id: number;
   projectId: number;

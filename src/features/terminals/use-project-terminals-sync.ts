@@ -83,6 +83,7 @@ export function useProjectTerminalsSync({
   const prevIsVisibleRef = useRef(isVisible);
   const hasHydratedRef = useRef(hasHydrated);
   const pendingVisibleRefreshRef = useRef(false);
+  const didEnsureDuringHydrateRef = useRef(false);
   const requestSeqRef = useRef(0);
   const sessionTerminalsRef = useRef(sessionTerminals);
   const onSyncRef = useRef(onSyncActiveSessionTerminalIds);
@@ -192,6 +193,7 @@ export function useProjectTerminalsSync({
   const hydrateTerminals = useCallback(async () => {
     const seq = ++requestSeqRef.current;
     const candidateSessionTerminalIds = captureCandidateSessionTerminalIds();
+    didEnsureDuringHydrateRef.current = false;
     setHydratingTerminals(true);
     setTerminalStatusMessage(null);
 
@@ -204,6 +206,7 @@ export function useProjectTerminalsSync({
       let terminals = listResult.terminals;
 
       if (hasInactiveShellLikeTerminal(terminals)) {
+        didEnsureDuringHydrateRef.current = true;
         for (
           let attempt = 0;
           attempt < SHELL_ENSURE_MAX_ATTEMPTS;
@@ -286,7 +289,14 @@ export function useProjectTerminalsSync({
     }
   }, [isVisible, refreshTerminalsOnVisible]);
 
+  const consumeHydrateEnsureAttempt = useCallback(() => {
+    const attempted = didEnsureDuringHydrateRef.current;
+    didEnsureDuringHydrateRef.current = false;
+    return attempted;
+  }, []);
+
   return {
     hydratingTerminals,
+    consumeHydrateEnsureAttempt,
   };
 }

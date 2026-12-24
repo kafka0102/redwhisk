@@ -1,5 +1,5 @@
 import type { ReactElement } from "react";
-import { Ellipsis, Plus, RotateCcw, Trash2 } from "lucide-react";
+import { CircleMinus, Ellipsis, Plus, RotateCcw, Trash2 } from "lucide-react";
 
 import { buttonVariants } from "@/components/ui/button-variants";
 import {
@@ -19,10 +19,11 @@ export interface ProjectTerminalActionsMenuProps {
   className?: string;
   onAdd: () => void;
   onReset: () => void;
+  onRemove?: () => void;
   onClear: () => void;
 }
 
-/** 项目终端分组头部的更多操作下拉菜单（添加 / 重置 / 清空）。 */
+/** 项目终端分组头部的更多操作下拉菜单（添加 / 重置 / 可选移除 / 清空）。 */
 export function ProjectTerminalActionsMenu({
   ariaLabel,
   hasTerminals,
@@ -30,6 +31,7 @@ export function ProjectTerminalActionsMenu({
   className,
   onAdd,
   onReset,
+  onRemove,
   onClear,
 }: ProjectTerminalActionsMenuProps): ReactElement {
   const { t } = useI18n();
@@ -56,6 +58,12 @@ export function ProjectTerminalActionsMenu({
           <RotateCcw aria-hidden="true" size={14} strokeWidth={2} />
           <span>{t("terminalsWorkspace.resetTerminalsAction")}</span>
         </DropdownMenuItem>
+        {onRemove ? (
+          <DropdownMenuItem disabled={!hasTerminals} onClick={onRemove}>
+            <CircleMinus aria-hidden="true" size={14} strokeWidth={2} />
+            <span>{t("terminalsWorkspace.removeTerminalsAction")}</span>
+          </DropdownMenuItem>
+        ) : null}
         <DropdownMenuSeparator />
         <DropdownMenuItem
           disabled={!hasTerminals}

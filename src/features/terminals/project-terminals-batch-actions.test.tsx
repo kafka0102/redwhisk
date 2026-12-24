@@ -425,4 +425,88 @@ describe("ProjectTerminalActionsMenu & batch actions", () => {
     );
     expect(toastSuccessMock).toHaveBeenCalledWith("已清空项目终端");
   });
+
+  it("renders optional non-destructive onRemove before separator, disables when empty, and isolates single-project sidebar", async () => {
+    const user = userEvent.setup();
+    const handlers = {
+      onAdd: vi.fn(),
+      onReset: vi.fn(),
+      onRemove: vi.fn(),
+      onClear: vi.fn(),
+    };
+    const menuEl = (hasTerminals: boolean) => (
+      <I18nProvider initialLocale="zh">
+        <ProjectTerminalActionsMenu
+          ariaLabel="项目终端更多操作"
+          hasTerminals={hasTerminals}
+          {...handlers}
+        />
+      </I18nProvider>
+    );
+
+    const { rerender, unmount } = render(menuEl(true));
+    const trigger = screen.getByRole("button", { name: "项目终端更多操作" });
+    await user.click(trigger);
+
+    const menu = await screen.findByRole("menu");
+    const items = within(menu).getAllByRole("menuitem");
+    expect(items.map((item) => item.textContent)).toEqual([
+      "添加终端",
+      "重置终端",
+      "移除终端",
+      "清空终端",
+    ]);
+    const separator = within(menu).getByRole("separator");
+    const removeItem = items[2]!;
+    expect(removeItem).not.toHaveAttribute("data-variant", "destructive");
+    expect(
+      removeItem.compareDocumentPosition(separator) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+
+    await user.click(removeItem);
+    expect(handlers.onRemove).toHaveBeenCalledTimes(1);
+
+    rerender(menuEl(false));
+    await user.click(trigger);
+    const disabledRemove = await screen.findByRole("menuitem", {
+      name: "移除终端",
+    });
+    expect(disabledRemove).toHaveAttribute("aria-disabled", "true");
+    await user.click(disabledRemove);
+    expect(handlers.onRemove).toHaveBeenCalledTimes(1);
+    unmount();
+
+    // 单项目模式侧栏保持 3 项，不渲染「移除终端」
+    render(
+      <I18nProvider initialLocale="zh">
+        <ProjectTerminalsWorkspaceSidebar
+          activeConfigId={null}
+          activeSessionTerminalId={null}
+          closingConfigId={null}
+          creatingTerminal={false}
+          projectPath="/tmp/redwhisk"
+          sessionTerminals={[]}
+          terminalCards={[makeCard(1, 1, "T1")]}
+          terminalStatusMessage={null}
+          onCreateTerminal={vi.fn()}
+          onDeleteTerminal={vi.fn()}
+          onEditTerminal={vi.fn()}
+          onSelectProjectTerminal={vi.fn()}
+          onSelectSessionTerminal={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+    await user.click(screen.getByRole("button", { name: "项目终端更多操作" }));
+    const sidebarMenu = await screen.findByRole("menu");
+    const sidebarItems = within(sidebarMenu).getAllByRole("menuitem");
+    expect(sidebarItems.map((item) => item.textContent)).toEqual([
+      "添加终端",
+      "重置终端",
+      "清空终端",
+    ]);
+    expect(
+      within(sidebarMenu).queryByRole("menuitem", { name: "移除终端" }),
+    ).not.toBeInTheDocument();
+  });
 });

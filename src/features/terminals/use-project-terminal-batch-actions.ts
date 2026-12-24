@@ -12,6 +12,7 @@ import { useI18n } from "@/shared/i18n/i18n";
 import { toast } from "@/shared/toast";
 import {
   clearProjectTerminals,
+  closeProjectTerminals,
   resetProjectTerminals,
 } from "./project-terminal-commands";
 import type {
@@ -26,16 +27,18 @@ export interface UseProjectTerminalBatchActionsOptions {
   setTerminalStatusMessage: Dispatch<SetStateAction<string | null>>;
   reportTerminalActionError: (error: unknown) => void;
   clearEditingTerminal: () => void;
+  onRemoveTerminalsCompleted?: () => void;
 }
 
 export interface UseProjectTerminalBatchActionsResult {
   mutatingTerminals: boolean;
   confirmationDialog: ReactNode;
   requestResetTerminals: () => Promise<void>;
+  requestRemoveTerminals: () => Promise<void>;
   requestClearTerminals: () => Promise<void>;
 }
 
-/** 管理单项目终端的批量重置与清空确认流程、互斥锁及状态更新。 */
+/** 管理单项目终端的批量重置、移除与清空确认流程、互斥锁及状态更新。 */
 export function useProjectTerminalBatchActions({
   projectId,
   terminalCards,
@@ -43,6 +46,7 @@ export function useProjectTerminalBatchActions({
   setTerminalStatusMessage,
   reportTerminalActionError,
   clearEditingTerminal,
+  onRemoveTerminalsCompleted,
 }: UseProjectTerminalBatchActionsOptions): UseProjectTerminalBatchActionsResult {
   const { t } = useI18n();
   const { confirm, confirmationDialog } = useConfirmDialog();
@@ -126,6 +130,37 @@ export function useProjectTerminalBatchActions({
     ],
   );
 
+  const requestRemoveTerminals = useCallback(
+    () =>
+      runConfirmedMutation(
+        {
+          title: t("terminalsWorkspace.removeTerminalsConfirmTitle"),
+          message: t("terminalsWorkspace.removeTerminalsConfirmMessage"),
+          confirmLabel: t("terminalsWorkspace.removeTerminalsConfirmAction"),
+        },
+        async () => {
+          await closeProjectTerminals({ projectId });
+          onStateChange((currentState) => ({
+            ...currentState,
+            selectedConfigId: null,
+            selectedSessionTerminalId: null,
+            terminalCards: [],
+          }));
+          clearEditingTerminal();
+          onRemoveTerminalsCompleted?.();
+          toast.success(t("terminalsWorkspace.removeTerminalsSuccess"));
+        },
+      ),
+    [
+      clearEditingTerminal,
+      onRemoveTerminalsCompleted,
+      onStateChange,
+      projectId,
+      runConfirmedMutation,
+      t,
+    ],
+  );
+
   const requestClearTerminals = useCallback(
     () =>
       runConfirmedMutation(
@@ -155,6 +190,7 @@ export function useProjectTerminalBatchActions({
     mutatingTerminals,
     confirmationDialog,
     requestResetTerminals,
+    requestRemoveTerminals,
     requestClearTerminals,
   };
 }

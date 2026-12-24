@@ -25,6 +25,7 @@ import { ProjectTerminal } from "./project-terminal";
 import {
   createProjectTerminal,
   deleteProjectTerminalConfig,
+  ensureProjectTerminals,
 } from "./project-terminal-commands";
 import type {
   ProjectSessionTerminalEntry,
@@ -39,7 +40,10 @@ import {
 } from "./use-project-terminals-sync";
 
 export type ProjectTerminalExternalAction =
-  | { kind: "create" | "reset" | "clear"; token: number }
+  | {
+      kind: "create" | "activate" | "reset" | "remove" | "clear";
+      token: number;
+    }
   | { kind: "edit" | "delete"; configId: number; token: number };
 
 interface ProjectTerminalsActivityProps {
@@ -47,6 +51,7 @@ interface ProjectTerminalsActivityProps {
   hideSidebar?: boolean;
   isVisible?: boolean;
   onExternalCreateSettled?: (token: number, succeeded: boolean) => void;
+  onRemoveTerminalsCompleted?: () => void;
   onStateChange: Dispatch<SetStateAction<ProjectTerminalsActivityState>>;
   onSyncActiveSessionTerminalIds?: (
     payload: ActiveSessionTerminalsSyncPayload,
@@ -67,6 +72,7 @@ export const ProjectTerminalsActivity = memo(function ProjectTerminalsActivity({
   hideSidebar = false,
   isVisible = true,
   onExternalCreateSettled,
+  onRemoveTerminalsCompleted,
   onStateChange,
   onSyncActiveSessionTerminalIds,
   projectId,
@@ -202,16 +208,17 @@ export const ProjectTerminalsActivity = memo(function ProjectTerminalsActivity({
     [onStateChange],
   );
 
-  const { hydratingTerminals } = useProjectTerminalsSync({
-    projectId,
-    hasHydrated,
-    isVisible,
-    sessionTerminals,
-    onSyncActiveSessionTerminalIds,
-    onStateChange,
-    setTerminalStatusMessage,
-    t,
-  });
+  const { hydratingTerminals, consumeHydrateEnsureAttempt } =
+    useProjectTerminalsSync({
+      projectId,
+      hasHydrated,
+      isVisible,
+      sessionTerminals,
+      onSyncActiveSessionTerminalIds,
+      onStateChange,
+      setTerminalStatusMessage,
+      t,
+    });
 
   const clearDragState = useCallback(() => {
     if (!dragStateRef.current) {
@@ -267,6 +274,7 @@ export const ProjectTerminalsActivity = memo(function ProjectTerminalsActivity({
     mutatingTerminals,
     confirmationDialog,
     requestResetTerminals,
+    requestRemoveTerminals,
     requestClearTerminals,
   } = useProjectTerminalBatchActions({
     projectId,
@@ -275,6 +283,7 @@ export const ProjectTerminalsActivity = memo(function ProjectTerminalsActivity({
     setTerminalStatusMessage,
     reportTerminalActionError,
     clearEditingTerminal,
+    onRemoveTerminalsCompleted,
   });
 
   const handleCreateTerminal = useCallback(async (): Promise<
@@ -356,28 +365,98 @@ export const ProjectTerminalsActivity = memo(function ProjectTerminalsActivity({
 
   const lastHandledExternalTokenRef = useRef<number | null>(null);
   const externalActionHandlersRef = useRef({
+    handleActivateTerminals: (): Promise<boolean | null> =>
+      Promise.resolve(null),
     handleCreateTerminal,
     handleDeleteTerminal,
     onExternalCreateSettled,
     requestClearTerminals,
+    requestRemoveTerminals,
     requestResetTerminals,
     terminalCards,
   });
 
+  const handleActivateTerminals = useCallback(async (): Promise<
+    boolean | null
+  > => {
+    const cards = externalActionHandlersRef.current.terminalCards;
+    if (cards.some((card) => card.sessionId !== 0)) {
+      return true;
+    }
+    if (cards.length === 0) {
+      return externalActionHandlersRef.current.handleCreateTerminal();
+    }
+    if (consumeHydrateEnsureAttempt()) {
+      return false;
+    }
+    if (creatingTerminal) {
+      return null;
+    }
+
+    setTerminalStatusMessage(null);
+    setCreatingTerminal(true);
+
+    try {
+      const result = await ensureProjectTerminals({ projectId });
+      onStateChange((currentState) => {
+        const firstActive = result.terminals.find(
+          (item) => item.sessionId !== 0,
+        );
+        return {
+          ...currentState,
+          hasHydrated: true,
+          selectedConfigId:
+            firstActive?.configId ?? result.terminals[0]?.configId ?? null,
+          selectedSessionTerminalId: null,
+          terminalCards: result.terminals.map((item) => ({
+            configId: item.configId,
+            sessionId: item.sessionId,
+            name: item.name,
+            workingDir: item.workingDir,
+            launchCommand: item.launchCommand,
+          })),
+        };
+      });
+      if (result.shellFailures.length > 0) {
+        const summary = result.shellFailures
+          .map((failure) => `${failure.name}: ${failure.message}`)
+          .join("; ");
+        setTerminalStatusMessage(summary);
+        toast.error(summary);
+      }
+      return result.terminals.some((item) => item.sessionId !== 0);
+    } catch (error: unknown) {
+      reportTerminalActionError(error);
+      return false;
+    } finally {
+      setCreatingTerminal(false);
+    }
+  }, [
+    consumeHydrateEnsureAttempt,
+    creatingTerminal,
+    onStateChange,
+    projectId,
+    reportTerminalActionError,
+  ]);
+
   useEffect(() => {
     externalActionHandlersRef.current = {
+      handleActivateTerminals,
       handleCreateTerminal,
       handleDeleteTerminal,
       onExternalCreateSettled,
       requestClearTerminals,
+      requestRemoveTerminals,
       requestResetTerminals,
       terminalCards,
     };
   }, [
+    handleActivateTerminals,
     handleCreateTerminal,
     handleDeleteTerminal,
     onExternalCreateSettled,
     requestClearTerminals,
+    requestRemoveTerminals,
     requestResetTerminals,
     terminalCards,
   ]);
@@ -397,23 +476,38 @@ export const ProjectTerminalsActivity = memo(function ProjectTerminalsActivity({
     const timeoutId = window.setTimeout(() => {
       lastHandledExternalTokenRef.current = action.token;
 
+      const settleAction = (
+        actionToken: number,
+        promise: Promise<boolean | null>,
+      ) => {
+        void promise.then((succeeded) => {
+          if (succeeded !== null) {
+            externalActionHandlersRef.current.onExternalCreateSettled?.(
+              actionToken,
+              succeeded,
+            );
+          }
+        });
+      };
+
       switch (action.kind) {
-        case "create": {
-          const actionToken = action.token;
-          void externalActionHandlersRef.current
-            .handleCreateTerminal()
-            .then((succeeded) => {
-              if (succeeded !== null) {
-                externalActionHandlersRef.current.onExternalCreateSettled?.(
-                  actionToken,
-                  succeeded,
-                );
-              }
-            });
+        case "create":
+          settleAction(
+            action.token,
+            externalActionHandlersRef.current.handleCreateTerminal(),
+          );
           return;
-        }
+        case "activate":
+          settleAction(
+            action.token,
+            externalActionHandlersRef.current.handleActivateTerminals(),
+          );
+          return;
         case "reset":
           void externalActionHandlersRef.current.requestResetTerminals();
+          return;
+        case "remove":
+          void externalActionHandlersRef.current.requestRemoveTerminals();
           return;
         case "clear":
           void externalActionHandlersRef.current.requestClearTerminals();
