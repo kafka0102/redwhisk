@@ -32,6 +32,10 @@
   padding: 0 10px;
 }
 
+.issue-page--editable .issue-surface-header--fullscreen {
+  padding: 0 10px;
+}
+
 .issue-surface-header--card {
   min-height: var(--activity-header-height);
   padding: 12px 16px;

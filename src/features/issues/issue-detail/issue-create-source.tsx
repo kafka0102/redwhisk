@@ -16,6 +16,8 @@ import {
 } from "../../settings/issue-source-commands";
 import { isIssueConnectionReady } from "../issue-connection";
 import { publishHostAttachmentSource } from "../issue-form/host-attachment-session";
+import type { IssueMirrorView } from "../issue-mirror-fields";
+import { IssueSourceMark } from "../issue-source-mark";
 
 interface IssueCreateSourceProps {
   projectId: number;
@@ -26,6 +28,12 @@ interface IssueCreateSourceProps {
   children: (sourceControl: JSX.Element | null) => JSX.Element;
 }
 
+interface CreateSourceItem {
+  value: IssueCreateSource;
+  label: string;
+  mirror: IssueMirrorView;
+}
+
 function knownProvider(
   provider: ProjectIssueSourceSettings["connection"]["provider"],
 ): "github" | "gitlab" | null {
@@ -33,6 +41,31 @@ function knownProvider(
     return provider;
   }
   return null;
+}
+
+function makeSourceMirror(
+  source: "local" | "remote",
+  provider: "github" | "gitlab" | null,
+): IssueMirrorView {
+  return {
+    source,
+    externalNumber: null,
+    provider,
+    pullRequestUrl: null,
+    remoteLabels: [],
+    syncStatus: null,
+    remoteClosedWhileRunning: false,
+    remoteReopened: false,
+  };
+}
+
+function remoteSourceLabel(
+  provider: "github" | "gitlab",
+  t: (key: "issues.createSourceGithub" | "issues.createSourceGitlab") => string,
+): string {
+  return provider === "gitlab"
+    ? t("issues.createSourceGitlab")
+    : t("issues.createSourceGithub");
 }
 
 export function IssueCreateSource({
@@ -48,18 +81,6 @@ export function IssueCreateSource({
     null,
   );
   const [choice, setChoice] = useState<IssueCreateSource>("local");
-
-  function layout(
-    sourceControl: JSX.Element | null,
-    status: JSX.Element | null = null,
-  ): JSX.Element {
-    return (
-      <>
-        {status}
-        {children(sourceControl)}
-      </>
-    );
-  }
 
   // active 关闭时在渲染期清空。未返回或已关闭都不渲染来源，且不在 effect 里 setState。
   if (!active && settings !== null) {
@@ -124,44 +145,75 @@ export function IssueCreateSource({
   }, [active, choice, onBlockedChange, onChoiceChange, settings]);
 
   if (!active || settings === null) {
-    return layout(null);
+    return children(null);
   }
-  if (
-    settings.issueSourceMode === "remote" &&
-    !isIssueConnectionReady(settings)
-  ) {
-    return layout(
-      null,
-      <div
-        className="issue-page__status"
-        role="status"
-        aria-label={t("issues.dialogStatus")}
-      >
-        <button
-          type="button"
-          className="issue-create-source__settings"
-          onClick={onOpenSettings}
-        >
-          {t("issues.createSourceOpenSettings")}
-        </button>
-      </div>,
+  const provider = knownProvider(settings.connection.provider);
+  const ready = isIssueConnectionReady(settings);
+  if (settings.issueSourceMode === "local") {
+    return children(
+      <span className="issue-info-card__source-readonly">
+        <IssueSourceMark decorative mirror={makeSourceMirror("local", null)} />
+        <span>{t("issues.createSourceLocal")}</span>
+      </span>,
     );
   }
-  if (settings.issueSourceMode !== "mixed") {
-    return layout(null);
+  if (settings.issueSourceMode === "remote") {
+    if (!ready) {
+      return children(
+        <div
+          className="issue-create-source__unready"
+          role="status"
+          aria-label={t("issues.dialogStatus")}
+        >
+          {provider !== null ? (
+            <span className="issue-info-card__source-readonly">
+              <IssueSourceMark
+                decorative
+                mirror={makeSourceMirror("remote", provider)}
+              />
+              <span>{remoteSourceLabel(provider, t)}</span>
+            </span>
+          ) : null}
+          <button
+            type="button"
+            className="issue-create-source__settings"
+            onClick={onOpenSettings}
+          >
+            {t("issues.createSourceOpenSettings")}
+          </button>
+        </div>,
+      );
+    }
+    const readyProvider = provider === "gitlab" ? "gitlab" : "github";
+    return children(
+      <span className="issue-info-card__source-readonly">
+        <IssueSourceMark
+          decorative
+          mirror={makeSourceMirror("remote", readyProvider)}
+        />
+        <span>{remoteSourceLabel(readyProvider, t)}</span>
+      </span>,
+    );
   }
 
-  const provider = knownProvider(settings.connection.provider);
-  const remoteDisabled = !isIssueConnectionReady(settings);
-  const remoteLabel =
-    provider === "gitlab"
-      ? t("issues.createSourceGitlab")
-      : t("issues.createSourceGithub");
-  const items: Array<{ value: IssueCreateSource; label: string }> = [
-    { value: "local", label: t("issues.createSourceLocal") },
-  ];
+  const remoteDisabled = !ready;
+  const localItem: CreateSourceItem = {
+    value: "local",
+    label: t("issues.createSourceLocal"),
+    mirror: makeSourceMirror("local", null),
+  };
+  const items: CreateSourceItem[] = [localItem];
+  let currentItem = localItem;
   if (provider !== null) {
-    items.push({ value: "remote", label: remoteLabel });
+    const remoteItem: CreateSourceItem = {
+      value: "remote",
+      label: remoteSourceLabel(provider, t),
+      mirror: makeSourceMirror("remote", provider),
+    };
+    items.push(remoteItem);
+    if (choice === "remote") {
+      currentItem = remoteItem;
+    }
   }
 
   async function select(next: IssueCreateSource): Promise<void> {
@@ -180,7 +232,7 @@ export function IssueCreateSource({
     }
   }
 
-  return layout(
+  return children(
     <div className="issue-create-source">
       <Select
         items={items}
@@ -193,18 +245,28 @@ export function IssueCreateSource({
       >
         <SelectTrigger
           aria-label={t("issues.createSourceLabel")}
-          className="issue-create-source__trigger"
+          className="issue-create-source__trigger issue-info-select__trigger"
+          size="sm"
         >
-          <SelectValue />
+          <SelectValue>
+            <span className="issue-info-select__value">
+              <IssueSourceMark decorative mirror={currentItem.mirror} />
+              <span>{currentItem.label}</span>
+            </span>
+          </SelectValue>
         </SelectTrigger>
         <SelectContent>
           {items.map((item) => (
             <SelectItem
               key={item.value}
+              className="issue-info-select__item"
               disabled={item.value === "remote" && remoteDisabled}
               value={item.value}
             >
-              {item.label}
+              <span className="issue-info-select__value">
+                <IssueSourceMark decorative mirror={item.mirror} />
+                <span>{item.label}</span>
+              </span>
             </SelectItem>
           ))}
         </SelectContent>

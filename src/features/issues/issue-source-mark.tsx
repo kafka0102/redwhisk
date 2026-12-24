@@ -28,18 +28,21 @@ function resolveSourceKind(
 
 export function IssueSourceMark({
   mirror,
+  decorative = false,
 }: {
   mirror: IssueMirrorView;
+  decorative?: boolean;
 }): JSX.Element {
   const { t } = useI18n();
   const kind = resolveSourceKind(mirror);
   const label = t(SOURCE_LABEL_KEYS[kind]);
   return (
     <span
-      aria-label={label}
+      aria-hidden={decorative ? true : undefined}
+      aria-label={decorative ? undefined : label}
       className="issue-source-mark"
       data-kind={kind}
-      role="img"
+      role={decorative ? undefined : "img"}
     >
       {kind === "local" ? (
         <LocalGlyph />

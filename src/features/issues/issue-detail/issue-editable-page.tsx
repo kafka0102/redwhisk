@@ -1,7 +1,6 @@
 import {
   useState,
   type FormEvent,
-  type ReactNode,
   type RefObject,
   type SetStateAction,
 } from "react";
@@ -24,12 +23,12 @@ import type {
 import type { DialogMode, IssueFormState } from "../issue-activity-types";
 import type { IssueAttachmentDraft } from "../issue-form/issue-description-editor";
 import { IssueDescriptionEditor } from "../issue-form/issue-description-editor";
+import { readIssueMirror, toBoardRecord } from "../issue-mirror-fields";
 import { IssueSurfaceHeader } from "../issue-surface-header";
+import { IssueCreateSource } from "./issue-create-source";
 import { IssueDetailHeading } from "./issue-detail-heading";
 import { issueDetailTitleParts } from "./issue-detail-mode";
-import { IssueCreateSource } from "./issue-create-source";
-import { IssueInitialStageField } from "./issue-initial-stage-field";
-import { IssueLabelsPicker } from "./issue-labels-picker";
+import { IssueEditableInfoCard } from "./issue-editable-info-card";
 
 interface IssueEditablePageProps {
   mode: DialogMode;
@@ -58,6 +57,8 @@ interface IssueEditablePageProps {
   onOpenProjectLabelsSettings?: () => void;
   onOpenProjectSettings?: () => void;
   projectId: number;
+  projectName?: string | null;
+  projectColor?: string | null;
   stageSettings?: Pick<
     IssueBoardStageSettingsRecord,
     "enablePlanningStage" | "enableBlockedStage" | "enableCancelledStage"
@@ -86,6 +87,8 @@ export function IssueEditablePage({
   onOpenProjectLabelsSettings = () => {},
   onOpenProjectSettings = () => {},
   projectId,
+  projectName,
+  projectColor,
   stageSettings = DEFAULT_ISSUE_BOARD_STAGE_SETTINGS,
   dragRegion = false,
 }: IssueEditablePageProps) {
@@ -95,10 +98,11 @@ export function IssueEditablePage({
     useState<IssueCreateSourceChoice | null>(null);
   const pageTitle =
     mode === "create" ? messages.issues.newIssue : messages.issues.edit;
+  const editIssue = mode === "edit" ? selectedIssue : null;
+  const sourceMirror =
+    editIssue != null ? readIssueMirror(toBoardRecord(editIssue)) : undefined;
   const titleParts =
-    mode === "edit" && selectedIssue != null
-      ? issueDetailTitleParts(selectedIssue)
-      : null;
+    editIssue != null ? issueDetailTitleParts(editIssue) : null;
 
   function submitForm(event: FormEvent<HTMLFormElement>): void {
     event.preventDefault();
@@ -127,6 +131,7 @@ export function IssueEditablePage({
             backLabel={messages.issues.back}
             disabled={isSaving}
             numberLabel={titleParts?.numberLabel}
+            sourceMirror={sourceMirror}
             title={titleParts?.title ?? pageTitle}
             onBack={onCancel}
           />
@@ -135,96 +140,97 @@ export function IssueEditablePage({
         variant="fullscreen"
         dragRegion={dragRegion}
         actions={
-          <>
-            {mode === "create" && stageSettings.enablePlanningStage ? (
-              <IssueInitialStageField
-                disabled={isSaving}
-                value={form.initialStatus ?? "backlog"}
-                onChange={(initialStatus) =>
-                  onFormChange((current) => ({
-                    ...current,
-                    initialStatus,
-                  }))
-                }
-              />
-            ) : null}
-            <Button
-              className="issues-button issues-button--primary"
-              disabled={isSaving || createBlocked}
-              type="submit"
-            >
-              {mode === "create"
-                ? messages.issues.create
-                : messages.issues.save}
-            </Button>
-          </>
+          <Button
+            className="issues-button issues-button--primary"
+            disabled={isSaving || createBlocked}
+            type="submit"
+          >
+            {mode === "create" ? messages.issues.create : messages.issues.save}
+          </Button>
         }
       />
 
-      <div className="issue-page__body issue-page__body--fullscreen">
-        <div className="issue-page__content-shell">
-          <IssueCreateSource
-            active={mode === "create"}
-            onBlockedChange={setCreateBlocked}
-            onChoiceChange={setCreateChoice}
-            onOpenSettings={onOpenProjectSettings}
-            projectId={projectId}
-          >
-            {(sourceControl) => (
-              <IssueEditableFields
-                sourceControl={sourceControl}
-                availableLabels={availableLabels}
-                form={form}
-                titleError={titleError}
-                isLoadingLabels={isLoadingLabels}
-                labelsErrorMessage={labelsErrorMessage}
-                titleInputRef={titleInputRef}
-                onFormChange={onFormChange}
-                onOpenProjectLabelsSettings={onOpenProjectLabelsSettings}
-                onSelectAttachment={onSelectAttachment}
-                onDownloadAttachment={onDownloadAttachment}
-                onPreviewAttachment={onPreviewAttachment}
-                onRemoveAttachment={onRemoveAttachment}
-              />
-            )}
-          </IssueCreateSource>
-          <p
-            className="issue-dialog__status issue-page__status issue-page__status--fullscreen"
-            role="status"
-            aria-label={messages.issues.dialogStatus}
-          >
-            {errorMessage}
-          </p>
-        </div>
+      <div className="issue-page__body issue-page__body--editable-fullscreen">
+        <IssueCreateSource
+          active={mode === "create"}
+          onBlockedChange={setCreateBlocked}
+          onChoiceChange={setCreateChoice}
+          onOpenSettings={onOpenProjectSettings}
+          projectId={projectId}
+        >
+          {(sourceControl) => (
+            <>
+              <div className="issue-page__content-shell issue-page__content-shell--editable">
+                <IssueEditableFields
+                  form={form}
+                  titleError={titleError}
+                  titleInputRef={titleInputRef}
+                  onFormChange={onFormChange}
+                  onSelectAttachment={onSelectAttachment}
+                  onDownloadAttachment={onDownloadAttachment}
+                  onPreviewAttachment={onPreviewAttachment}
+                  onRemoveAttachment={onRemoveAttachment}
+                />
+                <p
+                  className="issue-dialog__status issue-page__status issue-page__status--fullscreen"
+                  role="status"
+                  aria-label={messages.issues.dialogStatus}
+                >
+                  {errorMessage}
+                </p>
+              </div>
+              <aside className="issue-page__side issue-page__side--editable">
+                <IssueEditableInfoCard
+                  availableLabels={availableLabels}
+                  enablePlanningStage={stageSettings.enablePlanningStage}
+                  initialStatus={form.initialStatus ?? "backlog"}
+                  isLoadingLabels={isLoadingLabels}
+                  isSaving={isSaving}
+                  labelIds={form.labelIds}
+                  labelsErrorMessage={labelsErrorMessage}
+                  mode={mode}
+                  projectColor={projectColor}
+                  projectId={projectId}
+                  projectName={projectName}
+                  selectedIssue={editIssue}
+                  sourceControl={sourceControl}
+                  onInitialStatusChange={(initialStatus) =>
+                    onFormChange((current) => ({
+                      ...current,
+                      initialStatus,
+                    }))
+                  }
+                  onLabelsChange={(labelIds) =>
+                    onFormChange((current) => ({
+                      ...current,
+                      labelIds,
+                    }))
+                  }
+                  onOpenProjectLabelsSettings={onOpenProjectLabelsSettings}
+                />
+              </aside>
+            </>
+          )}
+        </IssueCreateSource>
       </div>
     </form>
   );
 }
 
 function IssueEditableFields({
-  availableLabels,
   form,
   titleError,
-  isLoadingLabels,
-  labelsErrorMessage,
   titleInputRef,
-  sourceControl,
   onFormChange,
-  onOpenProjectLabelsSettings,
   onSelectAttachment,
   onDownloadAttachment,
   onPreviewAttachment,
   onRemoveAttachment,
 }: {
-  availableLabels: IssueLabelRecord[];
   form: IssueFormState;
   titleError: string | null;
-  isLoadingLabels: boolean;
-  labelsErrorMessage: string | null;
   titleInputRef: RefObject<HTMLInputElement | null>;
-  sourceControl: ReactNode;
   onFormChange: (form: SetStateAction<IssueFormState>) => void;
-  onOpenProjectLabelsSettings: () => void;
   onSelectAttachment: () => Promise<IssueAttachmentDraft | null>;
   onPreviewAttachment: (
     attachment: IssueAttachmentRecord | IssueAttachmentDraft,
@@ -238,29 +244,26 @@ function IssueEditableFields({
 }) {
   const { messages } = useI18n();
   return (
-    <div className="issue-page__main issue-page__main--fullscreen">
+    <div className="issue-page__main issue-page__main--editable">
       <div className="issue-field issue-field--title">
-        <div className="issue-create-title-row">
-          {sourceControl}
-          <Input
-            ref={titleInputRef}
-            id="issue-title"
-            aria-label={messages.issues.titleField}
-            autoCapitalize="none"
-            autoCorrect="off"
-            autoFocus
-            name="title"
-            placeholder={messages.issues.titlePlaceholder}
-            spellCheck={false}
-            value={form.title}
-            onChange={(event) =>
-              onFormChange((current) => ({
-                ...current,
-                title: event.target.value,
-              }))
-            }
-          />
-        </div>
+        <Input
+          ref={titleInputRef}
+          id="issue-title"
+          aria-label={messages.issues.titleField}
+          autoCapitalize="none"
+          autoCorrect="off"
+          autoFocus
+          name="title"
+          placeholder={messages.issues.titlePlaceholder}
+          spellCheck={false}
+          value={form.title}
+          onChange={(event) =>
+            onFormChange((current) => ({
+              ...current,
+              title: event.target.value,
+            }))
+          }
+        />
         {titleError ? (
           <p className="issue-field__error" role="alert">
             {titleError}
@@ -284,23 +287,6 @@ function IssueEditableFields({
           onPreviewAttachment={onPreviewAttachment}
           onRemoveAttachment={onRemoveAttachment}
         />
-        <div className="issue-editor-toolbar-shell">
-          <div className="issue-editor-toolbar">
-            <IssueLabelsPicker
-              availableLabels={availableLabels}
-              isLoading={isLoadingLabels}
-              labelIds={form.labelIds}
-              labelsErrorMessage={labelsErrorMessage}
-              onChange={(labelIds) =>
-                onFormChange((current) => ({
-                  ...current,
-                  labelIds,
-                }))
-              }
-              onOpenProjectLabelsSettings={onOpenProjectLabelsSettings}
-            />
-          </div>
-        </div>
       </div>
     </div>
   );

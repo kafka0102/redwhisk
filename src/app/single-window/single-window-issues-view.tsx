@@ -223,6 +223,7 @@ export function SingleWindowIssuesView({
         key={projectScope}
         projectId={projectScope}
         projectName={scopedProject?.name ?? null}
+        projectColor={scopedProject ? getProjectIconColor(scopedProject) : null}
         projectDefaultWorkflowId={scopedProject?.defaultWorkflowId ?? null}
         dragRegion
         requestedIssue={requestedIssue}
@@ -378,6 +379,7 @@ export function SingleWindowIssuesView({
           key={drillProject.id}
           projectId={drillProject.id}
           projectName={drillProject.name}
+          projectColor={getProjectIconColor(drillProject)}
           projectDefaultWorkflowId={drillProject.defaultWorkflowId ?? null}
           dragRegion
           hideBoardHeader

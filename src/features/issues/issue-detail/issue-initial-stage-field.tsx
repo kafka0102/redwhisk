@@ -35,6 +35,7 @@ export function IssueInitialStageField({
     >
       <SelectTrigger
         aria-label={t("issues.initialStageLabel")}
+        className="issue-info-select__trigger"
         disabled={disabled}
         size="sm"
       >
@@ -42,7 +43,11 @@ export function IssueInitialStageField({
       </SelectTrigger>
       <SelectContent>
         {items.map((item) => (
-          <SelectItem key={item.value} value={item.value}>
+          <SelectItem
+            key={item.value}
+            className="issue-info-select__item"
+            value={item.value}
+          >
             <span className="issue-initial-stage__option">
               <span
                 aria-hidden="true"

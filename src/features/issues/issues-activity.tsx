@@ -81,6 +81,7 @@ const IssueEditablePage = lazy(async () => {
 interface IssuesActivityProps {
   projectId: number;
   projectName?: string | null;
+  projectColor?: string | null;
   projectDefaultWorkflowId?: number | null;
   onOpenAgentsActivity?: (sessionId: number) => void;
   onOpenChangeRequest?: (ref: ChangeRequestRef) => void;
@@ -104,6 +105,7 @@ interface IssuesActivityProps {
 export function IssuesActivity({
   projectId,
   projectName = null,
+  projectColor = null,
   projectDefaultWorkflowId = null,
   onOpenAgentsActivity,
   onOpenChangeRequest,
@@ -666,6 +668,8 @@ export function IssuesActivity({
             onOpenProjectLabelsSettings={onOpenProjectSettingsLabels}
             onOpenProjectSettings={onOpenProjectSettings}
             projectId={projectId}
+            projectName={projectName}
+            projectColor={projectColor}
             stageSettings={stageSettings}
             dragRegion={dragRegion}
           />

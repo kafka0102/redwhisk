@@ -1137,7 +1137,9 @@ describe("IssuesActivity", () => {
         selector: "input, textarea, select",
       }),
     ).not.toBeInTheDocument();
-    expect(within(page).queryByText("Backlog")).not.toBeInTheDocument();
+    const infoCard = within(page).getByRole("region", { name: "Issue Info" });
+    expect(within(infoCard).getByText("Current stage")).toBeInTheDocument();
+    expect(within(infoCard).getByText("Backlog")).toBeInTheDocument();
     expect(
       within(page).queryByText(formatTestTimestamp(existingIssue.updatedAt)),
     ).not.toBeInTheDocument();

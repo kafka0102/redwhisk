@@ -204,4 +204,41 @@ describe("Multica IssueSourceMark, mirror helpers and IssueSyncToolbar", () => {
         .provider,
     ).toBe("gitlab");
   });
+
+  it("supports decorative prop omitted, false, and true without duplicate semantic roles", () => {
+    const githubMirror = makeMirror({
+      source: "remote",
+      provider: "github",
+      externalNumber: 12,
+    });
+    const { container, rerender } = render(
+      <I18nProvider fixedLocale="zh">
+        <IssueSourceMark mirror={githubMirror} />
+      </I18nProvider>,
+    );
+    const defaultMark = container.querySelector(".issue-source-mark");
+    expect(defaultMark).toHaveAttribute("role", "img");
+    expect(defaultMark).toHaveAttribute("aria-label", "GitHub");
+    expect(defaultMark).not.toHaveAttribute("aria-hidden");
+
+    rerender(
+      <I18nProvider fixedLocale="zh">
+        <IssueSourceMark decorative={false} mirror={githubMirror} />
+      </I18nProvider>,
+    );
+    const explicitFalseMark = container.querySelector(".issue-source-mark");
+    expect(explicitFalseMark).toHaveAttribute("role", "img");
+    expect(explicitFalseMark).toHaveAttribute("aria-label", "GitHub");
+    expect(explicitFalseMark).not.toHaveAttribute("aria-hidden");
+
+    rerender(
+      <I18nProvider fixedLocale="zh">
+        <IssueSourceMark decorative mirror={githubMirror} />
+      </I18nProvider>,
+    );
+    const decorativeMark = container.querySelector(".issue-source-mark");
+    expect(decorativeMark).toHaveAttribute("aria-hidden", "true");
+    expect(decorativeMark).not.toHaveAttribute("role");
+    expect(decorativeMark).not.toHaveAttribute("aria-label");
+  });
 });

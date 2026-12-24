@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useRef, type RefObject } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -227,10 +233,16 @@ describe("isIssueEditorOpen 统一路由与规划态新建/编辑", () => {
         onFormChange={onFormChange}
       />,
     );
-    const trigger = screen.getByRole("combobox", { name: "初始阶段" });
+    const card = screen.getByRole("region", { name: "Issue 信息" });
+    const trigger = within(card).getByRole("combobox", { name: "初始阶段" });
     expect(trigger).toHaveTextContent("待办");
+    expect(trigger).toHaveClass("issue-info-select__trigger");
     await openShadcnSelect(user, screen, "初始阶段");
-    await user.click(await screen.findByRole("option", { name: "待规划" }));
+    const planningOption = await screen.findByRole("option", {
+      name: "待规划",
+    });
+    expect(planningOption).toHaveClass("issue-info-select__item");
+    await user.click(planningOption);
     expect(onFormChange).toHaveBeenCalledTimes(1);
     const updater = onFormChange.mock.calls[0]?.[0] as (
       prev: IssueFormState,
@@ -533,6 +545,9 @@ describe("isIssueEditorOpen 统一路由与规划态新建/编辑", () => {
     );
     const trigger = screen.getByRole("button", { name: "添加标签" });
     await user.click(trigger);
+    expect(screen.getByRole("listbox")).toHaveClass(
+      "issue-label-picker__menu--side",
+    );
     const option = screen.getByRole("option", { name: "Bug" });
     await user.click(option);
     expect(onChange).toHaveBeenCalledWith([]);
@@ -542,5 +557,46 @@ describe("isIssueEditorOpen 统一路由与规划态新建/编辑", () => {
     fireEvent.mouseDown(screen.getByRole("button", { name: "Outside Target" }));
     expect(screen.queryByRole("listbox")).toBeNull();
     interactiveView.unmount();
+
+    const onOpenLabels = vi.fn();
+    const emptyView = render(
+      <I18nProvider fixedLocale="zh">
+        <IssueLabelsPicker
+          availableLabels={[]}
+          isLoading={false}
+          labelIds={[]}
+          labelsErrorMessage={null}
+          onChange={onChange}
+          onOpenProjectLabelsSettings={onOpenLabels}
+        />
+      </I18nProvider>,
+    );
+    await user.click(screen.getByRole("button", { name: "添加标签" }));
+    await user.click(
+      within(screen.getByRole("listbox")).getByRole("button", {
+        name: "添加标签",
+      }),
+    );
+    expect(onOpenLabels).toHaveBeenCalledTimes(1);
+    emptyView.unmount();
+
+    onOpenLabels.mockClear();
+    render(
+      <I18nProvider fixedLocale="zh">
+        <IssueLabelsPicker
+          availableLabels={[labelA]}
+          isLoading={false}
+          labelIds={[]}
+          labelsErrorMessage={null}
+          onChange={onChange}
+          onOpenProjectLabelsSettings={onOpenLabels}
+        />
+      </I18nProvider>,
+    );
+    await user.click(screen.getByRole("button", { name: "添加标签" }));
+    await user.click(screen.getByRole("option", { name: "Bug" }));
+    expect(onChange).toHaveBeenCalledWith([1]);
+    await user.click(screen.getByRole("button", { name: "编辑标签" }));
+    expect(onOpenLabels).toHaveBeenCalledTimes(1);
   });
 });

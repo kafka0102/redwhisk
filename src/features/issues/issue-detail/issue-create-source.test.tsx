@@ -143,6 +143,8 @@ describe("issue create source", () => {
     getSettings.mockResolvedValue(settings({ issueSourceMode: "local" }));
     render(<CreatePage />);
     await waitFor(() => expect(getSettings).toHaveBeenCalled());
+    const card = screen.getByRole("region", { name: "Issue 信息" });
+    expect(within(card).getByText("本地")).toBeInTheDocument();
     expect(
       screen.queryByRole("combobox", { name: "来源" }),
     ).not.toBeInTheDocument();
@@ -153,6 +155,8 @@ describe("issue create source", () => {
     getSettings.mockResolvedValue(settings({ issueSourceMode: "remote" }));
     render(<CreatePage />);
     await waitFor(() => expect(getSettings).toHaveBeenCalled());
+    const card = screen.getByRole("region", { name: "Issue 信息" });
+    expect(within(card).getByText("GitHub")).toBeInTheDocument();
     expect(
       screen.queryByRole("combobox", { name: "来源" }),
     ).not.toBeInTheDocument();
@@ -179,19 +183,18 @@ describe("issue create source", () => {
     const user = userEvent.setup();
     getSettings.mockResolvedValue(settings({ issueCreateSource: "remote" }));
     render(<CreatePage />);
-    const source = await screen.findByRole("combobox", { name: "来源" });
+    const card = screen.getByRole("region", { name: "Issue 信息" });
+    const source = await within(card).findByRole("combobox", { name: "来源" });
     const title = screen.getByLabelText("标题");
     expect(source.tagName).toBe("BUTTON");
     expect(
-      source.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING,
+      title.compareDocumentPosition(source) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     expect(
-      within(nearestCommonParent(source, title)).queryByPlaceholderText(
-        "描述任务内容",
-      ),
-    ).not.toBeInTheDocument();
+      within(nearestCommonParent(source, title)).getByLabelText("描述"),
+    ).toBeInTheDocument();
     expect(source).toHaveTextContent("GitHub");
-    expect(screen.queryByText("来源")).not.toBeInTheDocument();
+    expect(within(card).getByText("来源")).toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "项目设置" }),
     ).not.toBeInTheDocument();
@@ -259,7 +262,7 @@ describe("issue create source", () => {
     const source = await screen.findByRole("combobox", { name: "来源" });
     const title = screen.getByLabelText("标题");
     expect(
-      source.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING,
+      title.compareDocumentPosition(source) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     await openShadcnSelect(user, screen, "来源");
     expect(
@@ -360,17 +363,61 @@ describe("issue create source", () => {
   });
 
   it("matches the title input height and title-row gap", () => {
+    const boardCss = readFileSync(
+      resolve(process.cwd(), "src/shared/styles/issues-board.css"),
+      "utf8",
+    );
     const css = readFileSync(
       resolve(process.cwd(), "src/shared/styles/issue-detail.css"),
       "utf8",
     );
-    expect(ruleBodyFor(css, ".issue-field--title input")).toMatch(
-      /height:\s*44px/,
+    expect(ruleBodyFor(boardCss, ".issue-surface-header--fullscreen")).toMatch(
+      /padding:\s*0\s+10%/,
     );
-    expect(ruleBodyFor(css, ".issue-create-title-row")).toMatch(/gap:\s*8px/);
-    expect(ruleBodyFor(css, ".issue-create-source__trigger")).toMatch(
-      /height:\s*44px/,
+    expect(
+      ruleBodyFor(
+        boardCss,
+        ".issue-page--editable .issue-surface-header--fullscreen",
+      ),
+    ).toMatch(/padding:\s*0\s+10px/);
+    expect(ruleBodyFor(css, ".issue-page__body--fullscreen")).toMatch(
+      /padding:\s*22px\s+10%\s+18px/,
     );
+    expect(ruleBodyFor(css, ".issue-page__body--editable-fullscreen")).toMatch(
+      /minmax\(0,\s*1fr\)\s+var\(--session-side-panel-width,\s*400px\)/,
+    );
+    expect(
+      ruleBodyFor(css, ".issue-page--editable .issue-field--title input"),
+    ).toMatch(/height:\s*38px/);
+    expect(
+      ruleBodyFor(css, ".issue-page--editable .issue-field--title input"),
+    ).toMatch(/font-size:\s*17px/);
+    expect(
+      ruleBodyFor(css, ".issue-page--editable .issue-field--title input"),
+    ).toMatch(/font-weight:\s*600/);
+    expect(ruleBodyFor(css, ".issue-info-select__trigger")).toMatch(
+      /height:\s*28px/,
+    );
+    expect(ruleBodyFor(css, ".issue-info-select__trigger")).toMatch(
+      /min-height:\s*28px/,
+    );
+    expect(ruleBodyFor(css, ".issue-info-select__trigger")).toMatch(
+      /width:\s*100%/,
+    );
+    expect(ruleBodyFor(css, ".issue-info-select__item")).toMatch(
+      /min-height:\s*28px/,
+    );
+    expect(ruleBodyFor(css, ".issue-info-select__item")).toMatch(
+      /padding-top:\s*4px/,
+    );
+    expect(ruleBodyFor(css, ".issue-info-select__item")).toMatch(
+      /padding-bottom:\s*4px/,
+    );
+    expect(ruleBodyFor(css, ".issue-label-picker__menu--side")).toMatch(
+      /top:\s*calc\(100%\s*\+\s*4px\)/,
+    );
+    expect(css).not.toContain(".issue-create-title-row");
+    expect(css).not.toContain(".issue-create-source__trigger");
   });
 
   it("dragRegion 省略或为 false 时顶栏不标拖拽属性，为 true 时标为 deep 且返回与提交按钮阻断拖拽", async () => {
