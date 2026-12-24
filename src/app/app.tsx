@@ -9,6 +9,7 @@ import {
 import { AppErrorBoundary } from "./app-error-boundary";
 import { resolveAppSurface } from "./app-surface";
 import "./app.css";
+import { installBlockDefaultContextMenu } from "./block-default-context-menu";
 import { installBlockEscapeDefaultAction } from "./block-escape-default-action";
 import type { ProjectWorktreeLocation } from "../features/project/project-commands";
 import { I18nProvider } from "../shared/i18n/i18n";
@@ -46,6 +47,7 @@ export function App(): ReactElement {
   const appSurface = resolveAppSurface(window.location.search);
 
   useEffect(() => installBlockEscapeDefaultAction(), []);
+  useEffect(() => installBlockDefaultContextMenu(), []);
 
   useLayoutEffect(() => {
     if (appSurface.type !== "session-monitor") {

@@ -384,4 +384,35 @@ describe("App entry", () => {
       expect(listProjectsMock).toHaveBeenCalled();
     });
   });
+
+  it("挂载时安装 installBlockDefaultContextMenu，卸载时清理", async () => {
+    const beforeMountEvent = new MouseEvent("contextmenu", {
+      bubbles: true,
+      cancelable: true,
+    });
+    document.body.dispatchEvent(beforeMountEvent);
+    expect(beforeMountEvent.defaultPrevented).toBe(false);
+
+    const { unmount } = render(<App />);
+    await screen.findByRole("button", { name: /^所有项目$/ });
+
+    const mountedEvent = new MouseEvent("contextmenu", {
+      bubbles: true,
+      cancelable: true,
+    });
+    document.body.dispatchEvent(mountedEvent);
+    expect(mountedEvent.defaultPrevented).toBe(true);
+
+    unmount();
+
+    const afterUnmountEvent = new MouseEvent("contextmenu", {
+      bubbles: true,
+      cancelable: true,
+    });
+    document.body.dispatchEvent(afterUnmountEvent);
+    expect(afterUnmountEvent.defaultPrevented).toBe(false);
+    await waitFor(() => {
+      expect(listProjectsMock).toHaveBeenCalled();
+    });
+  });
 });
