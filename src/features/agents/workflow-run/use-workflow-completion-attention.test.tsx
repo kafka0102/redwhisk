@@ -169,7 +169,7 @@ describe("useWorkflowCompletionAttention", () => {
     expect(result.current.completedSoftTriggerSessionIds.has(303)).toBe(false);
   });
 
-  it("聚焦态窗口聚焦不触发，失焦触发后重新 focus 保留未读，切走切回通过 toRemove 清除", () => {
+  it("聚焦态窗口聚焦完成仍先触发软待确认，失焦触发后窗口重新 focus 立即清除，切走切回同样清除", () => {
     const { result, rerender } = renderHook(
       (props: Parameters<typeof useWorkflowCompletionAttention>[0]) =>
         useWorkflowCompletionAttention(props),
@@ -184,7 +184,25 @@ describe("useWorkflowCompletionAttention", () => {
       },
     );
 
-    // 窗口聚焦且已选中 401 -> 完成不触发
+    // 窗口聚焦且已选中 401 -> 完成仍先亮橘红待确认（A1=1）
+    rerender({
+      runsByDisplaySessionId: {
+        401: makeRunDetail(41, "completed", 401),
+      },
+      projectedSessions: [],
+      focusedSessionId: 401,
+    });
+    expect(result.current.completedSoftTriggerSessionIds.has(401)).toBe(true);
+
+    // 切走再切回 -> 触发 toRemoveReal 清除
+    rerender({
+      runsByDisplaySessionId: {
+        401: makeRunDetail(41, "completed", 401),
+      },
+      projectedSessions: [],
+      focusedSessionId: 999,
+    });
+    expect(result.current.completedSoftTriggerSessionIds.has(401)).toBe(true);
     rerender({
       runsByDisplaySessionId: {
         401: makeRunDetail(41, "completed", 401),
@@ -214,27 +232,9 @@ describe("useWorkflowCompletionAttention", () => {
     });
     expect(result.current.completedSoftTriggerSessionIds.has(401)).toBe(true);
 
-    // 窗口重新 focus 但未切换会话 -> 保留未读
+    // 窗口重新 focus（未切换会话）-> 立即清除（A3=2）
     act(() => {
       window.dispatchEvent(new Event("focus"));
-    });
-    expect(result.current.completedSoftTriggerSessionIds.has(401)).toBe(true);
-
-    // 切走再切回 -> 触发 toRemoveReal 清除
-    rerender({
-      runsByDisplaySessionId: {
-        401: makeRunDetail(41, "completed", 401),
-      },
-      projectedSessions: [],
-      focusedSessionId: 999,
-    });
-    expect(result.current.completedSoftTriggerSessionIds.has(401)).toBe(true);
-    rerender({
-      runsByDisplaySessionId: {
-        401: makeRunDetail(41, "completed", 401),
-      },
-      projectedSessions: [],
-      focusedSessionId: 401,
     });
     expect(result.current.completedSoftTriggerSessionIds.has(401)).toBe(false);
   });
@@ -295,7 +295,7 @@ describe("useWorkflowCompletionAttention", () => {
     );
   });
 
-  it("负数合成卡 -run.id 进入 softUnreadSyntheticIds，失焦/focus 保持，切回与 acknowledgeCompleted 独立清除", () => {
+  it("负数合成卡 -run.id 进入 softUnreadSyntheticIds，失焦后重新 focus 立即清除，acknowledgeCompleted 与切回独立清除", () => {
     const { result, rerender } = renderHook(
       (props: Parameters<typeof useWorkflowCompletionAttention>[0]) =>
         useWorkflowCompletionAttention(props),
@@ -326,11 +326,11 @@ describe("useWorkflowCompletionAttention", () => {
       [...result.current.softUnreadSyntheticIds].sort((a, b) => a - b),
     ).toEqual([-51, -50]);
 
-    // 重新 focus 不清除 -50
+    // 重新 focus 立即清除当前聚焦的 -50，保留未聚焦的 -51（A3=2）
     act(() => {
       window.dispatchEvent(new Event("focus"));
     });
-    expect(result.current.softUnreadSyntheticIds.has(-50)).toBe(true);
+    expect([...result.current.softUnreadSyntheticIds]).toEqual([-51]);
 
     // acknowledgeCompleted 不存在的 ID 安全空操作
     const beforeNoop = result.current.softUnreadSyntheticIds;
@@ -343,9 +343,27 @@ describe("useWorkflowCompletionAttention", () => {
     act(() => {
       result.current.acknowledgeCompleted(-51);
     });
+    expect([...result.current.softUnreadSyntheticIds]).toEqual([]);
+
+    // 重开后聚焦且窗口聚焦完成仍触发 -50（A1=1），切走再切回清除
+    rerender({
+      runsByDisplaySessionId: {
+        [-50]: makeRunDetail(50, "running", null),
+        [-51]: makeRunDetail(51, "completed", null),
+      },
+      projectedSessions: [],
+      focusedSessionId: -50,
+    });
+    rerender({
+      runsByDisplaySessionId: {
+        [-50]: makeRunDetail(50, "completed", null),
+        [-51]: makeRunDetail(51, "completed", null),
+      },
+      projectedSessions: [],
+      focusedSessionId: -50,
+    });
     expect([...result.current.softUnreadSyntheticIds]).toEqual([-50]);
 
-    // 切走再切回 -50 触发 toRemoveSynthetic 清除
     rerender({
       runsByDisplaySessionId: {
         [-50]: makeRunDetail(50, "completed", null),
@@ -365,7 +383,7 @@ describe("useWorkflowCompletionAttention", () => {
     expect([...result.current.softUnreadSyntheticIds]).toEqual([]);
   });
 
-  it("失焦下切入已完成 Run 会话（isWindowFocused=false 且 prevFocusedId!==displayId）不清除未读，聚焦后再切换才清除", () => {
+  it("失焦下切入已完成 Run 会话不清除未读；窗口恢复 focus 立即清除当前会话，切换再清除另一会话", () => {
     const runningRuns: Record<number, WorkflowRunDetail> = {
       101: makeRunDetail(11, "running", 101),
       [-51]: makeRunDetail(51, "running", null),
@@ -415,27 +433,56 @@ describe("useWorkflowCompletionAttention", () => {
     expect(result.current.completedSoftTriggerSessionIds.has(101)).toBe(true);
     expect(result.current.softUnreadSyntheticIds.has(-51)).toBe(true);
 
-    // 派发 focus 但不切卡（prevFocusedId=-51），两者均仍保留
+    // 派发 focus：当前聚焦的 -51 立即清除，未聚焦的 101 保留（A3=2）
     act(() => {
       window.dispatchEvent(new Event("focus"));
     });
     expect(result.current.completedSoftTriggerSessionIds.has(101)).toBe(true);
-    expect(result.current.softUnreadSyntheticIds.has(-51)).toBe(true);
+    expect(result.current.softUnreadSyntheticIds.has(-51)).toBe(false);
 
-    // 聚焦下切至 101 清除 101，再切回 -51 清除 -51
+    // 聚焦下切至 101 清除 101
     rerender({
       runsByDisplaySessionId: completedRuns,
       projectedSessions: [],
       focusedSessionId: 101,
     });
     expect(result.current.completedSoftTriggerSessionIds.has(101)).toBe(false);
-    expect(result.current.softUnreadSyntheticIds.has(-51)).toBe(true);
+  });
+
+  it("同帧切换至已完成会话且同时从活跃跃迁 completed 时，clearedByFocusSwitch 优先清除不加入未读", () => {
+    const { result, rerender } = renderHook(
+      (props: Parameters<typeof useWorkflowCompletionAttention>[0]) =>
+        useWorkflowCompletionAttention(props),
+      {
+        initialProps: {
+          runsByDisplaySessionId: {
+            601: makeRunDetail(61, "running", 601),
+            [-62]: makeRunDetail(62, "running", null),
+          },
+          projectedSessions: [],
+          focusedSessionId: null as number | null,
+        },
+      },
+    );
 
     rerender({
-      runsByDisplaySessionId: completedRuns,
+      runsByDisplaySessionId: {
+        601: makeRunDetail(61, "completed", 601),
+        [-62]: makeRunDetail(62, "running", null),
+      },
       projectedSessions: [],
-      focusedSessionId: -51,
+      focusedSessionId: 601,
     });
-    expect(result.current.softUnreadSyntheticIds.has(-51)).toBe(false);
+    expect(result.current.completedSoftTriggerSessionIds.has(601)).toBe(false);
+
+    rerender({
+      runsByDisplaySessionId: {
+        601: makeRunDetail(61, "completed", 601),
+        [-62]: makeRunDetail(62, "completed", null),
+      },
+      projectedSessions: [],
+      focusedSessionId: -62,
+    });
+    expect(result.current.softUnreadSyntheticIds.has(-62)).toBe(false);
   });
 });

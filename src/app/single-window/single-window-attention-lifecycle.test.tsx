@@ -728,7 +728,19 @@ describe("SingleWindowWorkbenchApp 待确认生命周期与三数恒等端到端
         runId: 30,
       });
     });
+    // A1=1：已聚焦合成卡从 waiting_approval 跃迁 completed 仍先进入软待确认（橘红点+扫光+角标 1）
+    await waitFor(() => {
+      expect(synCard).toHaveClass("exec-item--attention");
+      expect(synCard.querySelector(".exec-dot--confirm")).not.toBeNull();
+    });
+    await expectThreeNumberInvariant(user, execButton, 1);
+
+    // 切走再切回后变蓝停闪归零
+    await user.click(teamCard);
+    await user.click(synCard);
     await waitFor(() => expect(readBadgeCount(execButton)).toBe(0));
+    expect(synCard.querySelector(".exec-dot--in-progress")).not.toBeNull();
+    expect(synCard).not.toHaveClass("exec-item--attention");
     await expectThreeNumberInvariant(user, execButton, 0);
   });
 
@@ -922,7 +934,7 @@ describe("SingleWindowWorkbenchApp 待确认生命周期与三数恒等端到端
     expect(readDocumentHasFocus(null)).toBe(true);
   });
 
-  it("AC-11：窗口失焦且已选中该小队卡时完成仍亮橘黄扫光与角标 +1，切回并点击后变蓝停闪归零", async () => {
+  it("AC-11：窗口失焦且已选中该小队卡时完成仍亮橘黄扫光与角标 +1，切回窗口立即变蓝停闪归零", async () => {
     window.localStorage.setItem(NOTIFICATION_REMINDER_STORAGE_KEY, "true");
     const user = userEvent.setup();
     let windowFocused = true;
@@ -1020,19 +1032,11 @@ describe("SingleWindowWorkbenchApp 待确认生命周期与三数恒等端到端
     expect(playNotificationSound).toHaveBeenCalledTimes(1);
     await expectThreeNumberInvariant(user, execButton, 1);
 
-    // 切回窗口但未点击卡片时仍保持橘黄点、扫光与角标 1
+    // 切回窗口（A3=2）立即将当前打开的软待确认变蓝停闪归零
     act(() => {
       windowFocused = true;
       window.dispatchEvent(new Event("focus"));
     });
-    await act(async () => {});
-    expect(teamCard.querySelector(".exec-dot--confirm")).not.toBeNull();
-    expect(teamCard).toHaveClass("exec-item--attention");
-    expect(readBadgeCount(execButton)).toBe(1);
-    await expectThreeNumberInvariant(user, execButton, 1);
-
-    // 点击卡片后变蓝停闪归零
-    await user.click(teamCard);
     await waitFor(() => {
       expect(teamCard.querySelector(".exec-dot--in-progress")).not.toBeNull();
       expect(teamCard).not.toHaveClass("exec-item--attention");

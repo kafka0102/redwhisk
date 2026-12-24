@@ -4,7 +4,7 @@ import type {
   WorkflowRunDetail,
   WorkflowRunStatus,
 } from "../../../shared/commands/workflow-run-commands";
-import { useDocumentFocus } from "../../../shared/window/use-document-focus";
+import { useAppWindowFocus } from "../../../shared/window/use-app-window-focus";
 import type { AgentSessionListItem } from "../agent-session-commands";
 import { isSyntheticWorkflowSessionId } from "./workflow-run-projection";
 
@@ -74,15 +74,18 @@ export function useWorkflowCompletionAttention({
       softUnreadSyntheticIds: new Set(),
     }));
   const attentionStateRef = useRef<CompletionAttentionState>(attentionState);
-  const isWindowFocused = useDocumentFocus();
+  const isWindowFocused = useAppWindowFocus();
   const prevFocusedSessionIdRef = useRef<number | null>(focusedSessionId);
+  const prevWindowFocusedRef = useRef<boolean>(isWindowFocused);
   const prevStatusByRunIdRef = useRef<Map<number, WorkflowRunStatus>>(
     new Map(),
   );
 
   useEffect(() => {
     const prevFocusedId = prevFocusedSessionIdRef.current;
+    const prevWindowFocused = prevWindowFocusedRef.current;
     prevFocusedSessionIdRef.current = focusedSessionId;
+    prevWindowFocusedRef.current = isWindowFocused;
 
     const issueStatusBySessionId = new Map<
       number,
@@ -124,10 +127,11 @@ export function useWorkflowCompletionAttention({
       const isEffectivelyFocused =
         focusedSessionId === displayId && isWindowFocused;
       const clearedByFocusSwitch =
-        isEffectivelyFocused && prevFocusedId !== displayId;
+        isEffectivelyFocused &&
+        (prevFocusedId !== displayId || !prevWindowFocused);
       if (clearedByFocusSwitch) {
         (isSynthetic ? toRemoveSynthetic : toRemoveReal).add(displayId);
-      } else if (!isEffectivelyFocused && isActiveWorkflowStatus(prevStatus)) {
+      } else if (isActiveWorkflowStatus(prevStatus)) {
         (isSynthetic ? toAddSynthetic : toAddReal).add(displayId);
       }
     }

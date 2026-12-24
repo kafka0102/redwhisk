@@ -435,11 +435,21 @@ describe("useSingleWindowWorkflowBridge 隔离门控", () => {
         }
       }
     });
-    await waitFor(() => expect(result.current.attentionBadgeCount).toBe(0));
-    expect(result.current.externalWaitingConfirmSessionIds.has(-30)).toBe(
-      false,
+    // 退出 waiting_approval 进入 completed 后，A1=1 仍先触发软待确认（硬等待集清零，角标保持 1）
+    await waitFor(() =>
+      expect(result.current.externalWaitingConfirmSessionIds.has(-30)).toBe(
+        false,
+      ),
     );
+    expect(result.current.unreadAttentionSessionIds.has(-30)).toBe(true);
+    expect(result.current.attentionBadgeCount).toBe(1);
+
+    // 显式选中确认后归零
+    act(() => {
+      result.current.handleSelectSession(result.current.projectedSessions[0]);
+    });
     expect(result.current.unreadAttentionSessionIds.has(-30)).toBe(false);
+    expect(result.current.attentionBadgeCount).toBe(0);
   });
 
   it("attentionContext 缺省 unreadSoftConfirmSessionIds 时仍将完成态合成卡 -30 并入软待确认集合", async () => {
@@ -666,12 +676,7 @@ describe("useSingleWindowWorkflowBridge 隔离门控", () => {
     });
     expect(result.current.effectiveSelectedSessionId).toBe(-30);
 
-    // 步骤 2：窗口失焦
-    act(() => {
-      window.dispatchEvent(new Event("blur"));
-    });
-
-    // 步骤 3：Run 跃迁至 completed，进入 softUnreadSyntheticIds 与角标
+    // 步骤 2：窗口持续聚焦下 Run 跃迁至 completed（A1=1），仍进入 softUnreadSyntheticIds 与角标
     listRunsMock.mockResolvedValue({ runs: [completedRun] });
     act(() => {
       for (const l of listeners) {
@@ -681,12 +686,6 @@ describe("useSingleWindowWorkflowBridge 隔离门控", () => {
       }
     });
     await waitFor(() => expect(result.current.attentionBadgeCount).toBe(1));
-    expect(result.current.unreadAttentionSessionIds.has(-30)).toBe(true);
-
-    // 步骤 4：窗口重获焦点但不切卡（prevFocusedId === -30），未读与角标必须保留
-    act(() => {
-      window.dispatchEvent(new Event("focus"));
-    });
     expect(result.current.effectiveSelectedSessionId).toBe(-30);
     expect(result.current.unreadAttentionSessionIds.has(-30)).toBe(true);
     expect(result.current.attentionBadgeCount).toBe(1);

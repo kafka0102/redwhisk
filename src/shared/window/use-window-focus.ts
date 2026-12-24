@@ -1,17 +1,36 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useSyncExternalStore } from "react";
 
+export interface WindowFocusState {
+  isFocused: boolean;
+  isNativeSupported: boolean;
+}
+
+const DEFAULT_SNAPSHOT: WindowFocusState = {
+  isFocused: true,
+  isNativeSupported: false,
+};
+
 const listeners = new Set<() => void>();
-let currentFocused = true;
+let currentSnapshot: WindowFocusState = DEFAULT_SNAPSHOT;
 let activeEpoch = 0;
 let isSubscribedToWindow = false;
 let unlistenFocus: (() => void) | undefined;
 
-function emitFocusChange(next: boolean): void {
-  if (currentFocused === next) {
+function emitSnapshotChange(
+  nextFocused: boolean,
+  nextNativeSupported: boolean,
+): void {
+  if (
+    currentSnapshot.isFocused === nextFocused &&
+    currentSnapshot.isNativeSupported === nextNativeSupported
+  ) {
     return;
   }
-  currentFocused = next;
+  currentSnapshot = {
+    isFocused: nextFocused,
+    isNativeSupported: nextNativeSupported,
+  };
   for (const listener of Array.from(listeners)) {
     listener();
   }
@@ -25,23 +44,14 @@ function startWindowFocusSubscription(): void {
   try {
     const currentWindow = getCurrentWindow();
 
-    void currentWindow
-      .isFocused()
-      .then((focused) => {
-        if (activeEpoch !== epoch || !isSubscribedToWindow || hasFocusEvent) {
-          return;
-        }
-        emitFocusChange(Boolean(focused));
-      })
-      .catch(() => {});
-
+    // 先注册事件监听，避免缺乏 onFocusChanged 的环境中 isFocused microtask 误置原生支持。
     void currentWindow
       .onFocusChanged((event) => {
         if (activeEpoch !== epoch || !isSubscribedToWindow) {
           return;
         }
         hasFocusEvent = true;
-        emitFocusChange(Boolean(event.payload));
+        emitSnapshotChange(Boolean(event.payload), true);
       })
       .then((nextUnlisten) => {
         if (activeEpoch !== epoch || !isSubscribedToWindow) {
@@ -49,10 +59,21 @@ function startWindowFocusSubscription(): void {
           return;
         }
         unlistenFocus = nextUnlisten;
+        emitSnapshotChange(currentSnapshot.isFocused, true);
+      })
+      .catch(() => {});
+
+    void currentWindow
+      .isFocused()
+      .then((focused) => {
+        if (activeEpoch !== epoch || !isSubscribedToWindow || hasFocusEvent) {
+          return;
+        }
+        emitSnapshotChange(Boolean(focused), true);
       })
       .catch(() => {});
   } catch {
-    // 非窗口环境（测试 / 浏览器预览）：保持「始终聚焦」。
+    // 非窗口环境（测试 / 浏览器预览）：保持默认「聚焦且原生不可用」。
   }
 }
 
@@ -62,7 +83,7 @@ function stopWindowFocusSubscription(): void {
   const teardown = unlistenFocus;
   unlistenFocus = undefined;
   teardown?.();
-  currentFocused = true;
+  currentSnapshot = DEFAULT_SNAPSHOT;
 }
 
 function subscribe(listener: () => void): () => void {
@@ -78,12 +99,23 @@ function subscribe(listener: () => void): () => void {
   };
 }
 
-function getSnapshot(): boolean {
-  return currentFocused;
+function getSnapshot(): WindowFocusState {
+  return currentSnapshot;
 }
 
-function getServerSnapshot(): boolean {
-  return true;
+function getServerSnapshot(): WindowFocusState {
+  return DEFAULT_SNAPSHOT;
+}
+
+/**
+ * 订阅原生 Tauri OS 级窗口焦点状态与原生 API 可用性。
+ *
+ * 全模块共享单一 `useSyncExternalStore` 订阅，并在所有组件卸载后释放底层监听与重置状态。
+ * 原生 `onFocusChanged` 成功注册或 `isFocused` 成功返回时置 `isNativeSupported = true`；
+ * 无法判定时（非 Tauri 环境、API 不可用或抛错/拒绝）保持 `{ isFocused: true, isNativeSupported: false }`。
+ */
+export function useWindowFocusState(): WindowFocusState {
+  return useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
 }
 
 /**
@@ -101,5 +133,5 @@ function getServerSnapshot(): boolean {
  * 无法判定时（非 Tauri 环境、API 不可用）保持 `true`，即维持既有轮询行为。
  */
 export function useWindowFocus(): boolean {
-  return useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
+  return useWindowFocusState().isFocused;
 }

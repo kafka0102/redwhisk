@@ -810,10 +810,22 @@ describe("useExecutionAttention", () => {
     });
     expect(onClearRequestedAttention).toHaveBeenCalledTimes(1);
 
-    // 列表将 601 更新为 attention="none" 清理跟踪，随后再次变成 "requested" 且聚焦时重新触发
+    // 列表将 601 更新为 attention="none" 清理跟踪，随后再次变成 "requested" 且持续停留本页不静默清零（A1=1），切走再切回后重新触发
     rerender({
       sessions: [{ ...baseRequested, attention: "none" }],
       selectedSessionId: 601,
+      callback: onClearRequestedAttention,
+    });
+    rerender({
+      sessions: [baseRequested],
+      selectedSessionId: 601,
+      callback: onClearRequestedAttention,
+    });
+    expect(onClearRequestedAttention).toHaveBeenCalledTimes(1);
+
+    rerender({
+      sessions: [baseRequested],
+      selectedSessionId: 604,
       callback: onClearRequestedAttention,
     });
     rerender({
