@@ -278,7 +278,7 @@ fn e2e_run_eval_apply_without_mutating_snapshot_and_retro_clean_skip_7d_redacted
         .unwrap()
         .eval
         .expect("RunEval");
-    assert_eq!(eval.dimensions.len(), 6);
+    assert_eq!(eval.dimensions.len(), 5);
     let rec = eval
         .recommendations
         .iter()

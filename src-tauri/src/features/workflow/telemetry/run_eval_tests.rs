@@ -17,6 +17,9 @@ fn perfect_zero_rework_run_scores_100_and_passes_threshold() {
     let detail = env.start_default_run(WorkflowWorkspaceMode::CurrentBranch);
     let run_id = detail.run.id;
     env.conn
+        .execute("UPDATE issues SET status = 'completed' WHERE id = 10", [])
+        .unwrap();
+    env.conn
         .execute(
             "UPDATE workflow_runs SET status = 'completed', finished_at = 5000 WHERE id = ?1",
             params![run_id],
@@ -54,7 +57,7 @@ fn perfect_zero_rework_run_scores_100_and_passes_threshold() {
 
     assert_eq!(eval.total_score, 100);
     assert!(eval.passed_threshold);
-    assert_eq!(eval.dimensions.len(), 6);
+    assert_eq!(eval.dimensions.len(), 5);
     for dim in &eval.dimensions {
         assert_eq!(dim.score, 100, "dimension {:?} should be 100", dim.key);
     }
@@ -62,7 +65,7 @@ fn perfect_zero_rework_run_scores_100_and_passes_threshold() {
 }
 
 #[test]
-fn run_eval_enforces_exact_dimension_formulas_and_70_threshold_boundary() {
+fn run_eval_enforces_exact_dimension_formulas_and_80_threshold_boundary() {
     let env = setup_env_with_nodes(|mid| {
         vec![
             make_node("n0", "Code", WorkflowNodeType::Agent, Some(mid)),
@@ -72,16 +75,17 @@ fn run_eval_enforces_exact_dimension_formulas_and_70_threshold_boundary() {
     let detail = env.start_default_run(WorkflowWorkspaceMode::CurrentBranch);
     let run_id = detail.run.id;
 
-    // 精确构造达到 70 分边界的场景：
-    // D1 (25%): 1 次 rework (-15) -> 85
-    // D2 (20%): 960_000 ms (超出 600_000 共 6 分钟 * 5 = -30) -> 70
-    // D3 (20%): 100 calls, 10 failed -> 100 - 10 - (100-80)*0.5 = 80
-    // D4 (15%): 180_000 tokens (超出 100_000 共 4 * 20_000 * 5 = -20) -> 80
-    // D5 (10%): completed with rework -> 90
-    // D6 (10%): 1 of 2 nodes has output -> 50
-    // 加权 = 0.25*85 + 0.20*70 + 0.20*80 + 0.15*80 + 0.10*90 + 0.10*50
-    //      = 21.25 + 14.0 + 16.0 + 12.0 + 9.0 + 5.0 = 77.25 -> 77 (>=70)
-    // 再构造刚好 < 70 的情况通过 1 次打断 (-20 on D1 -> 65 -> 72.25) 与 2 次打断等验证边界
+    // 精确构造 5 维得分与 80 分阈值边界：
+    // DeliveryOutcome (30%): completed + issue review (60 + 25) = 85
+    // ControlFlow (35%): 1 auto_rework (excess=0), 0 human_reject, 0 anomalies = 100
+    // ErrorRecovery (15%): completed & no failed/cb = 100
+    // ToolEconomy (15%): 100 calls, 10 failed = 90
+    // DeliveryCompleteness (5%): 1 of 2 key nodes has output = 50
+    // 加权 = 0.30*85 + 0.35*100 + 0.15*100 + 0.15*90 + 0.05*50
+    //      = 25.5 + 35.0 + 15.0 + 13.5 + 2.5 = 91.5 -> 92 (>=80)
+    env.conn
+        .execute("UPDATE issues SET status = 'review' WHERE id = 10", [])
+        .unwrap();
     env.conn
         .execute(
             "UPDATE workflow_runs SET status = 'completed', finished_at = 9000 WHERE id = ?1",
@@ -128,16 +132,15 @@ fn run_eval_enforces_exact_dimension_formulas_and_70_threshold_boundary() {
             .expect("dim")
             .score
     };
-    assert_eq!(score_of(RunEvalDimensionKey::ControlFlow), 85);
-    assert_eq!(score_of(RunEvalDimensionKey::DurationEfficiency), 70);
-    assert_eq!(score_of(RunEvalDimensionKey::ToolEconomy), 80);
-    assert_eq!(score_of(RunEvalDimensionKey::TokenEconomy), 80);
-    assert_eq!(score_of(RunEvalDimensionKey::ErrorRecovery), 90);
+    assert_eq!(score_of(RunEvalDimensionKey::DeliveryOutcome), 85);
+    assert_eq!(score_of(RunEvalDimensionKey::ControlFlow), 100);
+    assert_eq!(score_of(RunEvalDimensionKey::ErrorRecovery), 100);
+    assert_eq!(score_of(RunEvalDimensionKey::ToolEconomy), 90);
     assert_eq!(score_of(RunEvalDimensionKey::DeliveryCompleteness), 50);
-    assert_eq!(eval.total_score, 77);
+    assert_eq!(eval.total_score, 92);
     assert!(eval.passed_threshold);
 
-    // 追加 2 次打断（D1 -= 40 -> 45, 加权 -= 10 -> 67 < 70）
+    // 追加 2 次 agent_human 打断（ControlFlow -= 50 -> 50, 加权 -= 17.5 -> 74 < 80）
     for seq in 0..2 {
         env.conn
             .execute(
@@ -148,12 +151,12 @@ fn run_eval_enforces_exact_dimension_formulas_and_70_threshold_boundary() {
             .unwrap();
     }
     let eval_below = evaluate_and_persist_run_eval(&env.conn, &fresh, 11_000).unwrap();
-    assert_eq!(eval_below.total_score, 67);
+    assert_eq!(eval_below.total_score, 74);
     assert!(!eval_below.passed_threshold);
 }
 
 #[test]
-fn high_failure_circuit_breaker_run_scores_below_70_and_emits_recommendations() {
+fn high_failure_circuit_breaker_run_scores_below_80_and_emits_recommendations() {
     let env = setup_env_with_nodes(|mid| {
         let mut n0 = make_node("n0", "Implement", WorkflowNodeType::Agent, Some(mid));
         n0.max_reworks = 1;
@@ -207,11 +210,18 @@ fn high_failure_circuit_breaker_run_scores_below_70_and_emits_recommendations() 
     let fresh = env.svc().get_workflow_run(run_id).unwrap();
     let eval = evaluate_and_persist_run_eval(&env.conn, &fresh, 21_000).unwrap();
     assert!(
-        eval.total_score < 70,
-        "expected < 70, got {}",
+        eval.total_score < 80,
+        "expected < 80, got {}",
         eval.total_score
     );
     assert!(!eval.passed_threshold);
+    let error_recovery = eval
+        .dimensions
+        .iter()
+        .find(|d| d.key == RunEvalDimensionKey::ErrorRecovery)
+        .expect("error_recovery dimension")
+        .score;
+    assert_eq!(error_recovery, 0);
     let kinds: Vec<RunEvalRecommendationKind> =
         eval.recommendations.iter().map(|r| r.kind).collect();
     assert!(kinds.contains(&RunEvalRecommendationKind::IncreaseMaxReworks));

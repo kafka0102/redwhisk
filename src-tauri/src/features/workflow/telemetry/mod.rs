@@ -4,12 +4,20 @@ pub mod retro_deep_dive;
 pub mod retro_evidence;
 pub mod run_eval;
 pub mod run_eval_apply;
+mod run_eval_recommendations;
+mod run_eval_scoring;
 pub mod tool_counter;
 
 #[cfg(test)]
 mod retro_aggregator_tests;
 #[cfg(test)]
 mod run_eval_apply_and_terminal_tests;
+#[cfg(test)]
+mod run_eval_calibration_tests;
+#[cfg(test)]
+mod run_eval_isolation_tests;
+#[cfg(test)]
+mod run_eval_issue_refresh_tests;
 #[cfg(test)]
 mod run_eval_tests;
 #[cfg(test)]

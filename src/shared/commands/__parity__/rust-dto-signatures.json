@@ -2276,6 +2276,11 @@
         "sessionId": "required"
       }
     },
+    "RecalculateWorkflowRunEvalInput": {
+      "fields": {
+        "runId": "required"
+      }
+    },
     "ReconcileSavedAgentSkillsInput": {
       "fields": {
         "projectId": "optional",
@@ -3317,8 +3322,11 @@
     },
     "WorkflowRunEvalRecord": {
       "fields": {
+        "autoReworkCount": "required",
+        "blockingByCategory": "required",
         "createdAt": "required",
         "dimensions": "required",
+        "humanRejectCount": "required",
         "id": "required",
         "passedThreshold": "required",
         "projectId": "required",
@@ -4293,6 +4301,7 @@
     "RunEvalDimensionKey": {
       "rename": "snake_case",
       "variants": [
+        "delivery_outcome",
         "control_flow",
         "duration_efficiency",
         "tool_economy",

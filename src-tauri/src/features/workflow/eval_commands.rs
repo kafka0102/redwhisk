@@ -12,7 +12,8 @@ use super::telemetry::retro_aggregator::{
 };
 use super::telemetry::retro_deep_dive::launch_retro_deep_dive_session as launch_deep_dive_impl;
 use super::telemetry::run_eval::{
-    apply_run_eval_recommendation as eval_apply_rec, get_run_eval_by_run_id,
+    apply_run_eval_recommendation as eval_apply_rec, evaluate_and_persist_run_eval,
+    get_run_eval_by_run_id,
 };
 use crate::agent::agent_event_broadcaster::AgentEventBroadcaster;
 #[cfg(test)]
@@ -23,13 +24,15 @@ use crate::agent_skill::index::AgentSkillIndex;
 use crate::app_state::AppState;
 use crate::db::connection::DatabaseConfig;
 use crate::db::migrations::MigrationRunner;
+use crate::db::workflow_run_repository::WorkflowRunRepository;
 use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
 use crate::types::workflow_eval::{
     ApplyRunEvalRecommendationInput, GenerateRetroReportInput, GetWorkflowRunTelemetryAndEvalInput,
     LaunchRetroDeepDiveInput, LaunchRetroDeepDiveResponse, ListRetroReportsInput,
-    RetroReportListResponse, RetroReportRecord, WorkflowRunEvalRecord,
-    WorkflowRunTelemetryAndEvalResponse,
+    RecalculateWorkflowRunEvalInput, RetroReportListResponse, RetroReportRecord,
+    WorkflowRunEvalRecord, WorkflowRunTelemetryAndEvalResponse,
 };
+use crate::types::workflow_run::WorkflowRunStatus;
 
 fn now_millis() -> Result<i64, CommandError> {
     SystemTime::now()
@@ -88,6 +91,34 @@ pub(crate) fn apply_run_eval_recommendation_in_connection(
 ) -> Result<WorkflowRunEvalRecord, CommandError> {
     let now_ms = now_millis()?;
     eval_apply_rec(conn, input.eval_id, &input.recommendation_id, now_ms)
+}
+
+pub(crate) fn recalculate_workflow_run_eval_in_connection(
+    conn: &Connection,
+    input: RecalculateWorkflowRunEvalInput,
+) -> Result<WorkflowRunEvalRecord, CommandError> {
+    let detail = WorkflowRunRepository::new(conn)
+        .get_run_detail(input.run_id)
+        .map_err(|e| persistence_err("Failed to query workflow run for recalculation.", e))?
+        .ok_or_else(|| {
+            CommandError::new(
+                CommandErrorCode::AgentProfileValidationFailed,
+                "Workflow run was not found for RunEval recalculation.",
+            )
+            .with_reason("runEvalNotFound")
+        })?;
+    if !matches!(
+        detail.run.status,
+        WorkflowRunStatus::Completed | WorkflowRunStatus::Failed | WorkflowRunStatus::Cancelled
+    ) {
+        return Err(CommandError::new(
+            CommandErrorCode::AgentProfileValidationFailed,
+            "RunEval can only be recalculated for terminal workflow runs.",
+        )
+        .with_reason("runEvalNotTerminal"));
+    }
+    let now_ms = now_millis()?;
+    evaluate_and_persist_run_eval(conn, &detail, now_ms)
 }
 
 pub(crate) fn generate_retro_report_in_connection(
@@ -174,6 +205,21 @@ pub async fn apply_run_eval_recommendation(
     })
     .await
     .map_err(|e| persistence_err("Failed to apply run eval recommendation.", e))?
+}
+
+#[tauri::command]
+pub async fn recalculate_workflow_run_eval(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    input: RecalculateWorkflowRunEvalInput,
+) -> Result<WorkflowRunEvalRecord, CommandError> {
+    let data_dir = prepare_eval_data_dir(&app, &state)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let db = open_migrated_db(&data_dir)?;
+        recalculate_workflow_run_eval_in_connection(&db.connection, input)
+    })
+    .await
+    .map_err(|e| persistence_err("Failed to recalculate workflow run eval.", e))?
 }
 
 #[tauri::command]

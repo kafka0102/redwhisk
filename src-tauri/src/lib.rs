@@ -358,6 +358,7 @@ pub fn run() {
             features::workflow::directive_commands::list_workflow_plan_revisions,
             features::workflow::eval_commands::get_workflow_run_telemetry_and_eval,
             features::workflow::eval_commands::apply_run_eval_recommendation,
+            features::workflow::eval_commands::recalculate_workflow_run_eval,
             features::workflow::eval_commands::generate_retro_report,
             features::workflow::eval_commands::list_retro_reports,
             features::workflow::eval_commands::launch_retro_deep_dive_session,

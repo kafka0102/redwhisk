@@ -339,6 +339,11 @@ fn transition_to_cancelled(
         .map_err(issue_database_error)?
         .ok_or_else(|| issue_not_found(input.issue_id))?;
     transaction.commit().map_err(issue_database_error)?;
+    crate::features::workflow::telemetry::run_eval::refresh_terminal_run_evals_for_issue(
+        service.issue_repository.connection(),
+        cancelled_issue.id,
+        cancelled_issue.updated_at,
+    );
     for session_id in cancelled_session_ids {
         let _ = crate::features::agent_session::rollback_session_materialization(
             &service.data_dir,

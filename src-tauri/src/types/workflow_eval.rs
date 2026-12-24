@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -59,6 +61,7 @@ pub struct WorkflowRunNodeTelemetryRecord {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RunEvalDimensionKey {
+    DeliveryOutcome,
     ControlFlow,
     DurationEfficiency,
     ToolEconomy,
@@ -112,11 +115,23 @@ pub struct WorkflowRunEvalRecord {
     pub recommendations: Vec<RunEvalRecommendation>,
     pub summary: String,
     pub created_at: i64,
+    #[serde(default)]
+    pub auto_rework_count: i64,
+    #[serde(default)]
+    pub human_reject_count: i64,
+    #[serde(default)]
+    pub blocking_by_category: BTreeMap<String, i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GetWorkflowRunTelemetryAndEvalInput {
+    pub run_id: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecalculateWorkflowRunEvalInput {
     pub run_id: i64,
 }
 

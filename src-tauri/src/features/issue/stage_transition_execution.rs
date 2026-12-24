@@ -161,6 +161,11 @@ pub(super) fn advance_to_execution_or_done_with_secrets_and_progress(
     }
     cleanup_runtime_issue_log(&service.data_dir, issue_archive.as_ref());
     if input.target_status == IssueStatus::Completed {
+        crate::features::workflow::telemetry::run_eval::refresh_terminal_run_evals_for_issue(
+            service.issue_repository.connection(),
+            updated_issue.id,
+            updated_issue.updated_at,
+        );
         after_local_completion_with_options(
             service.issue_repository.connection(),
             updated_issue.id,

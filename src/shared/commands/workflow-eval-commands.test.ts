@@ -7,6 +7,7 @@ import {
   getWorkflowRunTelemetryAndEval,
   launchRetroDeepDiveSession,
   listRetroReports,
+  recalculateWorkflowRunEval,
 } from "./workflow-eval-commands";
 
 vi.mock("./command-client", () => ({
@@ -36,6 +37,12 @@ describe("workflow-eval-commands", () => {
     expect(invokeCommandMock).toHaveBeenCalledWith(
       "apply_run_eval_recommendation",
       { input: { evalId: 71, recommendationId: "rec-1" } },
+    );
+
+    await recalculateWorkflowRunEval({ runId: 12 });
+    expect(invokeCommandMock).toHaveBeenCalledWith(
+      "recalculate_workflow_run_eval",
+      { input: { runId: 12 } },
     );
 
     await generateRetroReport({

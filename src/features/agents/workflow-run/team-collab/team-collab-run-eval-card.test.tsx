@@ -137,6 +137,9 @@ function makeEvalRecord(
     ],
     summary: "整体执行稳定，建议小幅优化返工阈值。",
     createdAt: 1_700_000_000_000,
+    autoReworkCount: 0,
+    humanRejectCount: 0,
+    blockingByCategory: {},
     ...overrides,
   };
 }

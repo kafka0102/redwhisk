@@ -216,6 +216,12 @@ impl<'connection> CompletionFlow<'_, 'connection> {
             return Err(issue_database_error(error));
         }
 
+        crate::features::workflow::telemetry::run_eval::refresh_terminal_run_evals_for_issue(
+            self.service.issue_repository.connection(),
+            completed_issue.id,
+            completed_issue.updated_at,
+        );
+
         info_kv(
             "complete_issue_flow",
             "issue completed",

@@ -23,6 +23,7 @@ export interface TeamCollabRunEvalCardProps {
 }
 
 const DIMENSION_LABEL_KEY: Record<RunEvalDimensionKey, string> = {
+  delivery_outcome: "agentsFeature.workflowRun.runEvalDimDeliveryOutcome",
   control_flow: "agentsFeature.workflowRun.runEvalDimControlFlow",
   duration_efficiency: "agentsFeature.workflowRun.runEvalDimDurationEfficiency",
   tool_economy: "agentsFeature.workflowRun.runEvalDimToolEconomy",

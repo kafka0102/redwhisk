@@ -29,6 +29,7 @@ export interface WorkflowRunNodeTelemetryRecord {
 }
 
 export type RunEvalDimensionKey =
+  | "delivery_outcome"
   | "control_flow"
   | "duration_efficiency"
   | "tool_economy"
@@ -72,9 +73,16 @@ export interface WorkflowRunEvalRecord {
   recommendations: RunEvalRecommendation[];
   summary: string;
   createdAt: number;
+  autoReworkCount: number;
+  humanRejectCount: number;
+  blockingByCategory: Record<string, number>;
 }
 
 export interface GetWorkflowRunTelemetryAndEvalInput {
+  runId: number;
+}
+
+export interface RecalculateWorkflowRunEvalInput {
   runId: number;
 }
 
@@ -171,6 +179,14 @@ export function applyRunEvalRecommendation(
   input: ApplyRunEvalRecommendationInput,
 ): Promise<WorkflowRunEvalRecord> {
   return invokeCommand<WorkflowRunEvalRecord>("apply_run_eval_recommendation", {
+    input,
+  });
+}
+
+export function recalculateWorkflowRunEval(
+  input: RecalculateWorkflowRunEvalInput,
+): Promise<WorkflowRunEvalRecord> {
+  return invokeCommand<WorkflowRunEvalRecord>("recalculate_workflow_run_eval", {
     input,
   });
 }
