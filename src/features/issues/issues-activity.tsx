@@ -15,6 +15,11 @@ import {
   type IssueStatus,
 } from "./issue-commands";
 import { IssueCompletionPrompts } from "./issue-completion/issue-completion-prompts";
+import { IssueEditRemoteSyncRetryDialog } from "./issue-detail/issue-edit-remote-sync-retry-dialog";
+import {
+  saveIssueWithRemoteSyncRetry,
+  useEditRemoteSyncRetryPrompt,
+} from "./use-issue-edit-remote-sync-retry";
 import {
   EMPTY_FORM,
   type AttachmentPreviewState,
@@ -268,17 +273,34 @@ export function IssuesActivity({
     selectedIssueId,
   ]);
 
+  const {
+    dialogState: editRemoteSyncRetryDialog,
+    requestDecision: requestEditRemoteSyncRetryDecision,
+    resolveDecision: resolveEditRemoteSyncRetryDecision,
+  } = useEditRemoteSyncRetryPrompt();
+
   function saveSelectedIssueDraft(
     requestProjectId: number,
     issueId: number,
   ): Promise<IssueRecord> {
-    return updateIssue({
+    const baseInput = {
       projectId: requestProjectId,
       issueId,
       title: form.title,
       description: buildIssueDescription(form.description, form.attachments),
       attachments: serializeAttachments(form.attachments),
       labelIds: form.labelIds,
+    };
+    return saveIssueWithRemoteSyncRetry({
+      save: (skipRemoteSync) =>
+        updateIssue(
+          skipRemoteSync ? { ...baseInput, skipRemoteSync: true } : baseInput,
+        ),
+      requestDecision: (prompt) =>
+        activeProjectIdRef.current !== requestProjectId
+          ? Promise.resolve("cancel")
+          : requestEditRemoteSyncRetryDecision(prompt),
+      t,
     });
   }
 
@@ -748,6 +770,10 @@ export function IssuesActivity({
         onDirtyDecision={resolveDirtyWorkspaceDecision}
         onCloseoutDecision={resolveCloseoutDecision}
         onRemoteCloseRetryDecision={resolveRemoteCloseRetryDecision}
+      />
+      <IssueEditRemoteSyncRetryDialog
+        state={editRemoteSyncRetryDialog}
+        onDecision={resolveEditRemoteSyncRetryDecision}
       />
       {alertDialog}
       {confirmationDialog}
