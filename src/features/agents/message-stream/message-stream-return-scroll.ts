@@ -23,6 +23,7 @@ import {
 } from "./message-stream-return-state";
 import type { TurnStatus } from "./message-stream-types";
 import { PIN_TO_BOTTOM_THRESHOLD_PX } from "./scroll-nav";
+import { markProgrammaticScroll } from "../session-pane/programmatic-scroll-guard";
 
 export interface ShouldAutoScrollJsonSessionOnReturnInput {
   effectiveTurnStatus: TurnStatus;
@@ -60,6 +61,8 @@ interface UseMessageStreamReturnScrollArgs {
   isActive: boolean;
   isTurnRunning: boolean;
   isInitialized: boolean;
+  isSyncing?: boolean;
+  hasPendingHiddenSync?: () => boolean;
   windowFocused: boolean;
   contentVersion: string;
 }
@@ -106,6 +109,8 @@ export function useMessageStreamReturnScroll({
   isActive,
   isTurnRunning,
   isInitialized,
+  isSyncing = false,
+  hasPendingHiddenSync,
   windowFocused,
   contentVersion,
 }: UseMessageStreamReturnScrollArgs): MessageStreamReturnScroll {
@@ -178,7 +183,13 @@ export function useMessageStreamReturnScroll({
   const applyPendingReturnScroll = useCallback(
     (node: HTMLDivElement) => {
       const pendingScroll = pendingReturnScrollRef.current;
-      if (!pendingScroll || !isInitialized || node.clientHeight === 0) {
+      if (
+        !pendingScroll ||
+        !isInitialized ||
+        isSyncing ||
+        hasPendingHiddenSync?.() ||
+        node.clientHeight === 0
+      ) {
         return;
       }
       let offset: number;
@@ -194,6 +205,7 @@ export function useMessageStreamReturnScroll({
           }
           offset = fallback.offset;
         } else {
+          markProgrammaticScroll(node);
           node.scrollTop = node.scrollHeight;
           isPinnedRef.current = true;
           pendingReturnScrollRef.current = null;
@@ -213,6 +225,7 @@ export function useMessageStreamReturnScroll({
           }
           offset = fallback.offset;
         } else {
+          markProgrammaticScroll(node);
           node.scrollTop = node.scrollHeight;
           isPinnedRef.current = true;
           pendingReturnScrollRef.current = null;
@@ -221,6 +234,7 @@ export function useMessageStreamReturnScroll({
       } else {
         offset = pendingScroll.offset;
       }
+      markProgrammaticScroll(node);
       node.scrollTop = offset;
       isPinnedRef.current =
         node.scrollHeight - node.scrollTop - node.clientHeight <=
@@ -230,8 +244,10 @@ export function useMessageStreamReturnScroll({
       }
     },
     [
+      hasPendingHiddenSync,
       isInitialized,
       isPinnedRef,
+      isSyncing,
       isTurnRunning,
       rememberReturnState,
       returnStateWriter,

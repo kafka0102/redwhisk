@@ -249,6 +249,7 @@ interface BuildPanePropsInput {
   actions: Actions;
   lifecycle: Lifecycle;
   onCloseWorkspaceTab: PaneProps["onCloseWorkspaceTab"];
+  onSessionPaneInteraction?: PaneProps["onSessionPaneInteraction"];
   onDisplayModeSwitchError: (error: unknown) => void;
   onOpenIssue?: (issueId: number) => void;
   onPromoteToWorkflow?: (sessionId: number) => void;
@@ -306,6 +307,7 @@ export function buildAgentsSessionPaneProps(a: BuildPanePropsInput): PaneProps {
     linkedIssue: a.linkedIssue,
     cachedSessionIds: a.actions.cachedSessionIds,
     onAcknowledgeSessionAttention: a.lifecycle.acknowledgeSessionAttention,
+    onSessionPaneInteraction: a.onSessionPaneInteraction,
     onCloseWorkspaceTab: a.onCloseWorkspaceTab,
     onCreateBrowserTab: a.toolTabs.handleCreateBrowserTabForSession,
     onCreateTerminalTab: a.toolTabs.handleOpenTerminalPanelForSession,

@@ -453,6 +453,7 @@ export function useSingleWindowWorkbench(
     setExecPanelFocus,
     execActiveFilter,
     setExecActiveFilter,
+    markSessionAttentionRead,
     unreadAttentionSessionIds,
     attentionContext,
     attentionBadgeCount,

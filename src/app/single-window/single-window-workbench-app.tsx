@@ -2,6 +2,7 @@ import {
   lazy,
   Suspense,
   useCallback,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -15,6 +16,7 @@ import type { SingleWindowCompletionPromptsRenderProps } from "../../features/ag
 import { SingleWindowDraftView } from "../../features/agents/single-window/single-window-draft-view";
 import type { ExecutionDisplayMeta } from "../../features/agents/single-window/execution-card-model";
 import { useAgentSessionNotifications } from "../../features/agents/session-notifications/use-agent-session-notifications";
+import type { SessionAttentionInteractionSource } from "../../features/agents/session-pane/session-attention-interaction";
 import { useSingleWindowWorkflowBridge } from "../../features/agents/workflow-run/use-single-window-workflow-bridge";
 import type { ChangedSourceFileOpenRequest } from "../../features/changes/changes-activity";
 import type { SourceFileOpenRequest } from "../../features/code/use-consume-source-file-open-request";
@@ -24,6 +26,7 @@ import { IssueCompletionPrompts } from "../../features/issues/issue-completion/i
 import { CreateProjectDialog } from "../../features/project/create-project-dialog";
 import { useI18n } from "../../shared/i18n/i18n";
 import { PAGE_CENTER_TOASTER_ID } from "../../shared/toast";
+import { useAppWindowFocus } from "../../shared/window/use-app-window-focus";
 import { useWindowFullscreen } from "../../shared/window/use-window-fullscreen";
 import { SingleWindowActivityBar } from "./single-window-activity-bar";
 import { SingleWindowHeader } from "./single-window-header";
@@ -110,6 +113,7 @@ export function SingleWindowWorkbenchApp({
   const sourceFileRequestIdRef = useRef(0);
   const [sourceFileOpenRequest, setSourceFileOpenRequest] =
     useState<SourceFileOpenRequest | null>(null);
+  const isAppWindowFocused = useAppWindowFocus();
   const isWindowFullscreen = useWindowFullscreen();
   const isSessionsView = workbench.activeView === "sessions";
   const isDraftActive = isSessionsView && workbench.draftProject !== null;
@@ -160,9 +164,9 @@ export function SingleWindowWorkbenchApp({
   });
   const workflowRunsForNotifications = useMemo(
     () =>
-      workflowBridge.runs.map((detail) => ({
-        id: detail.run.id,
-        status: detail.run.status,
+      workflowBridge.runs.map(({ run }) => ({
+        id: run.id,
+        status: run.status,
       })),
     [workflowBridge.runs],
   );
@@ -209,6 +213,28 @@ export function SingleWindowWorkbenchApp({
     onOpenSessionById: workflowBridge.handleOpenSessionById,
     onSelectPrimaryView: workbench.handleSelectPrimaryView,
   });
+
+  const paneInteractionState = {
+    isAppWindowFocused,
+    emitConfirmScrollById: confirmReturnScroll.emitConfirmScrollForSessionById,
+    markSessionAttentionRead: workbench.markSessionAttentionRead,
+    acknowledgeCompleted: workflowBridge.acknowledgeCompleted,
+  };
+  const paneInteractionRef = useRef(paneInteractionState);
+  useLayoutEffect(() => {
+    paneInteractionRef.current = paneInteractionState;
+  });
+  const handleSessionPaneInteraction = useCallback(
+    (sessionId: number, source: SessionAttentionInteractionSource) => {
+      const current = paneInteractionRef.current;
+      if (source === "pointer" && !current.isAppWindowFocused) {
+        current.emitConfirmScrollById(sessionId);
+      }
+      current.markSessionAttentionRead(sessionId);
+      current.acknowledgeCompleted(sessionId);
+    },
+    [],
+  );
 
   const handleToggleQuickJump = useCallback(() => {
     setQuickJumpOpen((current) => !current);
@@ -320,6 +346,7 @@ export function SingleWindowWorkbenchApp({
                     setAllSessions={workbench.setAllSessions}
                     isActivityVisible={isSessionsPaneVisible}
                     refreshSessions={workbench.refreshSessions}
+                    onSessionPaneInteraction={handleSessionPaneInteraction}
                     onOpenIssue={workbench.handleOpenIssueFromSession}
                     onLinkedIssueDeleted={workbench.handleLinkedIssueDeleted}
                     onLinkedIssueReturnedToBacklog={

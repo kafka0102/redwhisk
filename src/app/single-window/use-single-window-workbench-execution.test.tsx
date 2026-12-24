@@ -1246,4 +1246,189 @@ describe("useSingleWindowWorkbench & SingleWindowWorkbenchApp 执行链路隔离
     expect(result.current.unreadAttentionSessionIds.has(903)).toBe(false);
     expect(result.current.unreadAttentionSessionIds.has(904)).toBe(true);
   });
+
+  it("useExecutionAttention：已停留本页刚变 attention='requested' 不静默清零；重聚焦或显式已读仅清零一次并支持重置", () => {
+    const onClearRequestedAttention = vi.fn();
+    const sFocus = makeAgentSession({
+      sessionId: 910,
+      projectId: 1,
+      issueStatus: "running",
+      status: "running",
+      isTurnRunning: false,
+      attention: "none",
+    });
+
+    const { result, rerender } = renderHook(
+      (props: {
+        sessions: AgentSessionListItem[];
+        selectedSessionId: number | null;
+      }) =>
+        useExecutionAttention({
+          sessions: props.sessions,
+          activeView: "sessions",
+          selectedSessionId: props.selectedSessionId,
+          isDraftActive: false,
+          projectScope: "all",
+          onClearRequestedAttention,
+        }),
+      {
+        initialProps: { sessions: [sFocus], selectedSessionId: 910 },
+        wrapper: createI18nWrapper(),
+      },
+    );
+
+    // 1. 持续停留且窗口持续聚焦，attention none -> requested：先亮橘红+扫光，不触发 onClearRequestedAttention
+    const sRequested: AgentSessionListItem = {
+      ...sFocus,
+      attention: "requested",
+    };
+    rerender({ sessions: [sRequested], selectedSessionId: 910 });
+    expect(result.current.attentionBadgeCount).toBe(1);
+    expect(result.current.unreadAttentionSessionIds.has(910)).toBe(true);
+    expect(onClearRequestedAttention).not.toHaveBeenCalled();
+
+    // 2. 窗口失焦后切回聚焦（A3=2）：清除软未读并触发一次 onClearRequestedAttention
+    act(() => {
+      window.dispatchEvent(new Event("blur"));
+    });
+    expect(onClearRequestedAttention).not.toHaveBeenCalled();
+    act(() => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    expect(result.current.attentionBadgeCount).toBe(0);
+    expect(result.current.unreadAttentionSessionIds.has(910)).toBe(false);
+    expect(onClearRequestedAttention).toHaveBeenCalledTimes(1);
+    expect(onClearRequestedAttention).toHaveBeenCalledWith(sRequested);
+
+    // 3. 切走再切回同一 requested 快照不重复清零（clearedAttentionSessionIdsRef 去重）
+    rerender({ sessions: [sRequested], selectedSessionId: 999 });
+    rerender({ sessions: [sRequested], selectedSessionId: 910 });
+    expect(onClearRequestedAttention).toHaveBeenCalledTimes(1);
+
+    // 4. attention 回到 none 清理去重集后，再次变为 requested 可经显式 markSessionAttentionRead 清除
+    rerender({ sessions: [sFocus], selectedSessionId: 910 });
+    rerender({ sessions: [sRequested], selectedSessionId: 910 });
+    expect(result.current.attentionBadgeCount).toBe(1);
+    expect(onClearRequestedAttention).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      result.current.markSessionAttentionRead(910);
+    });
+    expect(result.current.attentionBadgeCount).toBe(0);
+    expect(onClearRequestedAttention).toHaveBeenCalledTimes(2);
+
+    // 5. 显式调用 markSessionAttentionRead 对负数/非 running/none 会话安全空操作
+    const sSynthetic = makeAgentSession({
+      sessionId: -5,
+      projectId: 1,
+      status: "running",
+      attention: "requested",
+    });
+    const sCompleted = makeAgentSession({
+      sessionId: 911,
+      projectId: 1,
+      status: "closed",
+      attention: "requested",
+    });
+    rerender({
+      sessions: [sFocus, sSynthetic, sCompleted],
+      selectedSessionId: 910,
+    });
+    act(() => {
+      result.current.markSessionAttentionRead(-5);
+      result.current.markSessionAttentionRead(911);
+      result.current.markSessionAttentionRead(910);
+    });
+    expect(onClearRequestedAttention).toHaveBeenCalledTimes(2);
+  });
+
+  it("useExecutionAttention：unreadState 为空时显式 markSessionAttentionRead 仍能触发 onClearRequestedAttention", () => {
+    const onClearRequestedAttention = vi.fn();
+    const sReq = makeAgentSession({
+      sessionId: 915,
+      projectId: 1,
+      issueStatus: "running",
+      status: "running",
+      isTurnRunning: false,
+      attention: "requested",
+    });
+
+    const { result } = renderHook(
+      () =>
+        useExecutionAttention({
+          sessions: [sReq],
+          activeView: "sessions",
+          selectedSessionId: 915,
+          isDraftActive: false,
+          projectScope: "all",
+          onClearRequestedAttention,
+        }),
+      { wrapper: createI18nWrapper() },
+    );
+
+    // 首帧 mounted 时 previousFocusedSessionId===915 且 previousIsWindowFocused===true，未产生 clearedByFocus
+    expect(onClearRequestedAttention).not.toHaveBeenCalled();
+    expect(result.current.unreadAttentionSessionIds.has(915)).toBe(true);
+
+    // 模拟先经 focus 重置或切走/显式已读：先切到 999 后再设 sessions=[] -> 915 回来，此处直接测无 unread 场景
+    const { result: directResult } = renderHook(
+      () =>
+        useExecutionAttention({
+          sessions: [{ ...sReq, isTurnRunning: true }],
+          activeView: "sessions",
+          selectedSessionId: 915,
+          isDraftActive: false,
+          projectScope: "all",
+          onClearRequestedAttention,
+        }),
+      { wrapper: createI18nWrapper() },
+    );
+    act(() => {
+      directResult.current.markSessionAttentionRead(915);
+    });
+    expect(onClearRequestedAttention).toHaveBeenCalledTimes(1);
+    expect(onClearRequestedAttention).toHaveBeenCalledWith(
+      expect.objectContaining({ sessionId: 915, attention: "requested" }),
+    );
+  });
+
+  it("useExecutionAttention：窗口失焦下切入 attention='requested' 会话不触发清零，恢复聚焦后才清零", () => {
+    const onClearRequestedAttention = vi.fn();
+    const sReq = makeAgentSession({
+      sessionId: 916,
+      projectId: 1,
+      issueStatus: "running",
+      status: "running",
+      isTurnRunning: false,
+      attention: "requested",
+    });
+
+    const { rerender } = renderHook(
+      (props: { selectedSessionId: number | null }) =>
+        useExecutionAttention({
+          sessions: [sReq],
+          activeView: "sessions",
+          selectedSessionId: props.selectedSessionId,
+          isDraftActive: false,
+          projectScope: "all",
+          onClearRequestedAttention,
+        }),
+      {
+        initialProps: { selectedSessionId: null as number | null },
+        wrapper: createI18nWrapper(),
+      },
+    );
+
+    act(() => {
+      window.dispatchEvent(new Event("blur"));
+    });
+    rerender({ selectedSessionId: 916 });
+    expect(onClearRequestedAttention).not.toHaveBeenCalled();
+
+    act(() => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    expect(onClearRequestedAttention).toHaveBeenCalledTimes(1);
+    expect(onClearRequestedAttention).toHaveBeenCalledWith(sReq);
+  });
 });

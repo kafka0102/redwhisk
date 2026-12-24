@@ -273,8 +273,11 @@ export default tseslint.config(
     },
   },
   {
-    // 共享窗口焦点单例实现豁免；其余业务模块须走 useWindowFocus()。
-    files: ["src/shared/window/use-window-focus.ts"],
+    // 共享窗口焦点底座实现豁免；其余业务模块 UI/注意力/返回滚动须走 useAppWindowFocus()，后台轮询/计时门控须走 useWindowFocus()。
+    files: [
+      "src/shared/window/use-window-focus.ts",
+      "src/shared/window/use-app-window-focus.ts",
+    ],
     rules: {
       "local/no-direct-window-focus-listener": "off",
     },

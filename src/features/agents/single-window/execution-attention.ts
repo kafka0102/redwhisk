@@ -33,6 +33,7 @@ export interface ExecutionSessionSnapshotState {
   category: ExecutionCategory;
   attention: AgentSessionListItem["attention"];
   externalWaiting: boolean;
+  externalSoftTriggered?: boolean;
   pendingPermission: boolean;
   isTurnActivelyRunning: boolean;
   issueStatus: AgentSessionListItem["issueStatus"];
@@ -272,6 +273,7 @@ export function reconcileAttentionSnapshot({
   focusedSessionId,
   previousFocusedSessionId,
   isWindowFocused = true,
+  previousIsWindowFocused,
 }: {
   sessions: readonly AgentSessionListItem[];
   previousSnapshot: ReadonlyMap<number, ExecutionSessionSnapshotState>;
@@ -284,6 +286,7 @@ export function reconcileAttentionSnapshot({
   focusedSessionId: number | null;
   previousFocusedSessionId?: number | null;
   isWindowFocused?: boolean;
+  previousIsWindowFocused?: boolean;
 }): {
   nextSnapshot: Map<number, ExecutionSessionSnapshotState>;
   nextUnreadSessionIds: Set<number>;
@@ -345,10 +348,13 @@ export function reconcileAttentionSnapshot({
       previousFocusedSessionId === undefined
         ? isEffectivelyFocused
         : isEffectivelyFocused &&
-          previousFocusedSessionId !== session.sessionId;
+          (previousFocusedSessionId !== session.sessionId ||
+            previousIsWindowFocused === false);
     const externalSoftTriggered = Boolean(
       externalSoftConfirmTriggerSessionIds?.has(session.sessionId),
     );
+    const newlyExternalSoftTriggered =
+      externalSoftTriggered && !(prev?.externalSoftTriggered ?? false);
     const turnEndedToIdle =
       prev !== undefined &&
       prev.isTurnActivelyRunning &&
@@ -375,11 +381,11 @@ export function reconcileAttentionSnapshot({
       !attentionExternallyCleared &&
       !clearedByTurnResume;
     const softTriggered =
-      !isEffectivelyFocused &&
+      !clearedByFocus &&
       (turnEndedToIdle ||
         newlyRequestedAttention ||
         enteredReviewIdle ||
-        externalSoftTriggered);
+        newlyExternalSoftTriggered);
     const isUnreadSoftConfirm = keepExistingSoftUnread || softTriggered;
     const category: ExecutionCategory =
       hardConfirm || isUnreadSoftConfirm ? "confirm" : "running";
@@ -388,6 +394,7 @@ export function reconcileAttentionSnapshot({
       category,
       attention: session.attention,
       externalWaiting,
+      externalSoftTriggered,
       pendingPermission,
       isTurnActivelyRunning: turnRunning,
       issueStatus: session.issueStatus,

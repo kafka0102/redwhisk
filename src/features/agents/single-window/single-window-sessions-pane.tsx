@@ -22,6 +22,7 @@ import {
   AgentsSessionPane,
   type LinkedSessionIssue,
 } from "../session-pane/agents-session-pane";
+import type { SessionAttentionInteractionSource } from "../session-pane/session-attention-interaction";
 import { SessionActionDialogs } from "../session-pane/session-action-dialogs";
 import type { SessionWorkspaceMemberTab } from "../session-workspace/session-workspace-tabs";
 import {
@@ -62,6 +63,10 @@ export interface SingleWindowSessionsPaneProps {
   isActivityVisible?: boolean;
   refreshSessions: () => Promise<AgentSessionListItem[]>;
   onSelectSession?: (sessionId: number | null) => void;
+  onSessionPaneInteraction?: (
+    sessionId: number,
+    source: SessionAttentionInteractionSource,
+  ) => void;
   onOpenIssue?: (request: SingleWindowOpenIssueRequest) => void;
   onLinkedIssueDeleted?: (projectId: number, issueId: number) => void;
   onLinkedIssueReturnedToBacklog?: (
@@ -393,6 +398,7 @@ export function SingleWindowSessionsPane(
     actions,
     lifecycle,
     onCloseWorkspaceTab: handleClosePaneWorkspaceTab,
+    onSessionPaneInteraction: props.onSessionPaneInteraction,
     onDisplayModeSwitchError: showCommandErrorAlert,
     onOpenIssue: handleOpenIssueForSelectedSession,
     onPromoteToWorkflow: props.onPromoteToWorkflow,

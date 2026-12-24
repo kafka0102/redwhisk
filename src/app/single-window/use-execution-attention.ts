@@ -36,7 +36,7 @@ import {
 } from "../../features/agents/single-window/single-window-session-grouping";
 import { parseWorkflowRunId } from "../../features/agents/workflow-run/workflow-run-projection";
 import { useTauriEvent } from "../../shared/tauri-event/use-tauri-event";
-import { useDocumentFocus } from "../../shared/window/use-document-focus";
+import { useAppWindowFocus } from "../../shared/window/use-app-window-focus";
 import type { SingleWindowPrimaryView } from "./single-window-types";
 
 export interface UseExecutionAttentionArgs {
@@ -133,7 +133,7 @@ export function useExecutionAttention({
   hiddenSessionIds,
   onClearRequestedAttention,
 }: UseExecutionAttentionArgs): UseExecutionAttentionResult {
-  const isWindowFocused = useDocumentFocus();
+  const isWindowFocused = useAppWindowFocus();
   const [pendingPermissionSessionIds, setPendingPermissionSessionIds] =
     useState<Set<number>>(() => new Set());
   const [unreadState, setUnreadState] = useState<UnreadAttentionState>(() => ({
@@ -154,19 +154,6 @@ export function useExecutionAttention({
   const unreadStateRef = useRef<UnreadAttentionState>(unreadState);
   const clearedAttentionSessionIdsRef = useRef<Set<number>>(new Set());
 
-  const focusedSessionId =
-    activeView === "sessions" && !isDraftActive ? selectedSessionId : null;
-  const focusedSessionIdRef = useRef<number | null>(focusedSessionId);
-  const previousFocusedSessionIdRef = useRef<number | null>(focusedSessionId);
-  const hiddenSessionIdsRef = useRef(hiddenSessionIds);
-  const onClearRequestedAttentionRef = useRef(onClearRequestedAttention);
-
-  useEffect(() => {
-    focusedSessionIdRef.current = focusedSessionId;
-    hiddenSessionIdsRef.current = hiddenSessionIds;
-    onClearRequestedAttentionRef.current = onClearRequestedAttention;
-  }, [focusedSessionId, hiddenSessionIds, onClearRequestedAttention]);
-
   const visibleSessions = useMemo(
     () =>
       hiddenSessionIds
@@ -174,28 +161,69 @@ export function useExecutionAttention({
         : sessions,
     [hiddenSessionIds, sessions],
   );
+  const visibleSessionsRef = useRef(visibleSessions);
+  const focusedSessionId =
+    activeView === "sessions" && !isDraftActive ? selectedSessionId : null;
+  const focusedSessionIdRef = useRef<number | null>(focusedSessionId);
+  const previousFocusedSessionIdRef = useRef<number | null>(focusedSessionId);
+  const previousIsWindowFocusedRef = useRef<boolean>(isWindowFocused);
+  const hiddenSessionIdsRef = useRef(hiddenSessionIds);
+  const onClearRequestedAttentionRef = useRef(onClearRequestedAttention);
 
-  const markSessionAttentionRead = useCallback((sessionId: number) => {
-    const current = unreadStateRef.current;
-    let changed = false;
-    const nextShimmer = new Set(current.shimmerSessionIds);
-    if (nextShimmer.delete(sessionId)) {
-      changed = true;
-    }
-    const nextSoft = new Set(current.softConfirmSessionIds);
-    if (nextSoft.delete(sessionId)) {
-      changed = true;
-    }
-    if (!changed) {
+  useEffect(() => {
+    focusedSessionIdRef.current = focusedSessionId;
+    hiddenSessionIdsRef.current = hiddenSessionIds;
+    onClearRequestedAttentionRef.current = onClearRequestedAttention;
+    visibleSessionsRef.current = visibleSessions;
+  }, [
+    focusedSessionId,
+    hiddenSessionIds,
+    onClearRequestedAttention,
+    visibleSessions,
+  ]);
+
+  const clearRequestedAttentionIfNeeded = useCallback((sessionId: number) => {
+    const target = visibleSessionsRef.current.find(
+      (session) => session.sessionId === sessionId,
+    );
+    if (
+      !target ||
+      target.sessionId <= 0 ||
+      target.status !== "running" ||
+      target.attention !== "requested" ||
+      clearedAttentionSessionIdsRef.current.has(target.sessionId)
+    ) {
       return;
     }
-    const nextState: UnreadAttentionState = {
-      shimmerSessionIds: nextShimmer,
-      softConfirmSessionIds: nextSoft,
-    };
-    unreadStateRef.current = nextState;
-    setUnreadState(nextState);
+    clearedAttentionSessionIdsRef.current.add(target.sessionId);
+    onClearRequestedAttentionRef.current?.(target);
   }, []);
+
+  const markSessionAttentionRead = useCallback(
+    (sessionId: number) => {
+      clearRequestedAttentionIfNeeded(sessionId);
+      const current = unreadStateRef.current;
+      let changed = false;
+      const nextShimmer = new Set(current.shimmerSessionIds);
+      if (nextShimmer.delete(sessionId)) {
+        changed = true;
+      }
+      const nextSoft = new Set(current.softConfirmSessionIds);
+      if (nextSoft.delete(sessionId)) {
+        changed = true;
+      }
+      if (!changed) {
+        return;
+      }
+      const nextState: UnreadAttentionState = {
+        shimmerSessionIds: nextShimmer,
+        softConfirmSessionIds: nextSoft,
+      };
+      unreadStateRef.current = nextState;
+      setUnreadState(nextState);
+    },
+    [clearRequestedAttentionIfNeeded],
+  );
 
   useTauriEvent<AgentStreamEventEnvelope>(
     AGENT_SESSION_STREAM_EVENT,
@@ -272,6 +300,8 @@ export function useExecutionAttention({
 
   useEffect(() => {
     const currentUnread = unreadStateRef.current;
+    const previousFocusedSessionId = previousFocusedSessionIdRef.current;
+    const previousIsWindowFocused = previousIsWindowFocusedRef.current;
     const {
       nextSnapshot,
       nextUnreadSessionIds,
@@ -286,11 +316,34 @@ export function useExecutionAttention({
       externalSoftConfirmTriggerSessionIds,
       hiddenSessionIds,
       focusedSessionId,
-      previousFocusedSessionId: previousFocusedSessionIdRef.current,
+      previousFocusedSessionId,
       isWindowFocused,
+      previousIsWindowFocused,
     });
     previousFocusedSessionIdRef.current = focusedSessionId;
+    previousIsWindowFocusedRef.current = isWindowFocused;
     previousSnapshotRef.current = nextSnapshot;
+
+    const activeRequestedIds = new Set<number>();
+    for (const session of visibleSessions) {
+      if (session.attention === "requested") {
+        activeRequestedIds.add(session.sessionId);
+      }
+    }
+    for (const trackedId of clearedAttentionSessionIdsRef.current) {
+      if (!activeRequestedIds.has(trackedId)) {
+        clearedAttentionSessionIdsRef.current.delete(trackedId);
+      }
+    }
+    const clearedByFocus =
+      focusedSessionId !== null &&
+      isWindowFocused &&
+      (previousFocusedSessionId !== focusedSessionId ||
+        previousIsWindowFocused === false);
+    if (clearedByFocus) {
+      clearRequestedAttentionIfNeeded(focusedSessionId);
+    }
+
     if (
       areSetsEqual(currentUnread.shimmerSessionIds, nextUnreadSessionIds) &&
       areSetsEqual(
@@ -307,6 +360,7 @@ export function useExecutionAttention({
     unreadStateRef.current = nextState;
     setUnreadState(nextState);
   }, [
+    clearRequestedAttentionIfNeeded,
     externalSoftConfirmTriggerSessionIds,
     externalWaitingConfirmSessionIds,
     focusedSessionId,
@@ -314,38 +368,8 @@ export function useExecutionAttention({
     isWindowFocused,
     pendingPermissionSessionIds,
     sessions,
+    visibleSessions,
   ]);
-
-  useEffect(() => {
-    const activeRequestedIds = new Set<number>();
-    for (const session of visibleSessions) {
-      if (session.attention === "requested") {
-        activeRequestedIds.add(session.sessionId);
-      }
-    }
-    for (const trackedId of clearedAttentionSessionIdsRef.current) {
-      if (!activeRequestedIds.has(trackedId)) {
-        clearedAttentionSessionIdsRef.current.delete(trackedId);
-      }
-    }
-    if (focusedSessionId === null) {
-      return;
-    }
-    const focusedSession = visibleSessions.find(
-      (session) => session.sessionId === focusedSessionId,
-    );
-    if (
-      !focusedSession ||
-      focusedSession.sessionId <= 0 ||
-      focusedSession.status !== "running" ||
-      focusedSession.attention !== "requested" ||
-      clearedAttentionSessionIdsRef.current.has(focusedSession.sessionId)
-    ) {
-      return;
-    }
-    clearedAttentionSessionIdsRef.current.add(focusedSession.sessionId);
-    onClearRequestedAttentionRef.current?.(focusedSession);
-  }, [focusedSessionId, visibleSessions]);
 
   const attentionContext = useMemo<ExecutionAttentionContext>(
     () => ({

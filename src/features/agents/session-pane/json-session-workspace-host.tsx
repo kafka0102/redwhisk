@@ -28,6 +28,10 @@ import {
 } from "../session-workspace/session-workspace-types";
 import type { ExecutionKind } from "../single-window/execution-card-model";
 import { AgentSessionView } from "./agent-session-view";
+import {
+  useSessionAttentionInteractionHandlers,
+  type SessionAttentionInteractionSource,
+} from "./session-attention-interaction";
 import type { SessionWorkspaceEntry } from "./session-workspace-pane";
 
 const EMPTY_SUBAGENT_TABS: SessionWorkspaceSubagentTab[] = [];
@@ -58,6 +62,10 @@ export interface JsonSessionWorkspaceHostProps {
     subagents: SubagentDisplayItem[],
   ) => void;
   onAcknowledgeSessionAttention: (sessionId: number) => void;
+  onSessionPaneInteraction?: (
+    sessionId: number,
+    source: SessionAttentionInteractionSource,
+  ) => void;
   projectId: number;
   workspace: SessionWorkspaceEntry;
 }
@@ -75,6 +83,7 @@ export function JsonSessionWorkspaceHost({
   teamCollabContent,
   topbarRightActions,
   onAcknowledgeSessionAttention,
+  onSessionPaneInteraction,
   onCloseWorkspaceTab,
   onCreateBrowserTab,
   onCreateTerminalTab,
@@ -258,6 +267,13 @@ export function JsonSessionWorkspaceHost({
       : [...ownSubagentTabs, ...extraSubagentTabs];
   }, [extraSubagentTabs, ownSubagentTabs]);
 
+  const interactionHandlers = useSessionAttentionInteractionHandlers({
+    sessionId: workspace.sessionId,
+    isCurrent,
+    onSessionPaneInteraction,
+    onFallbackMouseDown: onAcknowledgeSessionAttention,
+  });
+
   const sessionContent = (
     <AgentSessionView
       activeSubagentId={activeSubagentId}
@@ -284,7 +300,7 @@ export function JsonSessionWorkspaceHost({
     <div
       className="agents-terminal-host session-workspace-host"
       hidden={!isCurrent}
-      onMouseDown={() => onAcknowledgeSessionAttention(workspace.sessionId)}
+      {...interactionHandlers}
     >
       <SessionWorkspaceTabs
         activeTab={workspace.activeWorkspaceTab}

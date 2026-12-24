@@ -391,6 +391,7 @@ export function useSingleWindowWorkflowBridge({
     attentionBadgeCount: mergedAttentionBadgeCount,
     effectiveSelectedSessionId,
     effectiveSelectedSession,
+    acknowledgeCompleted,
     handleSelectSession,
     handleOpenSessionById,
     sessionsPaneProps: {

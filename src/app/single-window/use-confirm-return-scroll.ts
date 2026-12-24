@@ -23,8 +23,7 @@ import {
 } from "../../features/agents/single-window/execution-card-model";
 import type { ResolvedWorkflowDisplaySession } from "../../features/agents/workflow-run/workflow-run-projection";
 import type { WorkflowRunDetail } from "../../shared/commands/workflow-run-commands";
-import { useDocumentFocus } from "../../shared/window/use-document-focus";
-import { useWindowFocus } from "../../shared/window/use-window-focus";
+import { useAppWindowFocus } from "../../shared/window/use-app-window-focus";
 import type { SingleWindowPrimaryView } from "./single-window-types";
 
 export interface UseConfirmReturnScrollOptions {
@@ -48,6 +47,7 @@ export interface UseConfirmReturnScrollResult {
   handleSelectSession: (session: AgentSessionListItem) => void;
   handleOpenSessionById: (targetSessionId: number) => Promise<void>;
   handleSelectPrimaryView: (view: SingleWindowPrimaryView) => void;
+  emitConfirmScrollForSessionById: (sessionId: number) => Set<number>;
 }
 
 function isConfirmMemberSession(
@@ -91,7 +91,7 @@ function clearConfirmScrollForSelection(
 /**
  * 集中管理单窗口工作台橘红待确认切入自动滚底意图的生产与切离清理：
  * 在调用会清零软待确认的回调之前判定 `isExecutionCardConfirmStatus`，
- * 并合并 `useDocumentFocus() && useWindowFocus()` 单次跃迁触发重聚焦滚底。
+ * 并使用统一焦点源 `useAppWindowFocus()` 单次跃迁触发重聚焦滚底。
  */
 export function useConfirmReturnScroll({
   activeView,
@@ -107,9 +107,7 @@ export function useConfirmReturnScroll({
   onOpenSessionById,
   onSelectPrimaryView,
 }: UseConfirmReturnScrollOptions): UseConfirmReturnScrollResult {
-  const isDocumentFocused = useDocumentFocus();
-  const isWindowFocused = useWindowFocus();
-  const isEffectivelyWindowFocused = isDocumentFocused && isWindowFocused;
+  const isEffectivelyWindowFocused = useAppWindowFocus();
 
   const allSessionsById = useMemo(
     () => new Map(allSessions.map((session) => [session.sessionId, session])),
@@ -298,9 +296,21 @@ export function useConfirmReturnScroll({
     [emitConfirmScrollForSession, onSelectPrimaryView],
   );
 
+  const emitConfirmScrollForSessionById = useCallback(
+    (sessionId: number): Set<number> => {
+      const session = projectedSessionsByIdRef.current.get(sessionId);
+      if (!session) {
+        return new Set();
+      }
+      return emitConfirmScrollForSession(session);
+    },
+    [emitConfirmScrollForSession],
+  );
+
   return {
     handleSelectSession,
     handleOpenSessionById,
     handleSelectPrimaryView,
+    emitConfirmScrollForSessionById,
   };
 }

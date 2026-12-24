@@ -26,13 +26,14 @@
 #   - 第 5–6 项重型阶段自动获取 `<git-common-dir>/redwhisk-heavy-gate-frontend.lock` 分域多槽并发信号量（槽位 1..N，默认按核数自适应 `min(3, max(1, ncpu / 8))`，与 `run-cargo-filter.sh` 的 `...-rust.lock` 分域并发互不阻塞；设为 `REDWHISK_GATE_LOCK_SCOPE=shared` 可回退跨域共享池），兼顾多 worktree 并发吞吐并防止资源过载；第 5a 项改动分支覆盖率快检在取锁前执行，避免快失败阻塞排队。
 #   - 第 5 项全部单元测试调用统一附加 `--reporter=json --outputFile=<tmp.json>` 并校验 JSON 报告（存在、合法、`success === true`、零失败用例且全量文件数不低于 `src/` 实际单元测试文件数），防止 Vitest/Node 异常早退却退出 0 导致静默假绿。
 #   - typecheck / Vitest / browser / build 默认以 `nice -n 10` 执行，保持桌面与前台应用响应。
-#   - 环境变量开关：REDWHISK_GATE_NO_LOCK=1（跳过排队信号量）、REDWHISK_GATE_LOCK_SCOPE=shared（合并前后端信号量池）、REDWHISK_GATE_MAX_CONCURRENCY（覆盖信号量并发槽位数，设 1 严格串行）、REDWHISK_GATE_LOCK_TIMEOUT_SECS（等锁上限秒数，默认 180，设 0 无限等待）、REDWHISK_GATE_LOCK_ON_TIMEOUT=fail|proceed（超时退出 124 或降级无锁继续，默认 fail）、REDWHISK_GATE_NO_TYPE_ONLY_FAST_PATH=1（禁用纯类型 TS 改动快车道）、REDWHISK_CARGO_BUILD_JOBS（覆盖 Rust 重型命令本地 CARGO_BUILD_JOBS 上限，0/auto/unlimited 不限）、REDWHISK_GATE_NICE（默认 10，设 0 关闭降权）、REDWHISK_GATE_QOS=background（macOS E-core 后台调度）、REDWHISK_TYPECHECK_NO_INCREMENTAL=1（禁用 tsc 增量缓存）、VITEST_MAX_WORKERS（覆盖默认 worker 上限）。
+#   - 环境变量开关：REDWHISK_GATE_NO_LOCK=1（跳过排队信号量）、REDWHISK_GATE_LOCK_SCOPE=shared（合并前后端信号量池）、REDWHISK_GATE_MAX_CONCURRENCY（覆盖信号量并发槽位数，设 1 严格串行）、REDWHISK_GATE_LOCK_TIMEOUT_SECS（等锁上限秒数，默认 600，设 0 无限等待）、REDWHISK_GATE_LOCK_ON_TIMEOUT=fail|proceed（超时退出 124 或降级无锁继续，默认 fail）、REDWHISK_GATE_NO_TYPE_ONLY_FAST_PATH=1（禁用纯类型 TS 改动快车道）、REDWHISK_CARGO_BUILD_JOBS（覆盖 Rust 重型命令本地 CARGO_BUILD_JOBS 上限，0/auto/unlimited 不限）、REDWHISK_GATE_NICE（默认 10，设 0 关闭降权）、REDWHISK_GATE_QOS=background（macOS E-core 后台调度）、REDWHISK_TYPECHECK_NO_INCREMENTAL=1（禁用 tsc 增量缓存）、VITEST_MAX_WORKERS（覆盖默认 worker 上限）。
 #
 # 用法:
 #   bash scripts/check-frontend-gates.sh                      常规前端改动（按改动文件自动补齐 browser / build）
 #   bash scripts/check-frontend-gates.sh --static-only        仅静态快检或纯文档收尾复查（跳过 pnpm test/覆盖率/browser/build，不可代替全量门禁）
 #   bash scripts/check-frontend-gates.sh --changed-tests-only 纯测试返工（仅当纯单元测试改动或非单元测试指纹与上次全量通过一致时只跑变更单元测试，否则回落全量）
 #   bash scripts/check-frontend-gates.sh --related-only       多票连续系列中间票分级门禁（完整静态 + 分支覆盖率 + 变更单测 + vitest related，unit=related；无 src/ 生产与单测改动时回落全量；收尾票须跑默认全量）
+#   bash scripts/check-frontend-gates.sh --resume-browser     同内容树已有 coverage=passed 且 unit=full 凭证时，跳过第 5a/5 项续跑第 5b/6 项并刷新完整凭证（否则回落全量）
 #   bash scripts/check-frontend-gates.sh --with-browser       强制追加 pnpm test:browser（真实浏览器测量）
 #   bash scripts/check-frontend-gates.sh --skip-browser       跳过自动触发的 pnpm test:browser（仅限 CSS/DOM/浏览器测试未变且已复用同状态浏览器通过证据的纯单测返工）
 #   bash scripts/check-frontend-gates.sh --with-build         强制追加 pnpm build（生产类型检查与打包）
@@ -53,6 +54,7 @@ else
   release_heavy_gate_lock() { :; }
   gate_update_lock_step() { :; }
   gate_resolve_vitest_max_workers() { :; }
+  gate_resolve_chrome_timeout_scale() { :; }
   gate_format_loadavg() { printf 'unavailable\n'; }
   run_with_gate_priority() { "$@"; }
   run_with_vitest_gate_priority() { shift; "$@"; }
@@ -95,6 +97,7 @@ skip_browser=0
 static_only=0
 changed_tests_only=0
 related_only=0
+resume_browser=0
 print_stamp=0
 from_ref=""
 
@@ -104,7 +107,8 @@ usage() {
   check-frontend-gates.sh                      跑增量 format / status / 增量 lint / typecheck / 文件大小门禁 / 测试删减检查 / (按需)文档链接检查 / 改动分支覆盖率前置快检 / vitest related 与变更单测快检 / test（纯类型 TS 改动自动走快车道跳过全量单测；按变更文件自动触发 browser / build；重门禁锁仅在执行全量单测、browser 或 build 时按需申请）
   check-frontend-gates.sh --static-only        仅跑第 1–4d 项静态门禁（跳过 pnpm test/覆盖率/browser/build，不能与 --with-build/--with-browser/--skip-browser/--changed-tests-only 同用）
   check-frontend-gates.sh --changed-tests-only 纯测试返工：仅在纯单元测试/浏览器测试改动或非测试指纹与上次全量 pnpm test 一致时增量运行变更测试或跳过全量单元测试（无浏览器测试改动且 HEAD 与非测试指纹命中同态浏览器凭证时自动复用并跳过重跑 browser；无需全量/browser/build 时不申请重门禁锁；否则自动回落全量）
-  check-frontend-gates.sh --related-only       多票系列中间票分级门禁：完整静态 + 改动分支覆盖率 + 去重变更单测 + vitest related（不申请重门禁锁、不写全量指纹，凭证标 unit=related；无 src/ 生产与单测改动时自动回落全量；系列收尾票与独立单票须跑默认全量）
+  check-frontend-gates.sh --related-only       多票系列中间票分级门禁：完整静态 + 改动分支覆盖率 + 去重变更单测 + vitest related（单元测试阶段不申请重门禁锁；若自动触发第 5b 项 browser 或第 6 项 build 仍按需取锁；不写全量指纹，凭证标 unit=related；无 src/ 生产与单测改动时自动回落全量；系列收尾票与独立单票须跑默认全量）
+  check-frontend-gates.sh --resume-browser     同内容树（contentTreeFingerprint 一致）已有 coverage=passed 且 unit=full 凭证时，跳过第 5a 项覆盖率与第 5 项全量单测，直接续跑第 5b 项浏览器测试（及按需第 6 项构建）并刷新完整凭证；未命中时自动回落默认全量流程
   check-frontend-gates.sh --with-browser       追加全量 pnpm test:browser（真实浏览器测量；改动 src/shared/styles/*.css、src/app/app.css、src/app/single-window/*.css、session-monitor-surface.css、src/test/{chrome-measurement,browser-stylesheets,chrome-react-harness}.ts 或 vitest.browser.config.ts 时自动全量开启；改动 *.browser.test.tsx、其直接依赖或传递引用含 lazy(/<Suspense 的生产组件时自动增量运行）
   check-frontend-gates.sh --skip-browser       跳过自动触发的 pnpm test:browser（仅限 CSS/DOM/浏览器测试未变且已复用同状态浏览器通过证据的纯单测返工，不能与 --with-browser/--static-only 同用）
   check-frontend-gates.sh --with-build         追加 pnpm build（依赖/构建配置/静态资源变更时自动开启：package.json / pnpm-lock.yaml / vite.config.ts / tsconfig*.json / index.html / src/assets/**）
@@ -131,7 +135,7 @@ usage() {
   - REDWHISK_GATE_NO_TYPE_ONLY_FAST_PATH=1     禁用纯类型 TS 改动快车道（强制跑全量单测）
   - REDWHISK_GATE_LOCK_SCOPE=shared            合并 frontend 与 rust 重型信号量池为共享池（默认分域互不阻塞）
   - REDWHISK_GATE_MAX_CONCURRENCY=<n>          重型信号量最大并发槽位数（默认按核数自适应 min(3, max(1, ncpu/8))，设 1 严格串行）
-  - REDWHISK_GATE_LOCK_TIMEOUT_SECS=<n>        等锁上限秒数（默认 180，设 0 无限等待）
+  - REDWHISK_GATE_LOCK_TIMEOUT_SECS=<n>        等锁上限秒数（默认 600，设 0 无限等待）
   - REDWHISK_GATE_LOCK_ON_TIMEOUT=<mode>       等锁超时策略：fail（默认，退出 124）或 proceed（降级无锁继续）
   - REDWHISK_CARGO_BUILD_JOBS=<n|auto>         覆盖 Rust 重型命令本地 CARGO_BUILD_JOBS 上限（0/auto/unlimited 表示不限）
   - REDWHISK_GATE_NICE=<n>                     重型子进程 nice 增量（默认 10，设 0 关闭）
@@ -391,6 +395,7 @@ while [[ $# -gt 0 ]]; do
     --static-only) static_only=1; shift;;
     --changed-tests-only) changed_tests_only=1; shift;;
     --related-only) related_only=1; shift;;
+    --resume-browser) resume_browser=1; shift;;
     --print-stamp) print_stamp=1; shift;;
     --from|--base)
       from_ref="${2:-}"
@@ -403,18 +408,23 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-if (( print_stamp )) && { (( static_only || with_build || with_browser || skip_browser || changed_tests_only || related_only )) || [[ -n "${from_ref}" ]]; }; then
+if (( print_stamp )) && { (( static_only || with_build || with_browser || skip_browser || changed_tests_only || related_only || resume_browser )) || [[ -n "${from_ref}" ]]; }; then
   echo "参数冲突：--print-stamp 不能与其他门禁执行选项或 --from 同时使用" >&2
   usage >&2
   exit 2
 fi
-if (( static_only && (with_build || with_browser || skip_browser || changed_tests_only || related_only) )); then
-  echo "参数冲突：--static-only 不能与 --with-build、--with-browser、--skip-browser、--changed-tests-only 或 --related-only 同时使用" >&2
+if (( static_only && (with_build || with_browser || skip_browser || changed_tests_only || related_only || resume_browser) )); then
+  echo "参数冲突：--static-only 不能与 --with-build、--with-browser、--skip-browser、--changed-tests-only、--related-only 或 --resume-browser 同时使用" >&2
   usage >&2
   exit 2
 fi
 if (( changed_tests_only && related_only )); then
   echo "参数冲突：--changed-tests-only 不能与 --related-only 同时使用" >&2
+  usage >&2
+  exit 2
+fi
+if (( resume_browser && (skip_browser || related_only || changed_tests_only) )); then
+  echo "参数冲突：--resume-browser 不能与 --skip-browser、--related-only 或 --changed-tests-only 同时使用" >&2
   usage >&2
   exit 2
 fi
@@ -838,21 +848,62 @@ if (( !with_build )) && printf '%s\n' "${changed_paths}" | grep -Eq '(^package\.
   step "检测到依赖、构建配置或静态资源变更，自动追加 pnpm build"
 fi
 
-cbc_ran_tests_file="$(mktemp)"
-entry_budget_cache_dir="$(mktemp -d)"
-export REDWHISK_ENTRY_BUDGET_SUMMARY_FILE="${entry_budget_cache_dir}/summary.json"
-step "第 5a 项：改动生产文件分支覆盖率自检（前置快检，取锁前执行）"
-if [[ -n "${from_ref}" ]]; then
-  env CBC_RAN_TESTS_FILE="${cbc_ran_tests_file}" \
-    bash "${SCRIPT_DIR}/check-changed-branch-coverage.sh" --allow-unmatched --from "${from_ref}"
-else
-  env CBC_RAN_TESTS_FILE="${cbc_ran_tests_file}" \
-    bash "${SCRIPT_DIR}/check-changed-branch-coverage.sh" --allow-unmatched
-fi
-
 git_dir_for_stamp="$(git rev-parse --git-dir)"
 stamp_file="${git_dir_for_stamp}/redwhisk-full-frontend-test-stamp"
 gate_stamp_json_file="${git_dir_for_stamp}/redwhisk-frontend-gate-stamp.json"
+
+can_resume_after_full_unit_stamp() {
+  local ct_fps cur_ct_fp
+  [[ -f "${gate_stamp_json_file}" ]] || return 1
+  ct_fps="$(compute_content_tree_fingerprints "$(list_worktree_diff_paths_from_head)")"
+  cur_ct_fp="$(printf '%s\n' "${ct_fps}" | sed -n '1p')"
+  node - "${gate_stamp_json_file}" "${cur_ct_fp}" <<'NODE'
+import fs from "node:fs";
+
+const [stampPath, curCtFp] = process.argv.slice(2);
+let data;
+try {
+  data = JSON.parse(fs.readFileSync(stampPath, "utf8"));
+} catch {
+  process.exit(1);
+}
+if (
+  data?.unit === "full" &&
+  data?.coverage === "passed" &&
+  typeof data?.contentTreeFingerprint === "string" &&
+  data.contentTreeFingerprint === curCtFp
+) {
+  process.exit(0);
+}
+process.exit(1);
+NODE
+}
+
+resumed_from_full_unit_stamp=0
+if (( resume_browser )); then
+  if can_resume_after_full_unit_stamp; then
+    resumed_from_full_unit_stamp=1
+  else
+    step "提示：未命中同内容树（contentTreeFingerprint）的 coverage=passed + unit=full 凭证，--resume-browser 自动回落默认全量流程"
+  fi
+fi
+
+cbc_ran_tests_file="$(mktemp)"
+entry_budget_cache_dir="$(mktemp -d)"
+export REDWHISK_ENTRY_BUDGET_SUMMARY_FILE="${entry_budget_cache_dir}/summary.json"
+if (( resumed_from_full_unit_stamp )); then
+  step "第 5a 项：改动生产文件分支覆盖率自检（命中 --resume-browser 同内容树全量凭证，跳过）"
+else
+  step "第 5a 项：改动生产文件分支覆盖率自检（前置快检，取锁前执行）"
+  if [[ -n "${from_ref}" ]]; then
+    env CBC_RAN_TESTS_FILE="${cbc_ran_tests_file}" \
+      bash "${SCRIPT_DIR}/check-changed-branch-coverage.sh" --allow-unmatched --from "${from_ref}"
+  else
+    env CBC_RAN_TESTS_FILE="${cbc_ran_tests_file}" \
+      bash "${SCRIPT_DIR}/check-changed-branch-coverage.sh" --allow-unmatched
+  fi
+fi
+
 changed_unit_tests=()
 changed_prod_files=()
 has_non_unit_test_changes=0
@@ -1352,7 +1403,10 @@ if (( !skip_browser )) && (( run_full_browser || ${#changed_browser_tests[@]} > 
 fi
 
 unit_gate_mode="full"
-if (( changed_tests_only )); then
+if (( resumed_from_full_unit_stamp )); then
+  step "第 5 项：pnpm test（命中 --resume-browser 同内容树全量凭证，跳过并续跑第 5b/6 项）"
+  unit_gate_mode="full"
+elif (( changed_tests_only )); then
   if (( !needs_full_unit_tests && !will_run_browser && !with_build )); then
     step "轻量 --changed-tests-only（不触发全量单测、浏览器测量或构建），跳过重型跨 worktree 门禁锁"
   fi
@@ -1362,6 +1416,9 @@ if (( changed_tests_only )); then
     step "第 5 项：pnpm test（未检测到单元测试或浏览器测试文件变更，自动回落全量单测）"
     run_verified_vitest "第 5 项：pnpm test（全量单测）" "full" pnpm test
     write_full_test_stamp
+    if (( will_run_browser )); then
+      write_gate_stamp_json "full" "pending"
+    fi
     unit_gate_mode="full"
   elif (( has_non_unit_test_changes == 0 )); then
     if (( ${#changed_unit_tests[@]} > 0 )); then
@@ -1390,6 +1447,9 @@ if (( changed_tests_only )); then
       step "第 5 项：pnpm test（非测试指纹无匹配记录或已变化，自动回落全量单测）"
       run_verified_vitest "第 5 项：pnpm test（全量单测）" "full" pnpm test
       write_full_test_stamp
+      if (( will_run_browser )); then
+        write_gate_stamp_json "full" "pending"
+      fi
       unit_gate_mode="full"
     fi
   fi
@@ -1400,6 +1460,9 @@ elif (( related_only )); then
     step "第 5 项：pnpm test（--related-only 未检测到 src/ 生产或单元测试变更，自动回落全量单测）"
     run_verified_vitest "第 5 项：pnpm test（全量单测）" "full" pnpm test
     write_full_test_stamp
+    if (( will_run_browser )); then
+      write_gate_stamp_json "full" "pending"
+    fi
     unit_gate_mode="full"
   else
     step "轻量 --related-only（多票系列中间票分级门禁：跳过全量 pnpm test 且不申请单元测试重门禁锁，不写全量指纹）"
@@ -1493,6 +1556,9 @@ else
   step "第 5 项：pnpm test（全量单测）"
   run_verified_vitest "第 5 项：pnpm test（全量单测）" "full" pnpm test
   write_full_test_stamp
+  if (( will_run_browser )); then
+    write_gate_stamp_json "full" "pending"
+  fi
   unit_gate_mode="full"
 fi
 
@@ -1506,14 +1572,28 @@ elif [[ -n "${reused_browser_mode}" ]]; then
 elif (( run_full_browser )); then
   ensure_heavy_gate_lock
   gate_update_lock_step "5b-browser-test"
+  chrome_timeout_scale="$(gate_resolve_chrome_timeout_scale)"
+  browser_env=(env CI=true)
+  if [[ -n "${chrome_timeout_scale}" ]]; then
+    browser_env+=("CHROME_MEASUREMENT_TIMEOUT_SCALE=${chrome_timeout_scale}")
+    printf '==> [browser-runtime] 检测到高负载，自动设置 CHROME_MEASUREMENT_TIMEOUT_SCALE=%s | loadavg=%s\n' \
+      "${chrome_timeout_scale}" "$(gate_format_loadavg)"
+  fi
   step "第 5b 项：pnpm test:browser（全量真实浏览器测量）"
-  run_with_gate_priority env CI=true pnpm test:browser --reporter=dot
+  run_with_gate_priority "${browser_env[@]}" pnpm test:browser --reporter=dot
   browser_gate_mode="full"
 elif (( ${#changed_browser_tests[@]} > 0 )); then
   ensure_heavy_gate_lock
   gate_update_lock_step "5b-browser-test"
+  chrome_timeout_scale="$(gate_resolve_chrome_timeout_scale)"
+  browser_env=(env CI=true)
+  if [[ -n "${chrome_timeout_scale}" ]]; then
+    browser_env+=("CHROME_MEASUREMENT_TIMEOUT_SCALE=${chrome_timeout_scale}")
+    printf '==> [browser-runtime] 检测到高负载，自动设置 CHROME_MEASUREMENT_TIMEOUT_SCALE=%s | loadavg=%s\n' \
+      "${chrome_timeout_scale}" "$(gate_format_loadavg)"
+  fi
   step "第 5b 项：pnpm test:browser（增量 ${#changed_browser_tests[@]} 个变更浏览器测试）"
-  run_with_gate_priority env CI=true pnpm test:browser --reporter=dot "${changed_browser_tests[@]}"
+  run_with_gate_priority "${browser_env[@]}" pnpm test:browser --reporter=dot "${changed_browser_tests[@]}"
   browser_gate_mode="incremental"
 else
   step "第 5b 项：pnpm test:browser（未命中浏览器测试变更且未加 --with-browser，跳过）"

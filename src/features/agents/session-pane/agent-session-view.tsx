@@ -63,6 +63,9 @@ export { computeEffectiveTurnStatus };
 export interface AgentSessionStreamHandle {
   state: MessageStreamState;
   dispatch: Dispatch<MessageStreamAction>;
+  isSyncing?: boolean;
+  hasPendingHiddenSync?: () => boolean;
+  syncVersion?: number;
 }
 
 interface AgentSessionViewProps {
@@ -308,6 +311,9 @@ function AgentSessionViewInner({
         isTurnRunning={canUseExternalTurnRunning && isTurnRunning}
         agentType={agentType}
         isActive={isActive}
+        isSyncing={stream.isSyncing}
+        hasPendingHiddenSync={stream.hasPendingHiddenSync}
+        syncVersion={stream.syncVersion}
         autoScrollOnActivate={autoScrollOnActivate}
         sessionId={sessionId}
         onEntryExpandedChange={onEntryExpandedChange}

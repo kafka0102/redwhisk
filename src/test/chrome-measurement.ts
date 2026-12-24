@@ -79,6 +79,24 @@ export function isTransientChromeTimeoutError(
 }
 
 /**
+ * 读取 `CHROME_MEASUREMENT_TIMEOUT_SCALE`（夹逼在 `[1, 4]`）计算高负载下的有效超时毫秒数。
+ */
+export function resolveEffectiveChromeTimeoutMs(
+  baseTimeoutMs: number,
+  env: NodeJS.ProcessEnv = process.env,
+): number {
+  const raw = env.CHROME_MEASUREMENT_TIMEOUT_SCALE?.trim();
+  if (raw === undefined || raw === "") {
+    return baseTimeoutMs;
+  }
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed) || parsed <= 1) {
+    return baseTimeoutMs;
+  }
+  return Math.round(baseTimeoutMs * Math.min(parsed, 4));
+}
+
+/**
  * 解析本机 Chrome/Chromium 可执行路径，优先读取 `CHROME_PATH`。
  */
 export function chromeBinary(env: NodeJS.ProcessEnv = process.env): string {
@@ -152,7 +170,7 @@ export function runChromeMeasurement<T>(options: ChromeMeasurementOptions): T {
       ];
       const result = spawn(binary, args, {
         encoding: "utf8",
-        timeout: timeoutMs,
+        timeout: resolveEffectiveChromeTimeoutMs(timeoutMs),
         maxBuffer: DEFAULT_CHROME_MEASUREMENT_MAX_BUFFER_BYTES,
         stdio: ["ignore", "pipe", "pipe"],
       });

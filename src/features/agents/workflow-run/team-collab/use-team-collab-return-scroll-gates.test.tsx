@@ -311,4 +311,103 @@ describe("useTeamCollabReturnScroll 守卫条件隔离", () => {
 
     expect(readTeamCollabReturnState(runId)?.scrollOffset).toBe(210);
   });
+
+  it("isSyncing=true 期间不提前消费 confirm_bottom token，转 false 后滚到最新底部并消费", () => {
+    const runId = 106;
+    const key = teamCollabConfirmReturnScrollKey(runId);
+    const token = requestConfirmReturnScroll(key);
+    const scroll = createScrollNode({
+      scrollTop: 20,
+      scrollHeight: 900,
+      clientHeight: 300,
+    });
+    const scrollRef = { current: scroll.node };
+    const { rerender } = renderHook(
+      (props: UseTeamCollabReturnScrollInput) =>
+        useTeamCollabReturnScroll(props),
+      {
+        initialProps: {
+          scrollRef,
+          runId,
+          isActive: true,
+          isRunning: false,
+          isInitialized: true,
+          isSyncing: true,
+          contentVersion: "v1",
+        },
+      },
+    );
+
+    expect(peekConfirmReturnScrollToken(key)).toBe(token);
+    expect(scroll.getScrollTop()).toBe(20);
+
+    scroll.setScrollHeight(1400);
+    rerender({
+      scrollRef,
+      runId,
+      isActive: true,
+      isRunning: false,
+      isInitialized: true,
+      isSyncing: false,
+      contentVersion: "v1",
+    });
+
+    expect(peekConfirmReturnScrollToken(key)).toBeNull();
+    expect(scroll.getScrollTop()).toBe(1100);
+    expect(readTeamCollabReturnState(runId)?.scrollOffset).toBe(1100);
+  });
+
+  it("省略 isSyncing 时默认 false，且原生焦点为 true 时即使 document.hasFocus()=false 也触发重聚焦滚底", () => {
+    const originalHasFocus = Object.getOwnPropertyDescriptor(
+      document,
+      "hasFocus",
+    );
+    Object.defineProperty(document, "hasFocus", {
+      configurable: true,
+      value: () => false,
+    });
+    try {
+      const runId = 107;
+      const key = teamCollabConfirmReturnScrollKey(runId);
+      windowFocusState.focused = false;
+      const scroll = createScrollNode({
+        scrollTop: 30,
+        scrollHeight: 1000,
+        clientHeight: 300,
+      });
+      const scrollRef = { current: scroll.node };
+      renderHook(() =>
+        useTeamCollabReturnScroll({
+          scrollRef,
+          runId,
+          isActive: true,
+          isRunning: false,
+          isInitialized: true,
+          contentVersion: "v1",
+        }),
+      );
+
+      act(() => {
+        requestConfirmReturnScroll(key);
+      });
+      expect(scroll.getScrollTop()).toBe(700);
+      expect(peekConfirmReturnScrollToken(key)).toBeNull();
+
+      // 失焦后重新挂起 token 并由原生窗口重聚焦恢复（document.hasFocus 仍为 false）
+      scroll.setScrollTop(50);
+      emitWindowFocus(false);
+      act(() => {
+        requestConfirmReturnScroll(key);
+      });
+      emitWindowFocus(true);
+      expect(scroll.getScrollTop()).toBe(700);
+      expect(peekConfirmReturnScrollToken(key)).toBeNull();
+    } finally {
+      if (originalHasFocus) {
+        Object.defineProperty(document, "hasFocus", originalHasFocus);
+      } else {
+        Reflect.deleteProperty(document, "hasFocus");
+      }
+    }
+  });
 });

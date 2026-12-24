@@ -18,6 +18,10 @@ import type {
 } from "../session-workspace/session-workspace-types";
 import { AgentTuiArchiveMarkdownView } from "./agent-tui-archive-markdown-view";
 import { JsonSessionWorkspaceHost } from "./json-session-workspace-host";
+import {
+  useSessionAttentionInteractionHandlers,
+  type SessionAttentionInteractionSource,
+} from "./session-attention-interaction";
 
 const EMPTY_SUBAGENT_TABS: SessionWorkspaceSubagentTab[] = [];
 
@@ -81,6 +85,10 @@ interface SessionWorkspacePaneProps {
     subagents: SubagentDisplayItem[],
   ) => void;
   onAcknowledgeSessionAttention: (sessionId: number) => void;
+  onSessionPaneInteraction?: (
+    sessionId: number,
+    source: SessionAttentionInteractionSource,
+  ) => void;
   projectId: number;
   workspace: SessionWorkspaceEntry;
 }
@@ -105,6 +113,7 @@ export const SessionWorkspacePane = memo(function SessionWorkspacePane({
   onSelectWorkspaceTab,
   onSessionSubagentsChange,
   onAcknowledgeSessionAttention,
+  onSessionPaneInteraction,
   projectId,
   workspace,
 }: SessionWorkspacePaneProps) {
@@ -120,6 +129,14 @@ export const SessionWorkspacePane = memo(function SessionWorkspacePane({
   const isSyntheticHost = workspace.sessionId <= 0;
   const isPrimarySessionTabVisible =
     isCurrent && workspace.activeWorkspaceTab === "session";
+  const interactionHandlers = useSessionAttentionInteractionHandlers({
+    sessionId: workspace.sessionId,
+    isCurrent,
+    onSessionPaneInteraction,
+    onFallbackMouseDown: isSyntheticHost
+      ? undefined
+      : onAcknowledgeSessionAttention,
+  });
 
   useEffect(() => {
     if (isTuiSession || isSyntheticHost) {
@@ -137,6 +154,7 @@ export const SessionWorkspacePane = memo(function SessionWorkspacePane({
       <div
         className="agents-terminal-host session-workspace-host"
         hidden={!isCurrent}
+        {...interactionHandlers}
       >
         <SessionWorkspaceTabs
           activeTab={workspace.activeWorkspaceTab}
@@ -176,6 +194,7 @@ export const SessionWorkspacePane = memo(function SessionWorkspacePane({
         teamCollabContent={teamCollabContent}
         topbarRightActions={topbarRightActions}
         onAcknowledgeSessionAttention={onAcknowledgeSessionAttention}
+        onSessionPaneInteraction={onSessionPaneInteraction}
         onCloseWorkspaceTab={onCloseWorkspaceTab}
         onCreateBrowserTab={onCreateBrowserTab}
         onCreateTerminalTab={onCreateTerminalTab}
@@ -220,7 +239,7 @@ export const SessionWorkspacePane = memo(function SessionWorkspacePane({
     <div
       className="agents-terminal-host session-workspace-host"
       hidden={!isCurrent}
-      onMouseDown={() => onAcknowledgeSessionAttention(workspace.sessionId)}
+      {...interactionHandlers}
     >
       <SessionWorkspaceTabs
         activeTab={workspace.activeWorkspaceTab}

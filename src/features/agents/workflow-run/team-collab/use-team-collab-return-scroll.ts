@@ -8,8 +8,9 @@ import {
   type RefObject,
 } from "react";
 
-import { useWindowFocus } from "../../../../shared/window/use-window-focus";
+import { useAppWindowFocus } from "../../../../shared/window/use-app-window-focus";
 import { PIN_TO_BOTTOM_THRESHOLD_PX } from "../../message-stream/scroll-nav";
+import { markProgrammaticScroll } from "../../session-pane/programmatic-scroll-guard";
 import {
   consumeConfirmReturnScrollToken,
   peekConfirmReturnScrollToken,
@@ -40,6 +41,7 @@ export interface UseTeamCollabReturnScrollInput {
   isRunning: boolean;
   isWaitingConfirmation?: boolean;
   isInitialized: boolean;
+  isSyncing?: boolean;
   contentVersion: string;
 }
 
@@ -85,10 +87,11 @@ export function useTeamCollabReturnScroll({
   isRunning,
   isWaitingConfirmation = false,
   isInitialized,
+  isSyncing = false,
   contentVersion,
 }: UseTeamCollabReturnScrollInput): UseTeamCollabReturnScrollResult {
   const autoScrollOnActivate = isRunning && !isWaitingConfirmation;
-  const windowFocused = useWindowFocus();
+  const windowFocused = useAppWindowFocus();
   const returnStateWriter = useMemo<TeamCollabReturnStateWriter>(
     () => createTeamCollabReturnStateWriter(runId),
     [runId],
@@ -137,7 +140,7 @@ export function useTeamCollabReturnScroll({
   const applyPendingReturnScroll = useCallback(
     (node: HTMLDivElement) => {
       const pending = pendingReturnScrollRef.current;
-      if (!pending || !isInitialized || node.clientHeight === 0) {
+      if (!pending || !isInitialized || isSyncing || node.clientHeight === 0) {
         return;
       }
       let offset: number;
@@ -150,6 +153,7 @@ export function useTeamCollabReturnScroll({
           }
           offset = fallback.offset;
         } else {
+          markProgrammaticScroll(node);
           node.scrollTop = node.scrollHeight;
           isPinnedRef.current = true;
           pendingReturnScrollRef.current = null;
@@ -166,6 +170,7 @@ export function useTeamCollabReturnScroll({
           }
           offset = fallback.offset;
         } else {
+          markProgrammaticScroll(node);
           node.scrollTop = node.scrollHeight;
           isPinnedRef.current = true;
           pendingReturnScrollRef.current = null;
@@ -174,6 +179,7 @@ export function useTeamCollabReturnScroll({
       } else {
         offset = pending.offset;
       }
+      markProgrammaticScroll(node);
       node.scrollTop = offset;
       isPinnedRef.current =
         node.scrollHeight - node.scrollTop - node.clientHeight <=
@@ -185,6 +191,7 @@ export function useTeamCollabReturnScroll({
     [
       autoScrollOnActivate,
       isInitialized,
+      isSyncing,
       rememberReturnState,
       returnStateWriter,
       runId,
@@ -311,6 +318,7 @@ export function useTeamCollabReturnScroll({
       isPinnedRef.current &&
       node.clientHeight > 0
     ) {
+      markProgrammaticScroll(node);
       node.scrollTop = node.scrollHeight;
     }
   }, [

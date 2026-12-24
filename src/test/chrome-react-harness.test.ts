@@ -7,6 +7,8 @@ import {
   CHROME_MEASUREMENT_TEST_TIMEOUT_MS,
   CHROME_REACT_BUILD_TIMEOUT_MS,
   CHROME_REACT_DIAGNOSTIC_HELPERS,
+  DEFAULT_CHROME_REACT_BUILD_TIMEOUT_MS,
+  isTransientChromeBuildTimeoutError,
   runChromeReactMeasurement,
 } from "./chrome-react-harness";
 
@@ -161,5 +163,95 @@ describe("chrome-react-harness", () => {
     );
     expect(CHROME_REACT_DIAGNOSTIC_HELPERS).toContain("visibleButtons=");
     expect(CHROME_REACT_DIAGNOSTIC_HELPERS).toContain("runtimeErrors");
+  });
+
+  it("DEFAULT_CHROME_REACT_BUILD_TIMEOUT_MS 与 isTransientChromeBuildTimeoutError 覆盖超时与反例", () => {
+    expect(DEFAULT_CHROME_REACT_BUILD_TIMEOUT_MS).toBe(150_000);
+    expect(
+      isTransientChromeBuildTimeoutError(
+        Object.assign(new Error("spawn failed"), { code: "ETIMEDOUT" }),
+      ),
+    ).toBe(true);
+    expect(
+      isTransientChromeBuildTimeoutError(
+        Object.assign(new Error("killed"), { killed: true, signal: "SIGTERM" }),
+      ),
+    ).toBe(true);
+    expect(
+      isTransientChromeBuildTimeoutError(new Error("Command timed out")),
+    ).toBe(true);
+    expect(
+      isTransientChromeBuildTimeoutError(new SyntaxError("unexpected token")),
+    ).toBe(false);
+    expect(isTransientChromeBuildTimeoutError("not-an-error")).toBe(false);
+  });
+
+  it("buildChromeReactAssets 遇瞬态超时默认重试 1 次并清理全部临时目录，耗尽、关闭重试或非超时均抛错", async () => {
+    const outDirs: string[] = [];
+    const execRetryOk = vi.fn(
+      async (
+        _cmd: string,
+        _args: readonly string[],
+        options: { env: NodeJS.ProcessEnv; timeout: number },
+      ) => {
+        const outDir = options.env.HARNESS_OUT_DIR ?? "";
+        outDirs.push(outDir);
+        if (execRetryOk.mock.calls.length === 1) {
+          throw Object.assign(new Error("build timed out"), {
+            killed: true,
+            signal: "SIGTERM",
+          });
+        }
+        writeFileSync(join(outDir, "harness.js"), "/*ok*/");
+        writeFileSync(join(outDir, "harness.css"), "/*css*/");
+      },
+    );
+
+    const assets = await buildChromeReactAssets({
+      entrySource: "export {};",
+      buildTimeoutMs: 40_000,
+      execBuild: execRetryOk,
+    });
+    expect(assets).toEqual({ js: "/*ok*/", css: "/*css*/" });
+    expect(execRetryOk).toHaveBeenCalledTimes(2);
+    expect(outDirs).toHaveLength(2);
+    expect(outDirs[0]).not.toBe(outDirs[1]);
+    for (const dir of outDirs) {
+      expect(() => readFileSync(join(dir, "harness.js"))).toThrow();
+    }
+
+    const execExhausted = vi.fn(async () => {
+      throw Object.assign(new Error("timeout"), { code: "ETIMEDOUT" });
+    });
+    await expect(
+      buildChromeReactAssets({
+        entrySource: "export {};",
+        execBuild: execExhausted,
+      }),
+    ).rejects.toThrow(/timeout/);
+    expect(execExhausted).toHaveBeenCalledTimes(2);
+
+    const execNoRetry = vi.fn(async () => {
+      throw Object.assign(new Error("timeout"), { code: "ETIMEDOUT" });
+    });
+    await expect(
+      buildChromeReactAssets({
+        entrySource: "export {};",
+        maxBuildTimeoutRetries: 0,
+        execBuild: execNoRetry,
+      }),
+    ).rejects.toThrow(/timeout/);
+    expect(execNoRetry).toHaveBeenCalledTimes(1);
+
+    const execSyntaxFail = vi.fn(async () => {
+      throw new SyntaxError("bad entry");
+    });
+    await expect(
+      buildChromeReactAssets({
+        entrySource: "export {};",
+        execBuild: execSyntaxFail,
+      }),
+    ).rejects.toThrow(/bad entry/);
+    expect(execSyntaxFail).toHaveBeenCalledTimes(1);
   });
 });

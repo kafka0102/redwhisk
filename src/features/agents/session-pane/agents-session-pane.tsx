@@ -23,6 +23,7 @@ import {
   type SessionIssueTransitionAction,
   type SessionTransitionMenuOption,
 } from "./session-topbar-actions";
+import type { SessionAttentionInteractionSource } from "./session-attention-interaction";
 import {
   SessionWorkspacePane,
   type SessionWorkspaceEntry,
@@ -63,6 +64,10 @@ interface AgentsSessionPaneProps {
   isRenamingSessionTitle: boolean;
   isSidePanelOpen: boolean;
   onAcknowledgeSessionAttention: (sessionId: number) => void;
+  onSessionPaneInteraction?: (
+    sessionId: number,
+    source: SessionAttentionInteractionSource,
+  ) => void;
   onCloseWorkspaceTab: (
     sessionId: number,
     tab: Exclude<SessionWorkspaceTabKind, "session">,
@@ -134,6 +139,7 @@ export function AgentsSessionPane({
   isRenamingSessionTitle,
   isSidePanelOpen,
   onAcknowledgeSessionAttention,
+  onSessionPaneInteraction,
   onCloseWorkspaceTab,
   onCreateBrowserTab,
   onCreateTerminalTab,
@@ -437,6 +443,7 @@ export function AgentsSessionPane({
                 onAcknowledgeSessionAttention={
                   handleAcknowledgeSessionAttention
                 }
+                onSessionPaneInteraction={onSessionPaneInteraction}
                 projectId={workspace.projectId ?? projectId}
                 workspace={workspace}
               />

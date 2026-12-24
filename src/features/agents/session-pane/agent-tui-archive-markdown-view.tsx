@@ -26,6 +26,7 @@ import {
 } from "./archive-review-scroll-state";
 import { useScrollNav } from "../message-stream/scroll-nav";
 import { ScrollNavButton } from "../message-stream/scroll-nav-button";
+import { markProgrammaticScroll } from "./programmatic-scroll-guard";
 
 interface AgentTuiArchiveMarkdownViewProps {
   projectId: number;
@@ -182,6 +183,7 @@ export function AgentTuiArchiveMarkdownView({
     if (!node || pendingOffset === null || node.clientHeight <= 0) {
       return;
     }
+    markProgrammaticScroll(node);
     node.scrollTop = pendingOffset;
     if (node.scrollTop >= pendingOffset) {
       pendingOffsetRef.current = null;
@@ -206,6 +208,7 @@ export function AgentTuiArchiveMarkdownView({
       hasLatchedWhileUnfocusedRef.current = false;
       pendingOffsetRef.current = readArchiveReviewScrollOffset(sessionId);
       if (scrollRef.current) {
+        markProgrammaticScroll(scrollRef.current);
         scrollRef.current.scrollTop = 0;
       }
       if (isActive && isContentReady) {

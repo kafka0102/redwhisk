@@ -9,7 +9,14 @@
 // 性能优化：使用 LRU 缓存最近访问的几个 session 的状态。
 // 进程内第一次进入才读打开回放；同一次运行里切回直接恢复缓存，不再重读。
 
-import { useCallback, useEffect, useMemo, useReducer, useRef } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+} from "react";
 import type { Dispatch } from "react";
 
 import type { AgentStreamEvent } from "../agent-stream-types";
@@ -27,6 +34,7 @@ import {
   replayAgentTimelineIncremental,
   runOverflowCatchup,
 } from "./replay-agent-timeline";
+import { createStreamEventFlusher } from "./stream-event-flusher";
 import {
   clearSubscriptionStale,
   coveredLogOffset,
@@ -46,6 +54,7 @@ import type {
 } from "./message-stream-types";
 import { getCommandErrorMessage } from "../../../shared/commands/command-error";
 import { useI18n } from "../../../shared/i18n/i18n";
+import { useAppWindowFocus } from "../../../shared/window/use-app-window-focus";
 
 export {
   clearAgentMessageStreamCacheForTest,
@@ -75,8 +84,17 @@ export function useAgentMessageStream({
 }: UseAgentMessageStreamOptions): {
   state: MessageStreamState;
   dispatch: Dispatch<MessageStreamAction>;
+  isSyncing: boolean;
+  hasPendingHiddenSync: () => boolean;
+  syncVersion: number;
 } {
   const { t } = useI18n();
+  const windowFocused = useAppWindowFocus();
+  const windowFocusedRef = useRef(windowFocused);
+  const flushPendingRef = useRef<(() => void) | null>(null);
+  const replayingRef = useRef(false);
+  const [isSyncing, setIsSyncing] = useState(false);
+  const [syncVersion, setSyncVersion] = useState(0);
   // 初始状态保持轻量。缓存恢复在 effect 中延迟到下一帧，保证 session tab
   // 的选中态可以先完成提交。
   const [state, rawDispatch] = useReducer(
@@ -98,6 +116,21 @@ export function useAgentMessageStream({
   const catchupQueueRef = useRef<BufferedStreamEvent[]>([]);
   const inFlightControlEventsRef = useRef<BufferedStreamEvent[]>([]);
   const catchupTokenRef = useRef(0);
+  const syncIsSyncing = useCallback(
+    () => setIsSyncing(replayingRef.current || catchingUpRef.current),
+    [],
+  );
+  const hasPendingHiddenSync = useCallback(() => {
+    const b = hiddenBufferRef.current;
+    return b.events.length > 0 || b.overflowed;
+  }, []);
+
+  useEffect(() => {
+    windowFocusedRef.current = windowFocused;
+    if (windowFocused) {
+      flushPendingRef.current?.();
+    }
+  }, [windowFocused]);
 
   const advanceLogOffset = useCallback((offset: number | null | undefined) => {
     if (offset == null) {
@@ -189,6 +222,7 @@ export function useAgentMessageStream({
     }
 
     catchupTokenRef.current += 1;
+    replayingRef.current = false;
     catchingUpRef.current = false;
     catchupQueueRef.current = [];
     inFlightControlEventsRef.current = [];
@@ -216,25 +250,10 @@ export function useAgentMessageStream({
     }
 
     let unlisten: (() => void) | null = null;
-    let pendingEvents: Array<{
-      event: AgentStreamEvent;
-      logOffset?: number;
-    }> = [];
-    let flushHandle: ReturnType<typeof setTimeout> | number | null = null;
-    let flushHandleKind: "animation-frame" | "timeout" | null = null;
-
-    const scheduleFlush = () => {
-      if (flushHandle !== null) {
-        return;
-      }
-      const flush = () => {
-        flushHandle = null;
-        if (isDisposed || pendingEvents.length === 0) {
-          pendingEvents = [];
-          return;
-        }
-        const events = pendingEvents;
-        pendingEvents = [];
+    const flusher = createStreamEventFlusher({
+      isWindowFocused: () => windowFocusedRef.current,
+      isDisposed: () => isDisposed,
+      onFlush: (events) => {
         if (!isActiveRef.current) {
           for (const item of events) {
             pushHiddenStreamEvent(hiddenBufferRef.current, item);
@@ -242,33 +261,10 @@ export function useAgentMessageStream({
           return;
         }
         dispatch({ type: "EVENT_BATCH", events });
-      };
-      if (typeof window !== "undefined" && "requestAnimationFrame" in window) {
-        flushHandle = window.requestAnimationFrame(flush);
-        flushHandleKind = "animation-frame";
-      } else {
-        flushHandle = globalThis.setTimeout(flush, 16);
-        flushHandleKind = "timeout";
-      }
-    };
+      },
+    });
 
-    const cancelFlush = () => {
-      if (flushHandle === null) {
-        return;
-      }
-      if (
-        flushHandleKind === "animation-frame" &&
-        typeof window !== "undefined" &&
-        "cancelAnimationFrame" in window
-      ) {
-        window.cancelAnimationFrame(flushHandle as number);
-      } else {
-        globalThis.clearTimeout(flushHandle);
-      }
-      flushHandle = null;
-      flushHandleKind = null;
-    };
-
+    flushPendingRef.current = flusher.flushNow;
     stateSessionIdRef.current = sessionId;
     stateProjectIdRef.current = projectId;
     stateReadOnlyRef.current = readOnly;
@@ -287,8 +283,8 @@ export function useAgentMessageStream({
         catchupQueueRef.current.push({ event, logOffset });
         return;
       }
-      pendingEvents.push({ event, logOffset });
-      scheduleFlush();
+      flusher.push({ event, logOffset });
+      flusher.schedule();
     };
 
     const subscribe = async () => {
@@ -317,6 +313,7 @@ export function useAgentMessageStream({
     };
 
     async function initialize() {
+      syncIsSyncing();
       // 同一次运行里再次进入：沿用内存中的消息流；只读归档不再补读也不订阅实时流。
       if (hasCachedInitialized && cachedState) {
         cachedState.lastAccessTime = Date.now();
@@ -326,6 +323,8 @@ export function useAgentMessageStream({
         }
         const sinceLogOffset = cachedState.logOffset;
         if (sinceLogOffset != null) {
+          replayingRef.current = true;
+          syncIsSyncing();
           try {
             await replayAgentTimelineIncremental({
               projectId,
@@ -338,6 +337,11 @@ export function useAgentMessageStream({
             });
           } catch {
             markSubscriptionStale(projectId, sessionId);
+          } finally {
+            if (!isDisposed) {
+              replayingRef.current = false;
+              syncIsSyncing();
+            }
           }
         }
         if (isDisposed) {
@@ -386,16 +390,26 @@ export function useAgentMessageStream({
 
     return () => {
       isDisposed = true;
+      replayingRef.current = false;
+      flushPendingRef.current = null;
       catchupTokenRef.current += 1;
       catchingUpRef.current = false;
       catchupQueueRef.current = [];
       inFlightControlEventsRef.current = [];
       resetHiddenStreamBuffer(hiddenBuffer);
-      cancelFlush();
-      pendingEvents = [];
+      flusher.cancel();
+      flusher.clear();
       unlisten?.();
     };
-  }, [advanceLogOffset, dispatch, projectId, readOnly, sessionId, t]);
+  }, [
+    advanceLogOffset,
+    dispatch,
+    projectId,
+    readOnly,
+    sessionId,
+    syncIsSyncing,
+    t,
+  ]);
 
   useEffect(() => {
     const wasActive = prevIsActiveRef.current;
@@ -414,6 +428,7 @@ export function useAgentMessageStream({
         for (const item of [...retainedControls, ...queued]) {
           pushHiddenStreamEvent(hiddenBufferRef.current, item);
         }
+        syncIsSyncing();
       }
       return;
     }
@@ -424,10 +439,10 @@ export function useAgentMessageStream({
 
     const drained = drainHiddenStreamBuffer(hiddenBufferRef.current);
     if (!drained.overflowed) {
-      if (drained.events.length === 0) {
-        return;
+      if (drained.events.length > 0) {
+        dispatch({ type: "EVENT_BATCH", events: drained.events });
+        setSyncVersion((v) => v + 1);
       }
-      dispatch({ type: "EVENT_BATCH", events: drained.events });
       return;
     }
 
@@ -435,6 +450,7 @@ export function useAgentMessageStream({
     catchupTokenRef.current = token;
     catchingUpRef.current = true;
     inFlightControlEventsRef.current = drained.controlEvents;
+    syncIsSyncing();
     const isStale = () => catchupTokenRef.current !== token;
 
     void runOverflowCatchup({
@@ -460,10 +476,22 @@ export function useAgentMessageStream({
       onDone: () => {
         if (catchupTokenRef.current === token) {
           catchingUpRef.current = false;
+          syncIsSyncing();
         }
       },
     });
-  }, [advanceLogOffset, dispatch, isActive, projectId, sessionId, t]);
+  }, [
+    advanceLogOffset,
+    dispatch,
+    isActive,
+    projectId,
+    sessionId,
+    syncIsSyncing,
+    t,
+  ]);
 
-  return useMemo(() => ({ state, dispatch }), [state, dispatch]);
+  return useMemo(
+    () => ({ state, dispatch, isSyncing, hasPendingHiddenSync, syncVersion }),
+    [state, dispatch, isSyncing, hasPendingHiddenSync, syncVersion],
+  );
 }

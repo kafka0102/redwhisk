@@ -60,6 +60,14 @@ vi.mock("../../../shared/window/use-window-focus", () => ({
       focusState.getSnapshot,
       focusState.getSnapshot,
     ),
+  useWindowFocusState: () => ({
+    isFocused: useSyncExternalStore(
+      focusState.subscribe,
+      focusState.getSnapshot,
+      focusState.getSnapshot,
+    ),
+    isNativeSupported: true,
+  }),
 }));
 
 vi.mock("@tauri-apps/api/event", () => ({
