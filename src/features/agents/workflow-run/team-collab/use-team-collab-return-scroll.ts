@@ -10,6 +10,7 @@ import {
 
 import { useWindowFocus } from "../../../../shared/window/use-window-focus";
 import { PIN_TO_BOTTOM_THRESHOLD_PX } from "../../message-stream/scroll-nav";
+import { markProgrammaticScroll } from "../../session-pane/programmatic-scroll-guard";
 import {
   consumeConfirmReturnScrollToken,
   peekConfirmReturnScrollToken,
@@ -150,6 +151,7 @@ export function useTeamCollabReturnScroll({
           }
           offset = fallback.offset;
         } else {
+          markProgrammaticScroll(node);
           node.scrollTop = node.scrollHeight;
           isPinnedRef.current = true;
           pendingReturnScrollRef.current = null;
@@ -166,6 +168,7 @@ export function useTeamCollabReturnScroll({
           }
           offset = fallback.offset;
         } else {
+          markProgrammaticScroll(node);
           node.scrollTop = node.scrollHeight;
           isPinnedRef.current = true;
           pendingReturnScrollRef.current = null;
@@ -174,6 +177,7 @@ export function useTeamCollabReturnScroll({
       } else {
         offset = pending.offset;
       }
+      markProgrammaticScroll(node);
       node.scrollTop = offset;
       isPinnedRef.current =
         node.scrollHeight - node.scrollTop - node.clientHeight <=
@@ -311,6 +315,7 @@ export function useTeamCollabReturnScroll({
       isPinnedRef.current &&
       node.clientHeight > 0
     ) {
+      markProgrammaticScroll(node);
       node.scrollTop = node.scrollHeight;
     }
   }, [

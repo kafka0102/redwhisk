@@ -30,6 +30,7 @@ import {
   useMessageStreamReturnScroll,
 } from "./message-stream-return-scroll";
 import { PIN_TO_BOTTOM_THRESHOLD_PX, useScrollNav } from "./scroll-nav";
+import { markProgrammaticScroll } from "../session-pane/programmatic-scroll-guard";
 import { ScrollNavButton } from "./scroll-nav-button";
 import type {
   MessageStreamEntry,
@@ -236,6 +237,7 @@ export const AgentMessageStreamView = memo(function AgentMessageStreamView({
         scrollTop: effectiveScrollTop,
       });
       if (shouldAutoScroll) {
+        markProgrammaticScroll(node);
         node.scrollTop = scrollHeight;
       }
     });

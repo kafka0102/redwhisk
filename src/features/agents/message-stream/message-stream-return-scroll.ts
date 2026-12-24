@@ -23,6 +23,7 @@ import {
 } from "./message-stream-return-state";
 import type { TurnStatus } from "./message-stream-types";
 import { PIN_TO_BOTTOM_THRESHOLD_PX } from "./scroll-nav";
+import { markProgrammaticScroll } from "../session-pane/programmatic-scroll-guard";
 
 export interface ShouldAutoScrollJsonSessionOnReturnInput {
   effectiveTurnStatus: TurnStatus;
@@ -194,6 +195,7 @@ export function useMessageStreamReturnScroll({
           }
           offset = fallback.offset;
         } else {
+          markProgrammaticScroll(node);
           node.scrollTop = node.scrollHeight;
           isPinnedRef.current = true;
           pendingReturnScrollRef.current = null;
@@ -213,6 +215,7 @@ export function useMessageStreamReturnScroll({
           }
           offset = fallback.offset;
         } else {
+          markProgrammaticScroll(node);
           node.scrollTop = node.scrollHeight;
           isPinnedRef.current = true;
           pendingReturnScrollRef.current = null;
@@ -221,6 +224,7 @@ export function useMessageStreamReturnScroll({
       } else {
         offset = pendingScroll.offset;
       }
+      markProgrammaticScroll(node);
       node.scrollTop = offset;
       isPinnedRef.current =
         node.scrollHeight - node.scrollTop - node.clientHeight <=
