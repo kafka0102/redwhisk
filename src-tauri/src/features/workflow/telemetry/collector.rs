@@ -7,7 +7,8 @@ use crate::features::workflow::engine::effects::EngineTransition;
 use crate::types::errors::{CommandError, CommandErrorCode};
 use crate::types::workflow_eval::{TelemetryOutcome, WorkflowRunNodeTelemetryRecord};
 use crate::types::workflow_run::{
-    WorkflowRunEventType, WorkflowRunNodeRecord, WorkflowRunNodeStatus, WorkflowRunStatus,
+    WorkflowRunDetail, WorkflowRunEventType, WorkflowRunNodeRecord, WorkflowRunNodeStatus,
+    WorkflowRunStatus,
 };
 
 #[derive(Debug, Clone)]
@@ -46,19 +47,66 @@ pub fn load_session_metrics(
     .optional()
 }
 
+fn find_session_id_by_workflow_run_node_id(
+    conn: &Connection,
+    run_id: i64,
+    node_id: &str,
+    attempt: i64,
+) -> Option<i64> {
+    let key = format!("run:{run_id}:node:{node_id}:attempt:{attempt}");
+    conn.query_row(
+        "SELECT id FROM agent_sessions
+         WHERE workflow_run_node_id = ?1 AND del = 0
+         ORDER BY id DESC
+         LIMIT 1",
+        params![key],
+        |row| row.get(0),
+    )
+    .optional()
+    .ok()
+    .flatten()
+}
+
 pub fn record_attempt_telemetry(
     conn: &Connection,
     tool_counter: &ToolCallCounter,
     input: RecordNodeAttemptTelemetryInput,
 ) -> Result<WorkflowRunNodeTelemetryRecord, CommandError> {
+    record_attempt_telemetry_with_options(conn, tool_counter, input, true)
+}
+
+fn record_attempt_telemetry_with_options(
+    conn: &Connection,
+    tool_counter: &ToolCallCounter,
+    input: RecordNodeAttemptTelemetryInput,
+    allow_wall_clock_fallback: bool,
+) -> Result<WorkflowRunNodeTelemetryRecord, CommandError> {
+    let wall_clock_ms = |started_at: i64, finished_at: i64| -> i64 {
+        if allow_wall_clock_fallback && started_at > 0 && finished_at >= started_at {
+            finished_at - started_at
+        } else {
+            0
+        }
+    };
+    let is_waiting_or_skipped = matches!(
+        input.outcome,
+        TelemetryOutcome::WaitingApproval | TelemetryOutcome::Skipped
+    );
     let (processing_ms, token_input, token_output, token_cache, tool_total, tool_failed) =
         if let Some(sid) = input.session_id {
             let (ms, ti, to, tc) = load_session_metrics(conn, sid)
                 .map_err(|e| db_err("Failed to query session metrics", e))?
                 .unwrap_or((0, 0, 0, 0));
             let snap = tool_counter.snapshot(sid);
+            let effective_ms = if ms > 0 {
+                ms
+            } else if !is_waiting_or_skipped {
+                wall_clock_ms(input.started_at, input.finished_at)
+            } else {
+                0
+            };
             (
-                ms.max(0),
+                effective_ms,
                 ti.max(0),
                 to.max(0),
                 tc.max(0),
@@ -67,13 +115,11 @@ pub fn record_attempt_telemetry(
             )
         } else {
             let ms = match input.outcome {
-                TelemetryOutcome::WaitingApproval | TelemetryOutcome::Skipped => 0,
-                _ => {
-                    if input.started_at > 0 && input.finished_at >= input.started_at {
-                        input.finished_at - input.started_at
-                    } else {
-                        0
-                    }
+                TelemetryOutcome::WaitingApproval
+                | TelemetryOutcome::Skipped
+                | TelemetryOutcome::Rework => 0,
+                TelemetryOutcome::Succeeded | TelemetryOutcome::Failed => {
+                    wall_clock_ms(input.started_at, input.finished_at)
                 }
             };
             (ms, 0, 0, 0, 0, 0)
@@ -192,6 +238,45 @@ fn row_to_telemetry(row: &rusqlite::Row<'_>) -> rusqlite::Result<WorkflowRunNode
     })
 }
 
+pub(crate) fn collect_initial_run_telemetry(
+    conn: &Connection,
+    tool_counter: &ToolCallCounter,
+    detail: &WorkflowRunDetail,
+    now_ms: i64,
+) {
+    for node in &detail.nodes {
+        if node.attempt <= 0 {
+            continue;
+        }
+        let outcome = match node.status {
+            WorkflowRunNodeStatus::WaitingApproval => TelemetryOutcome::WaitingApproval,
+            WorkflowRunNodeStatus::Failed => TelemetryOutcome::Failed,
+            _ => continue,
+        };
+        let _ = record_attempt_telemetry_with_options(
+            conn,
+            tool_counter,
+            RecordNodeAttemptTelemetryInput {
+                run_id: detail.run.id,
+                node_id: node.node_id.clone(),
+                attempt: node.attempt,
+                session_id: node.session_id,
+                team_member_id: node.team_member_id,
+                agent_type: node
+                    .agent_type_snapshot
+                    .as_ref()
+                    .map(|t| t.as_db_str().to_string()),
+                rework_triggered: 0,
+                rework_reason: None,
+                outcome,
+                started_at: node.started_at.unwrap_or(now_ms),
+                finished_at: node.finished_at.unwrap_or(now_ms),
+            },
+            true,
+        );
+    }
+}
+
 pub(crate) fn collect_transition_telemetry(
     conn: &Connection,
     tool_counter: &ToolCallCounter,
@@ -217,100 +302,157 @@ pub(crate) fn collect_transition_telemetry(
 
     let is_cancelled = transition.state.run.status == WorkflowRunStatus::Cancelled;
     for prev in prev_nodes {
-        if prev.attempt <= 0 {
-            continue;
-        }
         let next = transition
             .state
             .nodes
             .iter()
             .find(|n| n.node_id == prev.node_id);
 
-        if let Some(reason) = rework_reasons.get(&(prev.node_id.clone(), prev.attempt)) {
-            let _ = record_attempt_telemetry(
-                conn,
-                tool_counter,
-                RecordNodeAttemptTelemetryInput {
-                    run_id: transition.state.run.id,
-                    node_id: prev.node_id.clone(),
-                    attempt: prev.attempt,
-                    session_id: prev.session_id.or_else(|| next.and_then(|n| n.session_id)),
-                    team_member_id: prev.team_member_id,
-                    agent_type: prev
-                        .agent_type_snapshot
-                        .as_ref()
-                        .map(|t| t.as_db_str().to_string()),
-                    rework_triggered: 1,
-                    rework_reason: reason.clone(),
-                    outcome: TelemetryOutcome::Rework,
-                    started_at: prev.started_at.unwrap_or(now_ms),
-                    finished_at: next.and_then(|n| n.finished_at).unwrap_or(now_ms),
-                },
-            );
-            continue;
+        if prev.attempt > 0 {
+            if let Some(reason) = rework_reasons.get(&(prev.node_id.clone(), prev.attempt)) {
+                let allow_wall_clock = prev.status != WorkflowRunNodeStatus::WaitingApproval
+                    && (prev.status != WorkflowRunNodeStatus::Failed || prev.finished_at.is_some());
+                let _ = record_attempt_telemetry_with_options(
+                    conn,
+                    tool_counter,
+                    RecordNodeAttemptTelemetryInput {
+                        run_id: transition.state.run.id,
+                        node_id: prev.node_id.clone(),
+                        attempt: prev.attempt,
+                        session_id: prev.session_id.or_else(|| {
+                            next.filter(|n| n.attempt == prev.attempt)
+                                .and_then(|n| n.session_id)
+                        }),
+                        team_member_id: prev.team_member_id,
+                        agent_type: prev
+                            .agent_type_snapshot
+                            .as_ref()
+                            .map(|t| t.as_db_str().to_string()),
+                        rework_triggered: 1,
+                        rework_reason: reason.clone(),
+                        outcome: TelemetryOutcome::Rework,
+                        started_at: prev.started_at.unwrap_or(now_ms),
+                        finished_at: prev
+                            .finished_at
+                            .or_else(|| {
+                                next.filter(|n| n.attempt == prev.attempt)
+                                    .and_then(|n| n.finished_at)
+                            })
+                            .unwrap_or(now_ms),
+                    },
+                    allow_wall_clock,
+                );
+            } else if let Some(next_node) = next {
+                let is_human_approve = next_node.attempt == prev.attempt
+                    && matches!(
+                        prev.status,
+                        WorkflowRunNodeStatus::WaitingApproval | WorkflowRunNodeStatus::Failed
+                    )
+                    && next_node.status == WorkflowRunNodeStatus::Succeeded;
+                let outcome = if is_cancelled
+                    && matches!(
+                        prev.status,
+                        WorkflowRunNodeStatus::Running | WorkflowRunNodeStatus::WaitingChildren
+                    ) {
+                    Some(TelemetryOutcome::Failed)
+                } else if next_node.attempt == prev.attempt
+                    && matches!(
+                        prev.status,
+                        WorkflowRunNodeStatus::Running | WorkflowRunNodeStatus::WaitingChildren
+                    )
+                    && matches!(
+                        next_node.status,
+                        WorkflowRunNodeStatus::Succeeded
+                            | WorkflowRunNodeStatus::Failed
+                            | WorkflowRunNodeStatus::WaitingApproval
+                    )
+                {
+                    match next_node.status {
+                        WorkflowRunNodeStatus::Succeeded => Some(TelemetryOutcome::Succeeded),
+                        WorkflowRunNodeStatus::Failed => Some(TelemetryOutcome::Failed),
+                        WorkflowRunNodeStatus::WaitingApproval => {
+                            Some(TelemetryOutcome::WaitingApproval)
+                        }
+                        _ => None,
+                    }
+                } else if is_human_approve {
+                    Some(TelemetryOutcome::Succeeded)
+                } else {
+                    None
+                };
+
+                if let Some(outcome) = outcome {
+                    let session_id = if is_human_approve {
+                        prev.session_id.or(next_node.session_id).or_else(|| {
+                            find_session_id_by_workflow_run_node_id(
+                                conn,
+                                transition.state.run.id,
+                                &next_node.node_id,
+                                prev.attempt,
+                            )
+                        })
+                    } else {
+                        prev.session_id.or(next_node.session_id)
+                    };
+                    let _ = record_attempt_telemetry_with_options(
+                        conn,
+                        tool_counter,
+                        RecordNodeAttemptTelemetryInput {
+                            run_id: transition.state.run.id,
+                            node_id: next_node.node_id.clone(),
+                            attempt: prev.attempt,
+                            session_id,
+                            team_member_id: next_node.team_member_id,
+                            agent_type: next_node
+                                .agent_type_snapshot
+                                .as_ref()
+                                .map(|t| t.as_db_str().to_string()),
+                            rework_triggered: 0,
+                            rework_reason: None,
+                            outcome,
+                            started_at: prev.started_at.or(next_node.started_at).unwrap_or(now_ms),
+                            finished_at: next_node.finished_at.unwrap_or(now_ms),
+                        },
+                        !is_human_approve,
+                    );
+                }
+            }
         }
 
-        let Some(next_node) = next else {
-            continue;
-        };
-
-        let outcome = if is_cancelled
-            && matches!(
-                prev.status,
-                WorkflowRunNodeStatus::Running | WorkflowRunNodeStatus::WaitingChildren
-            ) {
-            Some(TelemetryOutcome::Failed)
-        } else if next_node.attempt == prev.attempt
-            && matches!(
-                prev.status,
-                WorkflowRunNodeStatus::Running | WorkflowRunNodeStatus::WaitingChildren
-            )
-            && matches!(
-                next_node.status,
-                WorkflowRunNodeStatus::Succeeded
-                    | WorkflowRunNodeStatus::Failed
-                    | WorkflowRunNodeStatus::WaitingApproval
-            )
-        {
-            match next_node.status {
-                WorkflowRunNodeStatus::Succeeded => Some(TelemetryOutcome::Succeeded),
-                WorkflowRunNodeStatus::Failed => Some(TelemetryOutcome::Failed),
-                WorkflowRunNodeStatus::WaitingApproval => Some(TelemetryOutcome::WaitingApproval),
-                _ => None,
+        if let Some(next_node) = next {
+            if next_node.attempt > prev.attempt
+                && matches!(
+                    next_node.status,
+                    WorkflowRunNodeStatus::WaitingApproval | WorkflowRunNodeStatus::Failed
+                )
+            {
+                let outcome = match next_node.status {
+                    WorkflowRunNodeStatus::WaitingApproval => TelemetryOutcome::WaitingApproval,
+                    WorkflowRunNodeStatus::Failed => TelemetryOutcome::Failed,
+                    _ => unreachable!(),
+                };
+                let _ = record_attempt_telemetry_with_options(
+                    conn,
+                    tool_counter,
+                    RecordNodeAttemptTelemetryInput {
+                        run_id: transition.state.run.id,
+                        node_id: next_node.node_id.clone(),
+                        attempt: next_node.attempt,
+                        session_id: next_node.session_id,
+                        team_member_id: next_node.team_member_id,
+                        agent_type: next_node
+                            .agent_type_snapshot
+                            .as_ref()
+                            .map(|t| t.as_db_str().to_string()),
+                        rework_triggered: 0,
+                        rework_reason: None,
+                        outcome,
+                        started_at: next_node.started_at.unwrap_or(now_ms),
+                        finished_at: next_node.finished_at.unwrap_or(now_ms),
+                    },
+                    true,
+                );
             }
-        } else if next_node.attempt == prev.attempt
-            && matches!(
-                prev.status,
-                WorkflowRunNodeStatus::WaitingApproval | WorkflowRunNodeStatus::Failed
-            )
-            && next_node.status == WorkflowRunNodeStatus::Succeeded
-        {
-            Some(TelemetryOutcome::Succeeded)
-        } else {
-            None
-        };
-
-        if let Some(outcome) = outcome {
-            let _ = record_attempt_telemetry(
-                conn,
-                tool_counter,
-                RecordNodeAttemptTelemetryInput {
-                    run_id: transition.state.run.id,
-                    node_id: next_node.node_id.clone(),
-                    attempt: prev.attempt,
-                    session_id: prev.session_id.or(next_node.session_id),
-                    team_member_id: next_node.team_member_id,
-                    agent_type: next_node
-                        .agent_type_snapshot
-                        .as_ref()
-                        .map(|t| t.as_db_str().to_string()),
-                    rework_triggered: 0,
-                    rework_reason: None,
-                    outcome,
-                    started_at: prev.started_at.or(next_node.started_at).unwrap_or(now_ms),
-                    finished_at: next_node.finished_at.unwrap_or(now_ms),
-                },
-            );
         }
     }
 }

@@ -15,6 +15,17 @@ use super::effects::{
 };
 use super::rework::mark_nodes_stale;
 
+struct CapturedRejectSource {
+    node_id: String,
+    attempt: i64,
+    rework_count: i64,
+    session_id: Option<i64>,
+    gate_reason: Option<String>,
+    summary: Option<String>,
+    started_at: Option<i64>,
+    finished_at: Option<i64>,
+}
+
 pub(super) fn apply_human_gate_decision_impl(
     mut state: EngineState,
     action: HumanGateAction,
@@ -121,6 +132,21 @@ pub(super) fn apply_human_gate_decision_impl(
             }
             let source_idx = resolve_reject_source(&state, target_idx, from_completed)?;
             let reason_clean = normalize_opt(reason.as_deref(), 2000);
+            let src_node = &state.nodes[source_idx];
+            let captured = CapturedRejectSource {
+                node_id: src_node.node_id.clone(),
+                attempt: src_node.attempt.max(1),
+                rework_count: src_node.rework_count,
+                session_id: src_node.session_id,
+                gate_reason: normalize_opt(src_node.gate_reason.as_deref(), 2000),
+                summary: normalize_opt(src_node.summary.as_deref(), 2000),
+                started_at: src_node.started_at,
+                finished_at: src_node.finished_at,
+            };
+            let rework_reason = reason_clean
+                .clone()
+                .or_else(|| captured.gate_reason.clone())
+                .or_else(|| captured.summary.clone());
             if from_completed {
                 state.run.revision += 1;
                 state.run.finished_at = None;
@@ -135,28 +161,30 @@ pub(super) fn apply_human_gate_decision_impl(
             }
             let target_order = state.nodes[target_idx].node_order;
             mark_nodes_stale(&mut state.nodes, target_order, None, true, now_ms);
-            let evt_node = source_idx
-                .map(|i| state.nodes[i].node_id.clone())
-                .or_else(|| Some(target_node_id.clone()));
-            let (attempt, rework) = source_idx
-                .map(|i| (state.nodes[i].attempt, state.nodes[i].rework_count))
-                .unwrap_or((0, 0));
             events.push(RunEventDraft::sanitized(
                 &state.run,
-                evt_node.clone(),
+                Some(captured.node_id.clone()),
                 WorkflowRunEventType::GateDecided,
-                attempt,
-                rework,
+                captured.attempt,
+                captured.rework_count,
                 json!({ "action": "reject_to", "targetNodeId": target_node_id, "reason": reason_clean, "fromReview": from_completed }),
                 now_ms,
             ));
             events.push(RunEventDraft::sanitized(
                 &state.run,
-                evt_node,
+                Some(captured.node_id),
                 WorkflowRunEventType::Rework,
-                attempt,
-                rework,
-                json!({ "targetNodeId": target_node_id, "reason": reason_clean, "trigger": "human_reject", "revision": state.run.revision }),
+                captured.attempt,
+                captured.rework_count,
+                json!({
+                    "targetNodeId": target_node_id,
+                    "reason": rework_reason,
+                    "trigger": "human_reject",
+                    "revision": state.run.revision,
+                    "sourceSessionId": captured.session_id,
+                    "sourceStartedAt": captured.started_at,
+                    "sourceFinishedAt": captured.finished_at,
+                }),
                 now_ms,
             ));
             dispatch_node(
@@ -208,9 +236,17 @@ fn resolve_reject_source(
     state: &EngineState,
     target_idx: usize,
     from_completed: bool,
-) -> Result<Option<usize>, EngineError> {
+) -> Result<usize, EngineError> {
     if from_completed {
-        return Ok(None);
+        let src = state
+            .nodes
+            .iter()
+            .enumerate()
+            .rev()
+            .find(|(_, n)| n.status != WorkflowRunNodeStatus::Skipped && n.attempt > 0)
+            .map(|(i, _)| i)
+            .unwrap_or(target_idx);
+        return Ok(src);
     }
     let src = state
         .run
@@ -237,5 +273,5 @@ fn resolve_reject_source(
             "In-flight reject target must be strictly upstream.",
         ));
     }
-    Ok(Some(src))
+    Ok(src)
 }

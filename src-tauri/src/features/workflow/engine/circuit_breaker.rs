@@ -99,7 +99,7 @@ fn is_circuit_breaker_parkable(status: WorkflowRunNodeStatus) -> bool {
 
 impl WorkflowEngineService<'_> {
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn persist_circuit_breaker_trip(
+    pub(crate) fn persist_circuit_breaker_trip(
         &self,
         conn: &Connection,
         run: &WorkflowRunRecord,
@@ -230,6 +230,29 @@ impl WorkflowEngineService<'_> {
             now_ms,
         )?;
         tx.commit().map_err(persistence_err)?;
+
+        if updated_node.attempt > 0 {
+            let _ = crate::features::workflow::telemetry::collector::record_attempt_telemetry(
+                conn,
+                self.runtime.tool_counter(),
+                crate::features::workflow::telemetry::collector::RecordNodeAttemptTelemetryInput {
+                    run_id: run.id,
+                    node_id: updated_node.node_id.clone(),
+                    attempt: updated_node.attempt,
+                    session_id: updated_node.session_id,
+                    team_member_id: updated_node.team_member_id,
+                    agent_type: updated_node
+                        .agent_type_snapshot
+                        .as_ref()
+                        .map(|t| t.as_db_str().to_string()),
+                    rework_triggered: 0,
+                    rework_reason: None,
+                    outcome: crate::types::workflow_eval::TelemetryOutcome::WaitingApproval,
+                    started_at: updated_node.started_at.unwrap_or(now_ms),
+                    finished_at: updated_node.finished_at.unwrap_or(now_ms),
+                },
+            );
+        }
 
         let fresh_run = load_run_detail(conn, run.id)?.run;
         let app = self.runtime.app_handle();

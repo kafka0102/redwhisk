@@ -15,4 +15,14 @@ mod run_eval_tests;
 #[cfg(test)]
 mod telemetry_collector_tests;
 #[cfg(test)]
+mod telemetry_reentry_fallback_tests;
+#[cfg(test)]
+mod telemetry_reentry_fixtures;
+#[cfg(test)]
+mod telemetry_reentry_isolation_tests;
+#[cfg(test)]
+mod telemetry_reentry_metrics_tests;
+#[cfg(test)]
+mod telemetry_reentry_tests;
+#[cfg(test)]
 mod tool_counter_tests;

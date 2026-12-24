@@ -33,7 +33,8 @@ use super::state_machine::{
 };
 use super::subworkflow_runtime::SubWorkflowParent;
 use crate::features::workflow::telemetry::{
-    collector::collect_transition_telemetry, run_eval::maybe_evaluate_terminal_run_eval,
+    collector::{collect_initial_run_telemetry, collect_transition_telemetry},
+    run_eval::maybe_evaluate_terminal_run_eval,
 };
 
 pub struct WorkflowEngineService<'a> {
@@ -266,6 +267,12 @@ impl<'a> WorkflowEngineService<'a> {
             return Err(err);
         }
         let final_detail = load_run_detail(&db.connection, created_run_id)?;
+        collect_initial_run_telemetry(
+            &db.connection,
+            self.runtime.tool_counter(),
+            &final_detail,
+            now_ms,
+        );
         maybe_evaluate_terminal_run_eval(&db.connection, &final_detail);
         let _ = crate::features::issue::progress_sync::sync_workflow_progress_in_connection(
             &db.connection,
