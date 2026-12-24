@@ -727,4 +727,100 @@ describe("useSingleWindowWorkflowBridge 隔离门控", () => {
         false,
     ).toBe(false);
   });
+
+  it("透出 runs 并在 sessions 视图选中工作流卡（含合成卡与真实 anchor）时返回 activeWorkflowRunId", async () => {
+    const syntheticRun = mkRun(30, { status: "running" }, [
+      mkNode("n0", "running"),
+    ]);
+    const anchorSession = makeAgentSession({
+      sessionId: 701,
+      projectId: 1,
+      issueId: 41,
+      issueNumber: 41,
+      issueTitle: "锚点会话",
+      status: "running",
+      workflowRunNodeId: "run:31:node:n0:attempt:1",
+    });
+    const plainSession = makeAgentSession({
+      sessionId: 801,
+      projectId: 1,
+      issueId: null,
+      issueNumber: null,
+      issueTitle: null,
+      issueStatus: null,
+      status: "running",
+    });
+    const anchorRun = mkRun(
+      31,
+      { issueId: 41, status: "waiting_approval", anchorSessionId: 701 },
+      [mkNode("n0", "waiting_approval", 701)],
+    );
+    listRunsMock.mockResolvedValue({ runs: [syntheticRun, anchorRun] });
+
+    const { result, rerender } = renderHook(
+      (props: UseSingleWindowWorkflowBridgeOptions) =>
+        useSingleWindowWorkflowBridge(props),
+      {
+        initialProps: makeOptions({
+          allSessions: [anchorSession, plainSession],
+          selectedSessionId: 701,
+          activeView: "sessions",
+          isDraftActive: false,
+        }),
+        wrapper,
+      },
+    );
+    await waitFor(() => expect(result.current.runs).toHaveLength(2));
+    expect(result.current.activeWorkflowRunId).toBe(31);
+
+    // 非 sessions 视图返回 null
+    rerender(
+      makeOptions({
+        allSessions: [anchorSession, plainSession],
+        selectedSessionId: 701,
+        activeView: "issues",
+        isDraftActive: false,
+      }),
+    );
+    expect(result.current.activeWorkflowRunId).toBeNull();
+
+    // draft 激活时返回 null
+    rerender(
+      makeOptions({
+        allSessions: [anchorSession, plainSession],
+        selectedSessionId: 701,
+        activeView: "sessions",
+        isDraftActive: true,
+      }),
+    );
+    expect(result.current.activeWorkflowRunId).toBeNull();
+
+    // 选中普通会话返回 null
+    rerender(
+      makeOptions({
+        allSessions: [anchorSession, plainSession],
+        selectedSessionId: 801,
+        activeView: "sessions",
+        isDraftActive: false,
+      }),
+    );
+    expect(result.current.activeWorkflowRunId).toBeNull();
+
+    // 选中合成工作流卡 -30 返回 30
+    rerender(
+      makeOptions({
+        allSessions: [anchorSession, plainSession],
+        selectedSessionId: null,
+        activeView: "sessions",
+        isDraftActive: false,
+      }),
+    );
+    const synCard = result.current.projectedSessions.find(
+      (s) => s.sessionId === -30,
+    )!;
+    act(() => {
+      result.current.handleSelectSession(synCard);
+    });
+    expect(result.current.activeWorkflowRunId).toBe(30);
+  });
 });

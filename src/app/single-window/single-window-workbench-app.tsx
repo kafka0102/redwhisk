@@ -2,6 +2,7 @@ import {
   lazy,
   Suspense,
   useCallback,
+  useMemo,
   useRef,
   useState,
   type ReactElement,
@@ -100,10 +101,6 @@ export function SingleWindowWorkbenchApp({
     externalSoftConfirmTriggerSessionIds: externalSoftTriggerIds,
     hiddenSessionIds: hiddenWorkflowSessionIds,
   });
-  useAgentSessionNotifications({
-    projects: workbench.projects,
-    sessions: workbench.allSessions,
-  });
   const handleRenameSession = useSingleWindowSessionRename({
     allSessions: workbench.allSessions,
     setAllSessions: workbench.setAllSessions,
@@ -160,6 +157,20 @@ export function SingleWindowWorkbenchApp({
     refreshSessions: workbench.refreshSessions,
     loadLocalIssues: loadLocalIssuesForPromote,
     onNoticeError: workbench.handleDraftSubmitError,
+  });
+  const workflowRunsForNotifications = useMemo(
+    () =>
+      workflowBridge.runs.map((detail) => ({
+        id: detail.run.id,
+        status: detail.run.status,
+      })),
+    [workflowBridge.runs],
+  );
+  useAgentSessionNotifications({
+    projects: workbench.projects,
+    sessions: workbench.allSessions,
+    workflowRuns: workflowRunsForNotifications,
+    activeWorkflowRunId: workflowBridge.activeWorkflowRunId,
   });
 
   if (

@@ -22,6 +22,7 @@ export interface AgentSessionNotificationIntent {
   key: string;
   level: AgentSessionNotificationLevel;
   title: string;
+  toastId?: string;
 }
 
 interface AgentSessionNotificationContext {

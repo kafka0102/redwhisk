@@ -370,7 +370,15 @@ export function useSingleWindowWorkflowBridge({
     onNoticeError,
   });
 
+  const activeWorkflowRunId =
+    activeView === "sessions" && effectiveSelectedSession !== null
+      ? (runsByDisplaySessionId[effectiveSelectedSession.sessionId]?.run.id ??
+        null)
+      : null;
+
   return {
+    runs: wf.runs,
+    activeWorkflowRunId,
     projectedSessions,
     hiddenSessionIds,
     runsByDisplaySessionId,

@@ -9,14 +9,16 @@ import {
 } from "lucide-react";
 
 const Toaster = ({ ...props }: ToasterProps) => {
-  const { theme } = useTheme();
+  const { t, theme } = useTheme();
 
   return (
     <Sonner
       theme={theme as ToasterProps["theme"]}
       position="top-center"
+      closeButton
       className="toaster"
       toastOptions={{
+        closeButtonAriaLabel: t("settings.close"),
         classNames: {
           toast: "sonner-toast",
         },

@@ -50,12 +50,25 @@ function Probe({
   projects,
   sessions,
   transport,
+  workflowRuns,
+  activeWorkflowRunId,
 }: {
   projects: ReadonlyArray<{ id: number; name: string }>;
   sessions: ReadonlyArray<AgentSessionListItem>;
   transport: AgentSessionNotificationTransport;
+  workflowRuns?: ReadonlyArray<{
+    id: number;
+    status: WorkflowRunUpdatedEvent["status"];
+  }>;
+  activeWorkflowRunId?: number | null;
 }) {
-  useAgentSessionNotifications({ projects, sessions, transport });
+  useAgentSessionNotifications({
+    projects,
+    sessions,
+    transport,
+    workflowRuns,
+    activeWorkflowRunId,
+  });
   return null;
 }
 
@@ -63,6 +76,7 @@ function createTransport(
   isWindowFocused: boolean,
 ): AgentSessionNotificationTransport {
   return {
+    dismissInAppNotification: vi.fn(),
     isWindowFocused: vi.fn().mockResolvedValue(isWindowFocused),
     requestAttention: vi.fn().mockResolvedValue(undefined),
     sendSystemNotification: vi.fn().mockResolvedValue(undefined),
@@ -94,19 +108,59 @@ async function renderProbe({
   projects = [{ id: 1, name: "RedWhisk" }],
   sessions = [],
   transport,
+  workflowRuns,
+  activeWorkflowRunId,
 }: {
   projects?: ReadonlyArray<{ id: number; name: string }>;
   sessions?: ReadonlyArray<AgentSessionListItem>;
   transport: AgentSessionNotificationTransport;
+  workflowRuns?: ReadonlyArray<{
+    id: number;
+    status: WorkflowRunUpdatedEvent["status"];
+  }>;
+  activeWorkflowRunId?: number | null;
 }) {
   const result = render(
     <I18nProvider fixedLocale="zh">
-      <Probe projects={projects} sessions={sessions} transport={transport} />
+      <Probe
+        projects={projects}
+        sessions={sessions}
+        transport={transport}
+        workflowRuns={workflowRuns}
+        activeWorkflowRunId={activeWorkflowRunId}
+      />
     </I18nProvider>,
   );
   await flushMicrotasks();
   return {
     ...result,
+    async updateProbe(next: {
+      sessions?: ReadonlyArray<AgentSessionListItem>;
+      workflowRuns?: ReadonlyArray<{
+        id: number;
+        status: WorkflowRunUpdatedEvent["status"];
+      }>;
+      activeWorkflowRunId?: number | null;
+    }) {
+      result.rerender(
+        <I18nProvider fixedLocale="zh">
+          <Probe
+            projects={projects}
+            sessions={next.sessions ?? sessions}
+            transport={transport}
+            workflowRuns={
+              "workflowRuns" in next ? next.workflowRuns : workflowRuns
+            }
+            activeWorkflowRunId={
+              "activeWorkflowRunId" in next
+                ? next.activeWorkflowRunId
+                : activeWorkflowRunId
+            }
+          />
+        </I18nProvider>,
+      );
+      await flushMicrotasks();
+    },
     async updateSessions(nextSessions: ReadonlyArray<AgentSessionListItem>) {
       result.rerender(
         <I18nProvider fixedLocale="zh">
@@ -114,6 +168,8 @@ async function renderProbe({
             projects={projects}
             sessions={nextSessions}
             transport={transport}
+            workflowRuns={workflowRuns}
+            activeWorkflowRunId={activeWorkflowRunId}
           />
         </I18nProvider>,
       );
@@ -352,5 +408,293 @@ describe("useAgentSessionNotifications 工作流与 workflow_node 隔离", () =>
     expect(transport.sendSystemNotification).toHaveBeenLastCalledWith(
       expect.objectContaining({ key: "agent-session-status:502:crashed" }),
     );
+  });
+
+  it("退回上游进入 running 或 cancelled 时立即 dismiss 对应工作流 toast", async () => {
+    const transport = createTransport(true);
+    await renderProbe({ transport });
+
+    await emitEvent(
+      WORKFLOW_RUN_UPDATED_EVENT,
+      wfRunEvent({ runId: 30, status: "waiting_approval" }),
+    );
+    expect(transport.showInAppNotification).toHaveBeenCalledWith(
+      expect.objectContaining({
+        body: "运行 #30 需要人工介入或确认。",
+        key: "workflow-run:30:waiting_approval",
+        level: "urgent",
+        toastId: "workflow-run:30",
+      }),
+    );
+
+    await emitEvent(
+      WORKFLOW_RUN_UPDATED_EVENT,
+      wfRunEvent({ runId: 30, status: "running" }),
+    );
+    expect(transport.dismissInAppNotification).toHaveBeenNthCalledWith(
+      1,
+      "workflow-run:30",
+    );
+
+    await emitEvent(
+      WORKFLOW_RUN_UPDATED_EVENT,
+      wfRunEvent({ runId: 30, status: "cancelled" }),
+    );
+    expect(transport.dismissInAppNotification).toHaveBeenNthCalledWith(
+      2,
+      "workflow-run:30",
+    );
+  });
+
+  it("waiting_approval 异步判定焦点期间收到 running 时取消在途投递不回弹", async () => {
+    let resolveFocused!: (focused: boolean) => void;
+    const focusedTransport = createTransport(true);
+    vi.mocked(focusedTransport.isWindowFocused).mockImplementationOnce(
+      () =>
+        new Promise<boolean>((resolve) => {
+          resolveFocused = resolve;
+        }),
+    );
+    const view = await renderProbe({ transport: focusedTransport });
+
+    await emitEvent(
+      WORKFLOW_RUN_UPDATED_EVENT,
+      wfRunEvent({ runId: 31, status: "waiting_approval" }),
+    );
+    await emitEvent(
+      WORKFLOW_RUN_UPDATED_EVENT,
+      wfRunEvent({ runId: 31, status: "running" }),
+    );
+    await act(async () => {
+      resolveFocused(true);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(focusedTransport.showInAppNotification).not.toHaveBeenCalled();
+    expect(focusedTransport.sendSystemNotification).not.toHaveBeenCalled();
+    expect(focusedTransport.requestAttention).not.toHaveBeenCalled();
+    view.unmount();
+
+    mocks.listeners.length = 0;
+    let resolveBlurred!: (focused: boolean) => void;
+    const blurredTransport = createTransport(false);
+    vi.mocked(blurredTransport.isWindowFocused).mockImplementationOnce(
+      () =>
+        new Promise<boolean>((resolve) => {
+          resolveBlurred = resolve;
+        }),
+    );
+    await renderProbe({ transport: blurredTransport });
+
+    await emitEvent(
+      WORKFLOW_RUN_UPDATED_EVENT,
+      wfRunEvent({ runId: 32, status: "waiting_approval" }),
+    );
+    await emitEvent(
+      WORKFLOW_RUN_UPDATED_EVENT,
+      wfRunEvent({ runId: 32, status: "running" }),
+    );
+    await act(async () => {
+      resolveBlurred(false);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(blurredTransport.showInAppNotification).not.toHaveBeenCalled();
+    expect(blurredTransport.sendSystemNotification).not.toHaveBeenCalled();
+    expect(blurredTransport.requestAttention).not.toHaveBeenCalled();
+  });
+
+  it("重复同态 waiting_approval 不会取消首个在途投递", async () => {
+    let resolveFocused!: (focused: boolean) => void;
+    const transport = createTransport(true);
+    vi.mocked(transport.isWindowFocused).mockImplementationOnce(
+      () =>
+        new Promise<boolean>((resolve) => {
+          resolveFocused = resolve;
+        }),
+    );
+    await renderProbe({ transport });
+
+    await emitEvent(
+      WORKFLOW_RUN_UPDATED_EVENT,
+      wfRunEvent({ runId: 34, status: "waiting_approval" }),
+    );
+    await emitEvent(
+      WORKFLOW_RUN_UPDATED_EVENT,
+      wfRunEvent({ runId: 34, status: "waiting_approval" }),
+    );
+    await act(async () => {
+      resolveFocused(true);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(transport.showInAppNotification).toHaveBeenCalledTimes(1);
+    expect(transport.showInAppNotification).toHaveBeenCalledWith(
+      expect.objectContaining({ toastId: "workflow-run:34" }),
+    );
+  });
+
+  it("窗口聚焦且正在查看该 Run 时抑制应用内 toast 但保留提示音与失焦系统通知，切入时 dismiss 旧 toast", async () => {
+    const focusedTransport = createTransport(true);
+    const view = await renderProbe({
+      transport: focusedTransport,
+      activeWorkflowRunId: 30,
+    });
+
+    await emitEvent(
+      WORKFLOW_RUN_UPDATED_EVENT,
+      wfRunEvent({ runId: 30, status: "waiting_approval" }),
+    );
+    expect(mockedPlayNotificationSound).toHaveBeenCalledTimes(1);
+    expect(focusedTransport.showInAppNotification).not.toHaveBeenCalled();
+
+    // 切到其他 Run 后，30 的新状态正常弹应用内 toast
+    await view.updateProbe({ activeWorkflowRunId: 99 });
+    await emitEvent(
+      WORKFLOW_RUN_UPDATED_EVENT,
+      wfRunEvent({ runId: 30, status: "failed" }),
+    );
+    expect(focusedTransport.showInAppNotification).toHaveBeenCalledTimes(1);
+    expect(focusedTransport.showInAppNotification).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        key: "workflow-run:30:failed",
+        toastId: "workflow-run:30",
+      }),
+    );
+
+    // 切回 30 时立即关闭既有 toast
+    await view.updateProbe({ activeWorkflowRunId: 30 });
+    expect(focusedTransport.dismissInAppNotification).toHaveBeenCalledWith(
+      "workflow-run:30",
+    );
+
+    // 窗口失焦时即使停留在该 Run 上也发系统通知与 attention
+    view.unmount();
+    mocks.listeners.length = 0;
+    mockedPlayNotificationSound.mockReset();
+    const blurredTransport = createTransport(false);
+    await renderProbe({
+      transport: blurredTransport,
+      activeWorkflowRunId: 30,
+    });
+    await emitEvent(
+      WORKFLOW_RUN_UPDATED_EVENT,
+      wfRunEvent({ runId: 30, status: "waiting_approval" }),
+    );
+    expect(mockedPlayNotificationSound).toHaveBeenCalledTimes(1);
+    expect(blurredTransport.requestAttention).toHaveBeenCalledWith("urgent");
+    expect(blurredTransport.sendSystemNotification).toHaveBeenCalledWith(
+      expect.objectContaining({ key: "workflow-run:30:waiting_approval" }),
+    );
+  });
+
+  it("初始 workflowRuns 快照为 waiting_approval 时忽略同态重发事件，running 跃迁与快照复位正常生效", async () => {
+    const transport = createTransport(true);
+    const view = await renderProbe({
+      transport,
+      workflowRuns: [
+        { id: 50, status: "waiting_approval" },
+        { id: 51, status: "running" },
+      ],
+    });
+
+    // 50 挂载时已处于 waiting_approval，同态重发事件不响音不弹 toast
+    await emitEvent(
+      WORKFLOW_RUN_UPDATED_EVENT,
+      wfRunEvent({ runId: 50, status: "waiting_approval" }),
+    );
+    expect(mockedPlayNotificationSound).not.toHaveBeenCalled();
+    expect(transport.showInAppNotification).not.toHaveBeenCalled();
+
+    // 51 挂载时为 running，快照先刷新为 waiting_approval 后，紧随事件仍正常通知
+    await view.updateProbe({
+      workflowRuns: [
+        { id: 50, status: "waiting_approval" },
+        { id: 51, status: "waiting_approval" },
+      ],
+    });
+    await emitEvent(
+      WORKFLOW_RUN_UPDATED_EVENT,
+      wfRunEvent({ runId: 51, status: "waiting_approval" }),
+    );
+    expect(mockedPlayNotificationSound).toHaveBeenCalledTimes(1);
+    expect(transport.showInAppNotification).toHaveBeenCalledWith(
+      expect.objectContaining({
+        key: "workflow-run:51:waiting_approval",
+        toastId: "workflow-run:51",
+      }),
+    );
+
+    // 快照中 51 变为 running，应清除状态并 dismiss 旧 toast
+    vi.mocked(transport.dismissInAppNotification).mockClear();
+    await view.updateProbe({
+      workflowRuns: [
+        { id: 50, status: "waiting_approval" },
+        { id: 51, status: "running" },
+      ],
+    });
+    expect(transport.dismissInAppNotification).toHaveBeenCalledWith(
+      "workflow-run:51",
+    );
+
+    // 快照再次为 running 时不重复 dismiss
+    vi.mocked(transport.dismissInAppNotification).mockClear();
+    await view.updateProbe({
+      workflowRuns: [
+        { id: 50, status: "cancelled" },
+        { id: 51, status: "running" },
+      ],
+    });
+    expect(transport.dismissInAppNotification).toHaveBeenCalledTimes(1);
+    expect(transport.dismissInAppNotification).toHaveBeenCalledWith(
+      "workflow-run:50",
+    );
+
+    // 51 再次进入 waiting_approval 仍可触发通知
+    await emitEvent(
+      WORKFLOW_RUN_UPDATED_EVENT,
+      wfRunEvent({ runId: 51, status: "waiting_approval" }),
+    );
+    expect(mockedPlayNotificationSound).toHaveBeenCalledTimes(2);
+  });
+
+  it("isWindowFocused 抛出异常回落应用内通知时仍遵守 activeWorkflowRunId 抑制与 running 取消", async () => {
+    const transport = createTransport(false);
+    vi.mocked(transport.isWindowFocused).mockRejectedValueOnce(
+      new Error("window unavailable"),
+    );
+    const view = await renderProbe({
+      transport,
+      activeWorkflowRunId: 60,
+    });
+
+    await emitEvent(
+      WORKFLOW_RUN_UPDATED_EVENT,
+      wfRunEvent({ runId: 60, status: "waiting_approval" }),
+    );
+    expect(transport.showInAppNotification).not.toHaveBeenCalled();
+
+    let rejectFocus!: (error: Error) => void;
+    vi.mocked(transport.isWindowFocused).mockImplementationOnce(
+      () =>
+        new Promise<boolean>((_, reject) => {
+          rejectFocus = reject;
+        }),
+    );
+    await view.updateProbe({ activeWorkflowRunId: null });
+    await emitEvent(
+      WORKFLOW_RUN_UPDATED_EVENT,
+      wfRunEvent({ runId: 61, status: "waiting_approval" }),
+    );
+    await emitEvent(
+      WORKFLOW_RUN_UPDATED_EVENT,
+      wfRunEvent({ runId: 61, status: "running" }),
+    );
+    await act(async () => {
+      rejectFocus(new Error("window unavailable"));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(transport.showInAppNotification).not.toHaveBeenCalled();
   });
 });

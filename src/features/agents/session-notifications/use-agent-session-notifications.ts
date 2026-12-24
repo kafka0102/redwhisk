@@ -27,6 +27,7 @@ import {
 import { createAgentSessionStatusNotificationIntent } from "./session-monitor-rules";
 import {
   createWorkflowRunNotificationIntent,
+  getWorkflowRunNotificationToastId,
   type WorkflowRunNotificationCopy,
 } from "./workflow-run-notification-rules";
 
@@ -63,21 +64,35 @@ function createWorkflowRunNotificationCopy(
   };
 }
 
+export interface WorkflowRunNotificationSnapshot {
+  id: number;
+  status: WorkflowRunStatus;
+}
+
 interface UseAgentSessionNotificationsArgs {
   projects: ReadonlyArray<AgentSessionNotificationProject>;
   sessions: ReadonlyArray<AgentSessionListItem>;
+  workflowRuns?: ReadonlyArray<WorkflowRunNotificationSnapshot>;
+  activeWorkflowRunId?: number | null;
   transport?: AgentSessionNotificationTransport;
 }
 
 export function useAgentSessionNotifications({
   projects,
   sessions,
+  workflowRuns,
+  activeWorkflowRunId,
   transport = agentSessionNotificationTransport,
 }: UseAgentSessionNotificationsArgs): void {
   const { messages, notificationReminder, t } = useI18n();
   const notifiedKeysRef = useRef<Set<string>>(new Set());
   const lastWorkflowStatusByRunIdRef = useRef<Map<number, WorkflowRunStatus>>(
     new Map(),
+  );
+  const seenWorkflowRunIdsRef = useRef<Set<number>>(new Set());
+  const workflowDeliverySeqByRunIdRef = useRef<Map<number, number>>(new Map());
+  const activeWorkflowRunIdRef = useRef<number | null>(
+    activeWorkflowRunId ?? null,
   );
   const projectsByIdRef = useRef<Map<number, string>>(new Map());
   const sessionStatusByIdRef = useRef<
@@ -89,6 +104,43 @@ export function useAgentSessionNotifications({
   const messagesRef = useRef(messages);
   const notificationReminderRef = useRef(notificationReminder);
   const tRef = useRef(t);
+
+  const bumpWorkflowDeliverySeq = (runId: number): number => {
+    const next = (workflowDeliverySeqByRunIdRef.current.get(runId) ?? 0) + 1;
+    workflowDeliverySeqByRunIdRef.current.set(runId, next);
+    return next;
+  };
+
+  useEffect(() => {
+    activeWorkflowRunIdRef.current = activeWorkflowRunId ?? null;
+    if (activeWorkflowRunId != null) {
+      transport.dismissInAppNotification(
+        getWorkflowRunNotificationToastId(activeWorkflowRunId),
+      );
+    }
+  }, [activeWorkflowRunId, transport]);
+
+  useEffect(() => {
+    if (!workflowRuns) {
+      return;
+    }
+    for (const run of workflowRuns) {
+      const alreadySeen = seenWorkflowRunIdsRef.current.has(run.id);
+      seenWorkflowRunIdsRef.current.add(run.id);
+      if (run.status === "running" || run.status === "cancelled") {
+        if (lastWorkflowStatusByRunIdRef.current.delete(run.id)) {
+          bumpWorkflowDeliverySeq(run.id);
+          transport.dismissInAppNotification(
+            getWorkflowRunNotificationToastId(run.id),
+          );
+        }
+        continue;
+      }
+      if (!alreadySeen) {
+        lastWorkflowStatusByRunIdRef.current.set(run.id, run.status);
+      }
+    }
+  }, [transport, workflowRuns]);
 
   useEffect(() => {
     messagesRef.current = messages;
@@ -146,23 +198,25 @@ export function useAgentSessionNotifications({
       ) {
         playNotificationSound();
       }
-      void deliverNotification(intent, transport);
+      void deliverNotification(intent, transport, DEFAULT_DELIVERY_GUARD);
     },
   );
 
   useTauriEvent<WorkflowRunUpdatedEvent>(
     WORKFLOW_RUN_UPDATED_EVENT,
     (event) => {
-      if (event.status === "running") {
-        lastWorkflowStatusByRunIdRef.current.delete(event.runId);
-        return;
-      }
+      seenWorkflowRunIdsRef.current.add(event.runId);
       const projectName = projectsByIdRef.current.get(event.projectId) ?? "";
       const intent = createWorkflowRunNotificationIntent(event, {
         copy: createWorkflowRunNotificationCopy(tRef.current),
         projectName,
       });
       if (!intent) {
+        bumpWorkflowDeliverySeq(event.runId);
+        lastWorkflowStatusByRunIdRef.current.delete(event.runId);
+        transport.dismissInAppNotification(
+          getWorkflowRunNotificationToastId(event.runId),
+        );
         return;
       }
       if (
@@ -170,11 +224,17 @@ export function useAgentSessionNotifications({
       ) {
         return;
       }
+      const deliverySeq = bumpWorkflowDeliverySeq(event.runId);
       lastWorkflowStatusByRunIdRef.current.set(event.runId, event.status);
       if (notificationReminderRef.current) {
         playNotificationSound();
       }
-      void deliverNotification(intent, transport);
+      void deliverNotification(intent, transport, {
+        shouldDeliver: () =>
+          workflowDeliverySeqByRunIdRef.current.get(event.runId) ===
+          deliverySeq,
+        suppressInApp: () => activeWorkflowRunIdRef.current === event.runId,
+      });
     },
   );
 
@@ -227,29 +287,48 @@ export function useAgentSessionNotifications({
   }, [sessions, transport]);
 }
 
+const DEFAULT_DELIVERY_GUARD: DeliveryGuard = {
+  shouldDeliver: () => true,
+  suppressInApp: () => false,
+};
+
+interface DeliveryGuard {
+  shouldDeliver: () => boolean;
+  suppressInApp: () => boolean;
+}
+
 async function deliverNotification(
   intent: AgentSessionNotificationIntent,
   transport: AgentSessionNotificationTransport,
+  guard: DeliveryGuard,
 ): Promise<void> {
+  let windowFocused: boolean;
   try {
-    const windowFocused = await transport.isWindowFocused();
+    windowFocused = await transport.isWindowFocused();
     // [notify] 诊断：窗口聚焦时只走应用内 toast，不发系统通知（无声）；离开窗口才发系统通知+声音。
     console.info(
       `[notify] deliver key=${intent.key} level=${intent.level} windowFocused=${windowFocused}`,
     );
-    if (windowFocused) {
-      transport.showInAppNotification(intent);
-      return;
-    }
-
-    await Promise.allSettled([
-      transport.requestAttention(intent.level),
-      transport.sendSystemNotification(intent),
-    ]);
   } catch (error) {
     console.info("[notify] deliver 异常，回落 in-app toast", error);
-    transport.showInAppNotification(intent);
+    windowFocused = true;
   }
+
+  if (!guard.shouldDeliver()) {
+    return;
+  }
+
+  if (windowFocused) {
+    if (!guard.suppressInApp()) {
+      transport.showInAppNotification(intent);
+    }
+    return;
+  }
+
+  await Promise.allSettled([
+    transport.requestAttention(intent.level),
+    transport.sendSystemNotification(intent),
+  ]);
 }
 
 function timelineItemOf(
@@ -310,5 +389,5 @@ async function deliverSessionStatusNotification({
     return;
   }
 
-  await deliverNotification(intent, transport);
+  await deliverNotification(intent, transport, DEFAULT_DELIVERY_GUARD);
 }

@@ -833,6 +833,7 @@ function createTransport({
   isWindowFocused: boolean;
 }): AgentSessionNotificationTransport {
   return {
+    dismissInAppNotification: vi.fn(),
     isWindowFocused: vi.fn().mockResolvedValue(isWindowFocused),
     requestAttention: vi.fn().mockResolvedValue(undefined),
     sendSystemNotification: vi.fn().mockResolvedValue(undefined),

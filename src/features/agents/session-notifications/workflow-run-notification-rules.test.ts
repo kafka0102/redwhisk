@@ -2,22 +2,27 @@ import { describe, expect, it } from "vitest";
 
 import {
   createWorkflowRunNotificationIntent,
+  getWorkflowRunNotificationToastId,
   type WorkflowRunNotificationCopy,
 } from "./workflow-run-notification-rules";
 
 const TEST_COPY: WorkflowRunNotificationCopy = {
   completedTitle: (projectName) => `${projectName} workflow completed`,
   completedBody: (runId) => `Run #${runId} finished and is ready for review.`,
-  waitingTitle: (projectName) => `${projectName} workflow needs approval`,
+  waitingTitle: (projectName) => `${projectName} workflow needs confirmation`,
   waitingBody: (runId) =>
-    `Run #${runId} is waiting for human approval or confirmation.`,
+    `Run #${runId} needs human intervention or confirmation.`,
   failedTitle: (projectName) => `${projectName} workflow failed`,
   failedBody: (runId) => `Run #${runId} failed. Check node details.`,
   fallbackProjectName: "Current project",
 };
 
 describe("createWorkflowRunNotificationIntent", () => {
-  it("completed 映射为 normal 级通知且包含 key、title、body、durationMs", () => {
+  it("getWorkflowRunNotificationToastId 按 runId 生成稳定 toastId", () => {
+    expect(getWorkflowRunNotificationToastId(12)).toBe("workflow-run:12");
+  });
+
+  it("completed 映射为 normal 级通知且包含 key、toastId、title、body、durationMs", () => {
     const intent = createWorkflowRunNotificationIntent(
       {
         projectId: 1,
@@ -32,6 +37,7 @@ describe("createWorkflowRunNotificationIntent", () => {
 
     expect(intent).toEqual({
       key: "workflow-run:12:completed",
+      toastId: "workflow-run:12",
       title: "RedWhisk workflow completed",
       body: "Run #12 finished and is ready for review.",
       level: "normal",
@@ -54,8 +60,9 @@ describe("createWorkflowRunNotificationIntent", () => {
 
     expect(intent).toEqual({
       key: "workflow-run:13:waiting_approval",
-      title: "RedWhisk workflow needs approval",
-      body: "Run #13 is waiting for human approval or confirmation.",
+      toastId: "workflow-run:13",
+      title: "RedWhisk workflow needs confirmation",
+      body: "Run #13 needs human intervention or confirmation.",
       level: "urgent",
       durationMs: 300_000,
     });
@@ -76,6 +83,7 @@ describe("createWorkflowRunNotificationIntent", () => {
 
     expect(intent).toEqual({
       key: "workflow-run:14:failed",
+      toastId: "workflow-run:14",
       title: "RedWhisk workflow failed",
       body: "Run #14 failed. Check node details.",
       level: "urgent",

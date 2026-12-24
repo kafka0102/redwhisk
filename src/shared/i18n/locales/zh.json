@@ -1610,7 +1610,7 @@
       "notifyCompletedTitle": "{{projectName}} 工作流已完成",
       "notifyCompletedBody": "运行 #{{runId}} 已完成，等待验收。",
       "notifyWaitingTitle": "{{projectName}} 工作流等待确认",
-      "notifyWaitingBody": "运行 #{{runId}} 正在等待人工审批或确认。",
+      "notifyWaitingBody": "运行 #{{runId}} 需要人工介入或确认。",
       "notifyFailedTitle": "{{projectName}} 工作流执行失败",
       "notifyFailedBody": "运行 #{{runId}} 执行失败，请查看节点详情。",
       "runEvalDimErrorRecovery": "错误恢复",

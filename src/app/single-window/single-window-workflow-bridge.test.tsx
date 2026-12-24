@@ -1,6 +1,14 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  beforeAll,
+  beforeEach,
+  afterEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import {
   listAgentSessions,
@@ -27,6 +35,7 @@ import {
   promoteSessionToWorkflow,
 } from "../../shared/commands/workflow-run-commands";
 import { I18nProvider } from "../../shared/i18n/i18n";
+import { toast } from "../../shared/toast";
 import { makeAgentSession } from "../../test/agent-session-fixture";
 import { openShadcnSelect } from "../../test/select-helpers";
 import { makeSingleWindowProjectItem } from "./single-window-test-fixtures";
@@ -202,6 +211,10 @@ describe("SingleWindowWorkbenchApp 工作流总接线", () => {
       .mockResolvedValue({ teams: BRIDGE_DEFAULT_TEAMS });
     vi.mocked(listIssues).mockReset().mockResolvedValue({ issues: [] });
     guardedIpcs.forEach((fn) => vi.mocked(fn).mockReset());
+  });
+
+  afterEach(() => {
+    toast.dismiss();
   });
 
   it("非 AI 首节点 -run.id：角标/扫光/零旧 IPC/审批迁移/成员 Tab 开关与门禁动作", async () => {
@@ -380,5 +393,82 @@ describe("SingleWindowWorkbenchApp 工作流总接线", () => {
         if (l.eventName === WORKFLOW_RUN_UPDATED_EVENT)
           l.cb({ payload: { projectId: 1, issueId: 40, runId: 31 } });
     });
+  });
+
+  it("非当前工作流视图收到 waiting_approval 弹出可关闭 toast 且退回 running 自动消失，停留在当前工作流时不重复弹出", async () => {
+    const user = userEvent.setup();
+    listSessionsMock.mockResolvedValue({
+      sessions: [
+        wfSession(501, {
+          issueTitle: "端到端研发流",
+          displayMode: "tui",
+          workflowRunNodeId: "run:30:node:n1:attempt:1",
+        }),
+      ],
+    });
+    listRunsMock.mockResolvedValue({ runs: [BRIDGE_RUNNING_RUN] });
+
+    const { container } = render(
+      <I18nProvider fixedLocale="zh">
+        <SingleWindowWorkbenchApp />
+      </I18nProvider>,
+    );
+    await waitFor(() => expect(listRunsMock).toHaveBeenCalled());
+
+    const emitRunStatus = async (
+      runId: number,
+      status: "waiting_approval" | "running",
+    ) => {
+      await act(async () => {
+        for (const l of bus.listeners) {
+          if (l.eventName === WORKFLOW_RUN_UPDATED_EVENT) {
+            l.cb({
+              payload: {
+                projectId: 1,
+                issueId: 40,
+                runId,
+                status,
+                activeNodeId: "n0",
+                anchorSessionId: null,
+              },
+            });
+          }
+        }
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+    };
+
+    // 场景 A：不在 Sessions 工作流卡上，waiting_approval 弹出新文案且带关闭按钮
+    await emitRunStatus(30, "waiting_approval");
+    expect(
+      await screen.findByText("运行 #30 需要人工介入或确认。"),
+    ).toBeVisible();
+    expect(screen.getByRole("button", { name: "关闭" })).toBeVisible();
+
+    // 退回上游进入 running 后自动关闭
+    await emitRunStatus(30, "running");
+    await waitFor(() => {
+      expect(
+        screen.queryByText("运行 #30 需要人工介入或确认。"),
+      ).not.toBeInTheDocument();
+    });
+
+    // 场景 B：进入 Sessions 视图选中该工作流卡，再次收到 waiting_approval 不弹 toast
+    await user.click(btn(/执行/));
+    const card = await waitFor(() => {
+      const el = container.querySelector(".exec-item");
+      expect(el).not.toBeNull();
+      return el as HTMLElement;
+    });
+    await user.click(card);
+    await waitFor(() =>
+      expect(container.querySelector(".team-feed")).not.toBeNull(),
+    );
+
+    await emitRunStatus(30, "waiting_approval");
+    expect(
+      screen.queryByText("运行 #30 需要人工介入或确认。"),
+    ).not.toBeInTheDocument();
   });
 });

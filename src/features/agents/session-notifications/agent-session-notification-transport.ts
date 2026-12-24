@@ -13,6 +13,7 @@ import type {
 } from "./agent-session-notification-rules";
 
 export interface AgentSessionNotificationTransport {
+  dismissInAppNotification: (toastId: string) => void;
   isWindowFocused: () => Promise<boolean>;
   requestAttention: (level: AgentSessionNotificationLevel) => Promise<void>;
   sendSystemNotification: (
@@ -23,6 +24,10 @@ export interface AgentSessionNotificationTransport {
 
 export const agentSessionNotificationTransport: AgentSessionNotificationTransport =
   {
+    dismissInAppNotification(toastId) {
+      toast.dismiss(toastId);
+    },
+
     async isWindowFocused() {
       return getCurrentWindow().isFocused();
     },
@@ -62,11 +67,12 @@ export const agentSessionNotificationTransport: AgentSessionNotificationTranspor
     },
 
     showInAppNotification(intent) {
-      const options = intent.durationMs
-        ? {
-            duration: intent.durationMs,
-          }
-        : undefined;
+      // intent.durationMs 仅用于系统通知中心定时清理（默认 5 分钟），
+      // 应用内 toast 沿用 shared/toast 默认短时关闭并始终提供手动关闭按钮。
+      const options = {
+        closeButton: true,
+        id: intent.toastId ?? intent.key,
+      };
 
       if (intent.level === "urgent") {
         toast.warning(intent.body, options);

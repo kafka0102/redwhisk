@@ -52,6 +52,18 @@
   min-width: 0;
 }
 
+.sonner-toast [data-close-button] {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  color: var(--color-text-muted);
+}
+
+.sonner-toast [data-close-button]:hover {
+  background: var(--color-surface-muted);
+  border-color: var(--color-border);
+  color: var(--color-text);
+}
+
 .rich-text-editor__toolbar.ql-toolbar.ql-snow {
   display: flex;
   align-items: center;
