@@ -13,6 +13,10 @@ const focusState = vi.hoisted(() => ({
 
 vi.mock("../../../shared/window/use-window-focus", () => ({
   useWindowFocus: () => focusState.windowFocused,
+  useWindowFocusState: () => ({
+    isFocused: focusState.windowFocused,
+    isNativeSupported: true,
+  }),
 }));
 
 import { I18nProvider } from "../../../shared/i18n/i18n";

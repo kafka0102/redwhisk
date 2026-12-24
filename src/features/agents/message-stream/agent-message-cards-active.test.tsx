@@ -17,6 +17,10 @@ const focusState = vi.hoisted(() => ({
 
 vi.mock("../../../shared/window/use-window-focus", () => ({
   useWindowFocus: () => focusState.windowFocused,
+  useWindowFocusState: () => ({
+    isFocused: focusState.windowFocused,
+    isNativeSupported: true,
+  }),
 }));
 
 function makeSubagentEntry(): MessageStreamEntry {

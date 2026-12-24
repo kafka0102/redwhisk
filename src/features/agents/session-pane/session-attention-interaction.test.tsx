@@ -57,6 +57,7 @@ vi.mock("@tauri-apps/api/event", () => ({
 }));
 vi.mock("../../../shared/window/use-window-focus", () => ({
   useWindowFocus: () => true,
+  useWindowFocusState: () => ({ isFocused: true, isNativeSupported: true }),
 }));
 vi.mock("../agent-session-commands", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../agent-session-commands")>()),

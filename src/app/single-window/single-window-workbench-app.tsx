@@ -2,6 +2,7 @@ import {
   lazy,
   Suspense,
   useCallback,
+  useLayoutEffect,
   useRef,
   useState,
   type ReactElement,
@@ -14,6 +15,7 @@ import type { SingleWindowCompletionPromptsRenderProps } from "../../features/ag
 import { SingleWindowDraftView } from "../../features/agents/single-window/single-window-draft-view";
 import type { ExecutionDisplayMeta } from "../../features/agents/single-window/execution-card-model";
 import { useAgentSessionNotifications } from "../../features/agents/session-notifications/use-agent-session-notifications";
+import type { SessionAttentionInteractionSource } from "../../features/agents/session-pane/session-attention-interaction";
 import { useSingleWindowWorkflowBridge } from "../../features/agents/workflow-run/use-single-window-workflow-bridge";
 import type { ChangedSourceFileOpenRequest } from "../../features/changes/changes-activity";
 import type { SourceFileOpenRequest } from "../../features/code/use-consume-source-file-open-request";
@@ -23,6 +25,7 @@ import { IssueCompletionPrompts } from "../../features/issues/issue-completion/i
 import { CreateProjectDialog } from "../../features/project/create-project-dialog";
 import { useI18n } from "../../shared/i18n/i18n";
 import { PAGE_CENTER_TOASTER_ID } from "../../shared/toast";
+import { useAppWindowFocus } from "../../shared/window/use-app-window-focus";
 import { useWindowFullscreen } from "../../shared/window/use-window-fullscreen";
 import { SingleWindowActivityBar } from "./single-window-activity-bar";
 import { SingleWindowHeader } from "./single-window-header";
@@ -113,6 +116,7 @@ export function SingleWindowWorkbenchApp({
   const sourceFileRequestIdRef = useRef(0);
   const [sourceFileOpenRequest, setSourceFileOpenRequest] =
     useState<SourceFileOpenRequest | null>(null);
+  const isAppWindowFocused = useAppWindowFocus();
   const isWindowFullscreen = useWindowFullscreen();
   const isSessionsView = workbench.activeView === "sessions";
   const isDraftActive = isSessionsView && workbench.draftProject !== null;
@@ -198,6 +202,37 @@ export function SingleWindowWorkbenchApp({
     onOpenSessionById: workflowBridge.handleOpenSessionById,
     onSelectPrimaryView: workbench.handleSelectPrimaryView,
   });
+
+  const isAppWindowFocusedRef = useRef(isAppWindowFocused);
+  const emitConfirmScrollByIdRef = useRef(
+    confirmReturnScroll.emitConfirmScrollForSessionById,
+  );
+  const markSessionAttentionReadRef = useRef(
+    workbench.markSessionAttentionRead,
+  );
+  const acknowledgeCompletedRef = useRef(workflowBridge.acknowledgeCompleted);
+  useLayoutEffect(() => {
+    isAppWindowFocusedRef.current = isAppWindowFocused;
+    emitConfirmScrollByIdRef.current =
+      confirmReturnScroll.emitConfirmScrollForSessionById;
+    markSessionAttentionReadRef.current = workbench.markSessionAttentionRead;
+    acknowledgeCompletedRef.current = workflowBridge.acknowledgeCompleted;
+  }, [
+    confirmReturnScroll.emitConfirmScrollForSessionById,
+    isAppWindowFocused,
+    workbench.markSessionAttentionRead,
+    workflowBridge.acknowledgeCompleted,
+  ]);
+  const handleSessionPaneInteraction = useCallback(
+    (sessionId: number, source: SessionAttentionInteractionSource) => {
+      if (source === "pointer" && !isAppWindowFocusedRef.current) {
+        emitConfirmScrollByIdRef.current(sessionId);
+      }
+      markSessionAttentionReadRef.current(sessionId);
+      acknowledgeCompletedRef.current(sessionId);
+    },
+    [],
+  );
 
   const handleToggleQuickJump = useCallback(() => {
     setQuickJumpOpen((current) => !current);
@@ -309,6 +344,7 @@ export function SingleWindowWorkbenchApp({
                     setAllSessions={workbench.setAllSessions}
                     isActivityVisible={isSessionsPaneVisible}
                     refreshSessions={workbench.refreshSessions}
+                    onSessionPaneInteraction={handleSessionPaneInteraction}
                     onOpenIssue={workbench.handleOpenIssueFromSession}
                     onLinkedIssueDeleted={workbench.handleLinkedIssueDeleted}
                     onLinkedIssueReturnedToBacklog={

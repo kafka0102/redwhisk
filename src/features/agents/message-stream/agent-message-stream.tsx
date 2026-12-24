@@ -17,7 +17,7 @@ import type { AgentTimelineItem } from "../agent-stream-types";
 import type { AgentType } from "../agent-session-commands";
 import { isCleanStopReason } from "./message-stream-reducer";
 import { useI18n } from "../../../shared/i18n/i18n";
-import { useWindowFocus } from "../../../shared/window/use-window-focus";
+import { useAppWindowFocus } from "../../../shared/window/use-app-window-focus";
 import { useAgentMessageStream } from "./use-agent-message-stream";
 import { useExpandTimelineEntry } from "./use-expand-timeline-entry";
 import { AgentMessageCards } from "./agent-message-cards";
@@ -52,7 +52,10 @@ export function AgentMessageStream({
   sessionId,
   sessionFileLinks,
 }: AgentMessageStreamProps) {
-  const { state, dispatch } = useAgentMessageStream({ projectId, sessionId });
+  const { state, dispatch, isSyncing } = useAgentMessageStream({
+    projectId,
+    sessionId,
+  });
   const onEntryExpandedChange = useExpandTimelineEntry(
     projectId,
     sessionId,
@@ -67,6 +70,7 @@ export function AgentMessageStream({
     <AgentMessageStreamView
       state={state}
       sessionId={sessionId}
+      isSyncing={isSyncing}
       autoScrollOnActivate={autoScrollOnActivate}
       onEntryExpandedChange={onEntryExpandedChange}
       sessionFileLinks={sessionFileLinks}
@@ -93,6 +97,12 @@ interface AgentMessageStreamViewProps {
   /** 本 session 是否为当前选中（实例池模式下未被 hidden 遮蔽）。
    * 由 false 变 true 表示用户切换到了本 session。 */
   isActive?: boolean;
+  /** 消息流追平或隐藏缓冲待排空时为 true，防止过早消费 confirm_bottom token。 */
+  isSyncing?: boolean;
+  /** 仅在 layout effect 中读取隐藏缓冲待排空状态，避免后台写入触发 React 重渲染。 */
+  hasPendingHiddenSync?: () => boolean;
+  /** 非溢出隐藏缓冲排空时递增，确保仅含控制事件时也能重跑滚底消费 effect。 */
+  syncVersion?: number;
   /** 切换到本 session（isActive 由 false 变 true）及单帧 rAF 贴底跟随门控。
    * 仅无待确认权限/提问的活跃运行态传 true；其它状态保持原滚动位置。 */
   autoScrollOnActivate?: boolean;
@@ -127,6 +137,9 @@ export const AgentMessageStreamView = memo(function AgentMessageStreamView({
   isTurnRunning = false,
   agentType,
   isActive = true,
+  isSyncing = false,
+  hasPendingHiddenSync,
+  syncVersion,
   autoScrollOnActivate = false,
   sessionId,
   onEntryExpandedChange,
@@ -175,7 +188,7 @@ export const AgentMessageStreamView = memo(function AgentMessageStreamView({
   // 新内容到达时，若用户贴底则滚动到底。
   const lastSignature =
     entries.length > 0 ? signatureOf(entries[entries.length - 1]) : "";
-  const windowFocused = useWindowFocus();
+  const windowFocused = useAppWindowFocus();
   const contentVersion = [
     entries.length,
     lastSignature,
@@ -187,6 +200,7 @@ export const AgentMessageStreamView = memo(function AgentMessageStreamView({
     hasClaudeOutput,
     turnInterrupted,
     subagentInterrupted,
+    syncVersion,
   ].join(":");
   // 返回目标尚未落地前抑制贴底跟随；仅返回时仍在运行才定位到底部，
   // 非运行态与待确认态均恢复原阅读位置。
@@ -198,6 +212,8 @@ export const AgentMessageStreamView = memo(function AgentMessageStreamView({
       isActive,
       isTurnRunning: autoScrollOnActivate,
       isInitialized,
+      isSyncing,
+      hasPendingHiddenSync,
       windowFocused,
       contentVersion,
     });

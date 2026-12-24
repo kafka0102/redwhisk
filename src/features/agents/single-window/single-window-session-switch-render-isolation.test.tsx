@@ -56,6 +56,7 @@ vi.mock("../message-stream/reasoning-state", async (importOriginal) => {
 
 vi.mock("../../../shared/window/use-window-focus", () => ({
   useWindowFocus: () => true,
+  useWindowFocusState: () => ({ isFocused: true, isNativeSupported: true }),
 }));
 
 vi.mock("../agent-session-commands", async (importOriginal) => {

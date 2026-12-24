@@ -61,6 +61,8 @@ interface UseMessageStreamReturnScrollArgs {
   isActive: boolean;
   isTurnRunning: boolean;
   isInitialized: boolean;
+  isSyncing?: boolean;
+  hasPendingHiddenSync?: () => boolean;
   windowFocused: boolean;
   contentVersion: string;
 }
@@ -107,6 +109,8 @@ export function useMessageStreamReturnScroll({
   isActive,
   isTurnRunning,
   isInitialized,
+  isSyncing = false,
+  hasPendingHiddenSync,
   windowFocused,
   contentVersion,
 }: UseMessageStreamReturnScrollArgs): MessageStreamReturnScroll {
@@ -179,7 +183,13 @@ export function useMessageStreamReturnScroll({
   const applyPendingReturnScroll = useCallback(
     (node: HTMLDivElement) => {
       const pendingScroll = pendingReturnScrollRef.current;
-      if (!pendingScroll || !isInitialized || node.clientHeight === 0) {
+      if (
+        !pendingScroll ||
+        !isInitialized ||
+        isSyncing ||
+        hasPendingHiddenSync?.() ||
+        node.clientHeight === 0
+      ) {
         return;
       }
       let offset: number;
@@ -234,8 +244,10 @@ export function useMessageStreamReturnScroll({
       }
     },
     [
+      hasPendingHiddenSync,
       isInitialized,
       isPinnedRef,
+      isSyncing,
       isTurnRunning,
       rememberReturnState,
       returnStateWriter,

@@ -31,6 +31,7 @@ vi.mock("../agent-session-commands", () => ({
 
 vi.mock("../../../shared/window/use-window-focus", () => ({
   useWindowFocus: () => true,
+  useWindowFocusState: () => ({ isFocused: true, isNativeSupported: true }),
 }));
 
 vi.mock("../../../shared/workspace/workspace-commands", () => ({

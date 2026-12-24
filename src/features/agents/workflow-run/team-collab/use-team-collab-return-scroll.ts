@@ -8,7 +8,7 @@ import {
   type RefObject,
 } from "react";
 
-import { useWindowFocus } from "../../../../shared/window/use-window-focus";
+import { useAppWindowFocus } from "../../../../shared/window/use-app-window-focus";
 import { PIN_TO_BOTTOM_THRESHOLD_PX } from "../../message-stream/scroll-nav";
 import { markProgrammaticScroll } from "../../session-pane/programmatic-scroll-guard";
 import {
@@ -41,6 +41,7 @@ export interface UseTeamCollabReturnScrollInput {
   isRunning: boolean;
   isWaitingConfirmation?: boolean;
   isInitialized: boolean;
+  isSyncing?: boolean;
   contentVersion: string;
 }
 
@@ -86,10 +87,11 @@ export function useTeamCollabReturnScroll({
   isRunning,
   isWaitingConfirmation = false,
   isInitialized,
+  isSyncing = false,
   contentVersion,
 }: UseTeamCollabReturnScrollInput): UseTeamCollabReturnScrollResult {
   const autoScrollOnActivate = isRunning && !isWaitingConfirmation;
-  const windowFocused = useWindowFocus();
+  const windowFocused = useAppWindowFocus();
   const returnStateWriter = useMemo<TeamCollabReturnStateWriter>(
     () => createTeamCollabReturnStateWriter(runId),
     [runId],
@@ -138,7 +140,7 @@ export function useTeamCollabReturnScroll({
   const applyPendingReturnScroll = useCallback(
     (node: HTMLDivElement) => {
       const pending = pendingReturnScrollRef.current;
-      if (!pending || !isInitialized || node.clientHeight === 0) {
+      if (!pending || !isInitialized || isSyncing || node.clientHeight === 0) {
         return;
       }
       let offset: number;
@@ -189,6 +191,7 @@ export function useTeamCollabReturnScroll({
     [
       autoScrollOnActivate,
       isInitialized,
+      isSyncing,
       rememberReturnState,
       returnStateWriter,
       runId,

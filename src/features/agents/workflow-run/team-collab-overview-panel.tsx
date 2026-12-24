@@ -131,6 +131,7 @@ export function TeamCollabOverviewPanel(
   const {
     events,
     pendingSteers,
+    isLoading,
     isInitialized: eventsInitialized,
     errorMessage: eventsError,
     addPendingSteer,
@@ -287,6 +288,7 @@ export function TeamCollabOverviewPanel(
     isRunning: detail.run.status === "running",
     isWaitingConfirmation,
     isInitialized: eventsInitialized,
+    isSyncing: isLoading,
     contentVersion,
   });
 

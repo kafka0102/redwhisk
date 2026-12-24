@@ -1269,7 +1269,7 @@ describe("SingleWindow 橘红待确认切入自动滚底全链路测试", () => 
       peekConfirmReturnScrollToken(sessionConfirmReturnScrollKey(501)),
     ).toBeNull();
 
-    // 5b) 双焦点源失焦保持与单源回归隔离：doc=false 且切换视图/win 变化不误发；仅 doc 恢复且 win=true 时发意图
+    // 5b) 统一焦点源 useAppWindowFocus()：原生焦点可用时不受 doc=false 阻断，仅原生 false -> true 触发单次跃迁
     act(() => {
       setDocumentFocus(false);
     });
@@ -1296,13 +1296,13 @@ describe("SingleWindow 橘红待确认切入自动滚底全链路测试", () => 
     act(() => {
       emitWindowFocus(true);
     });
-    expect(
-      peekConfirmReturnScrollToken(sessionConfirmReturnScrollKey(501)),
-    ).toBeNull();
+    expect(consumeSessionToken(501)).not.toBeNull();
     act(() => {
       setDocumentFocus(true);
     });
-    expect(consumeSessionToken(501)).not.toBeNull();
+    expect(
+      peekConfirmReturnScrollToken(sessionConfirmReturnScrollKey(501)),
+    ).toBeNull();
 
     // 5c) 同 Session (501 -> 501) 但 runDetail 引用更新时触发 effect，仍不误清未消费意图
     requestConfirmReturnScroll(sessionConfirmReturnScrollKey(501));

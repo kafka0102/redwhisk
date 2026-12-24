@@ -57,6 +57,10 @@ vi.mock("../../../shared/window/use-window-focus", () => ({
     spies.subagentWindowFocusCalls += 1;
     return true;
   },
+  useWindowFocusState: () => {
+    spies.subagentWindowFocusCalls += 1;
+    return { isFocused: true, isNativeSupported: true };
+  },
 }));
 
 vi.mock("../../../shared/workspace/workspace-commands", () => ({
