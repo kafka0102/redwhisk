@@ -5,12 +5,15 @@ import {
   useMemo,
   useRef,
   useState,
+  type MouseEvent as ReactMouseEvent,
 } from "react";
 import { Tree, type TreeApi } from "react-arborist";
 
 import { CenteredLoading } from "@/components/ui/centered-loading";
 
+import { FileTreeBlankContextMenu } from "./file-tree-blank-context-menu";
 import {
+  ROOT_FILE_TREE_DIRECTORY,
   fileTreeChildrenAccessor,
   fileTreeDirectoryAncestors,
   parentFileTreeDirectory,
@@ -63,6 +66,10 @@ interface FileTreeMenuTarget extends WorkspacePathContextMenuTarget {
   /** 删除目标始终是行自身，故需要行的类型区分文件 / 目录。 */
   kind: WorkspaceFileTreeNode["kind"];
 }
+
+type FileTreeMenuState =
+  | ({ scope: "node" } & FileTreeMenuTarget)
+  | { scope: "blank"; x: number; y: number };
 
 export interface FileTreePanelProps {
   errorMessage: string | null;
@@ -126,12 +133,11 @@ export const FileTreePanel = memo(function FileTreePanel({
   const [viewportHeight, setViewportHeight] = useState(
     FILE_TREE_FALLBACK_HEIGHT,
   );
-  const [menu, setMenu] = useState<FileTreeMenuTarget | null>(null);
+  const [menu, setMenu] = useState<FileTreeMenuState | null>(null);
+  const nodeMenu = menu?.scope === "node" ? menu : null;
+  const blankMenu = menu?.scope === "blank" ? menu : null;
   const restoreKeyRef = useRef<string>("");
   const didRestoreScrollRef = useRef(false);
-  // 文件树数据异步到达前 viewport 不挂载；必须在 hasFileTree 变为 true 后
-  // 再测量，否则首次 useLayoutEffect 会在 ref 仍为 null 时空跑并卡住 fallback 高度。
-  const hasFileTree = fileTree.length > 0 && !errorMessage;
 
   const syncOpenState = useCallback(() => {
     if (!onOpenStateChange) return;
@@ -178,6 +184,9 @@ export const FileTreePanel = memo(function FileTreePanel({
       onDirectoryOpen: openCreateTargetDirectory,
       onRevealDirectory: revealDirectory,
     });
+  // 文件树数据异步到达前 viewport 不挂载；必须在 hasTreeNodes 变为 true 后
+  // 再测量，否则首次 useLayoutEffect 会在 ref 仍为 null 时空跑并卡住 fallback 高度。
+  const hasTreeNodes = treeData.length > 0 && !errorMessage;
   const pathEdit = useFileTreePathEdit({
     fileTree,
     onOpenStateChange,
@@ -210,7 +219,7 @@ export const FileTreePanel = memo(function FileTreePanel({
   );
 
   useLayoutEffect(() => {
-    if (!hasFileTree) {
+    if (!hasTreeNodes) {
       return;
     }
     const cacheKey = workspacePath ?? "";
@@ -225,7 +234,7 @@ export const FileTreePanel = memo(function FileTreePanel({
     if (restoreFileTreeScrollOffset(treeApiRef.current, offset)) {
       didRestoreScrollRef.current = true;
     }
-  }, [fileTree, hasFileTree, viewportHeight, workspacePath]);
+  }, [fileTree, hasTreeNodes, viewportHeight, workspacePath]);
 
   useLayoutEffect(() => {
     if (!onDirectoryOpen || initialOpenState == null) {
@@ -246,10 +255,10 @@ export const FileTreePanel = memo(function FileTreePanel({
   // react-arborist 的 Tree 需要数值高度做虚拟化，无法直接用 `height: 100%`。
   // 这里测量视口容器的实际高度并随容器尺寸变化更新，让文件树填满侧栏可用高度，
   // 而不是写死固定像素（此前为 600px）。useLayoutEffect 在首帧绘制前完成首次
-  // 测量，避免高度跳变闪烁。依赖 hasFileTree：从 loading/空态切到有数据时
+  // 测量，避免高度跳变闪烁。依赖 hasTreeNodes：从 loading/空态切到有数据时
   // viewport 才首次挂载，必须重新绑定 ResizeObserver。
   useLayoutEffect(() => {
-    if (!hasFileTree) {
+    if (!hasTreeNodes) {
       return;
     }
 
@@ -270,11 +279,12 @@ export const FileTreePanel = memo(function FileTreePanel({
     const observer = new ResizeObserver(updateHeight);
     observer.observe(viewport);
     return () => observer.disconnect();
-  }, [hasFileTree]);
+  }, [hasTreeNodes]);
 
   const handleContextMenuNode = useCallback(
     (node: WorkspaceFileTreeNode, x: number, y: number) => {
       setMenu({
+        scope: "node",
         createDirectoryPath:
           node.kind === "directory"
             ? node.path
@@ -289,6 +299,28 @@ export const FileTreePanel = memo(function FileTreePanel({
     [],
   );
 
+  const handleBlankContextMenu = useCallback(
+    (event: ReactMouseEvent<HTMLDivElement>) => {
+      if (
+        event.defaultPrevented ||
+        !onCreateEntry ||
+        isLoading ||
+        errorMessage
+      ) {
+        return;
+      }
+      if (
+        event.target instanceof Element &&
+        event.target.closest(".session-file-tree__row") !== null
+      ) {
+        return;
+      }
+      event.preventDefault();
+      setMenu({ scope: "blank", x: event.clientX, y: event.clientY });
+    },
+    [errorMessage, isLoading, onCreateEntry],
+  );
+
   const rowModel = useMemo<FileTreeRowRenderModel>(
     () => ({
       cancelDraft,
@@ -297,7 +329,7 @@ export const FileTreePanel = memo(function FileTreePanel({
       changedFileKinds,
       directoryKinds,
       draftError,
-      menuPath: menu?.relativePath ?? null,
+      menuPath: nodeMenu?.relativePath ?? null,
       onContextMenuNode: handleContextMenuNode,
       onOpenFile,
       rename,
@@ -312,7 +344,7 @@ export const FileTreePanel = memo(function FileTreePanel({
       directoryKinds,
       draftError,
       handleContextMenuNode,
-      menu?.relativePath,
+      nodeMenu?.relativePath,
       onOpenFile,
       rename,
       submitDraftName,
@@ -322,42 +354,42 @@ export const FileTreePanel = memo(function FileTreePanel({
   publishFileTreeRowModel(rowModel);
 
   const createActions =
-    onCreateEntry && menu
+    onCreateEntry && nodeMenu
       ? {
           onCreateDirectory: () =>
             startDraft({
-              directoryPath: menu.createDirectoryPath,
+              directoryPath: nodeMenu.createDirectoryPath,
               kind: "directory",
             }),
           onCreateFile: () =>
             startDraft({
-              directoryPath: menu.createDirectoryPath,
+              directoryPath: nodeMenu.createDirectoryPath,
               kind: "file",
             }),
         }
       : null;
 
   const deleteAction =
-    onDeleteEntry && menu
+    onDeleteEntry && nodeMenu
       ? {
           onDelete: () =>
             onDeleteEntry({
-              displayName: menu.displayName,
-              kind: menu.kind,
-              relativePath: menu.relativePath,
+              displayName: nodeMenu.displayName,
+              kind: nodeMenu.kind,
+              relativePath: nodeMenu.relativePath,
             }),
         }
       : null;
   const editActions =
-    onCreateEntry && menu
+    onCreateEntry && nodeMenu
       ? {
           canPaste,
-          onCopyEntry: () => copyEntry(menu),
-          onCut: () => cutEntry(menu),
+          onCopyEntry: () => copyEntry(nodeMenu),
+          onCut: () => cutEntry(nodeMenu),
           onPaste: () => {
-            void pasteEntry(menu);
+            void pasteEntry(nodeMenu);
           },
-          onRename: () => beginRename(menu),
+          onRename: () => beginRename(nodeMenu),
         }
       : null;
 
@@ -365,11 +397,12 @@ export const FileTreePanel = memo(function FileTreePanel({
     <div
       className="session-file-tree"
       aria-label={messages.agentsFeature.fileTree}
+      onContextMenu={handleBlankContextMenu}
     >
       {errorMessage ? (
         <p className="session-side-panel__empty">{errorMessage}</p>
       ) : null}
-      {fileTree.length === 0 && !errorMessage ? (
+      {!hasTreeNodes && !errorMessage ? (
         isLoading ? (
           <CenteredLoading label={messages.agentsFeature.loadingFileTree} />
         ) : (
@@ -378,7 +411,7 @@ export const FileTreePanel = memo(function FileTreePanel({
           </p>
         )
       ) : null}
-      {hasFileTree ? (
+      {hasTreeNodes ? (
         <div className="session-file-tree__viewport" ref={viewportRef}>
           <FileTreeRowModelContext.Provider value={rowModel}>
             <Tree<WorkspaceFileTreeNode>
@@ -407,13 +440,44 @@ export const FileTreePanel = memo(function FileTreePanel({
         </div>
       ) : null}
       <WorkspacePathContextMenu
-        target={menu}
+        target={nodeMenu}
         workspacePath={workspacePath}
         createActions={createActions}
         deleteAction={deleteAction}
         editActions={editActions}
         onClose={() => setMenu(null)}
       />
+      {blankMenu ? (
+        <FileTreeBlankContextMenu
+          anchor={{ x: blankMenu.x, y: blankMenu.y }}
+          pasteAction={
+            onTransferEntry
+              ? {
+                  canPaste,
+                  onPaste: () => {
+                    void pasteEntry({
+                      kind: "directory",
+                      relativePath: ROOT_FILE_TREE_DIRECTORY,
+                    });
+                  },
+                }
+              : null
+          }
+          onClose={() => setMenu(null)}
+          onCreateDirectory={() =>
+            startDraft({
+              directoryPath: ROOT_FILE_TREE_DIRECTORY,
+              kind: "directory",
+            })
+          }
+          onCreateFile={() =>
+            startDraft({
+              directoryPath: ROOT_FILE_TREE_DIRECTORY,
+              kind: "file",
+            })
+          }
+        />
+      ) : null}
     </div>
   );
 });
