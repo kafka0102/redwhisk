@@ -29,6 +29,7 @@ expected=(
   check-rust-db-query-guards.sh
   check-rust-prod-safety.sh
   check-rust-test-env-lock.sh
+  check-rust-test-sleep.sh
   check-diff-gate-checklist.mjs
   check-rust-compile.sh
   check-migration-schema.sh
@@ -88,6 +89,7 @@ for sh_script in \
   check-rust-db-query-guards.sh \
   check-rust-prod-safety.sh \
   check-rust-test-env-lock.sh \
+  check-rust-test-sleep.sh \
   check-migration-schema.sh \
   check-rust-dto-parity.sh; do
   cat >"${sample}/scripts/${sh_script}" <<SH

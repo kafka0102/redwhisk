@@ -134,9 +134,15 @@ impl Harness {
         listed
     }
 
-    pub(super) fn reg_session(&self, pid: i64, cfg_id: i64, active: bool, fail_kill: bool) -> i64 {
+    pub(super) fn reg_session(
+        &self,
+        pid: i64,
+        cfg_id: i64,
+        active: bool,
+        failing_writer: bool,
+    ) -> i64 {
         let sid = self.reg.allocate_session_id();
-        if fail_kill {
+        if failing_writer {
             self.pty.insert_failing_session_for_test(sid);
         } else if cfg_id == TEMPORARY_PROJECT_TERMINAL_CONFIG_ID {
             self.pty.insert_capturing_session_for_test(sid);

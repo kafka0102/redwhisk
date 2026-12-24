@@ -284,8 +284,14 @@ after_only_stamp="$(
 )"
 node -e 'const d = JSON.parse(process.argv[1]); if (d.total !== 7 || d.killed !== 7 || !d.complete) process.exit(1);' "${after_only_stamp}"
 
-# 生产文件修改导致 prodFingerprint 失效，--rerun-survived 自动回落全量
+# 生产文件修改导致 prodFingerprint 失效，--print-stamp 非 --json 应输出提示且 --rerun-survived 自动回落全量
 printf '\nexport const extraFlag = true;\n' >>"${sample}/src/demo/effect-mut.ts"
+stale_stamp_text="$(
+  DIFF_MUTATIONS_REPO_ROOT="${sample}" DIFF_MUTATIONS_STAMP_FILE="${stamp_file}" \
+    node "${script}" --print-stamp
+)" || fail "prodMatch=false 时 --print-stamp 应退出 0：${stale_stamp_text}"
+[[ "${stale_stamp_text}" == *"prodMatch=false"* && "${stale_stamp_text}" == *"先跑 --static-only 格式化"* ]] ||
+  fail "prodMatch=false 时 --print-stamp 缺少提示：${stale_stamp_text}"
 fallback_out="$(
   DIFF_MUTATIONS_REPO_ROOT="${sample}" DIFF_MUTATIONS_STAMP_FILE="${stamp_file}" \
     DIFF_MUTATIONS_TEST_CMD="${full_strong_cmd}" \

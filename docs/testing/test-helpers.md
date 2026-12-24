@@ -13,7 +13,7 @@
 - 异步子内容断言禁止对常驻容器使用 `within(await screen.findByRole(...)).getByText(...)` 竞态写法（父容器先行就绪会导致 `.getByText` 抢跑），应对目标子文本自身 `await within(region).findByText(...)`。
 - 临时突变验证（「删掉即红」）后优先用 `git checkout -- <file>` 还原干净基线生产文件（若该文件已有本地未提交改动，先做最小单行替换并核对 `git diff` 还原），避免反复手工改写。
 - 共享秒级定时器与自定义 ESLint 规则指针：参见 [性能与并发规范](../standards/performance.md#7-后台失焦不轮询聚焦门控) 与 `eslint-rules/no-raw-set-interval.js`，新增多组件共享时钟优先集中放入 `src/shared/workspace/` 底座，避免在业务目录分散改动 `eslint.config.js` 触发全仓 `format` / `lint`。
-- 前端调试收口顺序：先跑 `聚焦单测 + bash scripts/check-changed-branch-coverage.sh`，再跑 `bash scripts/check-frontend-gates.sh --static-only`，最后单独跑完整 `bash scripts/check-frontend-gates.sh` 收口（不与前置子集门禁串联）。本地直跑全量 `pnpm test` 若在高负载下出现非本次改动重测（如 `studio-*-coverage.test.tsx`）15s 超时，先用 `VITEST_MAX_WORKERS=2 pnpm test` 降并发复验。
+- 本地直跑全量 `pnpm test` 若在高负载下出现非本次改动重测（如 `studio-*-coverage.test.tsx`）15s 超时，先用 `VITEST_MAX_WORKERS=2 pnpm test` 降并发复验。
 
 ## Rust `git merge --no-edit` 锁定
 
@@ -22,6 +22,8 @@
 ## Rust 进程环境锁、共享夹具与 macOS TempDir
 
 - 进程级环境变量（`HOME` / `PATH` / `REDWHISK_*` 等）在 Rust 测试中全局共享；任何修改进程环境变量的测试都必须持有 [test_support.rs](../../src-tauri/src/agent/test_support.rs) 的 `pty_test_lock()` 守卫，禁止各模块自建独立 `Mutex`（由 `scripts/check-rust-test-env-lock.sh` 拦截）。
+- 验证锁竞争或多线程时序优先使用 `#[cfg(test)]` 内部同步钩子 + `mpsc::sync_channel` 握手（范式见 [service.rs](../../src-tauri/src/features/project_terminal/service.rs) 内部 `RestoreTestHooks` 与 [lifecycle.rs](../../src-tauri/src/features/project_terminal/lifecycle.rs) 内部 `BeforeCloseConfigLockGuard`），新增裸 `thread::sleep` 盲等由 `scripts/check-rust-test-sleep.sh` 拦截。
+- `PtySessionManager`（[pty_session_manager.rs](../../src-tauri/src/agent/pty_session_manager.rs)）的 `#[cfg(test)]` 内部测试桩区分写入失败（`insert_failing_session_for_test`）与 `kill()` 失败（`fail_kill_for_session_for_test`）。
 - 测试无 `gh`/`glab` 环境命中 [forge.rs](../../src-tauri/src/git/forge.rs) 的 `cli_is_installed` 时，严禁修改进程级 `PATH`（即使持有 `pty_test_lock()` 仍会与未持锁的并发单测如 `create_link_tests` 发生 `PATH` 竞态）；应改用同文件的线程局部夹具 `pin_test_forge_cli_search_path`（传入 `None` 隔离为无 CLI，或 `Some(path)` 指定自定义路径）并以 `assert!(!cli_is_installed("gh") && !cli_is_installed("glab"))` 自证；范式见 [no_commit_test_support.rs](../../src-tauri/src/features/issue/completion/no_commit_test_support.rs)。
 - 优先复用现有测试夹具，避免重复编写临时库/仓库初始化：跨模块环境锁用 [test_support.rs](../../src-tauri/src/agent/test_support.rs)，工作流运行时夹具用 [runtime_test_fixtures.rs](../../src-tauri/src/features/workflow/engine/runtime_test_fixtures.rs)（`TestRuntimeEnv`），工作流状态机夹具用 [state_machine_test_fixtures.rs](../../src-tauri/src/features/workflow/engine/state_machine_test_fixtures.rs)，DB 仓储夹具参考 [workflow_run_repository_test_fixtures.rs](../../src-tauri/src/db/workflow_run_repository_test_fixtures.rs)。
 - macOS 上 `TempDir` 默认位于 `/var/folders/...`（`/var` 指向 `/private/var`）；与 `git`、工作区解析或 `canonicalize` 输出路径做比较前，需先对 `TempDir` 路径执行 `std::fs::canonicalize`，避免符号链接前缀不一致导致误红。

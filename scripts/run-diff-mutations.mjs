@@ -367,6 +367,11 @@ function handlePrintStamp(opts) {
   console.log(
     `summary=${stamp.killed ?? 0}/${stamp.total ?? 0} KILLED (SURVIVED=${stamp.survived ?? 0}, SKIPPED=${(stamp.skipped ?? []).length})`,
   );
+  if (!prodMatch) {
+    console.log(
+      "提示：prodMatch=false（若在变异自证后执行了 prettier 或修改了生产文件，请先跑 --static-only 格式化后再重跑 run-diff-mutations.mjs 刷新凭证）。",
+    );
+  }
   for (const r of stamp.results ?? []) {
     console.log(`  [${r.status}] ${r.file}:${r.line} ${r.label}`);
   }
