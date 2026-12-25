@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { memo, useMemo, type ComponentProps, type ReactNode } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import rehypeRaw from "rehype-raw";
 import rehypeSanitize, { defaultSchema } from "rehype-sanitize";
@@ -42,7 +42,24 @@ function ForgeMarkdownLink({
   );
 }
 
-export function ForgeMarkdown({
+const FORGE_REMARK_PLUGINS: NonNullable<
+  ComponentProps<typeof ReactMarkdown>["remarkPlugins"]
+> = [remarkGfm];
+
+const FORGE_REHYPE_PLUGINS: NonNullable<
+  ComponentProps<typeof ReactMarkdown>["rehypePlugins"]
+> = [
+  rehypeRaw,
+  [rehypeSanitize, FORGE_SANITIZE_SCHEMA],
+  rehypeMarkdownTableWidths,
+];
+
+const DEFAULT_FORGE_COMPONENTS: Components = {
+  a: ForgeMarkdownLink,
+  ...markdownTableComponents,
+};
+
+function ForgeMarkdownBase({
   children,
   className,
   components,
@@ -50,21 +67,19 @@ export function ForgeMarkdown({
   const rootClassName = className
     ? `forge-markdown ${className}`
     : "forge-markdown";
-  const mergedComponents: Components = {
-    a: ForgeMarkdownLink,
-    ...markdownTableComponents,
-    ...components,
-  };
+  const mergedComponents = useMemo<Components>(
+    () =>
+      components
+        ? { ...DEFAULT_FORGE_COMPONENTS, ...components }
+        : DEFAULT_FORGE_COMPONENTS,
+    [components],
+  );
 
   return (
     <div className={rootClassName}>
       <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
-        rehypePlugins={[
-          rehypeRaw,
-          [rehypeSanitize, FORGE_SANITIZE_SCHEMA],
-          rehypeMarkdownTableWidths,
-        ]}
+        remarkPlugins={FORGE_REMARK_PLUGINS}
+        rehypePlugins={FORGE_REHYPE_PLUGINS}
         components={mergedComponents}
       >
         {children}
@@ -72,3 +87,6 @@ export function ForgeMarkdown({
     </div>
   );
 }
+
+export const ForgeMarkdown = memo(ForgeMarkdownBase);
+ForgeMarkdown.displayName = "ForgeMarkdown";
