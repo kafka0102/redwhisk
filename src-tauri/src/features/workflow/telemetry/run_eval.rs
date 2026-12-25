@@ -8,6 +8,7 @@ pub use super::run_eval_apply::{apply_run_eval_recommendation, preview_run_eval_
 use super::run_eval_recommendations::{
     build_recommendations, merge_preserved_applied_recommendations,
 };
+use super::run_eval_retro::compute_run_eval_retro_advice;
 pub use super::run_eval_scoring::RUN_EVAL_PASS_THRESHOLD;
 use super::run_eval_scoring::{compute_run_eval_stats, score_run_eval, RunEvalEventRow};
 use crate::db::workflow_node_codec::decode_workflow_nodes;
@@ -133,7 +134,7 @@ pub fn evaluate_and_persist_run_eval(
         .ok_or_else(|| val_err("runEvalNotFound", "RunEval record missing after insert."))
 }
 
-fn load_run_eval_events(
+pub(super) fn load_run_eval_events(
     conn: &Connection,
     run_id: i64,
 ) -> Result<Vec<RunEvalEventRow>, CommandError> {
@@ -218,6 +219,10 @@ fn hydrate_run_eval_stats(
     record.auto_rework_count = stats.auto_rework_count;
     record.human_reject_count = stats.human_reject_count;
     record.blocking_by_category = stats.blocking_by_category;
+    if let Ok(Some(detail)) = WorkflowRunRepository::new(conn).get_run_detail(record.run_id) {
+        record.retro_advice =
+            compute_run_eval_retro_advice(conn, &detail, &events, &telemetry).ok();
+    }
     Ok(())
 }
 
@@ -284,5 +289,6 @@ fn row_to_run_eval(row: &rusqlite::Row<'_>) -> rusqlite::Result<WorkflowRunEvalR
         auto_rework_count: 0,
         human_reject_count: 0,
         blocking_by_category: BTreeMap::new(),
+        retro_advice: None,
     })
 }

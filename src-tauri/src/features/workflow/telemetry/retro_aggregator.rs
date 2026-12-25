@@ -346,7 +346,7 @@ fn query_scoped_telemetry(
         .map_err(|e| db_err("Failed to decode scoped telemetry", e))
 }
 
-fn query_session_log_paths(
+pub(super) fn query_session_log_paths(
     conn: &Connection,
     session_id: i64,
 ) -> Result<Vec<String>, CommandError> {

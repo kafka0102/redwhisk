@@ -6,6 +6,7 @@ import {
   generateRetroReport,
   getWorkflowRunTelemetryAndEval,
   launchRetroDeepDiveSession,
+  launchRunManualRetro,
   listRetroReports,
   previewRunEvalRecommendation,
   recalculateWorkflowRunEval,
@@ -105,6 +106,21 @@ describe("workflow-eval-commands", () => {
       "launch_retro_deep_dive_session",
       { input: { reportId: 301, agentProfileId: 9 } },
     );
+
+    await launchRunManualRetro({
+      runId: 12,
+      targetNodeId: "nd-dev",
+      targetSessionId: 701,
+      forceNewSession: false,
+    });
+    expect(invokeCommandMock).toHaveBeenCalledWith("launch_run_manual_retro", {
+      input: {
+        runId: 12,
+        targetNodeId: "nd-dev",
+        targetSessionId: 701,
+        forceNewSession: false,
+      },
+    });
   });
 
   it("命令返回拒绝时原样向上透传错误", async () => {

@@ -1789,7 +1789,8 @@
       "runEvalInstructionSnippetEmpty": "Instruction snippet must not be empty.",
       "runEvalInvalidAnchor": "Selected template insertion anchor is invalid.",
       "workflowRunNotInProject": "Workflow run does not belong to this project.",
-      "retroReportNotFound": "Retro report was not found."
+      "retroReportNotFound": "Retro report was not found.",
+      "retroTargetNotInRun": "Target node or session does not belong to this workflow run."
     },
     "AGENT_SESSION_ALREADY_EXISTS": {
       "default": "An Agent Session is already linked to this Issue.",

@@ -363,6 +363,7 @@ pub fn run() {
             features::workflow::eval_commands::generate_retro_report,
             features::workflow::eval_commands::list_retro_reports,
             features::workflow::eval_commands::launch_retro_deep_dive_session,
+            features::workflow::eval_commands::launch_run_manual_retro,
             features::settings::commands::list_project_labels,
             features::settings::commands::save_project_label,
             features::settings::commands::get_project_label_delete_impact,

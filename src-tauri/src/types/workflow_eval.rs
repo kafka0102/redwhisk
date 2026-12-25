@@ -121,6 +121,8 @@ pub struct WorkflowRunEvalRecord {
     pub human_reject_count: i64,
     #[serde(default)]
     pub blocking_by_category: BTreeMap<String, i64>,
+    #[serde(default)]
+    pub retro_advice: Option<RunEvalRetroAdvice>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -335,4 +337,77 @@ pub struct LaunchRetroDeepDiveInput {
 pub struct LaunchRetroDeepDiveResponse {
     pub report_id: i64,
     pub session_id: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RunRetroEvidenceSummary {
+    pub dimension: RetroDimensionKey,
+    pub count: i64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RunManualRetroCandidateMode {
+    Resume,
+    New,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RunManualRetroCandidate {
+    pub target_id: String,
+    pub node_id: String,
+    pub node_name: String,
+    pub member_id: Option<i64>,
+    pub member_name: String,
+    pub attempt: Option<i64>,
+    pub session_id: Option<i64>,
+    pub provider_session_id: Option<String>,
+    pub mode: RunManualRetroCandidateMode,
+    pub can_resume: bool,
+    pub cannot_resume_reason: Option<String>,
+    pub is_recommended: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RunEvalRetroAdvice {
+    pub should_recommend: bool,
+    pub reason_code: String,
+    pub reason: String,
+    pub high_friction_session_count: i64,
+    pub evidence_summary_by_dim: Vec<RunRetroEvidenceSummary>,
+    pub recommended_target_id: Option<String>,
+    pub candidates: Vec<RunManualRetroCandidate>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LaunchRunManualRetroInput {
+    pub run_id: i64,
+    #[serde(default)]
+    pub target_node_id: Option<String>,
+    #[serde(default)]
+    pub target_session_id: Option<i64>,
+    #[serde(default)]
+    pub force_new_session: Option<bool>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LaunchRunManualRetroMode {
+    ResumedDevSession,
+    StandaloneFallback,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LaunchRunManualRetroResponse {
+    pub run_id: i64,
+    pub session_id: i64,
+    pub target_node_id: String,
+    pub target_member_name: String,
+    pub mode: LaunchRunManualRetroMode,
+    pub fallback_reason: Option<String>,
 }

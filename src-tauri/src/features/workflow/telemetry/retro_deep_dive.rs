@@ -113,7 +113,7 @@ pub fn launch_retro_deep_dive_session(
     })
 }
 
-fn resolve_deep_dive_profile_id(
+pub(super) fn resolve_deep_dive_profile_id(
     conn: &Connection,
     project_id: i64,
     explicit_profile_id: Option<i64>,

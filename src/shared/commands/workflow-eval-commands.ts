@@ -76,6 +76,7 @@ export interface WorkflowRunEvalRecord {
   autoReworkCount: number;
   humanRejectCount: number;
   blockingByCategory: Record<string, number>;
+  retroAdvice: RunEvalRetroAdvice | null;
 }
 
 export interface GetWorkflowRunTelemetryAndEvalInput {
@@ -210,6 +211,58 @@ export interface LaunchRetroDeepDiveResponse {
   sessionId: number;
 }
 
+export interface RunRetroEvidenceSummary {
+  dimension: RetroDimensionKey;
+  count: number;
+}
+
+export type RunManualRetroCandidateMode = "resume" | "new";
+
+export interface RunManualRetroCandidate {
+  targetId: string;
+  nodeId: string;
+  nodeName: string;
+  memberId: number | null;
+  memberName: string;
+  attempt: number | null;
+  sessionId: number | null;
+  providerSessionId: string | null;
+  mode: RunManualRetroCandidateMode;
+  canResume: boolean;
+  cannotResumeReason: string | null;
+  isRecommended: boolean;
+}
+
+export interface RunEvalRetroAdvice {
+  shouldRecommend: boolean;
+  reasonCode: string;
+  reason: string;
+  highFrictionSessionCount: number;
+  evidenceSummaryByDim: RunRetroEvidenceSummary[];
+  recommendedTargetId: string | null;
+  candidates: RunManualRetroCandidate[];
+}
+
+export interface LaunchRunManualRetroInput {
+  runId: number;
+  targetNodeId?: string | null;
+  targetSessionId?: number | null;
+  forceNewSession?: boolean | null;
+}
+
+export type LaunchRunManualRetroMode =
+  | "resumed_dev_session"
+  | "standalone_fallback";
+
+export interface LaunchRunManualRetroResponse {
+  runId: number;
+  sessionId: number;
+  targetNodeId: string;
+  targetMemberName: string;
+  mode: LaunchRunManualRetroMode;
+  fallbackReason: string | null;
+}
+
 export function getWorkflowRunTelemetryAndEval(
   input: GetWorkflowRunTelemetryAndEvalInput,
 ): Promise<WorkflowRunTelemetryAndEvalResponse> {
@@ -263,6 +316,15 @@ export function launchRetroDeepDiveSession(
 ): Promise<LaunchRetroDeepDiveResponse> {
   return invokeCommand<LaunchRetroDeepDiveResponse>(
     "launch_retro_deep_dive_session",
+    { input },
+  );
+}
+
+export function launchRunManualRetro(
+  input: LaunchRunManualRetroInput,
+): Promise<LaunchRunManualRetroResponse> {
+  return invokeCommand<LaunchRunManualRetroResponse>(
+    "launch_run_manual_retro",
     { input },
   );
 }

@@ -6,6 +6,8 @@ pub mod run_eval;
 mod run_eval_anchor;
 pub mod run_eval_apply;
 mod run_eval_recommendations;
+pub mod run_eval_retro;
+mod run_eval_retro_advice;
 mod run_eval_scoring;
 pub mod tool_counter;
 
@@ -23,6 +25,12 @@ mod run_eval_isolation_tests;
 mod run_eval_issue_refresh_tests;
 #[cfg(test)]
 mod run_eval_preview_apply_tests;
+#[cfg(test)]
+mod run_eval_retro_edge_tests;
+#[cfg(test)]
+mod run_eval_retro_launch_tests;
+#[cfg(test)]
+mod run_eval_retro_tests;
 #[cfg(test)]
 mod run_eval_tests;
 #[cfg(test)]

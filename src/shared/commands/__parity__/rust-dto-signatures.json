@@ -1564,6 +1564,24 @@
         "sessionId": "required"
       }
     },
+    "LaunchRunManualRetroInput": {
+      "fields": {
+        "forceNewSession": "optional",
+        "runId": "required",
+        "targetNodeId": "optional",
+        "targetSessionId": "optional"
+      }
+    },
+    "LaunchRunManualRetroResponse": {
+      "fields": {
+        "fallbackReason": "required",
+        "mode": "required",
+        "runId": "required",
+        "sessionId": "required",
+        "targetMemberName": "required",
+        "targetNodeId": "required"
+      }
+    },
     "LinkExistingRemoteIssueInput": {
       "fields": {
         "conflictStrategy": "required",
@@ -2560,6 +2578,39 @@
         "workflowName": "required"
       }
     },
+    "RunEvalRetroAdvice": {
+      "fields": {
+        "candidates": "required",
+        "evidenceSummaryByDim": "required",
+        "highFrictionSessionCount": "required",
+        "reason": "required",
+        "reasonCode": "required",
+        "recommendedTargetId": "required",
+        "shouldRecommend": "required"
+      }
+    },
+    "RunManualRetroCandidate": {
+      "fields": {
+        "attempt": "required",
+        "canResume": "required",
+        "cannotResumeReason": "required",
+        "isRecommended": "required",
+        "memberId": "required",
+        "memberName": "required",
+        "mode": "required",
+        "nodeId": "required",
+        "nodeName": "required",
+        "providerSessionId": "required",
+        "sessionId": "required",
+        "targetId": "required"
+      }
+    },
+    "RunRetroEvidenceSummary": {
+      "fields": {
+        "count": "required",
+        "dimension": "required"
+      }
+    },
     "SaveAgentAttachmentInput": {
       "fields": {
         "displayName": "required",
@@ -3386,6 +3437,7 @@
         "passedThreshold": "required",
         "projectId": "required",
         "recommendations": "required",
+        "retroAdvice": "required",
         "runId": "required",
         "summary": "required",
         "totalScore": "required",
@@ -4227,6 +4279,13 @@
         "remote"
       ]
     },
+    "LaunchRunManualRetroMode": {
+      "rename": "snake_case",
+      "variants": [
+        "resumed_dev_session",
+        "standalone_fallback"
+      ]
+    },
     "ManagedWorktreeStatus": {
       "rename": "snake_case",
       "variants": [
@@ -4381,6 +4440,13 @@
         "enable_require_confirm_after",
         "append_node_instruction",
         "adjust_team_max_dispatch_rounds"
+      ]
+    },
+    "RunManualRetroCandidateMode": {
+      "rename": "snake_case",
+      "variants": [
+        "resume",
+        "new"
       ]
     },
     "SearchMode": {

@@ -140,6 +140,7 @@ function makeEvalRecord(
     autoReworkCount: 0,
     humanRejectCount: 0,
     blockingByCategory: {},
+    retroAdvice: null,
     ...overrides,
   };
 }

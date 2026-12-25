@@ -1789,7 +1789,8 @@
       "runEvalInstructionSnippetEmpty": "拟追加的节点指令内容不能为空。",
       "runEvalInvalidAnchor": "指定的模板插入锚点不存在或已失效。",
       "workflowRunNotInProject": "工作流运行记录不属于当前项目。",
-      "retroReportNotFound": "未找到对应的环境级 Retro 复盘报告。"
+      "retroReportNotFound": "未找到对应的环境级 Retro 复盘报告。",
+      "retroTargetNotInRun": "指定的目标节点或会话不属于当前工作流运行。"
     },
     "AGENT_SESSION_ALREADY_EXISTS": {
       "default": "当前 Issue 已存在关联 Agent Session。",

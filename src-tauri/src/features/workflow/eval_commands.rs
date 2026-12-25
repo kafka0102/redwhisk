@@ -15,6 +15,7 @@ use super::telemetry::run_eval::{
     apply_run_eval_recommendation as eval_apply_rec, evaluate_and_persist_run_eval,
     get_run_eval_by_run_id, preview_run_eval_recommendation as eval_preview_rec,
 };
+use super::telemetry::run_eval_retro::launch_run_manual_retro as launch_manual_retro_impl;
 use crate::agent::agent_event_broadcaster::AgentEventBroadcaster;
 #[cfg(test)]
 use crate::agent::provider_factory::AgentSessionProviderFactory;
@@ -28,10 +29,10 @@ use crate::db::workflow_run_repository::WorkflowRunRepository;
 use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
 use crate::types::workflow_eval::{
     ApplyRunEvalRecommendationInput, GenerateRetroReportInput, GetWorkflowRunTelemetryAndEvalInput,
-    LaunchRetroDeepDiveInput, LaunchRetroDeepDiveResponse, ListRetroReportsInput,
-    PreviewRunEvalRecommendationInput, RecalculateWorkflowRunEvalInput, RetroReportListResponse,
-    RetroReportRecord, RunEvalRecommendationPreview, WorkflowRunEvalRecord,
-    WorkflowRunTelemetryAndEvalResponse,
+    LaunchRetroDeepDiveInput, LaunchRetroDeepDiveResponse, LaunchRunManualRetroInput,
+    LaunchRunManualRetroResponse, ListRetroReportsInput, PreviewRunEvalRecommendationInput,
+    RecalculateWorkflowRunEvalInput, RetroReportListResponse, RetroReportRecord,
+    RunEvalRecommendationPreview, WorkflowRunEvalRecord, WorkflowRunTelemetryAndEvalResponse,
 };
 use crate::types::workflow_run::WorkflowRunStatus;
 
@@ -198,6 +199,46 @@ pub(crate) fn launch_retro_deep_dive_session_in_connection(
     Ok((resp, report_project_id))
 }
 
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn launch_run_manual_retro_in_connection(
+    conn: &Connection,
+    data_dir: &std::path::Path,
+    input: LaunchRunManualRetroInput,
+    pty_sessions: &PtySessionManager,
+    agent_registry: &AgentSessionRegistry,
+    broadcaster: &AgentEventBroadcaster,
+    agent_skills: &AgentSkillIndex,
+    #[cfg(test)] factory: &dyn AgentSessionProviderFactory,
+) -> Result<(LaunchRunManualRetroResponse, i64), CommandError> {
+    let run_project_id: i64 = conn
+        .query_row(
+            "SELECT project_id FROM workflow_runs WHERE id = ?1",
+            params![input.run_id],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(|e| persistence_err("Failed to query workflow run for manual retro.", e))?
+        .ok_or_else(|| {
+            CommandError::new(
+                CommandErrorCode::AgentProfileValidationFailed,
+                "Workflow run was not found.",
+            )
+            .with_reason("workflowRunNotFound")
+        })?;
+    let resp = launch_manual_retro_impl(
+        conn,
+        data_dir,
+        input,
+        pty_sessions,
+        agent_registry,
+        broadcaster,
+        agent_skills,
+        #[cfg(test)]
+        factory,
+    )?;
+    Ok((resp, run_project_id))
+}
+
 #[tauri::command]
 pub async fn get_workflow_run_telemetry_and_eval(
     app: tauri::AppHandle,
@@ -326,6 +367,45 @@ pub async fn launch_retro_deep_dive_session(
     })
     .await
     .map_err(|e| persistence_err("Failed to launch retro deep dive session.", e))?
+}
+
+#[tauri::command]
+pub async fn launch_run_manual_retro(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    input: LaunchRunManualRetroInput,
+) -> Result<LaunchRunManualRetroResponse, CommandError> {
+    let data_dir = prepare_eval_data_dir(&app, &state)?;
+    let pty_sessions = state.pty_sessions.clone();
+    let agent_registry = state.agent_sessions.clone();
+    let broadcaster = state.agent_event_broadcaster.clone();
+    let agent_skills = state.agent_skills.clone();
+    let runtime = state.workflow_runtime.clone();
+    let app_handle = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let db = open_migrated_db(&data_dir)?;
+        let (resp, project_id) = launch_run_manual_retro_in_connection(
+            &db.connection,
+            &data_dir,
+            input,
+            &pty_sessions,
+            &agent_registry,
+            &broadcaster,
+            &agent_skills,
+            #[cfg(test)]
+            runtime.provider_factory().as_ref(),
+        )?;
+        emit_workflow_session_list_changed(
+            Some(&app_handle),
+            Some(&runtime),
+            project_id,
+            Some(resp.session_id),
+            "session_started",
+        );
+        Ok(resp)
+    })
+    .await
+    .map_err(|e| persistence_err("Failed to launch manual retro session.", e))?
 }
 
 fn prepare_eval_data_dir(

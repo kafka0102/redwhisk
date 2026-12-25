@@ -6,15 +6,15 @@ use super::engine::runtime_test_fixtures::{make_node, setup_env_with_nodes, Capt
 use super::eval_commands::{
     apply_run_eval_recommendation_in_connection, generate_retro_report_in_connection,
     get_workflow_run_telemetry_and_eval_in_connection,
-    launch_retro_deep_dive_session_in_connection, list_retro_reports_in_connection,
-    preview_run_eval_recommendation_in_connection,
+    launch_retro_deep_dive_session_in_connection, launch_run_manual_retro_in_connection,
+    list_retro_reports_in_connection, preview_run_eval_recommendation_in_connection,
 };
 use crate::agent_skill::index::AgentSkillIndex;
 use crate::types::errors::CommandErrorCode;
 use crate::types::workflow::WorkflowNodeType;
 use crate::types::workflow_eval::{
     ApplyRunEvalRecommendationInput, GenerateRetroReportInput, LaunchRetroDeepDiveInput,
-    ListRetroReportsInput, PreviewRunEvalRecommendationInput,
+    LaunchRunManualRetroInput, ListRetroReportsInput, PreviewRunEvalRecommendationInput,
 };
 use crate::types::workflow_run::WorkflowWorkspaceMode;
 
@@ -378,4 +378,55 @@ fn preview_run_eval_recommendation_validates_errors_and_is_read_only() {
     );
     assert_eq!(preview.after_value, "## Checklist\n- lint\n- check");
     assert!(!preview.applied);
+}
+
+#[test]
+fn launch_run_manual_retro_validates_missing_and_non_terminal_runs() {
+    let env = setup_env_with_nodes(|mid| {
+        vec![make_node("n0", "Code", WorkflowNodeType::Agent, Some(mid))]
+    });
+    let run = env
+        .start_default_run(WorkflowWorkspaceMode::CurrentBranch)
+        .run;
+    let skills = AgentSkillIndex::default();
+    let factory = CapturingFactory::new();
+
+    let missing_err = launch_run_manual_retro_in_connection(
+        &env.conn,
+        &env.data_dir,
+        LaunchRunManualRetroInput {
+            run_id: 999_999,
+            target_node_id: None,
+            target_session_id: None,
+            force_new_session: None,
+        },
+        &env.pty_sessions,
+        &env.agent_registry,
+        &env.broadcaster,
+        &skills,
+        &factory,
+    )
+    .expect_err("missing run_id must fail");
+    assert_eq!(missing_err.reason.as_deref(), Some("workflowRunNotFound"));
+
+    let non_terminal_err = launch_run_manual_retro_in_connection(
+        &env.conn,
+        &env.data_dir,
+        LaunchRunManualRetroInput {
+            run_id: run.id,
+            target_node_id: None,
+            target_session_id: None,
+            force_new_session: None,
+        },
+        &env.pty_sessions,
+        &env.agent_registry,
+        &env.broadcaster,
+        &skills,
+        &factory,
+    )
+    .expect_err("non-terminal run must fail");
+    assert_eq!(
+        non_terminal_err.reason.as_deref(),
+        Some("runEvalNotTerminal")
+    );
 }

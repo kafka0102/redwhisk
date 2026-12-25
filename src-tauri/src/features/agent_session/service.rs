@@ -1550,6 +1550,29 @@ impl AgentSessionService<'_> {
         )
     }
 
+    #[cfg(test)]
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn resume_agent_session_with_factory(
+        &self,
+        data_dir: &Path,
+        input: ResumeAgentSessionInput,
+        agent_registry: &AgentSessionRegistry,
+        broadcaster: &AgentEventBroadcaster,
+        pty_sessions: &PtySessionManager,
+        factory: &dyn AgentSessionProviderFactory,
+    ) -> Result<ResumeAgentSessionResult, CommandError> {
+        self.resume_agent_session_with_issue_flag_and_progress_and_factory(
+            data_dir,
+            input,
+            agent_registry,
+            broadcaster,
+            pty_sessions,
+            None,
+            factory,
+        )
+        .map(|(result, _)| result)
+    }
+
     pub(super) fn resume_agent_session_with_issue_flag_and_progress(
         &self,
         data_dir: &Path,
@@ -1558,6 +1581,28 @@ impl AgentSessionService<'_> {
         broadcaster: &AgentEventBroadcaster,
         pty_sessions: &PtySessionManager,
         progress: Option<&IssueSessionStartProgressSink<'_>>,
+    ) -> Result<(ResumeAgentSessionResult, bool), CommandError> {
+        self.resume_agent_session_with_issue_flag_and_progress_and_factory(
+            data_dir,
+            input,
+            agent_registry,
+            broadcaster,
+            pty_sessions,
+            progress,
+            &DefaultAgentSessionProviderFactory,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn resume_agent_session_with_issue_flag_and_progress_and_factory(
+        &self,
+        data_dir: &Path,
+        input: ResumeAgentSessionInput,
+        agent_registry: &AgentSessionRegistry,
+        broadcaster: &AgentEventBroadcaster,
+        pty_sessions: &PtySessionManager,
+        progress: Option<&IssueSessionStartProgressSink<'_>>,
+        factory: &dyn AgentSessionProviderFactory,
     ) -> Result<(ResumeAgentSessionResult, bool), CommandError> {
         let session = self.find_project_session(input.project_id, input.session_id)?;
 
@@ -1587,6 +1632,7 @@ impl AgentSessionService<'_> {
                 agent_registry,
                 broadcaster,
                 pty_sessions,
+                factory,
                 None,
             )?;
             return Ok((result, false));
@@ -1618,6 +1664,7 @@ impl AgentSessionService<'_> {
             agent_registry,
             broadcaster,
             pty_sessions,
+            factory,
             progress,
         )?;
         if reopen_completed {
@@ -1654,6 +1701,7 @@ impl AgentSessionService<'_> {
         agent_registry: &AgentSessionRegistry,
         broadcaster: &AgentEventBroadcaster,
         pty_sessions: &PtySessionManager,
+        factory: &dyn AgentSessionProviderFactory,
         progress: Option<&IssueSessionStartProgressSink<'_>>,
     ) -> Result<ResumeAgentSessionResult, CommandError> {
         // 幂等：structured live handle / TUI 活跃 PTY / mark_starting 均 short-circuit。
@@ -1705,7 +1753,7 @@ impl AgentSessionService<'_> {
                         reopen_completed,
                         agent_registry,
                         broadcaster,
-                        &DefaultAgentSessionProviderFactory,
+                        factory,
                         progress,
                     ),
             }
