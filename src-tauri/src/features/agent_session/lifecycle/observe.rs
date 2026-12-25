@@ -8,8 +8,7 @@ use crate::features::agent_session::lifecycle::display_mode::{
 };
 use crate::features::agent_session::service::agent_session_error_to_command_error;
 use crate::features::agent_session::timeline::{
-    is_empty_standalone_thread_timeline_error, latest_effort_from_session_log,
-    latest_model_from_session_log,
+    is_empty_standalone_thread_timeline_error, latest_effort_and_model_from_session_log,
 };
 use crate::types::agent_session::{
     AgentSessionRecord, AgentSessionStatus, ReadAgentTimelineResult, TimelineHistoryItem,
@@ -72,14 +71,6 @@ fn read_json_timeline(
     }
     let is_archive_log =
         super::super::log_path::is_archive_session_log_path_segment(&session.log_path);
-    if session.status != AgentSessionStatus::Running && !is_archive_log {
-        crate::features::agent_session::timeline::close_running_subagents_in_log(
-            &session.log_path,
-            session.provider_session_id.as_deref(),
-            session.project_id,
-            session.id,
-        )?;
-    }
     let (mut history, reset_required) =
         crate::features::agent_session::timeline::read_timeline_from_log_path_since(
             &session.log_path,
@@ -87,13 +78,22 @@ fn read_json_timeline(
         )?;
     history.items =
         without_session_thread_roster(history.items, session.provider_session_id.as_deref());
+    if reset_required {
+        return Ok(timeline_result(history, true));
+    }
     if session.status != AgentSessionStatus::Running {
+        if !is_archive_log {
+            crate::features::agent_session::timeline::close_running_subagents_from_items_in_log(
+                &session.log_path,
+                &history.items,
+                session.provider_session_id.as_deref(),
+                session.project_id,
+                session.id,
+            )?;
+        }
         crate::features::agent_session::timeline::close_running_subagents_in_memory(
             &mut history.items,
         );
-    }
-    if reset_required {
-        return Ok(timeline_result(history, true));
     }
     if !history.items.is_empty() || history.effort.is_some() || history.model.is_some() {
         return Ok(timeline_result(history, false));
@@ -113,10 +113,11 @@ fn read_json_timeline(
                         .collect(),
                     session.provider_session_id.as_deref(),
                 );
+                let (effort, model) = latest_effort_and_model_from_session_log(session);
                 return Ok(ReadAgentTimelineResult {
                     items,
-                    effort: latest_effort_from_session_log(session),
-                    model: latest_model_from_session_log(session),
+                    effort,
+                    model,
                     window_end_offset: None,
                     window_start_offset: None,
                     has_earlier: false,
@@ -129,10 +130,11 @@ fn read_json_timeline(
                 if session.issue_id.is_none()
                     && is_empty_standalone_thread_timeline_error(&message) =>
             {
+                let (effort, model) = latest_effort_and_model_from_session_log(session);
                 return Ok(ReadAgentTimelineResult {
                     items: Vec::new(),
-                    effort: latest_effort_from_session_log(session),
-                    model: latest_model_from_session_log(session),
+                    effort,
+                    model,
                     window_end_offset: None,
                     window_start_offset: None,
                     has_earlier: false,

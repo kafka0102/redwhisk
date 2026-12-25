@@ -14,10 +14,11 @@ use crate::types::agent_session_stream::{
 };
 use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
 
-use super::structured_events_from_log_line;
+use super::{bytes_contain, structured_events_from_log_line};
 
 const LINE_FEED: u8 = 10;
 const CARRIAGE_RETURN: u8 = 13;
+const SUBAGENT_ROSTER_MARKER: &[u8] = b"\"type\":\"subagent_roster\"";
 
 pub(crate) fn close_running_subagents_in_log(
     log_path: &str,
@@ -51,6 +52,9 @@ pub(crate) fn close_running_subagents_in_log(
         if line.last() == Some(&CARRIAGE_RETURN) {
             line.pop();
         }
+        if !bytes_contain(&line, SUBAGENT_ROSTER_MARKER) {
+            continue;
+        }
         let Ok(text) = std::str::from_utf8(&line) else {
             continue;
         };
@@ -72,21 +76,80 @@ pub(crate) fn close_running_subagents_in_log(
             if session_thread_id.is_some_and(|parent| parent == subagent_id) {
                 continue;
             }
-            if let Some(existing) = latest.iter_mut().find(|(id, _)| id == &subagent_id) {
-                existing.1 = status;
-            } else {
-                latest.push((subagent_id, status));
-            }
+            record_roster_status(&mut latest, subagent_id, status);
         }
     }
-    let running = latest
-        .into_iter()
-        .filter(|(_, status)| *status == SubagentRosterStatus::Running)
-        .map(|(id, _)| id)
-        .collect::<Vec<_>>();
+    let running = running_subagent_ids(latest);
     if running.is_empty() {
         return Ok(running);
     }
+    append_ended_subagent_rosters(path, &running, project_id, session_id)?;
+    Ok(running)
+}
+
+pub(crate) fn close_running_subagents_from_items_in_log(
+    log_path: &str,
+    items: &[TimelineHistoryItem],
+    session_thread_id: Option<&str>,
+    project_id: i64,
+    session_id: i64,
+) -> Result<Vec<String>, CommandError> {
+    if log_path.trim().is_empty() {
+        return Ok(Vec::new());
+    }
+    let session_thread_id = session_thread_id.map(str::trim).filter(|id| !id.is_empty());
+    let mut latest: Vec<(String, SubagentRosterStatus)> = Vec::new();
+    for entry in items {
+        let AgentTimelineItem::SubagentRoster {
+            subagent_id,
+            status,
+        } = &entry.item
+        else {
+            continue;
+        };
+        if session_thread_id.is_some_and(|parent| parent == subagent_id) {
+            continue;
+        }
+        record_roster_status(&mut latest, subagent_id.clone(), *status);
+    }
+    let running = running_subagent_ids(latest);
+    if running.is_empty() {
+        return Ok(running);
+    }
+    let path = Path::new(log_path);
+    if !path.exists() {
+        return Ok(Vec::new());
+    }
+    append_ended_subagent_rosters(path, &running, project_id, session_id)?;
+    Ok(running)
+}
+
+fn record_roster_status(
+    latest: &mut Vec<(String, SubagentRosterStatus)>,
+    subagent_id: String,
+    status: SubagentRosterStatus,
+) {
+    if let Some(existing) = latest.iter_mut().find(|(id, _)| id == &subagent_id) {
+        existing.1 = status;
+    } else {
+        latest.push((subagent_id, status));
+    }
+}
+
+fn running_subagent_ids(latest: Vec<(String, SubagentRosterStatus)>) -> Vec<String> {
+    latest
+        .into_iter()
+        .filter(|(_, status)| *status == SubagentRosterStatus::Running)
+        .map(|(id, _)| id)
+        .collect()
+}
+
+fn append_ended_subagent_rosters(
+    path: &Path,
+    running: &[String],
+    project_id: i64,
+    session_id: i64,
+) -> Result<(), CommandError> {
     let mut output = OpenOptions::new()
         .create(true)
         .append(true)
@@ -112,7 +175,7 @@ pub(crate) fn close_running_subagents_in_log(
         let line = serde_json::to_string(&envelope).map_err(session_log_write_error)?;
         writeln!(output, "{line}").map_err(session_log_write_error)?;
     }
-    Ok(running)
+    Ok(())
 }
 
 pub(crate) fn close_running_subagents_in_memory(items: &mut Vec<TimelineHistoryItem>) {

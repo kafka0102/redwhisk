@@ -1,4 +1,6 @@
+use serde::Deserialize;
 use serde_json::Value;
+use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 
 use crate::agent::pty_session_manager::read_terminal_snapshot;
@@ -12,7 +14,8 @@ use crate::types::errors::CommandError;
 mod timeline_orphan_subagents;
 
 pub(crate) use timeline_orphan_subagents::{
-    close_running_subagents_in_log, close_running_subagents_in_memory,
+    close_running_subagents_from_items_in_log, close_running_subagents_in_log,
+    close_running_subagents_in_memory,
 };
 
 use super::service::{agent_session_start_error, strip_terminal_control_sequences};
@@ -27,6 +30,15 @@ use timeline_tool_merge::merge_tool_call_timeline_item;
 
 pub(super) const TIMELINE_LOG_SNAPSHOT_MAX_BYTES: usize = 262_144;
 const LATEST_OUTPUT_MAX_CHARS: usize = 500;
+const EFFORT_CHANGED_MARKER: &[u8] = b"\"effort_changed\"";
+const MODEL_CHANGED_MARKER: &[u8] = b"\"model_changed\"";
+const REVERSE_SCAN_CHUNK_BYTES: usize = 64 * 1024;
+
+pub(super) fn bytes_contain(haystack: &[u8], needle: &[u8]) -> bool {
+    haystack
+        .windows(needle.len())
+        .any(|window| window == needle)
+}
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct StructuredTimelineHistory {
@@ -129,16 +141,20 @@ pub(crate) fn read_timeline_from_log_path_before(
 }
 
 pub(super) fn structured_events_from_log_line(line: &str) -> Option<Vec<AgentStreamEvent>> {
-    let stream = serde_json::Deserializer::from_str(line).into_iter::<Value>();
+    let trimmed = line.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if let Ok(envelope) = serde_json::from_str::<AgentStreamEventEnvelope>(trimmed) {
+        return Some(vec![envelope.event]);
+    }
+    let stream = serde_json::Deserializer::from_str(trimmed).into_iter::<Value>();
     let mut saw_value = false;
     let mut events = Vec::new();
-
     for value in stream {
         saw_value = true;
-        let value = value.ok()?;
-        events.push(stream_event_from_log_value(value)?);
+        events.push(stream_event_from_log_value(value.ok()?)?);
     }
-
     saw_value.then_some(events)
 }
 
@@ -302,62 +318,108 @@ pub(super) fn merge_reasoning_timeline_item(
 }
 
 fn stream_event_from_log_value(value: Value) -> Option<AgentStreamEvent> {
-    if let Ok(envelope) = serde_json::from_value::<AgentStreamEventEnvelope>(value.clone()) {
+    if let Ok(envelope) = AgentStreamEventEnvelope::deserialize(&value) {
         return Some(envelope.event);
     }
-
-    let event = value.get("event")?;
-    if let Ok(event) = serde_json::from_value::<AgentStreamEvent>(event.clone()) {
+    let Value::Object(mut map) = value else {
+        return None;
+    };
+    let event_value = map.remove("event")?;
+    if let Ok(event) = AgentStreamEvent::deserialize(&event_value) {
         return Some(event);
     }
-
-    match event.get("type").and_then(Value::as_str)? {
-        "timeline" => {
-            let item =
-                serde_json::from_value::<AgentTimelineItem>(event.get("item")?.clone()).ok()?;
-            Some(AgentStreamEvent::Timeline {
-                item,
-                turn_id: event
-                    .get("turnId")
-                    .and_then(Value::as_str)
-                    .map(String::from),
-                seq: 0,
-                timestamp: 0,
-            })
-        }
+    let Value::Object(mut event_map) = event_value else {
+        return None;
+    };
+    let Some(Value::String(event_type)) = event_map.remove("type") else {
+        return None;
+    };
+    match event_type.as_str() {
+        "timeline" => Some(AgentStreamEvent::Timeline {
+            item: serde_json::from_value(event_map.remove("item")?).ok()?,
+            turn_id: take_str(&mut event_map, "turnId"),
+            seq: 0,
+            timestamp: 0,
+        }),
         "effort_changed" => Some(AgentStreamEvent::EffortChanged {
-            effort: event
-                .get("effort")
-                .and_then(Value::as_str)
-                .map(String::from),
+            effort: take_str(&mut event_map, "effort"),
         }),
         "model_changed" => Some(AgentStreamEvent::ModelChanged {
-            model_id: event.get("modelId").and_then(Value::as_str)?.to_string(),
+            model_id: take_str(&mut event_map, "modelId")?,
         }),
         _ => None,
     }
 }
 
-pub(crate) fn latest_effort_from_session_log(
-    session: &crate::types::agent_session::AgentSessionRecord,
-) -> Option<String> {
-    latest_history_from_session_log(session).and_then(|history| history.effort)
+fn take_str(map: &mut serde_json::Map<String, Value>, key: &str) -> Option<String> {
+    match map.remove(key) {
+        Some(Value::String(value)) => Some(value),
+        _ => None,
+    }
 }
 
-pub(crate) fn latest_model_from_session_log(
+pub(crate) fn latest_effort_and_model_from_session_log(
     session: &crate::types::agent_session::AgentSessionRecord,
-) -> Option<String> {
-    latest_history_from_session_log(session).and_then(|history| history.model)
+) -> (Option<String>, Option<String>) {
+    scan_latest_effort_and_model(&session.log_path).unwrap_or((None, None))
 }
 
-fn latest_history_from_session_log(
-    session: &crate::types::agent_session::AgentSessionRecord,
-) -> Option<StructuredTimelineHistory> {
-    let path = Path::new(&session.log_path);
-    let is_archive_log = super::log_path::is_archive_session_log_path_segment(&session.log_path);
-    read_structured_timeline_log(path, None, is_archive_log)
-        .ok()
-        .flatten()
+fn scan_latest_effort_and_model(log_path: &str) -> Option<(Option<String>, Option<String>)> {
+    if log_path.trim().is_empty() {
+        return None;
+    }
+    let mut file = std::fs::File::open(Path::new(log_path)).ok()?;
+    let mut cursor = file.metadata().ok()?.len();
+    let (mut effort, mut model) = (None, None);
+    let (mut effort_done, mut model_done) = (false, false);
+    let mut carry: Vec<u8> = Vec::new();
+    while cursor > 0 && !(effort_done && model_done) {
+        let start = cursor.saturating_sub(REVERSE_SCAN_CHUNK_BYTES as u64);
+        let chunk_len = (cursor - start) as usize;
+        if file.seek(SeekFrom::Start(start)).is_err() {
+            break;
+        }
+        let mut buffer = vec![0u8; chunk_len + carry.len()];
+        if file.read_exact(&mut buffer[..chunk_len]).is_err() {
+            break;
+        }
+        buffer[chunk_len..].copy_from_slice(&carry);
+        carry.clear();
+        cursor = start;
+        let mut lines = buffer.rsplit(|byte| *byte == b'\n');
+        let incomplete_head = if start > 0 { lines.next_back() } else { None };
+        for line in lines {
+            let hit = (!effort_done && bytes_contain(line, EFFORT_CHANGED_MARKER))
+                || (!model_done && bytes_contain(line, MODEL_CHANGED_MARKER));
+            let Some(events) = hit
+                .then(|| std::str::from_utf8(line).ok())
+                .flatten()
+                .and_then(|text| structured_events_from_log_line(text.trim()))
+            else {
+                continue;
+            };
+            for event in events.into_iter().rev() {
+                match event {
+                    AgentStreamEvent::EffortChanged { effort: next } if !effort_done => {
+                        effort = next;
+                        effort_done = true;
+                    }
+                    AgentStreamEvent::ModelChanged { model_id } if !model_done => {
+                        model = Some(model_id);
+                        model_done = true;
+                    }
+                    _ => {}
+                }
+                if effort_done && model_done {
+                    return Some((effort, model));
+                }
+            }
+        }
+        if let Some(head) = incomplete_head {
+            carry.extend_from_slice(head);
+        }
+    }
+    Some((effort, model))
 }
 
 pub(crate) fn is_empty_standalone_thread_timeline_error(message: &str) -> bool {

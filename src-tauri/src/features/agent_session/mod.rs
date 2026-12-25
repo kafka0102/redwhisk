@@ -260,6 +260,8 @@ mod timeline_cursor_tests;
 #[cfg(test)]
 mod timeline_earlier_tests;
 #[cfg(test)]
+mod timeline_orphan_subagents_tests;
+#[cfg(test)]
 mod timeline_replay_subagent_tests;
 #[cfg(test)]
 mod timeline_replay_tests;
