@@ -161,10 +161,22 @@ bash "${sample}/scripts/check-rust-gates.sh" --static-only >/dev/null
 after_non_full="$(cat "${stamp_path}")"
 assert_json_field "${after_non_full}" "d.head" "${head_sha}" "--from/--static-only must not overwrite stamp"
 
-echo "==> 内容变更后 treeMatch 变为 false"
+echo "==> 纯文档变更后 treeMatch=false 但 domainMatch=true；Rust 内容变更后 domainMatch=false"
+mkdir -p "${sample}/docs"
+printf '# doc note\n' >"${sample}/docs/note.md"
+doc_json="$(bash "${sample}/scripts/check-rust-gates.sh" --print-stamp --json)"
+assert_json_field "${doc_json}" "d.treeMatch" "false" "doc edit invalidates full treeMatch"
+assert_json_field "${doc_json}" "d.domainMatch" "true" "doc edit keeps backend domainMatch"
+doc_text="$(bash "${sample}/scripts/check-rust-gates.sh" --print-stamp)"
+[[ "${doc_text}" == *"treeMatch=false"* && "${doc_text}" == *"domainMatch=true"* ]] ||
+  fail "doc edit text output mismatch: ${doc_text}"
+rm -rf "${sample}/docs"
+
+echo "==> 内容变更后 treeMatch 与 domainMatch 均变为 false"
 printf 'pub fn v2() {}\n' >"${sample}/src-tauri/src/lib.rs"
 dirty_json="$(bash "${sample}/scripts/check-rust-gates.sh" --print-stamp --json)"
 assert_json_field "${dirty_json}" "d.treeMatch" "false" "modified file invalidates stamp"
+assert_json_field "${dirty_json}" "d.domainMatch" "false" "modified rust file invalidates domainMatch"
 
 echo "==> linked worktree 使用各自 git-dir 独立存取凭证"
 wt_dir="${tmp_dir}/wt"

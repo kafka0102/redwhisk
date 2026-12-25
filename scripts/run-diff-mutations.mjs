@@ -13,6 +13,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
 
 const SCRIPT_DIR = import.meta.dirname;
@@ -44,7 +45,8 @@ function printHelp() {
       "环境变量:",
       "  DIFF_MUTATIONS_REPO_ROOT  覆盖目标仓库根目录（测试用）",
       "  DIFF_MUTATIONS_TEST_CMD   覆盖单测命令（通过 sh -c 执行，测试用）",
-      "  DIFF_MUTATIONS_STAMP_FILE 覆盖变异凭证 JSON 路径（默认 <git-dir>/redwhisk-mutation-stamp.json）",
+      "  DIFF_MUTATIONS_STAMP_FILE      覆盖变异凭证 JSON 路径（默认 <git-dir>/redwhisk-mutation-stamp.json）",
+      "  DIFF_MUTATIONS_NO_EQUIV_FILTER 设 1 关闭等价变异静态过滤（默认过滤 typeof number 与纯判空 = null）",
     ].join("\n"),
   );
 }
@@ -434,10 +436,329 @@ function isValidRange(start, end, length) {
   );
 }
 
+let cachedTsModule = undefined;
+function loadTypeScriptSync() {
+  if (cachedTsModule !== undefined) return cachedTsModule;
+  const candidates = [];
+  if (process.env.REDWHISK_TS_MODULE_PATH?.trim()) {
+    candidates.push(process.env.REDWHISK_TS_MODULE_PATH.trim());
+  }
+  candidates.push(
+    path.join(REPO_ROOT, "node_modules/typescript/lib/typescript.js"),
+    path.join(SCRIPT_DIR, "../node_modules/typescript/lib/typescript.js"),
+  );
+  const req = createRequire(import.meta.url);
+  for (const candidate of candidates) {
+    if (candidate && fs.existsSync(candidate)) {
+      try {
+        const mod = req(candidate);
+        if (mod?.createSourceFile) {
+          cachedTsModule = mod;
+          return cachedTsModule;
+        }
+      } catch {
+        // try next candidate
+      }
+    }
+  }
+  try {
+    const mod = req("typescript");
+    if (mod?.createSourceFile) {
+      cachedTsModule = mod;
+      return cachedTsModule;
+    }
+  } catch {
+    // ignore missing typescript
+  }
+  cachedTsModule = null;
+  return null;
+}
+
+function stripOuterParens(text) {
+  let s = String(text).replace(/\s+/g, " ").trim();
+  while (s.startsWith("(") && s.endsWith(")")) {
+    let depth = 0;
+    let wrapsWhole = true;
+    for (let i = 0; i < s.length; i += 1) {
+      const ch = s[i];
+      if (ch === "(") depth += 1;
+      else if (ch === ")") depth -= 1;
+      if (depth === 0 && i < s.length - 1) {
+        wrapsWhole = false;
+        break;
+      }
+    }
+    if (!wrapsWhole) break;
+    s = s.slice(1, -1).trim();
+  }
+  return s;
+}
+
+function isEquivalentTypeofNumberGuard(clauses, idx) {
+  const raw = stripOuterParens(clauses[idx]?.text ?? "");
+  const m =
+    raw.match(/^typeof\s+(.+?)\s*===\s*["']number["']$/) ??
+    raw.match(/^["']number["']\s*===\s*typeof\s+(.+?)$/);
+  if (!m) return false;
+  const targetExpr = stripOuterParens(m[1]).replace(/\s+/g, "");
+  if (!targetExpr) return false;
+  const checkRe = new RegExp(
+    `Number\\.(?:isFinite|isInteger|isNaN)\\(\\s*${escapeRegex(targetExpr)}\\s*\\)`,
+  );
+  for (let j = idx + 1; j < clauses.length; j += 1) {
+    const laterNorm = String(clauses[j]?.text ?? "").replace(/\s+/g, " ");
+    if (checkRe.test(laterNorm)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function unwrapParensUp(node, ts) {
+  let cur = node;
+  while (cur.parent && ts.isParenthesizedExpression(cur.parent)) {
+    cur = cur.parent;
+  }
+  return cur;
+}
+
+function isNullOrUndefinedLiteral(node, ts) {
+  if (node.kind === ts.SyntaxKind.NullKeyword) return true;
+  if (ts.isIdentifier(node) && node.text === "undefined") return true;
+  return false;
+}
+
+function isNullishTruthinessOnlyUse(idNode, ts) {
+  const cur = unwrapParensUp(idNode, ts);
+  const parent = cur.parent;
+  if (!parent) return false;
+  if (
+    ts.isPrefixUnaryExpression(parent) &&
+    parent.operator === ts.SyntaxKind.ExclamationToken &&
+    parent.operand === cur
+  ) {
+    return true;
+  }
+  if (ts.isIfStatement(parent) && parent.expression === cur) {
+    return true;
+  }
+  if (ts.isConditionalExpression(parent) && parent.condition === cur) {
+    return true;
+  }
+  if (ts.isBinaryExpression(parent)) {
+    const op = parent.operatorToken.kind;
+    if (op === ts.SyntaxKind.AmpersandAmpersandToken) {
+      return parent.left === cur || parent.right === cur;
+    }
+    if (op === ts.SyntaxKind.BarBarToken || op === ts.SyntaxKind.QuestionQuestionToken) {
+      return parent.left === cur;
+    }
+    if (
+      op === ts.SyntaxKind.EqualsEqualsToken ||
+      op === ts.SyntaxKind.ExclamationEqualsToken
+    ) {
+      const other = parent.left === cur ? parent.right : parent.left;
+      return isNullOrUndefinedLiteral(other, ts);
+    }
+  }
+  if (
+    (ts.isPropertyAccessExpression(parent) ||
+      ts.isElementAccessExpression(parent) ||
+      ts.isCallExpression(parent)) &&
+    Boolean(parent.questionDotToken) &&
+    parent.expression === cur
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function isFunctionLikeWithBody(node, ts) {
+  return (
+    (ts.isFunctionDeclaration(node) ||
+      ts.isFunctionExpression(node) ||
+      ts.isArrowFunction(node) ||
+      ts.isMethodDeclaration(node) ||
+      ts.isConstructorDeclaration(node) ||
+      ts.isGetAccessorDeclaration(node) ||
+      ts.isSetAccessorDeclaration(node)) &&
+    Boolean(node.body)
+  );
+}
+
+function isInTypePosition(node, ts) {
+  let cur = node;
+  while (cur.parent) {
+    const p = cur.parent;
+    if (ts.isTypeNode(p) || ts.isTypeAliasDeclaration(p) || ts.isInterfaceDeclaration(p)) {
+      return true;
+    }
+    if (
+      (ts.isVariableDeclaration(p) || ts.isParameter(p) || ts.isPropertyDeclaration(p)) &&
+      p.type === cur
+    ) {
+      return true;
+    }
+    if (isFunctionLikeWithBody(p, ts) && p.type === cur) {
+      return true;
+    }
+    cur = p;
+  }
+  return false;
+}
+
+function collectsShadowedName(node, name, ts) {
+  const names = new Set();
+  const collectBinding = (binding) => {
+    if (!binding) return;
+    if (ts.isIdentifier(binding)) {
+      names.add(binding.text);
+    } else if (ts.isObjectBindingPattern(binding) || ts.isArrayBindingPattern(binding)) {
+      for (const el of binding.elements) {
+        if (ts.isBindingElement(el)) collectBinding(el.name);
+      }
+    }
+  };
+  if (ts.isFunctionLike(node) && node.parameters) {
+    for (const p of node.parameters) collectBinding(p.name);
+    if (
+      (ts.isFunctionDeclaration(node) || ts.isFunctionExpression(node)) &&
+      node.name &&
+      ts.isIdentifier(node.name)
+    ) {
+      names.add(node.name.text);
+    }
+  } else if (ts.isBlock(node) || ts.isCaseClause(node) || ts.isDefaultClause(node)) {
+    const stmts = node.statements ?? [];
+    for (const st of stmts) {
+      if (ts.isVariableStatement(st)) {
+        for (const decl of st.declarationList.declarations) collectBinding(decl.name);
+      } else if (ts.isFunctionDeclaration(st) && st.name) {
+        names.add(st.name.text);
+      } else if (ts.isClassDeclaration(st) && st.name) {
+        names.add(st.name.text);
+      }
+    }
+  } else if (ts.isCatchClause(node) && node.variableDeclaration) {
+    collectBinding(node.variableDeclaration.name);
+  } else if (ts.isForStatement(node) || ts.isForOfStatement(node) || ts.isForInStatement(node)) {
+    if (node.initializer && ts.isVariableDeclarationList(node.initializer)) {
+      for (const decl of node.initializer.declarations) collectBinding(decl.name);
+    }
+  }
+  return names.has(name);
+}
+
+function isDeclarationNameNode(idNode, ts) {
+  const parent = idNode.parent;
+  if (!parent) return false;
+  if (
+    (ts.isVariableDeclaration(parent) ||
+      ts.isBindingElement(parent) ||
+      ts.isParameter(parent) ||
+      ts.isFunctionDeclaration(parent) ||
+      ts.isFunctionExpression(parent) ||
+      ts.isClassDeclaration(parent) ||
+      ts.isClassExpression(parent) ||
+      ts.isPropertyAssignment(parent) ||
+      ts.isMethodDeclaration(parent) ||
+      ts.isPropertyDeclaration(parent) ||
+      ts.isGetAccessorDeclaration(parent) ||
+      ts.isSetAccessorDeclaration(parent)) &&
+    parent.name === idNode
+  ) {
+    return true;
+  }
+  if (ts.isPropertyAccessExpression(parent) && parent.name === idNode) {
+    return true;
+  }
+  if (ts.isLabeledStatement(parent) && parent.label === idNode) {
+    return true;
+  }
+  if (
+    (ts.isBreakStatement(parent) || ts.isContinueStatement(parent)) &&
+    parent.label === idNode
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function isEquivalentNullDefault(relPath, text, initializerStart, tsSourceCache) {
+  const ts = loadTypeScriptSync();
+  if (!ts) return false;
+  let sf = tsSourceCache.get(relPath);
+  if (!sf) {
+    const scriptKind = relPath.endsWith(".tsx")
+      ? ts.ScriptKind.TSX
+      : relPath.endsWith(".jsx")
+        ? ts.ScriptKind.JSX
+        : relPath.endsWith(".js") || relPath.endsWith(".mjs")
+          ? ts.ScriptKind.JS
+          : ts.ScriptKind.TS;
+    sf = ts.createSourceFile(relPath, text, ts.ScriptTarget.Latest, true, scriptKind);
+    tsSourceCache.set(relPath, sf);
+  }
+
+  let targetNode = null;
+  const findTarget = (node) => {
+    if (
+      (ts.isBindingElement(node) || ts.isParameter(node)) &&
+      node.initializer &&
+      node.initializer.getStart(sf) === initializerStart
+    ) {
+      targetNode = node;
+      return;
+    }
+    if (node.pos <= initializerStart && node.end >= initializerStart) {
+      ts.forEachChild(node, findTarget);
+    }
+  };
+  findTarget(sf);
+  if (!targetNode || !ts.isIdentifier(targetNode.name)) {
+    return false;
+  }
+  const idName = targetNode.name.text;
+  let fnNode = targetNode.parent;
+  while (fnNode && !isFunctionLikeWithBody(fnNode, ts)) {
+    fnNode = fnNode.parent;
+  }
+  if (!fnNode || !fnNode.body) {
+    return false;
+  }
+
+  let refCount = 0;
+  let allOnlyNullish = true;
+  const visitBody = (node, shadowed) => {
+    if (!allOnlyNullish) return;
+    const nextShadowed =
+      shadowed ||
+      (node !== fnNode.body && collectsShadowedName(node, idName, ts));
+    if (nextShadowed && node !== fnNode.body) {
+      return;
+    }
+    if (ts.isIdentifier(node) && node.text === idName) {
+      if (isDeclarationNameNode(node, ts) || isInTypePosition(node, ts)) {
+        return;
+      }
+      refCount += 1;
+      if (!isNullishTruthinessOnlyUse(node, ts)) {
+        allOnlyNullish = false;
+      }
+      return;
+    }
+    ts.forEachChild(node, (child) => visitBody(child, nextShadowed));
+  };
+  visitBody(fnNode.body, false);
+  return refCount > 0 && allOnlyNullish;
+}
+
 function buildMutationPlan(checklist) {
   const mutations = [];
   const skipped = [];
   const sourceCache = new Map();
+  const tsSourceCache = new Map();
+  const disableEquivFilter = process.env.DIFF_MUTATIONS_NO_EQUIV_FILTER === "1";
 
   const readSource = (relPath) => {
     if (!sourceCache.has(relPath)) {
@@ -467,13 +788,27 @@ function buildMutationPlan(checklist) {
       const meta = item.meta ?? null;
       if (item.kind === "compound-gate" && meta && Array.isArray(meta.clauses)) {
         const replacement = meta.operator === "&&" ? "(true)" : "(false)";
-        for (const clause of meta.clauses) {
+        for (let ci = 0; ci < meta.clauses.length; ci += 1) {
+          const clause = meta.clauses[ci];
           if (!isValidRange(clause.start, clause.end, text.length)) {
             skipped.push({
               file: relPath,
               line: item.line,
               kind: item.kind,
               reason: "invalid-clause-range",
+            });
+            continue;
+          }
+          if (
+            !disableEquivFilter &&
+            meta.operator === "&&" &&
+            isEquivalentTypeofNumberGuard(meta.clauses, ci)
+          ) {
+            skipped.push({
+              file: relPath,
+              line: item.line,
+              kind: item.kind,
+              reason: "equivalent-typeof-number-guard",
             });
             continue;
           }
@@ -511,6 +846,24 @@ function buildMutationPlan(checklist) {
             line: item.line,
             kind: item.kind,
             reason: "default-already-undefined",
+          });
+          continue;
+        }
+        if (
+          !disableEquivFilter &&
+          trimmed === "null" &&
+          isEquivalentNullDefault(
+            relPath,
+            text,
+            meta.initializerStart,
+            tsSourceCache,
+          )
+        ) {
+          skipped.push({
+            file: relPath,
+            line: item.line,
+            kind: item.kind,
+            reason: "equivalent-null-default",
           });
           continue;
         }
@@ -669,6 +1022,67 @@ function runFocusedTests(tests) {
     },
   );
   return { status: proc.status ?? 1, stdout: proc.stdout ?? "", stderr: proc.stderr ?? "" };
+}
+
+function partitionTestsForFile(prodFile, allTests) {
+  if (allTests.length <= 1) {
+    return { primary: allTests, secondary: [] };
+  }
+  const normProd = normalizeRelPath(prodFile);
+  const dir = path.posix.dirname(normProd);
+  const base = path.posix.basename(normProd);
+  const stem = base.replace(/\.[^.]+$/, "");
+  const primary = [];
+  const secondary = [];
+  const importRe =
+    stem.length >= 3
+      ? new RegExp(
+          `(?:from|import)\\s*\\(?\\s*['"](?:\\.\\/|[^'"]*\\/)${escapeRegex(stem)}(?:['"]|\\.[a-z]+['"])`,
+        )
+      : null;
+  for (const testRel of allTests) {
+    const normTest = normalizeRelPath(testRel);
+    const testDir = path.posix.dirname(normTest);
+    const testBase = path.posix.basename(normTest);
+    const isSameStem =
+      testDir === dir &&
+      ["test.ts", "test.tsx", "spec.ts", "spec.tsx"].some(
+        (ext) => testBase === `${stem}.${ext}`,
+      );
+    let importsTarget = false;
+    if (!isSameStem && importRe) {
+      const absTest = path.join(REPO_ROOT, normTest);
+      if (fs.existsSync(absTest) && fs.statSync(absTest).isFile()) {
+        try {
+          importsTarget = importRe.test(fs.readFileSync(absTest, "utf8"));
+        } catch {
+          importsTarget = false;
+        }
+      }
+    }
+    if (isSameStem || importsTarget) {
+      primary.push(testRel);
+    } else {
+      secondary.push(testRel);
+    }
+  }
+  return { primary, secondary };
+}
+
+function runFocusedTestsForMutation(prodFile, allTests) {
+  const customCmd = process.env.DIFF_MUTATIONS_TEST_CMD?.trim() ?? "";
+  if (customCmd || allTests.length <= 1) {
+    return runFocusedTests(allTests);
+  }
+  const { primary, secondary } = partitionTestsForFile(prodFile, allTests);
+  if (primary.length === 0 || secondary.length === 0) {
+    return runFocusedTests(allTests);
+  }
+  const firstRun = runFocusedTests(primary);
+  if (firstRun.status !== 0) {
+    return firstRun;
+  }
+  return runFocusedTests(secondary);
 }
 
 function escapeRegex(raw) {
@@ -1071,7 +1485,7 @@ function main() {
       let status = "SURVIVED";
       try {
         fs.writeFileSync(entry.absPath, mutatedText, "utf8");
-        const run = runFocusedTests(opts.tests);
+        const run = runFocusedTestsForMutation(m.file, opts.tests);
         if (run.status !== 0) {
           status = "KILLED";
         }

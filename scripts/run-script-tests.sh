@@ -154,12 +154,15 @@ map_changed_to_tests() {
         ;;
       scripts/check-shell-scripts.sh|scripts/hooks/*)
         add_if_exists shell-scripts-gate.test.sh
+        add_if_exists pre-commit-hook.test.sh
         ;;
       scripts/run-script-tests.sh)
         add_if_exists run-script-tests-runner.test.sh
         ;;
       scripts/check-rust-gates.sh)
         add_if_exists rust-gates-wrapper.test.sh
+        add_if_exists rust-gates-stamp.test.sh
+        add_if_exists check-final-tree-gate-evidence.test.sh
         ;;
       scripts/check-rust-compile.sh)
         add_if_exists rust-compile-gate.test.sh
@@ -169,6 +172,10 @@ map_changed_to_tests() {
         ;;
       scripts/check-frontend-gates.sh|vitest.config.ts)
         add_if_exists frontend-gates-wrapper.test.sh
+        add_if_exists check-final-tree-gate-evidence.test.sh
+        ;;
+      scripts/check-final-tree-gate-evidence.sh)
+        add_if_exists check-final-tree-gate-evidence.test.sh
         ;;
       scripts/check-changed-branch-coverage.sh)
         add_if_exists changed-branch-coverage.test.sh

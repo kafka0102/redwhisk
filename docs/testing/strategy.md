@@ -68,8 +68,9 @@ Rust 行为测试按影响范围分级执行（过滤一律通过 `bash scripts/
 
 Rust 全量门禁凭证与最终树态核验：
 
-- **Rust 门禁凭证**：无 `--static-only` 且无 `--from`/`--base` 完整通过 `bash scripts/check-rust-gates.sh` 后，自动写入 `<git-dir>/redwhisk-rust-gate-stamp.json`（含 `mode: "full"`、`head`、`contentTreeFingerprint`、`createdAt`，兼容 linked worktree；`--static-only` 与 `--from`/`--base` 不覆盖全量凭证）。可用 `bash scripts/check-rust-gates.sh --print-stamp [--json]` 只读查询最近凭证（不写锁、不跑检查）。
-- **最终树态凭证核验**：`bash scripts/check-final-tree-gate-evidence.sh [--base <ref>] [--json]`（`--base` 默认取 `REDWHISK_RUN_BASE_SHA`，缺失回退 `HEAD`）先核验 `git status --porcelain` 为空，再按 `<base>..HEAD` 变更范围只读校验受影响前端全量 stamp（`treeMatch=true` 且 `unit=full`）与后端全量 stamp（`found=true`、`mode=full` 且 `treeMatch=true`）。工作流开发节点 `submit_gate_result(decision="pass")` precheck 默认会探测调用该脚本（存在 `.redwhisk/check-gate-evidence.sh` 或节点自定义命令时优先）。
+- **Rust 门禁凭证**：无 `--static-only` 且无 `--from`/`--base` 完整通过 `bash scripts/check-rust-gates.sh` 后，自动写入 `<git-dir>/redwhisk-rust-gate-stamp.json`（含 `mode: "full"`、`head`、`contentTreeFingerprint`、`domainContentFingerprint`、`createdAt`，兼容 linked worktree；`--static-only` 与 `--from`/`--base` 不覆盖全量凭证）。可用 `bash scripts/check-rust-gates.sh --print-stamp [--json]` 只读查询最近凭证（不写锁、不跑检查）。
+- **前端门禁凭证与分域匹配**：完整通过 `bash scripts/check-frontend-gates.sh` 后写入 `<git-dir>/redwhisk-frontend-gate-stamp.json`（含 `contentTreeFingerprint`、`domainContentFingerprint`、`nonTestContentFingerprint` 等字段），可用 `bash scripts/check-frontend-gates.sh --print-stamp [--json]` 与后端对称只读查询（返回 `treeMatch` 与 `domainMatch`；老凭证缺 `domainContentFingerprint` 时安全回退为 `treeMatch`）。
+- **最终树态凭证核验**：`bash scripts/check-final-tree-gate-evidence.sh [--base <ref>] [--json]`（`--base` 默认取 `REDWHISK_RUN_BASE_SHA`，缺失回退 `HEAD`）先核验 `git status --porcelain` 为空，再按 `<base>..HEAD` 变更范围只读校验受影响前端全量 stamp（`found=true`、`unit=full` 且 `domainMatch=true`，缺失 `domainMatch` 时回退 `treeMatch=true`）与后端全量 stamp（`found=true`、`mode=full` 且 `domainMatch=true`，缺失回退 `treeMatch=true`）；纯文档收尾提交不会令已通过代码门禁的 `domainMatch` 失效。工作流开发节点 `submit_gate_result(decision="pass")` precheck 默认会探测调用该脚本（存在 `.redwhisk/check-gate-evidence.sh` 或节点自定义命令时优先）。
 
 ## 完成前
 

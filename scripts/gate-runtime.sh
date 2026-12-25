@@ -214,6 +214,7 @@ import errno
 import fcntl
 import json
 import os
+import subprocess
 import sys
 import time
 
@@ -307,6 +308,40 @@ def read_meta_for_slot(idx):
     return {}
 
 
+def read_ps_summary(pid):
+    if not isinstance(pid, int) or pid <= 0:
+        return ""
+    try:
+        proc = subprocess.run(
+            ["ps", "-o", "state=,pcpu=,etime=", "-p", str(pid)],
+            capture_output=True,
+            text=True,
+            timeout=2,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    fields = proc.stdout.strip().split()
+    if len(fields) >= 3:
+        return f"ps={fields[0]} {fields[1]}% etime={fields[2]}"
+    return ""
+
+
+def read_load1m_summary():
+    raw_load = os.environ.get("REDWHISK_GATE_LOAD_1M", "").strip()
+    if raw_load:
+        try:
+            val = float(raw_load)
+            if val >= 0:
+                return f"{val:.2f}"
+        except ValueError:
+            pass
+    try:
+        return f"{os.getloadavg()[0]:.2f}"
+    except OSError:
+        return "unavailable"
+
+
 def format_slot_holder(idx, now):
     meta = read_meta_for_slot(idx)
     holder_pid = meta.get("pid")
@@ -330,6 +365,9 @@ def format_slot_holder(idx, now):
         if isinstance(started_at, (int, float)):
             elapsed = max(0, int(now - started_at))
             parts.append(f"已占用 {elapsed}s")
+        ps_summary = read_ps_summary(holder_pid)
+        if ps_summary:
+            parts.append(ps_summary)
         detail = f" ({', '.join(parts)})" if parts else ""
         return f"{holder_wt or 'unknown'}{detail}"
     if max_slots > 1:
@@ -382,14 +420,15 @@ try:
             wall_now = time.time()
             waited = now - wait_start
             if timeout > 0 and waited >= timeout:
+                load_note = f", load1m={read_load1m_summary()}"
                 if on_timeout == "proceed":
                     sys.stderr.write(
-                        f"==> [heavy-gate-lock] 等待重型门禁锁超时（{int(waited)}s，槽位 {max_slots}/{max_slots} 已满），当前持锁：{format_holders(wall_now)}；按 REDWHISK_GATE_LOCK_ON_TIMEOUT=proceed 降级为无锁继续执行\n"
+                        f"==> [heavy-gate-lock] 等待重型门禁锁超时（{int(waited)}s，槽位 {max_slots}/{max_slots} 已满{load_note}），当前持锁：{format_holders(wall_now)}；按 REDWHISK_GATE_LOCK_ON_TIMEOUT=proceed 降级为无锁继续执行\n"
                     )
                     sys.stderr.flush()
                     sys.exit(125)
                 sys.stderr.write(
-                    f"==> [heavy-gate-lock] 等待重型门禁锁超时（{int(waited)}s，槽位 {max_slots}/{max_slots} 已满），当前持锁：{format_holders(wall_now)}；可重试或设 REDWHISK_GATE_NO_LOCK=1 绕过锁直跑\n"
+                    f"==> [heavy-gate-lock] 等待重型门禁锁超时（{int(waited)}s，槽位 {max_slots}/{max_slots} 已满{load_note}），当前持锁：{format_holders(wall_now)}；可重试或设 REDWHISK_GATE_NO_LOCK=1 绕过锁直跑\n"
                 )
                 sys.stderr.flush()
                 sys.exit(124)
@@ -403,7 +442,7 @@ try:
                     )
                     limit_note = f" / 上限 {timeout_disp}"
                 sys.stderr.write(
-                    f"==> [heavy-gate-lock] 等待 {format_holders(wall_now)} 释放重型门禁锁...（槽位 {max_slots}/{max_slots} 已满，本任务：{worktree} / {label}，已等待 {int(waited)}s{limit_note}）\n"
+                    f"==> [heavy-gate-lock] 等待 {format_holders(wall_now)} 释放重型门禁锁...（槽位 {max_slots}/{max_slots} 已满，本任务：{worktree} / {label}，已等待 {int(waited)}s{limit_note}，load1m={read_load1m_summary()}）\n"
                 )
                 sys.stderr.flush()
                 last_log = now
@@ -791,9 +830,109 @@ gate_resolve_cargo_test_threads() {
   fi
 }
 
+gate_check_load_pressure() {
+  local _repo_root="${1:-$(pwd)}"
+  local label="${2:-gate}"
+  if [[ "${GITHUB_ACTIONS:-}" == "true" ]]; then
+    return 0
+  fi
+  if ! command -v python3 >/dev/null 2>&1; then
+    return 0
+  fi
+  local ncpu
+  ncpu="$(gate_resolve_cpu_count)"
+  GATE_LOAD_CHECK_NCPU="${ncpu}" \
+    GATE_LOAD_CHECK_LABEL="${label}" \
+    python3 - <<'PY'
+import os
+import sys
+
+ncpu = int(os.environ.get("GATE_LOAD_CHECK_NCPU", "4"))
+label = os.environ.get("GATE_LOAD_CHECK_LABEL", "gate")
+raw_mult = os.environ.get("REDWHISK_GATE_OVERLOAD_MULTIPLIER", "4").strip()
+try:
+    multiplier = float(raw_mult)
+    if multiplier <= 0:
+        multiplier = 4.0
+except ValueError:
+    multiplier = 4.0
+
+raw_load = os.environ.get("REDWHISK_GATE_LOAD_1M", "").strip()
+if raw_load:
+    try:
+        load_1m = float(raw_load)
+    except ValueError:
+        load_1m = 0.0
+else:
+    try:
+        load_1m = os.getloadavg()[0]
+    except OSError:
+        load_1m = 0.0
+
+threshold = ncpu * multiplier
+if load_1m < threshold:
+    raise SystemExit(0)
+
+abort_on_overload = os.environ.get("REDWHISK_GATE_ABORT_ON_OVERLOAD", "0").strip() == "1"
+if abort_on_overload:
+    sys.stderr.write(
+        f"==> [gate-load] 宿主机过载熔断（{label}）：load1m={load_1m:.2f} >= {multiplier:g}×CPU({ncpu})={threshold:.1f}；请等待负载回落或设 REDWHISK_GATE_ABORT_ON_OVERLOAD=0 继续执行\n"
+    )
+    sys.stderr.flush()
+    raise SystemExit(75)
+
+sys.stderr.write(
+    f"==> [gate-load] 高负载告警（{label}）：load1m={load_1m:.2f} >= {multiplier:g}×CPU({ncpu})={threshold:.1f}，已自动降档并发并放宽测试超时（如需快速熔断可设 REDWHISK_GATE_ABORT_ON_OVERLOAD=1）\n"
+)
+sys.stderr.flush()
+PY
+}
+
+gate_resolve_vitest_timeout_ms() {
+  local raw_override="${VITEST_TEST_TIMEOUT_MS:-${REDWHISK_VITEST_TEST_TIMEOUT_MS:-}}"
+  if [[ -n "${raw_override}" && "${raw_override}" =~ ^[1-9][0-9]*$ ]] && (( raw_override >= 1000 )); then
+    printf '%s\n' "${raw_override}"
+    return 0
+  fi
+  if [[ "${GITHUB_ACTIONS:-}" == "true" ]]; then
+    printf '15000\n'
+    return 0
+  fi
+  if ! command -v python3 >/dev/null 2>&1; then
+    printf '15000\n'
+    return 0
+  fi
+  local ncpu
+  ncpu="$(gate_resolve_cpu_count)"
+  GATE_TIMEOUT_NCPU="${ncpu}" python3 - <<'PY'
+import os
+
+ncpu = int(os.environ.get("GATE_TIMEOUT_NCPU", "4"))
+raw_load = os.environ.get("REDWHISK_GATE_LOAD_1M", "").strip()
+if raw_load:
+    try:
+        load_1m = float(raw_load)
+    except ValueError:
+        load_1m = 0.0
+else:
+    try:
+        load_1m = os.getloadavg()[0]
+    except OSError:
+        load_1m = 0.0
+
+if load_1m >= ncpu * 2:
+    print("30000")
+elif load_1m >= ncpu:
+    print("22500")
+else:
+    print("15000")
+PY
+}
+
 run_with_vitest_gate_priority() {
   local repo_root="$1"
   shift
+  gate_check_load_pressure "${repo_root}" "vitest"
   local workers
   workers="$(gate_resolve_vitest_max_workers "${repo_root}")"
   if [[ -n "${workers}" ]]; then

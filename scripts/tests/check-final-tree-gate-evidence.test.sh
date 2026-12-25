@@ -34,8 +34,11 @@ printf 'frontend %s\n' "$*" >>"${EVIDENCE_CALLS}"
 if [[ "${FAKE_FE_RC:-0}" != "0" ]]; then
   exit "${FAKE_FE_RC}"
 fi
-printf '%s\n' "${FAKE_FE_OUT:-treeMatch=true nonTestMatch=true head=abc updatedAt=now
-coverage=full unit=full browser=skipped}"
+if [[ -n "${FAKE_FE_OUT+x}" ]]; then
+  printf '%s\n' "${FAKE_FE_OUT}"
+else
+  printf '%s\n' '{"found":true,"treeMatch":true,"domainMatch":true,"unit":"full","coverage":"passed","browser":"skipped"}'
+fi
 SH
 cat >"${sample}/scripts/check-rust-gates.sh" <<'SH'
 #!/usr/bin/env bash
@@ -43,7 +46,11 @@ printf 'rust %s\n' "$*" >>"${EVIDENCE_CALLS}"
 if [[ "${FAKE_RS_RC:-0}" != "0" ]]; then
   exit "${FAKE_RS_RC}"
 fi
-printf '%s\n' "${FAKE_RS_OUT:-{\"found\":true,\"mode\":\"full\",\"treeMatch\":true,\"currentHead\":\"abc\",\"stampPath\":\".git/redwhisk-rust-gate-stamp.json\"}}"
+if [[ -n "${FAKE_RS_OUT+x}" ]]; then
+  printf '%s\n' "${FAKE_RS_OUT}"
+else
+  printf '%s\n' '{"found":true,"mode":"full","treeMatch":true,"domainMatch":true,"currentHead":"abc","stampPath":".git/redwhisk-rust-gate-stamp.json"}'
+fi
 SH
 chmod +x "${sample}/scripts/check-frontend-gates.sh" "${sample}/scripts/check-rust-gates.sh"
 
@@ -107,8 +114,8 @@ assert_json_field "${doc_out}" "d.frontendRequired" "false" "doc frontendRequire
 assert_json_field "${doc_out}" "d.backendRequired" "false" "doc backendRequired"
 [[ ! -s "${calls_file}" ]] || fail "仅改文档不应调用 stamp 检查"
 
-echo "==> 触及前端范围仅校验前端 stamp，要求 treeMatch=true 且 unit=full"
-for fe_file in src/a.ts package.json pnpm-lock.yaml vite.config.ts tsconfig.json tsconfig.app.json index.html eslint.config.js; do
+echo "==> 触及前端范围仅校验前端 stamp --json，支持 domainMatch 优先与旧凭证回退 treeMatch"
+for fe_file in src/a.ts package.json pnpm-lock.yaml vite.config.ts vitest.config.ts tsconfig.json tsconfig.app.json index.html eslint.config.js prettier.config.mjs; do
   fe_base="$(git -C "${sample}" rev-parse HEAD)"
   mkdir -p "$(dirname "${sample}/${fe_file}")"
   printf '// %s\n' "${fe_file}" >"${sample}/${fe_file}"
@@ -119,29 +126,39 @@ for fe_file in src/a.ts package.json pnpm-lock.yaml vite.config.ts tsconfig.json
   assert_json_field "${fe_out}" "d.ok" "true" "${fe_file} ok"
   assert_json_field "${fe_out}" "d.frontendRequired" "true" "${fe_file} frontendRequired"
   assert_json_field "${fe_out}" "d.backendRequired" "false" "${fe_file} backendRequired"
-  grep -Fxq "frontend --print-stamp" "${calls_file}" || fail "${fe_file} 未调用 frontend --print-stamp"
+  grep -Fxq "frontend --print-stamp --json" "${calls_file}" || fail "${fe_file} 未调用 frontend --print-stamp --json"
   if grep -Fq "rust " "${calls_file}"; then
     fail "${fe_file} 不应调用 rust stamp"
   fi
 done
 
 fe_fail_base="$(git -C "${sample}" rev-parse HEAD~1)"
-if fe_tm_out="$(EVIDENCE_CALLS="${calls_file}" FAKE_FE_OUT=$'treeMatch=false\nunit=full' bash "${sample}/scripts/check-final-tree-gate-evidence.sh" --base "${fe_fail_base}" --json 2>&1)"; then
-  fail "前端 treeMatch=false 应失败"
-fi
-assert_json_field "${fe_tm_out}" "d.ok" "false" "fe treeMatch=false ok"
+# 纯文档提交场景：treeMatch=false 但 domainMatch=true 应通过
+fe_dom_ok_out="$(EVIDENCE_CALLS="${calls_file}" FAKE_FE_OUT='{"found":true,"treeMatch":false,"domainMatch":true,"unit":"full"}' bash "${sample}/scripts/check-final-tree-gate-evidence.sh" --base "${fe_fail_base}" --json)"
+assert_json_field "${fe_dom_ok_out}" "d.ok" "true" "fe domainMatch=true passes even when treeMatch=false"
 
-if fe_unit_out="$(EVIDENCE_CALLS="${calls_file}" FAKE_FE_OUT=$'treeMatch=true\nunit=related' bash "${sample}/scripts/check-final-tree-gate-evidence.sh" --base "${fe_fail_base}" --json 2>&1)"; then
-  fail "前端 unit!=full 应失败"
-fi
-assert_json_field "${fe_unit_out}" "d.ok" "false" "fe unit=related ok"
+# 旧格式凭证无 domainMatch 字段时回退 treeMatch
+fe_legacy_ok_out="$(EVIDENCE_CALLS="${calls_file}" FAKE_FE_OUT='{"found":true,"treeMatch":true,"unit":"full"}' bash "${sample}/scripts/check-final-tree-gate-evidence.sh" --base "${fe_fail_base}" --json)"
+assert_json_field "${fe_legacy_ok_out}" "d.ok" "true" "fe legacy fallback treeMatch=true"
+
+for bad_fe in \
+  '{"found":true,"treeMatch":true,"domainMatch":false,"unit":"full"}' \
+  '{"found":true,"treeMatch":false,"unit":"full"}' \
+  '{"found":true,"treeMatch":true,"domainMatch":true,"unit":"related"}' \
+  '{"found":false,"treeMatch":false,"domainMatch":false,"unit":null}' \
+  'not-json'; do
+  if fe_bad_out="$(EVIDENCE_CALLS="${calls_file}" FAKE_FE_OUT="${bad_fe}" bash "${sample}/scripts/check-final-tree-gate-evidence.sh" --base "${fe_fail_base}" --json 2>&1)"; then
+    fail "前端异常 stamp 应失败: ${bad_fe}"
+  fi
+  assert_json_field "${fe_bad_out}" "d.ok" "false" "bad fe ok"
+done
 
 if fe_rc_out="$(EVIDENCE_CALLS="${calls_file}" FAKE_FE_RC=1 bash "${sample}/scripts/check-final-tree-gate-evidence.sh" --base "${fe_fail_base}" --json 2>&1)"; then
-  fail "前端 --print-stamp 非 0 应失败"
+  fail "前端 --print-stamp --json 非 0 应失败"
 fi
 assert_json_field "${fe_rc_out}" "d.ok" "false" "fe rc=1 ok"
 
-echo "==> 触及后端范围仅校验后端 stamp，要求 found=true 且 mode=full 且 treeMatch=true"
+echo "==> 触及后端范围仅校验后端 stamp，支持 domainMatch 优先与旧凭证回退 treeMatch"
 rs_base="$(git -C "${sample}" rev-parse HEAD)"
 printf 'pub fn a() {}\n' >"${sample}/src-tauri/src/lib.rs"
 git -C "${sample}" add src-tauri/src/lib.rs
@@ -156,9 +173,16 @@ if grep -Fq "frontend " "${calls_file}"; then
   fail "仅后端改动不应调用 frontend stamp"
 fi
 
+rs_dom_ok_out="$(EVIDENCE_CALLS="${calls_file}" FAKE_RS_OUT='{"found":true,"mode":"full","treeMatch":false,"domainMatch":true}' bash "${sample}/scripts/check-final-tree-gate-evidence.sh" --base "${rs_base}" --json)"
+assert_json_field "${rs_dom_ok_out}" "d.ok" "true" "rs domainMatch=true passes even when treeMatch=false"
+
+rs_legacy_ok_out="$(EVIDENCE_CALLS="${calls_file}" FAKE_RS_OUT='{"found":true,"mode":"full","treeMatch":true}' bash "${sample}/scripts/check-final-tree-gate-evidence.sh" --base "${rs_base}" --json)"
+assert_json_field "${rs_legacy_ok_out}" "d.ok" "true" "rs legacy fallback treeMatch=true"
+
 for bad_rs in \
-  '{"found":false,"mode":null,"treeMatch":false}' \
-  '{"found":true,"mode":"static","treeMatch":true}' \
+  '{"found":false,"mode":null,"treeMatch":false,"domainMatch":false}' \
+  '{"found":true,"mode":"static","treeMatch":true,"domainMatch":true}' \
+  '{"found":true,"mode":"full","treeMatch":true,"domainMatch":false}' \
   '{"found":true,"mode":"full","treeMatch":false}' \
   'not-json'; do
   if bad_out="$(EVIDENCE_CALLS="${calls_file}" FAKE_RS_OUT="${bad_rs}" bash "${sample}/scripts/check-final-tree-gate-evidence.sh" --base "${rs_base}" --json 2>&1)"; then
@@ -173,7 +197,7 @@ both_out="$(EVIDENCE_CALLS="${calls_file}" REDWHISK_RUN_BASE_SHA="HEAD" bash "${
 assert_json_field "${both_out}" "d.ok" "true" "both ok"
 assert_json_field "${both_out}" "d.frontendRequired" "true" "both frontendRequired"
 assert_json_field "${both_out}" "d.backendRequired" "true" "both backendRequired"
-grep -Fxq "frontend --print-stamp" "${calls_file}" || fail "both 缺少 frontend 调用"
+grep -Fxq "frontend --print-stamp --json" "${calls_file}" || fail "both 缺少 frontend 调用"
 grep -Fxq "rust --print-stamp --json" "${calls_file}" || fail "both 缺少 rust 调用"
 
 if both_fail_out="$(EVIDENCE_CALLS="${calls_file}" FAKE_RS_RC=1 bash "${sample}/scripts/check-final-tree-gate-evidence.sh" --base "${base_sha}" --json 2>&1)"; then

@@ -1703,4 +1703,188 @@ grep -Eq '^pnpm test --reporter=dot --reporter=json --outputFile=[^ ]+$' "${call
 grep -Fqx -- 'pnpm test:browser --reporter=dot src/app-view.browser.test.tsx' "${calls_file}" ||
   fail "内容树变化后 --resume-browser 仍应运行浏览器测试：$(cat "${calls_file}")"
 
+echo "==> --print-stamp --json 对称输出、纯文档提交 domainMatch=true 与参数冲突校验"
+set +e
+bash "${source_script}" --json >/dev/null 2>&1
+rc_json_only=$?
+set -e
+[[ "${rc_json_only}" == "2" ]] || fail "单独 --json 应退出 2，实际 ${rc_json_only}"
+
+missing_json_repo="${tmp_dir}/missing-stamp-json"
+mkdir -p "${missing_json_repo}/scripts" "${missing_json_repo}/src"
+cp "${source_script}" "${missing_json_repo}/scripts/check-frontend-gates.sh"
+cp "${repo_root}/scripts/gate-runtime.sh" "${missing_json_repo}/scripts/gate-runtime.sh"
+git -C "${missing_json_repo}" init -q
+git -C "${missing_json_repo}" config user.email "redwhisk@example.test"
+git -C "${missing_json_repo}" config user.name "RedWhisk Test"
+printf 'export const a = 1;\n' >"${missing_json_repo}/src/a.ts"
+git -C "${missing_json_repo}" add .
+git -C "${missing_json_repo}" -c commit.gpgsign=false commit -q -m "init missing stamp json"
+missing_fe_json="$(cd "${missing_json_repo}" && bash scripts/check-frontend-gates.sh --print-stamp --json)"
+node -e '
+const d = JSON.parse(process.argv[1]);
+if (d.found !== false || d.treeMatch !== false || d.domainMatch !== false || d.unit !== null) process.exit(1);
+' "${missing_fe_json}" || fail "缺失凭证时 --print-stamp --json 字段异常：${missing_fe_json}"
+
+doc_domain_repo="${tmp_dir}/doc-domain-repo"
+mkdir -p "${doc_domain_repo}/scripts" "${doc_domain_repo}/src/shared/i18n/locales" "${doc_domain_repo}/docs"
+cp "${source_script}" "${doc_domain_repo}/scripts/check-frontend-gates.sh"
+cp "${repo_root}/scripts/gate-runtime.sh" "${doc_domain_repo}/scripts/gate-runtime.sh"
+cat >"${doc_domain_repo}/scripts/check-frontend-file-size.sh" <<'SH'
+#!/usr/bin/env bash
+exit 0
+SH
+for stub in check-frontend-feature-boundaries.mjs check-test-case-deletions.mjs check-css-reduced-motion.mjs check-css-tokens.mjs check-css-shrink-chain.mjs check-frontend-suppressions.mjs check-unused-i18n-keys.mjs check-unused-exports.mjs check-diff-gate-checklist.mjs check-browser-test-contract.mjs check-eslint-exemptions.mjs check-doc-links.mjs; do
+  printf 'process.exit(0);\n' >"${doc_domain_repo}/scripts/${stub}"
+done
+cat >"${doc_domain_repo}/scripts/check-changed-branch-coverage.sh" <<'SH'
+#!/usr/bin/env bash
+exit 0
+SH
+chmod +x "${doc_domain_repo}/scripts/"*.sh
+printf 'export const v = 1;\n' >"${doc_domain_repo}/src/v.ts"
+printf 'it("i18n", () => {});\n' >"${doc_domain_repo}/src/shared/i18n/locales.test.ts"
+printf '{"a":"1"}\n' >"${doc_domain_repo}/src/shared/i18n/locales/zh.json"
+printf '# doc\n' >"${doc_domain_repo}/docs/note.md"
+git -C "${doc_domain_repo}" init -q
+git -C "${doc_domain_repo}" config user.email "redwhisk@example.test"
+git -C "${doc_domain_repo}" config user.name "RedWhisk Test"
+git -C "${doc_domain_repo}" add .
+git -C "${doc_domain_repo}" -c commit.gpgsign=false commit -q -m "init doc domain"
+
+PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" GATES_SAMPLE_ROOT="${doc_domain_repo}" \
+  bash -c 'cd "$1" && bash scripts/check-frontend-gates.sh' _ "${doc_domain_repo}" >/dev/null ||
+  fail "doc-domain 初始全量门禁应通过"
+
+printf '\nmore docs\n' >>"${doc_domain_repo}/docs/note.md"
+git -C "${doc_domain_repo}" add docs/note.md
+git -C "${doc_domain_repo}" -c commit.gpgsign=false commit -q -m "doc only change"
+doc_fe_json="$(cd "${doc_domain_repo}" && bash scripts/check-frontend-gates.sh --print-stamp --json)"
+node -e '
+const d = JSON.parse(process.argv[1]);
+if (d.found !== true || d.treeMatch !== false || d.domainMatch !== true || d.unit !== "full") process.exit(1);
+' "${doc_fe_json}" || fail "纯文档提交后应 treeMatch=false 且 domainMatch=true：${doc_fe_json}"
+
+doc_fe_text="$(cd "${doc_domain_repo}" && bash scripts/check-frontend-gates.sh --print-stamp)"
+[[ "${doc_fe_text}" == *"treeMatch=false"* && "${doc_fe_text}" == *"domainMatch=true"* ]] ||
+  fail "文本 --print-stamp 应同时输出 treeMatch=false domainMatch=true：${doc_fe_text}"
+
+printf 'export const v = 2;\n' >"${doc_domain_repo}/src/v.ts"
+src_changed_json="$(cd "${doc_domain_repo}" && bash scripts/check-frontend-gates.sh --print-stamp --json)"
+node -e '
+const d = JSON.parse(process.argv[1]);
+if (d.found !== true || d.domainMatch !== false) process.exit(1);
+' "${src_changed_json}" || fail "修改 src/ 后应 domainMatch=false：${src_changed_json}"
+git -C "${doc_domain_repo}" checkout -- src/v.ts
+
+echo "==> --related-only 纯 locales/*.json 改动定向跑 src/shared/i18n/ 单测（跳过全量与重锁），混改其他前端文件回落全量"
+printf '{"a":"2"}\n' >"${doc_domain_repo}/src/shared/i18n/locales/zh.json"
+: >"${calls_file}"
+locale_lock_ready="${tmp_dir}/locale-lock.ready"
+locale_lock_stop="${tmp_dir}/locale-lock.stop"
+locale_lock_file="${tmp_dir}/locale-fe.lock"
+REDWHISK_GATE_LOCK_FILE="${locale_lock_file}" REDWHISK_GATE_MAX_CONCURRENCY=1 \
+  /usr/bin/env bash -c '
+    set -euo pipefail
+    source "$1"
+    acquire_heavy_gate_lock "$2" "locale-holder" "frontend"
+    : >"$3"
+    for _ in $(seq 1 2400); do [[ -f "$4" ]] && break; sleep 0.05; done
+    release_heavy_gate_lock
+  ' _ "${doc_domain_repo}/scripts/gate-runtime.sh" "${doc_domain_repo}" "${locale_lock_ready}" "${locale_lock_stop}" &
+locale_holder_pid=$!
+extra_bg_pids+=("${locale_holder_pid}")
+for _ in $(seq 1 200); do
+  [[ -f "${locale_lock_ready}" ]] && break
+  sleep 0.05
+done
+[[ -f "${locale_lock_ready}" ]] || fail "locale 测试持锁进程未就绪"
+
+locale_rel_out="$(
+  cd "${doc_domain_repo}" && PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
+    GATES_SAMPLE_ROOT="${doc_domain_repo}" REDWHISK_GATE_LOCK_FILE="${locale_lock_file}" \
+    REDWHISK_GATE_MAX_CONCURRENCY=1 REDWHISK_GATE_LOCK_TIMEOUT_SECS=0.4 \
+    bash scripts/check-frontend-gates.sh --related-only 2>&1
+)" || fail "纯 locale --related-only 不应阻塞或失败：${locale_rel_out}"
+: >"${locale_lock_stop}"
+wait "${locale_holder_pid}"
+[[ "${locale_rel_out}" == *"纯 locale JSON 改动"* ]] ||
+  fail "纯 locale --related-only 缺少定向提示：${locale_rel_out}"
+grep -Eq '^pnpm exec vitest run .*src/shared/i18n/locales\.test\.ts$' "${calls_file}" ||
+  fail "纯 locale --related-only 应定向运行 src/shared/i18n/locales.test.ts：$(cat "${calls_file}")"
+if grep -Eq '^pnpm test --reporter=dot' "${calls_file}"; then
+  fail "纯 locale --related-only 不应回落全量 pnpm test：$(cat "${calls_file}")"
+fi
+locale_rel_stamp="$(cd "${doc_domain_repo}" && bash scripts/check-frontend-gates.sh --print-stamp --json)"
+node -e '
+const d = JSON.parse(process.argv[1]);
+if (d.unit !== "related") process.exit(1);
+' "${locale_rel_stamp}" || fail "纯 locale --related-only 应写入 unit=related：${locale_rel_stamp}"
+
+# 混改非 locale 前端文件（如 tsconfig.json）应回落全量
+printf '{}\n' >"${doc_domain_repo}/tsconfig.json"
+: >"${calls_file}"
+mixed_out="$(
+  cd "${doc_domain_repo}" && PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
+    GATES_SAMPLE_ROOT="${doc_domain_repo}" \
+    bash scripts/check-frontend-gates.sh --related-only 2>&1
+)" || fail "混改非 locale 前端文件回落全量应通过：${mixed_out}"
+grep -Eq '^pnpm test --reporter=dot --reporter=json --outputFile=[^ ]+$' "${calls_file}" ||
+  fail "混改非 locale 前端文件时 --related-only 应回落全量 pnpm test：$(cat "${calls_file}")"
+
+echo "==> vitest.config.ts resolveDefaultTestTimeout 负载自适应与显式覆盖"
+node --input-type=module - "${repo_root}/vitest.config.ts" <<'NODE'
+import assert from "node:assert/strict";
+import { pathToFileURL } from "node:url";
+
+const mod = await import(pathToFileURL(process.argv[2]).href);
+const { resolveDefaultTestTimeout } = mod;
+assert.equal(typeof resolveDefaultTestTimeout, "function");
+
+assert.equal(
+  resolveDefaultTestTimeout({ env: {}, hostParallelism: 10, load1m: 2 }),
+  15_000,
+);
+assert.equal(
+  resolveDefaultTestTimeout({ env: {}, hostParallelism: 10, load1m: 10 }),
+  22_500,
+);
+assert.equal(
+  resolveDefaultTestTimeout({ env: {}, hostParallelism: 10, load1m: 20 }),
+  30_000,
+);
+assert.equal(
+  resolveDefaultTestTimeout({
+    env: { VITEST_TEST_TIMEOUT_MS: "45000" },
+    hostParallelism: 10,
+    load1m: 2,
+  }),
+  45_000,
+);
+assert.equal(
+  resolveDefaultTestTimeout({
+    env: { REDWHISK_VITEST_TEST_TIMEOUT_MS: "25000" },
+    hostParallelism: 10,
+    load1m: 30,
+  }),
+  25_000,
+);
+assert.equal(
+  resolveDefaultTestTimeout({
+    env: { VITEST_TEST_TIMEOUT_MS: "500" },
+    hostParallelism: 10,
+    load1m: 2,
+  }),
+  15_000,
+);
+assert.equal(
+  resolveDefaultTestTimeout({
+    env: { GITHUB_ACTIONS: "true" },
+    hostParallelism: 10,
+    load1m: 99,
+  }),
+  15_000,
+);
+NODE
+
 echo "PASS: 前端门禁包装器测试全部通过"

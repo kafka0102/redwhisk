@@ -1461,4 +1461,69 @@ scale_override="$(
 )"
 [[ -z "${scale_override}" ]] || fail "已显式设置 CHROME_MEASUREMENT_TIMEOUT_SCALE 时应返回空，实际：${scale_override}"
 
+echo "==> 等待心跳包含 load1m= 与持锁 ps=，以及 gate_check_load_pressure 告警/熔断"
+obs_lock="${tmp_dir}/obs.lock"
+obs_ready="${tmp_dir}/obs.ready"
+obs_stop="${tmp_dir}/obs.stop"
+obs_err="${tmp_dir}/obs.err"
+REDWHISK_GATE_MAX_CONCURRENCY=1 \
+  REDWHISK_GATE_LOCK_FILE="${obs_lock}" \
+  /usr/bin/env bash -c '
+    set -euo pipefail
+    source "$1"
+    acquire_heavy_gate_lock "$2" "obs-holder"
+    : >"$3"
+    for _ in $(seq 1 2400); do [[ -f "$4" ]] && break; sleep 0.05; done
+    release_heavy_gate_lock
+  ' _ "${runtime_sh}" "${main_repo}" "${obs_ready}" "${obs_stop}" &
+obs_pid=$!
+extra_bg_pids+=("${obs_pid}")
+for _ in $(seq 1 200); do
+  [[ -f "${obs_ready}" ]] && break
+  sleep 0.05
+done
+[[ -f "${obs_ready}" ]] || fail "obs 持锁进程未就绪"
+
+set +e
+REDWHISK_GATE_MAX_CONCURRENCY=1 \
+  REDWHISK_GATE_LOCK_FILE="${obs_lock}" \
+  REDWHISK_GATE_LOAD_1M=14.25 \
+  REDWHISK_GATE_LOCK_HEARTBEAT_SECS=0.1 \
+  REDWHISK_GATE_LOCK_TIMEOUT_SECS=0.3 \
+  /usr/bin/env bash -c '
+    set -euo pipefail
+    source "$1"
+    acquire_heavy_gate_lock "$2" "obs-waiter"
+  ' _ "${runtime_sh}" "${wt_b}" 2>"${obs_err}"
+obs_rc=$?
+set -e
+: >"${obs_stop}"
+wait "${obs_pid}"
+[[ "${obs_rc}" == "124" ]] || fail "obs 等待者应超时 124，实际 ${obs_rc}"
+grep -Fq 'load1m=14.25' "${obs_err}" || fail "等待心跳/超时缺少 load1m=14.25：$(cat "${obs_err}")"
+grep -Fq 'ps=' "${obs_err}" || fail "等待心跳缺少持锁进程 ps= 摘要：$(cat "${obs_err}")"
+
+warn_err="$(
+  REDWHISK_GATE_CPU_COUNT=8 REDWHISK_GATE_LOAD_1M=33.0 \
+    /usr/bin/env bash -c 'source "$1"; gate_check_load_pressure "$2" "vitest"' _ "${runtime_sh}" "${main_repo}" 2>&1
+)" || fail "默认过载模式应仅告警不中止：${warn_err}"
+[[ "${warn_err}" == *"高负载告警"* && "${warn_err}" == *"load1m=33.00"* ]] ||
+  fail "默认过载告警输出异常：${warn_err}"
+
+set +e
+abort_err="$(
+  REDWHISK_GATE_CPU_COUNT=8 REDWHISK_GATE_LOAD_1M=33.0 REDWHISK_GATE_ABORT_ON_OVERLOAD=1 \
+    /usr/bin/env bash -c 'source "$1"; gate_check_load_pressure "$2" "vitest"' _ "${runtime_sh}" "${main_repo}" 2>&1
+)"
+abort_rc=$?
+set -e
+[[ "${abort_rc}" == "75" ]] || fail "REDWHISK_GATE_ABORT_ON_OVERLOAD=1 过载时应退出 75，实际 ${abort_rc}"
+[[ "${abort_err}" == *"过载熔断"* ]] || fail "过载熔断提示异常：${abort_err}"
+
+ci_no_abort="$(
+  GITHUB_ACTIONS=true REDWHISK_GATE_CPU_COUNT=8 REDWHISK_GATE_LOAD_1M=99.0 REDWHISK_GATE_ABORT_ON_OVERLOAD=1 \
+    /usr/bin/env bash -c 'source "$1"; gate_check_load_pressure "$2" "vitest"' _ "${runtime_sh}" "${main_repo}" 2>&1
+)" || fail "GITHUB_ACTIONS=true 时不应触发过载熔断：${ci_no_abort}"
+[[ -z "${ci_no_abort}" ]] || fail "GITHUB_ACTIONS=true 时不应输出过载告警：${ci_no_abort}"
+
 echo "PASS: 跨 worktree 重型门禁运行时测试全部通过"

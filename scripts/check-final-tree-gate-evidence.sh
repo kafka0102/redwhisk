@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 只读核验工作区干净且 <base>..HEAD 受影响前/后端均具备 treeMatch=true 的全量门禁凭证。
+# 只读核验工作区干净且 <base>..HEAD 受影响前/后端均具备 domainMatch=true（老凭证回退 treeMatch=true）的全量门禁凭证。
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -113,7 +113,7 @@ if [[ -n "${changed_files}" ]]; then
   while IFS= read -r rel; do
     [[ -n "${rel}" ]] || continue
     case "${rel}" in
-      src/*|package.json|pnpm-lock.yaml|vite.config.ts|tsconfig*.json|index.html|eslint*)
+      src/*|package.json|pnpm-lock.yaml|vite.config.ts|vitest*.config.ts|tsconfig*.json|index.html|eslint*|prettier.config.mjs)
         frontend_required="true"
         ;;
     esac
@@ -131,14 +131,18 @@ failures=()
 
 if [[ "${frontend_required}" == "true" ]]; then
   fe_rc=0
-  fe_out="$(bash "${SCRIPT_DIR}/check-frontend-gates.sh" --print-stamp 2>&1)" || fe_rc=$?
-  if (( fe_rc == 0 )) \
-    && printf '%s\n' "${fe_out}" | grep -Eq '(^|[[:space:]])treeMatch=true([[:space:]]|$)' \
-    && printf '%s\n' "${fe_out}" | grep -Eq '(^|[[:space:]])unit=full([[:space:]]|$)'; then
+  fe_out="$(bash "${SCRIPT_DIR}/check-frontend-gates.sh" --print-stamp --json 2>/dev/null)" || fe_rc=$?
+  if (( fe_rc == 0 )) && node -e '
+const raw = process.argv[1];
+let d;
+try { d = JSON.parse(raw); } catch { process.exit(1); }
+const okMatch = typeof d?.domainMatch === "boolean" ? d.domainMatch : d?.treeMatch === true;
+if (!d || d.found !== true || d.unit !== "full" || okMatch !== true) process.exit(1);
+' "${fe_out}"; then
     frontend_ok="true"
   else
     frontend_ok="false"
-    failures+=("frontend full gate stamp missing or stale (treeMatch=true and unit=full required)")
+    failures+=("frontend full gate stamp missing or stale (found=true, unit=full, and domainMatch=true (or treeMatch=true) required)")
   fi
 fi
 
@@ -149,12 +153,13 @@ if [[ "${backend_required}" == "true" ]]; then
 const raw = process.argv[1];
 let d;
 try { d = JSON.parse(raw); } catch { process.exit(1); }
-if (!d || d.found !== true || d.mode !== "full" || d.treeMatch !== true) process.exit(1);
+const okMatch = typeof d?.domainMatch === "boolean" ? d.domainMatch : d?.treeMatch === true;
+if (!d || d.found !== true || d.mode !== "full" || okMatch !== true) process.exit(1);
 ' "${be_out}"; then
     backend_ok="true"
   else
     backend_ok="false"
-    failures+=("backend full gate stamp missing or stale (found=true, mode=full, treeMatch=true required)")
+    failures+=("backend full gate stamp missing or stale (found=true, mode=full, and domainMatch=true (or treeMatch=true) required)")
   fi
 fi
 

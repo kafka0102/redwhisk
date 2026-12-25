@@ -56,6 +56,7 @@ diff 里每个改动文件都要能对上本票验收。对不上的，Standards
 - 多 keep-alive 宿主对同一 `sessionId` 并行挂载 `useAgentMessageStream` 时，核对向上汇总回调（如 `onSessionSubagentsChange`）是否收口为唯一写者（活跃槽位托管期间向同 `sessionId` 另一宿主传 `undefined`）并同时守卫 `state.isInitialized` 与引用去重，防止未水合空态或 `isActive: false -> true` 重激活当帧旧快照覆写活跃流状态。
 - 异步 `useEffect` / 回放链的 `finally` 块写入共享 `ref` 或在途状态标志（如回放/补拉中标记）时，须置于 `if (!isDisposed)` 或匹配 `epoch` 守卫内，防止 `A -> B -> A` 快速切换时旧请求晚到清空新代际在途态。
 - 主状态（如 reducer `RESET`/`RESTORE`）在 `useEffect` 内复位的 hook，严禁将伴随状态标志（如同步中标志）单独拆到渲染期按上一次 scope 复位（会与 `useEffect` 形成 1 帧状态撕裂窗口并遗漏其他依赖重跑）；应在同一 `useEffect` 内联 `async` 函数首个 `await` 之前与主状态同批重置。
+- 常驻受控 `<Dialog open={...}>` 在关闭重开同 ID 时须清空或失效旧草稿与错态（不可仅依赖 `id` 变化复位）；受控选择器乐观切换后发起异步预览/提交失败时须回滚选中值，避免展示旧态却提交失败选项的语义撕裂。
 
 ## 多语相邻文案拼接
 
@@ -86,3 +87,4 @@ diff 里每个改动文件都要能对上本票验收。对不上的，Standards
 - **不可逆清理下沉到最外层回滚边界之后**：删源草稿、清临时目录等破坏性清理须沿完整调用链追踪到最后一个可回滚步骤之后执行，避免下游回滚删除副本导致源与副本双丢。
 - **快路径/签名缓存共用主路径安全校验**：为既有文件读取新增 `stat` 或签名缓存旁路时，须复用主路径的路径构造与 ID 安全校验辅助函数，不绕过越界校验直接探测磁盘。
 - **可并发终止句柄先 `wait()` 再清槽**：子进程句柄须在 `wait()` 返回后再将共享槽位置空（不提前 `take()` 丢失 `SIGKILL` 句柄）；回收测试须断言 OS 级真实退出与耗时上界，不只断言内存槽位为空。
+- **子实体归属与传输模式准入**：外部传入子实体 ID（如 `session_id`、`node_id`）时须校验其归属当前父实体（Run / Issue），不可仅依赖下游 `project_id` 校验导致跨实体越界；经 `agent_registry` 派发消息的复用入口须在准入层守卫 `display_mode == "json"`（TUI 会话走 `pty_sessions`），防止静默跳过首轮派发却返回成功。

@@ -483,7 +483,7 @@ _Avoid_: 未解析的 System 字面量、项目级覆盖
 _Avoid_: 在设置页保留智能体/技能/标签入口、在工作室引入项目作用域筛选、给工作室左侧菜单加分组小标题、在智能体配置页固定绑定默认模型
 
 **小队**（Agent Team）：
-连接纯全局「智能体」与「工作流」的纯全局角色编制层，持久化于 `agent_teams`、`team_members` 与 `team_member_skills`（首次 `0076` 迁移空库自动播种「默认研发小队」含 4 名成员）。小队包含名称、Markdown 规范简介（`StudioMarkdownEditor`）、默认标记（`is_default`，全局唯一）、可选 Leader 开关与成员（`enable_leader` / `leader_member_id`）及成员调度轮数熔断上限（`max_dispatch_rounds >= 1`，默认 `6`）；成员包含名称、单字徽标 `abbr`、头像色值 `#RRGGBB`、一句话摘要、绑定全局智能体（可空）、默认模型、工具权限（`read_only` / `read_write`）、Markdown 常驻职责指令及有序必选/可用技能（`requiredSkillIds` / `availableSkillIds`）。「工作室 → 小队」默认进入紧凑表格列表（仅编辑/删除，不放复制），详情页顶部提供「返回」「复制」「设为默认」「删除」「保存」，下方第一 Tab 为「小队规范与调度」、第二 Tab 为「成员配置」（左花名册排序与增删复制 + 右成员直接编辑）。系统禁止删除最后 1 支活跃小队；删除默认小队时自动晋升剩余最小 `id` 为默认并将绑定工作流切回剩余默认小队；保存移除成员时同步置空引用该成员的工作流节点 `team_member_id`。
+连接纯全局「智能体」与「工作流」的纯全局角色编制层，持久化于 `agent_teams`、`team_members` 与 `team_member_skills`（首次 `0076` 迁移空库自动播种「默认研发小队」含 4 名成员）。小队包含名称、Markdown 规范简介（`StudioMarkdownEditor`）、默认标记（`is_default`，全局唯一）、可选 Leader 开关与成员（`enable_leader` / `leader_member_id`）及成员调度轮数熔断上限（`max_dispatch_rounds >= 1`，默认 `6`）；成员包含名称、单字徽标 `abbr`、头像色值 `#RRGGBB`、一句话摘要、绑定全局智能体（可空）、默认模型、工具权限（`read_only` / `read_write`）、Markdown 常驻职责指令（`team_members.instructions`，当前仅持久化落库与工作室编辑，未接入工作流运行时节点提示词注入）及有序必选/可用技能（`requiredSkillIds` / `availableSkillIds`）。「工作室 → 小队」默认进入紧凑表格列表（仅编辑/删除，不放复制），详情页顶部提供「返回」「复制」「设为默认」「删除」「保存」，下方第一 Tab 为「小队规范与调度」、第二 Tab 为「成员配置」（左花名册排序与增删复制 + 右成员直接编辑）。系统禁止删除最后 1 支活跃小队；删除默认小队时自动晋升剩余最小 `id` 为默认并将绑定工作流切回剩余默认小队；保存移除成员时同步置空引用该成员的工作流节点 `team_member_id`。
 _Avoid_: 在列表行平铺卡片或放置复制按钮、把「成员配置」放在第一 Tab、允许删除最后 1 支活跃小队、把小队绑定到特定项目
 
 **工作流**（Workflow Definition）：

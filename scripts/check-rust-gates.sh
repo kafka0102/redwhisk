@@ -120,16 +120,24 @@ const sortedPaths = [...entries.keys()].sort((a, b) =>
   Buffer.compare(Buffer.from(a, "utf8"), Buffer.from(b, "utf8")),
 );
 
+const isBackendDomainPath = (rel) =>
+  rel.startsWith("src-tauri/") ||
+  rel === "src/shared/commands/__parity__/rust-dto-signatures.json";
 const fullHash = crypto.createHash("sha1");
+const domainHash = crypto.createHash("sha1");
 for (const relPath of sortedPaths) {
-  fullHash.update(`${relPath}\t${entries.get(relPath)}\n`, "utf8");
+  const line = `${relPath}\t${entries.get(relPath)}\n`;
+  fullHash.update(line, "utf8");
+  if (isBackendDomainPath(relPath)) {
+    domainHash.update(line, "utf8");
+  }
 }
-process.stdout.write(`${fullHash.digest("hex")}\n`);
+process.stdout.write(`${fullHash.digest("hex")}\n${domainHash.digest("hex")}\n`);
 NODE
 }
 
 write_rust_gate_stamp() {
-  local git_dir stamp_path tmp_stamp head_sha ct_fp
+  local git_dir stamp_path tmp_stamp head_sha ct_fps ct_fp dom_ct_fp
   git_dir="$(git rev-parse --git-dir 2>/dev/null || true)"
   if [[ -z "${git_dir}" ]]; then
     return 0
@@ -137,16 +145,19 @@ write_rust_gate_stamp() {
   stamp_path="${git_dir}/redwhisk-rust-gate-stamp.json"
   tmp_stamp="${stamp_path}.tmp.$$"
   head_sha="$(git rev-parse HEAD 2>/dev/null || echo 'NO_HEAD')"
-  ct_fp="$(compute_content_tree_fingerprint "$(list_worktree_diff_paths_from_head)")"
+  ct_fps="$(compute_content_tree_fingerprint "$(list_worktree_diff_paths_from_head)")"
+  ct_fp="$(printf '%s\n' "${ct_fps}" | sed -n '1p')"
+  dom_ct_fp="$(printf '%s\n' "${ct_fps}" | sed -n '2p')"
   mkdir -p "${git_dir}"
-  node - "${tmp_stamp}" "${head_sha}" "${ct_fp}" <<'NODE'
+  node - "${tmp_stamp}" "${head_sha}" "${ct_fp}" "${dom_ct_fp}" <<'NODE'
 import fs from "node:fs";
 
-const [outPath, head, contentTreeFingerprint] = process.argv.slice(2);
+const [outPath, head, contentTreeFingerprint, domainContentFingerprint] = process.argv.slice(2);
 const payload = {
   mode: "full",
   head,
   contentTreeFingerprint,
+  domainContentFingerprint,
   createdAt: new Date().toISOString(),
 };
 fs.writeFileSync(outPath, `${JSON.stringify(payload, null, 2)}\n`, "utf8");
@@ -155,7 +166,7 @@ NODE
 }
 
 print_rust_gate_stamp() {
-  local git_dir stamp_path head_sha ct_fp
+  local git_dir stamp_path head_sha ct_fps ct_fp dom_ct_fp
   git_dir="$(git rev-parse --git-dir 2>/dev/null || true)"
   if [[ -z "${git_dir}" ]]; then
     echo "错误：当前不在 Git 仓库中，无法读取 Rust 门禁凭证" >&2
@@ -163,18 +174,22 @@ print_rust_gate_stamp() {
   fi
   stamp_path="${git_dir}/redwhisk-rust-gate-stamp.json"
   head_sha="$(git rev-parse HEAD 2>/dev/null || echo 'NO_HEAD')"
-  ct_fp="$(compute_content_tree_fingerprint "$(list_worktree_diff_paths_from_head)")"
-  node - "${stamp_path}" "${head_sha}" "${ct_fp}" "${json_output}" <<'NODE'
+  ct_fps="$(compute_content_tree_fingerprint "$(list_worktree_diff_paths_from_head)")"
+  ct_fp="$(printf '%s\n' "${ct_fps}" | sed -n '1p')"
+  dom_ct_fp="$(printf '%s\n' "${ct_fps}" | sed -n '2p')"
+  node - "${stamp_path}" "${head_sha}" "${ct_fp}" "${dom_ct_fp}" "${json_output}" <<'NODE'
 import fs from "node:fs";
 
-const [stampPath, currentHead, currentCtFp, asJsonRaw] = process.argv.slice(2);
+const [stampPath, currentHead, currentCtFp, currentDomCtFp, asJsonRaw] = process.argv.slice(2);
 const asJson = asJsonRaw === "1";
 let found = false;
 let mode = null;
 let head = null;
 let contentTreeFingerprint = null;
+let domainContentFingerprint = null;
 let createdAt = null;
 let treeMatch = false;
+let domainMatch = false;
 
 if (fs.existsSync(stampPath)) {
   try {
@@ -187,8 +202,16 @@ if (fs.existsSync(stampPath)) {
         typeof data.contentTreeFingerprint === "string"
           ? data.contentTreeFingerprint
           : null;
+      domainContentFingerprint =
+        typeof data.domainContentFingerprint === "string"
+          ? data.domainContentFingerprint
+          : null;
       createdAt = typeof data.createdAt === "string" ? data.createdAt : null;
       treeMatch = contentTreeFingerprint !== null && contentTreeFingerprint === currentCtFp;
+      domainMatch =
+        domainContentFingerprint !== null
+          ? domainContentFingerprint === currentDomCtFp
+          : treeMatch;
     }
   } catch {
     found = false;
@@ -201,17 +224,20 @@ if (asJson) {
       found,
       mode,
       treeMatch,
+      domainMatch,
       head,
       currentHead,
       contentTreeFingerprint,
       currentContentTreeFingerprint: currentCtFp,
+      domainContentFingerprint,
+      currentDomainContentFingerprint: currentDomCtFp,
       createdAt,
       stampPath,
     })}\n`,
   );
 } else {
   process.stdout.write(
-    `found=${found ? "true" : "false"} mode=${mode ?? "none"} treeMatch=${treeMatch ? "true" : "false"} currentHead=${currentHead} stampPath=${stampPath}\n`,
+    `found=${found ? "true" : "false"} mode=${mode ?? "none"} treeMatch=${treeMatch ? "true" : "false"} domainMatch=${domainMatch ? "true" : "false"} currentHead=${currentHead} stampPath=${stampPath}\n`,
   );
 }
 NODE

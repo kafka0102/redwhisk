@@ -1,64 +1,207 @@
 #!/usr/bin/env bash
 # 提交前跑便宜的 diff 门禁。暂存了前端 TypeScript 时再跑 lint 和 typecheck。
-# 完整测试仍由 PR 的 release.yml 执行。
+# 命中同暂存树分域门禁凭证时跳过对应重复检查；完整测试仍由 PR 的 release.yml 执行。
 set -euo pipefail
 
 ROOT="$(git rev-parse --show-toplevel)"
 cd "$ROOT"
 
 bash scripts/check-shell-scripts.sh --cached
-bash scripts/check-rustfmt.sh --cached
 bash scripts/check-unstaged-rustfmt.sh
-bash scripts/check-rust-user-strings.sh
-bash scripts/check-rust-warning-allows.sh --cached
-bash scripts/check-rust-command-failure-tests.sh
-bash scripts/check-rust-command-reasons.sh
-bash scripts/check-rust-reason-locales.sh
-bash scripts/check-rust-command-dto.sh
-bash scripts/check-rust-event-emit.sh --cached
-bash scripts/check-migration-schema.sh --cached
-bash scripts/check-rust-dto-parity.sh --cached
-bash scripts/check-rust-db-query-guards.sh --cached
-bash scripts/check-rust-prod-safety.sh --cached
-bash scripts/check-rust-test-env-lock.sh --cached
-bash scripts/check-rust-test-sleep.sh --cached
-bash scripts/check-rust-file-size.sh
-bash scripts/check-frontend-file-size.sh
-node scripts/check-test-case-deletions.mjs --cached
-node scripts/check-css-reduced-motion.mjs --cached
-node scripts/check-css-tokens.mjs --cached
-node scripts/check-css-shrink-chain.mjs --cached
-node scripts/check-frontend-suppressions.mjs --cached
-node scripts/check-unused-i18n-keys.mjs --cached
-node scripts/check-unused-exports.mjs --cached
-node scripts/check-diff-gate-checklist.mjs --cached --fail-on-stacking
-node scripts/check-browser-test-contract.mjs --cached
-node scripts/check-eslint-exemptions.mjs --cached
 
 staged="$(git diff --cached --name-only --diff-filter=ACMR)"
 staged_deleted_or_renamed="$(git diff --cached --name-only --diff-filter=DR)"
+git_dir="$(git rev-parse --git-dir 2>/dev/null || true)"
+if [[ -n "${git_dir}" && "${git_dir}" != /* ]]; then
+  git_dir="${ROOT}/${git_dir}"
+fi
+
+rust_stamp_hit=0
+fe_stamp_hit=0
+fe_browser_hit=0
+if [[ "${REDWHISK_PRECOMMIT_NO_STAMP_SKIP:-0}" != "1" && -n "${git_dir}" ]] && command -v node >/dev/null 2>&1; then
+  stamp_flags="$(
+    node - "${ROOT}" "${git_dir}" "${staged}" <<'NODE'
+import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { execFileSync } from "node:child_process";
+
+const [repoRoot, gitDir, stagedRaw] = process.argv.slice(2);
+const stagedPaths = stagedRaw
+  .split(/\r?\n/)
+  .map((s) => s.trim())
+  .filter(Boolean);
+const hasStagedScripts = stagedPaths.some((p) => p.startsWith("scripts/"));
+
+const entries = new Map();
+let hasConflictOrSubmodule = false;
+try {
+  const raw = execFileSync("git", ["ls-files", "--stage", "-z"], {
+    cwd: repoRoot,
+    maxBuffer: 64 * 1024 * 1024,
+    stdio: ["ignore", "pipe", "ignore"],
+  });
+  for (const record of raw.toString("utf8").split("\0")) {
+    if (!record) continue;
+    const tabIdx = record.indexOf("\t");
+    if (tabIdx === -1) continue;
+    const meta = record.slice(0, tabIdx).split(/\s+/);
+    const relPath = record.slice(tabIdx + 1);
+    const mode = meta[0] ?? "";
+    const blobSha = meta[1] ?? "";
+    const stage = meta[2] ?? "";
+    if (!relPath || relPath.startsWith(".scratch/")) continue;
+    if (stage !== "0" || mode === "160000") {
+      hasConflictOrSubmodule = true;
+      break;
+    }
+    if (blobSha) {
+      entries.set(relPath, blobSha);
+    }
+  }
+} catch {
+  hasConflictOrSubmodule = true;
+}
+
+if (hasConflictOrSubmodule) {
+  process.stdout.write("0 0 0\n");
+  process.exit(0);
+}
+
+const isFrontendDomainPath = (rel) =>
+  rel.startsWith("src/") ||
+  /^(?:package\.json|pnpm-lock\.yaml|vite\.config\.ts|vitest(?:\.browser)?\.config\.ts|tsconfig(?:\.[^/]+)?\.json|index\.html|eslint[^/]*|prettier\.config\.mjs)$/.test(
+    rel,
+  );
+const isBackendDomainPath = (rel) =>
+  rel.startsWith("src-tauri/") ||
+  rel === "src/shared/commands/__parity__/rust-dto-signatures.json";
+
+const sortedPaths = [...entries.keys()].sort((a, b) =>
+  Buffer.compare(Buffer.from(a, "utf8"), Buffer.from(b, "utf8")),
+);
+const feHash = crypto.createHash("sha1");
+const rsHash = crypto.createHash("sha1");
+for (const relPath of sortedPaths) {
+  const line = `${relPath}\t${entries.get(relPath)}\n`;
+  if (isFrontendDomainPath(relPath)) feHash.update(line, "utf8");
+  if (isBackendDomainPath(relPath)) rsHash.update(line, "utf8");
+}
+const stagedFeFp = feHash.digest("hex");
+const stagedRsFp = rsHash.digest("hex");
+
+const readJson = (filePath) => {
+  try {
+    if (!fs.existsSync(filePath)) return null;
+    const data = JSON.parse(fs.readFileSync(filePath, "utf8"));
+    return data && typeof data === "object" ? data : null;
+  } catch {
+    return null;
+  }
+};
+
+const rsStamp = readJson(path.join(gitDir, "redwhisk-rust-gate-stamp.json"));
+const rustHit =
+  !hasStagedScripts &&
+  rsStamp !== null &&
+  rsStamp.mode === "full" &&
+  typeof rsStamp.domainContentFingerprint === "string" &&
+  rsStamp.domainContentFingerprint === stagedRsFp;
+
+const feStamp = readJson(path.join(gitDir, "redwhisk-frontend-gate-stamp.json"));
+const validUnits = new Set(["full", "related", "incremental", "type-only"]);
+const feHit =
+  !hasStagedScripts &&
+  feStamp !== null &&
+  typeof feStamp.domainContentFingerprint === "string" &&
+  feStamp.domainContentFingerprint === stagedFeFp &&
+  feStamp.coverage === "passed" &&
+  validUnits.has(feStamp.unit);
+const feBrowserHit =
+  feHit && (feStamp.browser === "full" || feStamp.browser === "incremental");
+
+process.stdout.write(
+  `${rustHit ? "1" : "0"} ${feHit ? "1" : "0"} ${feBrowserHit ? "1" : "0"}\n`,
+);
+NODE
+  )"
+  read -r rust_stamp_hit fe_stamp_hit fe_browser_hit <<< "${stamp_flags:-0 0 0}"
+fi
+
+if (( rust_stamp_hit )); then
+  printf '==> [pre-commit] 命中同暂存树 Rust 全量门禁凭证，跳过重复 Rust 静态与 DTO parity 检查\n'
+else
+  bash scripts/check-rustfmt.sh --cached
+  bash scripts/check-rust-user-strings.sh
+  bash scripts/check-rust-warning-allows.sh --cached
+  bash scripts/check-rust-command-failure-tests.sh
+  bash scripts/check-rust-command-reasons.sh
+  bash scripts/check-rust-reason-locales.sh
+  bash scripts/check-rust-command-dto.sh
+  bash scripts/check-rust-event-emit.sh --cached
+  bash scripts/check-migration-schema.sh --cached
+  bash scripts/check-rust-dto-parity.sh --cached
+  bash scripts/check-rust-db-query-guards.sh --cached
+  bash scripts/check-rust-prod-safety.sh --cached
+  bash scripts/check-rust-test-env-lock.sh --cached
+  bash scripts/check-rust-test-sleep.sh --cached
+  bash scripts/check-rust-file-size.sh
+fi
+
+if (( fe_stamp_hit )); then
+  printf '==> [pre-commit] 命中同暂存树前端门禁凭证，跳过重复前端静态/lint/typecheck\n'
+else
+  bash scripts/check-frontend-file-size.sh
+  node scripts/check-css-reduced-motion.mjs --cached
+  node scripts/check-css-tokens.mjs --cached
+  node scripts/check-css-shrink-chain.mjs --cached
+  node scripts/check-frontend-suppressions.mjs --cached
+  node scripts/check-unused-i18n-keys.mjs --cached
+  node scripts/check-unused-exports.mjs --cached
+  node scripts/check-browser-test-contract.mjs --cached
+  node scripts/check-eslint-exemptions.mjs --cached
+fi
+
+if (( !rust_stamp_hit || !fe_stamp_hit )); then
+  node scripts/check-test-case-deletions.mjs --cached
+  node scripts/check-diff-gate-checklist.mjs --cached --fail-on-stacking
+fi
+
 if [[ -n "$staged_deleted_or_renamed" ]]; then
   node scripts/check-doc-links.mjs
 elif printf "%s\n" "$staged" | grep -Eq "^(AGENTS\.md|CONTEXT\.md|docs/.*\.md)$"; then
   node scripts/check-doc-links.mjs --cached
 fi
-if printf "%s\n" "$staged" | grep -Eq "^(eslint\.config\.js|eslint-rules/|vite\.config\.ts|vitest\.config\.ts|vitest\.browser\.config\.ts|tsconfig(\.node)?\.json)$"; then
-  pnpm lint
-  pnpm typecheck
-elif printf "%s\n" "$staged" | grep -Eq "^src/.*\.(ts|tsx)$"; then
-  staged_ts=()
-  while IFS= read -r file_path; do
-    if [[ -n "$file_path" && -f "$file_path" ]]; then
-      staged_ts+=("$file_path")
-    fi
-  done < <(printf "%s\n" "$staged" | grep -E "^src/.*\.(ts|tsx)$" || true)
-  if (( ${#staged_ts[@]} > 0 )); then
-    pnpm exec eslint "${staged_ts[@]}"
+
+run_typecheck_incremental() {
+  if [[ -n "${git_dir}" && "${REDWHISK_TYPECHECK_NO_INCREMENTAL:-0}" != "1" ]]; then
+    pnpm typecheck --incremental --tsBuildInfoFile "${git_dir}/redwhisk-tsc-typecheck.tsbuildinfo"
+  else
+    pnpm typecheck
   fi
-  node scripts/check-frontend-feature-boundaries.mjs
-  pnpm typecheck
+}
+
+if (( !fe_stamp_hit )); then
+  if printf "%s\n" "$staged" | grep -Eq "^(eslint\.config\.js|eslint-rules/|vite\.config\.ts|vitest\.config\.ts|vitest\.browser\.config\.ts|tsconfig(\.node)?\.json)$"; then
+    pnpm lint
+    run_typecheck_incremental
+  elif printf "%s\n" "$staged" | grep -Eq "^src/.*\.(ts|tsx)$"; then
+    staged_ts=()
+    while IFS= read -r file_path; do
+      if [[ -n "$file_path" && -f "$file_path" ]]; then
+        staged_ts+=("$file_path")
+      fi
+    done < <(printf "%s\n" "$staged" | grep -E "^src/.*\.(ts|tsx)$" || true)
+    if (( ${#staged_ts[@]} > 0 )); then
+      pnpm exec eslint "${staged_ts[@]}"
+    fi
+    node scripts/check-frontend-feature-boundaries.mjs
+    run_typecheck_incremental
+  fi
 fi
-if printf "%s\n" "$staged" | grep -Eq "^(src/shared/styles/|src/app/single-window/).*\.css$"; then
+
+if (( !fe_browser_hit )) && printf "%s\n" "$staged" | grep -Eq "^(src/shared/styles/|src/app/single-window/).*\.css$"; then
   css_contract_tests=()
   while IFS= read -r test_file; do
     [[ -n "$test_file" ]] && css_contract_tests+=("$test_file")

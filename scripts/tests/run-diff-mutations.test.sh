@@ -401,4 +401,156 @@ set -e
 [[ "${orphan_rc}" == "2" ]] || fail "无关联测试时 --auto-tests 应退出 2，实际 ${orphan_rc}：${orphan_out}"
 [[ "${orphan_out}" == *"--tests"* ]] || fail "无关联测试错误应提示显式 --tests：${orphan_out}"
 
+echo "==> 6. 等价变异静态过滤（equivalent-typeof-number-guard / equivalent-null-default）、开关与两阶段测试路由"
+eq_repo="${tmp_dir}/eq-repo"
+mkdir -p "${eq_repo}/src/eq" "${eq_repo}/scripts" "${eq_repo}/node_modules"
+ln -s "${repo_root}/node_modules/typescript" "${eq_repo}/node_modules/typescript"
+cp "${repo_root}/scripts/check-diff-gate-checklist.mjs" "${eq_repo}/scripts/"
+git -C "${eq_repo}" init -q
+git -C "${eq_repo}" config user.email "test@example.com"
+git -C "${eq_repo}" config user.name "Test"
+printf 'export const init = 0;\n' >"${eq_repo}/src/eq/init.ts"
+git -C "${eq_repo}" add src
+git -C "${eq_repo}" commit -q -m "init eq repo"
+
+cat >"${eq_repo}/src/eq/guards.ts" <<'TS'
+export function isValidNum(val: unknown): boolean {
+  return typeof val === "number" && Number.isFinite(val);
+}
+export function isPositiveNum(val: unknown): boolean {
+  return typeof val === "number" && val > 0;
+}
+export function safeCheck({
+  onlyBool = null,
+  strictCmp = null,
+  forwarded = null,
+}: {
+  onlyBool?: string | null;
+  strictCmp?: string | null;
+  forwarded?: string | null;
+}) {
+  const a = onlyBool ? "y" : "n";
+  const b = strictCmp === null ? "null" : "ok";
+  return { a, b, forwarded };
+}
+TS
+
+eq_dry="$(DIFF_MUTATIONS_REPO_ROOT="${eq_repo}" node "${script}" --dry-run --json)" ||
+  fail "eq --dry-run 应退出 0：${eq_dry}"
+node - "${eq_dry}" <<'NODE'
+import assert from "node:assert/strict";
+const d = JSON.parse(process.argv[2]);
+assert.ok(
+  d.skipped.some((s) => s.reason === "equivalent-typeof-number-guard"),
+  `应跳过 typeof val === "number" && Number.isFinite(val): ${JSON.stringify(d.skipped)}`,
+);
+assert.ok(
+  d.mutations.some((m) => m.label.includes("Number.isFinite(val)")),
+  `Number.isFinite(val) 本身不得被跳过: ${JSON.stringify(d.mutations)}`,
+);
+assert.ok(
+  d.mutations.some((m) => m.line === 5 && m.label.includes('typeof val === "number"')),
+  `typeof val === "number" && val > 0 不得误跳过: ${JSON.stringify(d.mutations)}`,
+);
+assert.equal(
+  d.skipped.filter((s) => s.reason === "equivalent-null-default").length,
+  1,
+  `仅 onlyBool = null 应被跳过: ${JSON.stringify(d.skipped)}`,
+);
+assert.ok(
+  d.mutations.some((m) => m.kind === "optional-default" && m.line === 9),
+  `strictCmp === null 不得跳过: ${JSON.stringify(d.mutations)}`,
+);
+assert.ok(
+  d.mutations.some((m) => m.kind === "optional-default" && m.line === 10),
+  `透传返回值 forwarded 不得跳过: ${JSON.stringify(d.mutations)}`,
+);
+NODE
+
+eq_nofilter="$(
+  DIFF_MUTATIONS_REPO_ROOT="${eq_repo}" DIFF_MUTATIONS_NO_EQUIV_FILTER=1 \
+    node "${script}" --dry-run --json
+)" || fail "关闭等价过滤 --dry-run 应退出 0：${eq_nofilter}"
+node - "${eq_nofilter}" <<'NODE'
+import assert from "node:assert/strict";
+const d = JSON.parse(process.argv[2]);
+assert.equal(
+  d.skipped.filter((s) => s.reason.startsWith("equivalent-")).length,
+  0,
+  `DIFF_MUTATIONS_NO_EQUIV_FILTER=1 时不应过滤等价变异: ${JSON.stringify(d.skipped)}`,
+);
+assert.ok(
+  d.mutations.some((m) => m.line === 2 && m.label.includes('typeof val === "number"')),
+  "关闭过滤后应保留 typeof 子句变异",
+);
+NODE
+
+# 两阶段 fail-fast 路由：primary 击杀时不跑 secondary；primary 放过时补跑 secondary
+route_repo="${tmp_dir}/route-repo"
+mkdir -p "${route_repo}/src/route" "${route_repo}/scripts" "${route_repo}/node_modules"
+ln -s "${repo_root}/node_modules/typescript" "${route_repo}/node_modules/typescript"
+cp "${repo_root}/scripts/check-diff-gate-checklist.mjs" "${route_repo}/scripts/"
+git -C "${route_repo}" init -q
+git -C "${route_repo}" config user.email "test@example.com"
+git -C "${route_repo}" config user.name "Test"
+printf 'export const r = 0;\n' >"${route_repo}/src/route/base.ts"
+printf 'export {};\n' >"${route_repo}/src/route/logic.test.ts"
+printf 'export {};\n' >"${route_repo}/src/route/other.test.ts"
+git -C "${route_repo}" add src
+git -C "${route_repo}" commit -q -m "init route repo"
+cat >"${route_repo}/src/route/logic.ts" <<'TS'
+export function ok(a: boolean, b: boolean): boolean {
+  return a && b;
+}
+TS
+
+route_bin="${tmp_dir}/route-bin"
+route_log="${tmp_dir}/route-pnpm.log"
+mkdir -p "${route_bin}"
+cat >"${route_bin}/pnpm" <<'SH'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"${ROUTE_PNPM_LOG}"
+if [[ "${ROUTE_STAGE_MODE}" == "primary-kills" ]]; then
+  if grep -q '(true)' "${ROUTE_LOGIC_FILE}"; then
+    exit 1
+  fi
+  exit 0
+else
+  # secondary-kills：仅当命令行包含 other.test.ts 且文件已变异时才击杀
+  if [[ "$*" == *"other.test.ts"* ]] && grep -q '(true)' "${ROUTE_LOGIC_FILE}"; then
+    exit 1
+  fi
+  exit 0
+fi
+SH
+chmod +x "${route_bin}/pnpm"
+
+: >"${route_log}"
+PATH="${route_bin}:${PATH}" ROUTE_PNPM_LOG="${route_log}" ROUTE_STAGE_MODE="primary-kills" \
+  ROUTE_LOGIC_FILE="${route_repo}/src/route/logic.ts" \
+  DIFF_MUTATIONS_REPO_ROOT="${route_repo}" DIFF_MUTATIONS_STAMP_FILE="${tmp_dir}/route-s1.json" \
+  node "${script}" --tests src/route/logic.test.ts src/route/other.test.ts --json >/dev/null ||
+  fail "primary-kills 两阶段路由应全杀通过"
+if grep -q 'logic.test.ts' "${route_log}"; then
+  # 1 次基线含全部 2 文件 + 2 次变异仅跑 primary (logic.test.ts)，不应出现只含 other.test.ts 的行
+  if grep -Eq 'vitest run --bail=1 src/route/other\.test\.ts$' "${route_log}"; then
+    fail "primary 击杀时不应再调用 secondary：$(cat "${route_log}")"
+  fi
+  primary_calls="$(wc -l <"${route_log}" | tr -d '[:space:]')"
+  [[ "${primary_calls}" == "3" ]] || fail "primary-kills 预期 1 基线 + 2 primary = 3 次调用，实际 ${primary_calls}：$(cat "${route_log}")"
+else
+  fail "日志异常：$(cat "${route_log}")"
+fi
+
+: >"${route_log}"
+PATH="${route_bin}:${PATH}" ROUTE_PNPM_LOG="${route_log}" ROUTE_STAGE_MODE="secondary-kills" \
+  ROUTE_LOGIC_FILE="${route_repo}/src/route/logic.ts" \
+  DIFF_MUTATIONS_REPO_ROOT="${route_repo}" DIFF_MUTATIONS_STAMP_FILE="${tmp_dir}/route-s2.json" \
+  node "${script}" --tests src/route/logic.test.ts src/route/other.test.ts --json >/dev/null ||
+  fail "secondary-kills 两阶段路由应补跑 secondary 全杀通过"
+secondary_calls="$(wc -l <"${route_log}" | tr -d '[:space:]')"
+[[ "${secondary_calls}" == "5" ]] || fail "secondary-kills 预期 1 基线 + 2*(primary+secondary) = 5 次调用，实际 ${secondary_calls}：$(cat "${route_log}")"
+grep -Eq 'vitest run --bail=1 src/route/other\.test\.ts$' "${route_log}" ||
+  fail "primary 放过时应补跑 secondary：$(cat "${route_log}")"
+
 echo "PASS: run-diff-mutations.mjs 契约测试全部通过"

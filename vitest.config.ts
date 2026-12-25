@@ -42,6 +42,42 @@ export function resolveDefaultMaxWorkers(
   return Math.max(1, Math.min(2, Math.floor(hostParallelism / 2)));
 }
 
+export function resolveDefaultTestTimeout(
+  options: ResolveVitestMaxWorkersOptions = {},
+): number {
+  const env = options.env ?? process.env;
+  const rawOverride =
+    env.VITEST_TEST_TIMEOUT_MS ?? env.REDWHISK_VITEST_TEST_TIMEOUT_MS;
+  if (rawOverride !== undefined && rawOverride.trim() !== "") {
+    const parsed = Number.parseInt(rawOverride, 10);
+    if (Number.isFinite(parsed) && parsed >= 1000) {
+      return parsed;
+    }
+  }
+  if (env.GITHUB_ACTIONS === "true") {
+    return 15_000;
+  }
+  const hostParallelism = options.hostParallelism ?? availableParallelism();
+  let load1m: number;
+  if (options.load1m !== undefined) {
+    load1m = options.load1m;
+  } else {
+    const rawLoad = env.REDWHISK_GATE_LOAD_1M?.trim() ?? "";
+    const parsedLoad = rawLoad !== "" ? Number.parseFloat(rawLoad) : Number.NaN;
+    load1m =
+      Number.isFinite(parsedLoad) && parsedLoad >= 0
+        ? parsedLoad
+        : loadavg()[0];
+  }
+  if (Number.isFinite(load1m) && load1m >= hostParallelism * 2) {
+    return 30_000;
+  }
+  if (Number.isFinite(load1m) && load1m >= hostParallelism) {
+    return 22_500;
+  }
+  return 15_000;
+}
+
 export default defineConfig({
   plugins: [react()],
   resolve: {
@@ -67,7 +103,7 @@ export default defineConfig({
     pool: "forks",
     reporters: [!process.stdout.isTTY || process.env.CI ? "dot" : "default"],
     setupFiles: "./src/test/setup.ts",
-    // 全量 280+ jsdom 测试文件满核并发时，多步 userEvent 回归用例易触及默认 5000ms 超时阈值。
-    testTimeout: 15_000,
+    // 全量 280+ jsdom 测试文件满核并发时，多步 userEvent 回归用例易触及默认 5000ms 超时阈值；高负载下按 load1m/CPU 自动放宽。
+    testTimeout: resolveDefaultTestTimeout(),
   },
 });
