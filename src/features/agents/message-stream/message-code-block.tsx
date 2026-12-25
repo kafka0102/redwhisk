@@ -26,6 +26,11 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { copyTextToClipboard } from "../../../shared/commands/copy-text-to-clipboard";
 import { useI18n } from "../../../shared/i18n/i18n";
 import { toast } from "../../../shared/toast";
+import {
+  DEFERRED_HIGHLIGHT_CHAR_THRESHOLD,
+  getCachedHighlight,
+  setCachedHighlight,
+} from "./code-highlight-cache";
 
 hljs.registerLanguage("bash", bash);
 hljs.registerLanguage("css", css);
@@ -107,6 +112,31 @@ function highlightCode(code: string, info: string | null): string | null {
   }
 }
 
+function isSupportedLanguage(info: string | null): boolean {
+  return info !== null && HIGHLIGHT_LANGUAGE_ALIASES[info] !== undefined;
+}
+
+function makeHighlightCacheKey(code: string, info: string | null): string {
+  return `${info ?? ""}:${code}`;
+}
+
+function highlightCodeWithCache(
+  code: string,
+  info: string | null,
+): string | null {
+  if (!isSupportedLanguage(info)) {
+    return null;
+  }
+  const cacheKey = makeHighlightCacheKey(code, info);
+  const cached = getCachedHighlight(cacheKey);
+  if (cached !== undefined) {
+    return cached;
+  }
+  const html = highlightCode(code, info);
+  setCachedHighlight(cacheKey, html);
+  return html;
+}
+
 /** 流式活跃代码块语法高亮节流间隔（ms）。 */
 const STREAMING_HIGHLIGHT_THROTTLE_MS = 150;
 
@@ -137,16 +167,47 @@ export const MessageCodeBlock = memo(function MessageCodeBlock({
 }: MessageCodeBlockProps) {
   const { messages, t } = useI18n();
   const info = codeBlockInfoString(className);
-  const syncHighlighted = useMemo(
-    () => (isStreaming ? null : highlightCode(code, info)),
-    [code, info, isStreaming],
-  );
+  const cacheKey = makeHighlightCacheKey(code, info);
+  const syncResult = useMemo<{
+    html: string | null;
+    needsDeferredHighlight: boolean;
+  }>(() => {
+    if (isStreaming || !isSupportedLanguage(info)) {
+      return { html: null, needsDeferredHighlight: false };
+    }
+    const cached = getCachedHighlight(cacheKey);
+    if (cached !== undefined) {
+      return { html: cached, needsDeferredHighlight: false };
+    }
+    if (code.length <= DEFERRED_HIGHLIGHT_CHAR_THRESHOLD) {
+      return {
+        html: highlightCodeWithCache(code, info),
+        needsDeferredHighlight: false,
+      };
+    }
+    return { html: null, needsDeferredHighlight: true };
+  }, [cacheKey, code, info, isStreaming]);
 
+  const [deferred, setDeferred] = useState<{
+    cacheKey: string;
+    html: string | null;
+  } | null>(null);
   const [settled, setSettled] = useState<HighlightBaseline | null>(null);
   const latestRef = useRef({ code, info });
   const settledRef = useRef<HighlightBaseline | null>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastHighlightAtRef = useRef<number>(0);
+
+  useEffect(() => {
+    if (!syncResult.needsDeferredHighlight) {
+      return;
+    }
+    const frameId = requestAnimationFrame(() => {
+      const html = highlightCodeWithCache(code, info);
+      setDeferred({ cacheKey, html });
+    });
+    return () => cancelAnimationFrame(frameId);
+  }, [cacheKey, code, info, isStreaming, syncResult.needsDeferredHighlight]);
 
   useEffect(() => {
     latestRef.current = { code, info };
@@ -163,7 +224,7 @@ export const MessageCodeBlock = memo(function MessageCodeBlock({
       const next: HighlightBaseline = {
         prefixCode,
         info: targetInfo,
-        html: highlightCode(prefixCode, targetInfo),
+        html: highlightCodeWithCache(prefixCode, targetInfo),
       };
       settledRef.current = next;
       lastHighlightAtRef.current = Date.now();
@@ -217,7 +278,11 @@ export const MessageCodeBlock = memo(function MessageCodeBlock({
   let displayHtml: string | null = null;
   let displaySuffix = "";
   if (!isStreaming) {
-    displayHtml = syncHighlighted;
+    if (!syncResult.needsDeferredHighlight) {
+      displayHtml = syncResult.html;
+    } else if (deferred !== null && deferred.cacheKey === cacheKey) {
+      displayHtml = deferred.html;
+    }
   } else if (
     settled !== null &&
     settled.info === info &&

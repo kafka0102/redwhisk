@@ -67,6 +67,7 @@ interface UseMessageStreamReturnScrollArgs {
   hasPendingHiddenSync?: () => boolean;
   windowFocused: boolean;
   contentVersion: string;
+  onNeedEarlierContent?: () => boolean;
 }
 
 interface MessageStreamReturnScroll {
@@ -115,6 +116,7 @@ export function useMessageStreamReturnScroll({
   hasPendingHiddenSync,
   windowFocused,
   contentVersion,
+  onNeedEarlierContent,
 }: UseMessageStreamReturnScrollArgs): MessageStreamReturnScroll {
   const returnStateWriter = useMemo<MessageStreamReturnStateWriter | null>(
     () =>
@@ -298,6 +300,10 @@ export function useMessageStreamReturnScroll({
         scrollHeight,
         clientHeight,
       });
+    if (!isSatisfied && onNeedEarlierContent?.()) {
+      scheduleApplyPendingReturnScroll();
+      return;
+    }
     markProgrammaticScroll(node);
     node.scrollTop = effectiveScrollTop;
     isPinnedRef.current = isPinned;
@@ -310,7 +316,9 @@ export function useMessageStreamReturnScroll({
     isPinnedRef,
     isSyncing,
     isTurnRunning,
+    onNeedEarlierContent,
     returnStateWriter,
+    scheduleApplyPendingReturnScroll,
     scrollRef,
     sessionId,
   ]);

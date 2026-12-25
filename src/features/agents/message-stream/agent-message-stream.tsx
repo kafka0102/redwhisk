@@ -11,7 +11,14 @@
 //   统一订阅后下传，避免双订阅。
 
 import { LoaderCircle } from "lucide-react";
-import { memo, useEffect, useRef, type UIEvent } from "react";
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  type UIEvent,
+} from "react";
 
 import type { AgentTimelineItem } from "../agent-stream-types";
 import type { AgentType } from "../agent-session-commands";
@@ -23,6 +30,7 @@ import { useExpandTimelineEntry } from "./use-expand-timeline-entry";
 import { AgentMessageCards } from "./agent-message-cards";
 import { MessageStreamActiveContext } from "./message-stream-active-context";
 import { LoadEarlierHistoryBar } from "./load-earlier-history-bar";
+import { useMessageStreamRenderWindow } from "./use-message-stream-render-window";
 import { usePrependScrollAnchor } from "./use-prepend-scroll-anchor";
 import { installSelectionDragClamp } from "./selection-drag-clamp";
 import { hasTrailingActiveReasoning } from "./reasoning-state";
@@ -40,6 +48,7 @@ import type {
 } from "./message-stream-types";
 import type { SessionFileLinks } from "./session-file-links";
 import type { SubagentDisplayItem } from "./subagent-roster";
+import { groupMessageStreamBlocks } from "./worklog-blocks";
 
 interface AgentMessageStreamProps {
   projectId: number;
@@ -208,6 +217,12 @@ export const AgentMessageStreamView = memo(function AgentMessageStreamView({
     subagentInterrupted,
     syncVersion,
   ].join(":");
+  const allBlocks = useMemo(() => groupMessageStreamBlocks(entries), [entries]);
+  const expandEarlierWindowRef = useRef<() => boolean>(() => false);
+  const handleNeedEarlierContent = useCallback(
+    () => expandEarlierWindowRef.current(),
+    [],
+  );
   // 返回目标尚未落地前抑制贴底跟随；仅返回时仍在运行才定位到底部，
   // 非运行态与待确认态均恢复原阅读位置。
   const { pendingReturnScrollRef, rememberScrollPosition } =
@@ -222,7 +237,26 @@ export const AgentMessageStreamView = memo(function AgentMessageStreamView({
       hasPendingHiddenSync,
       windowFocused,
       contentVersion,
+      onNeedEarlierContent: handleNeedEarlierContent,
     });
+  const {
+    visibleBlocks,
+    hiddenBlockCount,
+    expandEarlierWindow,
+    handleWindowScroll,
+  } = useMessageStreamRenderWindow({
+    allBlocks,
+    sessionId,
+    isActive,
+    scrollRef,
+    isPinnedRef,
+    pendingReturnScrollRef,
+    rememberScrollPosition,
+    measureNav,
+  });
+  useEffect(() => {
+    expandEarlierWindowRef.current = expandEarlierWindow;
+  }, [expandEarlierWindow]);
   const handleLoadEarlier = usePrependScrollAnchor({
     scrollRef,
     isPinnedRef,
@@ -298,6 +332,7 @@ export const AgentMessageStreamView = memo(function AgentMessageStreamView({
       node.scrollHeight - node.scrollTop - node.clientHeight;
     isPinnedRef.current = distanceFromBottom <= PIN_TO_BOTTOM_THRESHOLD_PX;
     trackScrollDirection(node);
+    handleWindowScroll(node);
   }
 
   return (
@@ -333,6 +368,7 @@ export const AgentMessageStreamView = memo(function AgentMessageStreamView({
           </p>
         ) : null}
         {isInitialized &&
+        hiddenBlockCount === 0 &&
         state.hasEarlierHistory === true &&
         handleLoadEarlier ? (
           <LoadEarlierHistoryBar
@@ -344,7 +380,8 @@ export const AgentMessageStreamView = memo(function AgentMessageStreamView({
         <MessageStreamActiveContext.Provider value={isActive}>
           <AgentMessageCards
             entries={entries}
-            sourceEntries={sourceEntries}
+            blocks={visibleBlocks}
+            sourceEntries={sourceEntries ?? entries}
             reasoningInProgress={isTurnActive}
             expandedEntryIds={state.expandedEntryIds}
             entryLoadErrors={state.entryLoadErrors}

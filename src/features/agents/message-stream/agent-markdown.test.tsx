@@ -5,6 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AgentMarkdown } from "./agent-markdown";
+import { clearCodeHighlightCacheForTest } from "./code-highlight-cache";
 import type { SessionFileLinks } from "./session-file-links";
 import { clearSessionImagePreviewCacheForTests } from "./use-session-image-preview";
 import { clearWorkspaceFileExistenceCacheForTest } from "./use-workspace-file-existence";
@@ -58,6 +59,7 @@ beforeEach(() => {
   );
   clearWorkspaceFileExistenceCacheForTest();
   clearSessionImagePreviewCacheForTests();
+  clearCodeHighlightCacheForTest();
   copyTextToClipboardMock.mockReset();
   copyTextToClipboardMock.mockResolvedValue(true);
   vi.mocked(toast.success).mockClear();

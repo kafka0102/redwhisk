@@ -14,6 +14,7 @@ import type { TeamCollabMemberSlotItem } from "../workflow-run/team-collab/team-
 import { TeamCollabLiveSlotBody } from "../workflow-run/team-collab/team-collab-live-slot-body";
 import { AgentMarkdown } from "./agent-markdown";
 import { AgentMessageCards } from "./agent-message-cards";
+import { clearCodeHighlightCacheForTest } from "./code-highlight-cache";
 import type { HtmlPrototypeCardProps } from "./html-prototype-card";
 import { MessageCodeBlock } from "./message-code-block";
 import { createInitialState } from "./message-stream-reducer";
@@ -227,6 +228,7 @@ beforeEach(() => {
   statMock.mockImplementation(() => Promise.reject(new Error("not found")));
   clearWorkspaceFileExistenceCacheForTest();
   clearSessionImagePreviewCacheForTests();
+  clearCodeHighlightCacheForTest();
   useAgentMessageStreamMock.mockReturnValue({
     state: {
       ...createInitialState(),
@@ -510,6 +512,8 @@ describe("A6: AgentMarkdown 流式分块增量解析与调用方透传", () => {
     // 原 sharedEntry 不再位于末尾 -> areMessageCardPropsEqual 检测到 isStreaming true->false -> 结算同步高亮
     expect(highlightSpy).toHaveBeenCalledTimes(3);
 
+    // 清理高亮缓存，确保后续断言仍真实锁定 areMessageCardPropsEqual 穿透 memo 触发重算
+    clearCodeHighlightCacheForTest();
     rerender(
       <I18nProvider initialLocale="zh">
         <AgentMessageCards
@@ -521,6 +525,7 @@ describe("A6: AgentMarkdown 流式分块增量解析与调用方透传", () => {
     );
     expect(highlightSpy).toHaveBeenCalledTimes(4);
 
+    clearCodeHighlightCacheForTest();
     rerender(
       <I18nProvider initialLocale="zh">
         <AgentMessageCards

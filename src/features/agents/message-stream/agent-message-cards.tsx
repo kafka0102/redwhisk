@@ -3,13 +3,6 @@
 // 按 `MessageStreamEntry.kind` 分发到对应的子卡片组件。视觉遵循 DESIGN_GUIDE：
 // 黑白灰优先、13px body、1px 边框、无阴影、状态不只靠颜色（Badge + 文字）。
 
-import {
-  AlertCircle,
-  Check,
-  ChevronDown,
-  ListChecks,
-  Sparkles,
-} from "lucide-react";
 import { memo, useCallback, useMemo, useState } from "react";
 
 import { useI18n } from "../../../shared/i18n/i18n";
@@ -20,6 +13,16 @@ import {
   MessageImageLightbox,
   type MessageLightboxImage,
 } from "./message-image-lightbox";
+import {
+  MESSAGE_STREAM_INITIAL_WINDOW_BLOCKS,
+  sliceMessageStreamWindow,
+} from "./message-stream-render-window";
+import {
+  CompactionCard,
+  ErrorCard,
+  ReasoningCard,
+  TodoCard,
+} from "./message-stream-simple-cards";
 import type { MessageStreamEntry } from "./message-stream-types";
 import type { SessionFileLinks } from "./session-file-links";
 import { SubagentActivityGroupCard } from "./subagent-activity-card";
@@ -28,12 +31,17 @@ import { ToolCallCard } from "./tool-call-card";
 import { extractUserMessageImageAttachments } from "./use-session-image-preview";
 import { UserMessageAttachments } from "./user-message-attachments";
 import { UserMessageBubble } from "./user-message-bubble";
-import { groupMessageStreamBlocks } from "./worklog-blocks";
+import {
+  groupMessageStreamBlocks,
+  type StreamRenderBlock,
+} from "./worklog-blocks";
 import { isTrailingActiveReasoningBlock } from "./reasoning-state";
 import { WorklogGroupCard } from "./worklog-group-card";
 
 interface AgentMessageCardsProps {
   entries: MessageStreamEntry[];
+  /** 已切片的渲染块；省略时内部按尾部 48 块窗口切片。 */
+  blocks?: readonly StreamRenderBlock[];
   /**
    * 完整未裁剪的流条目（保留 `turn_boundary` 与子智能体工具变更），用于推导
    * 当前轮可预览的 HTML 文件；省略时回退使用 `entries`。
@@ -61,6 +69,7 @@ const EMPTY_LOAD_ERRORS: Readonly<Record<string, string>> = {};
 // 实例池模式下 sessions 列表刷新不再触发未变 session 的卡片重渲染。
 export const AgentMessageCards = memo(function AgentMessageCards({
   entries,
+  blocks,
   sourceEntries,
   reasoningInProgress = false,
   expandedEntryIds = EMPTY_EXPANDED_IDS,
@@ -73,7 +82,15 @@ export const AgentMessageCards = memo(function AgentMessageCards({
   isActive,
   onOpenSubagentTab,
 }: AgentMessageCardsProps) {
-  const blocks = useMemo(() => groupMessageStreamBlocks(entries), [entries]);
+  const renderedBlocks = useMemo(() => {
+    if (blocks !== undefined) {
+      return blocks;
+    }
+    return sliceMessageStreamWindow(
+      groupMessageStreamBlocks(entries),
+      MESSAGE_STREAM_INITIAL_WINDOW_BLOCKS,
+    ).visibleBlocks;
+  }, [blocks, entries]);
   const workspaceHtmlPreviewPathsByEntryId = useMemo(
     () =>
       deriveAssistantWorkspaceHtmlPreviewPaths(
@@ -107,7 +124,7 @@ export const AgentMessageCards = memo(function AgentMessageCards({
 
   return (
     <>
-      {blocks.map((block, blockIndex) =>
+      {renderedBlocks.map((block, blockIndex) =>
         block.kind === "subagent_group" ? (
           <SubagentActivityGroupCard
             key={block.id}
@@ -134,13 +151,13 @@ export const AgentMessageCards = memo(function AgentMessageCards({
             key={block.entry.id}
             entry={block.entry}
             reasoningInProgress={isTrailingActiveReasoningBlock(
-              blocks,
+              renderedBlocks,
               blockIndex,
               reasoningInProgress,
             )}
             isStreaming={
               reasoningInProgress &&
-              blockIndex === blocks.length - 1 &&
+              blockIndex === renderedBlocks.length - 1 &&
               block.entry.item.type === "assistant_message"
             }
             isDetailOpen={expandedEntryIds.includes(block.entry.id)}
@@ -348,140 +365,6 @@ function AssistantMessageCard({
           {item.text}
         </AgentMarkdown>
       </div>
-    </article>
-  );
-}
-
-function ReasoningCard({
-  item,
-  inProgress,
-  thinkingLabel,
-  settledLabel,
-  completedLabel,
-}: {
-  item: Extract<AgentTimelineItem, { type: "reasoning" }>;
-  inProgress: boolean;
-  thinkingLabel: string;
-  settledLabel: string;
-  /** 已完成 reasoning 的时长文案 formatter：入参为秒。 */
-  completedLabel: (seconds: number) => string;
-}) {
-  // durationMs 表示这块思考已经结束；只有轮次仍在跑且位于消息流末尾的
-  // 无时长思考块才处于活跃态，其余前序或已结束轮次的思考块一律结算。
-  const isActiveReasoning = item.durationMs == null && inProgress;
-  const label =
-    item.durationMs != null
-      ? completedLabel(Math.max(1, Math.round(item.durationMs / 1000)))
-      : isActiveReasoning
-        ? thinkingLabel
-        : settledLabel;
-  return (
-    <article className="agents-message__entry agents-message__entry--reasoning">
-      <details className="agents-message__reasoning">
-        <summary
-          className={`agents-message__reasoning-summary${
-            isActiveReasoning
-              ? " agents-message__reasoning-summary--active"
-              : ""
-          }`}
-          data-reasoning-state={isActiveReasoning ? "active" : "settled"}
-        >
-          {isActiveReasoning ? (
-            <Sparkles
-              aria-hidden="true"
-              size={13}
-              strokeWidth={1.8}
-              className="agents-message__reasoning-icon agents-message__reasoning-icon--active"
-            />
-          ) : (
-            <Check
-              aria-hidden="true"
-              size={13}
-              strokeWidth={1.8}
-              className="agents-message__reasoning-icon agents-message__reasoning-icon--settled"
-            />
-          )}
-          <span>{label}</span>
-          <ChevronDown
-            aria-hidden="true"
-            size={13}
-            strokeWidth={1.8}
-            className="agents-message__summary-chevron"
-          />
-        </summary>
-        <p className="agents-message__reasoning-text">{item.text}</p>
-      </details>
-    </article>
-  );
-}
-
-function TodoCard({
-  item,
-}: {
-  item: Extract<AgentTimelineItem, { type: "todo" }>;
-}) {
-  const { messages, t } = useI18n();
-  return (
-    <article className="agents-message__entry agents-message__entry--todo">
-      <div className="agents-message__todo">
-        <div className="agents-message__todo-header">
-          <ListChecks aria-hidden="true" size={13} strokeWidth={1.8} />
-          <span>{messages.agentsFeature.todoList}</span>
-        </div>
-        <ul className="agents-message__todo-list">
-          {item.items.map((todo, index) => (
-            <li
-              key={`${index}-${todo.text}`}
-              className={`agents-message__todo-item${
-                todo.completed ? " agents-message__todo-item--done" : ""
-              }`}
-            >
-              <span
-                className="agents-message__todo-check"
-                aria-hidden="true"
-                aria-label={
-                  todo.completed
-                    ? t("agentsFeature.todoCompleted")
-                    : t("agentsFeature.todoIncomplete")
-                }
-              >
-                {todo.completed ? "✓" : "○"}
-              </span>
-              <span className="agents-message__todo-text">{todo.text}</span>
-            </li>
-          ))}
-        </ul>
-      </div>
-    </article>
-  );
-}
-
-function ErrorCard({
-  item,
-}: {
-  item: Extract<AgentTimelineItem, { type: "error" }>;
-}) {
-  return (
-    <article className="agents-message__entry agents-message__entry--error">
-      <div className="agents-message__error">
-        <AlertCircle aria-hidden="true" size={13} strokeWidth={1.8} />
-        <p>{item.message}</p>
-      </div>
-    </article>
-  );
-}
-
-function CompactionCard({
-  item: _item,
-}: {
-  item: Extract<AgentTimelineItem, { type: "compaction" }>;
-}) {
-  const { messages } = useI18n();
-  return (
-    <article className="agents-message__entry agents-message__entry--compaction">
-      <p className="agents-message__compaction">
-        {messages.agentsFeature.contextCompacted}
-      </p>
     </article>
   );
 }
