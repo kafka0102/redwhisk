@@ -22,6 +22,7 @@ use std::thread;
 
 use serde_json::Value;
 
+use crate::agent::child_process_reaper;
 use crate::agent::provider_spawn::{apply_extra_env, build_provider_command, split_command_line};
 
 /// stderr 缓冲上限，避免内存膨胀；保留尾部用于诊断。
@@ -58,12 +59,25 @@ struct TransportState {
     /// 单一消息消费者（覆盖式设置）。
     message_handler: Mutex<Option<MessageHandler>>,
     /// stderr 尾部缓冲，进程退出时拼进错误消息。
-    stderr_buffer: Mutex<String>,
+    stderr_buffer: Arc<Mutex<String>>,
     /// stdout reader 线程读到 EOF 后通知主线程。
     closed: Mutex<Option<String>>,
     /// stdout EOF 事件订阅（session 层据此补发 TurnFailed / 清理状态）。
     eof_sender: Mutex<Option<mpsc::Sender<String>>>,
     stdin: Mutex<Option<ChildStdin>>,
+}
+
+/// 仅持共享 `stderr_buffer` 的只读非 `owner` 句柄，供后台线程读取 stderr 而不阻塞 `Drop`。
+#[derive(Clone)]
+pub(crate) struct StderrTailHandle(Arc<Mutex<String>>);
+
+impl StderrTailHandle {
+    pub(crate) fn stderr_tail(&self) -> String {
+        self.0
+            .lock()
+            .map(|buffer| buffer.clone())
+            .unwrap_or_default()
+    }
 }
 
 /// `claude -p --output-format stream-json` 子进程传输层。
@@ -72,8 +86,10 @@ struct TransportState {
 #[derive(Clone)]
 pub struct ClaudeTransport {
     state: Arc<TransportState>,
-    /// 子进程句柄，仅主实例持有，drop 时尝试 kill。
+    /// 子进程句柄，供 stdout 读线程 EOF 回收与主动 shutdown/drop 共享。
     child: Arc<Mutex<Option<Child>>>,
+    /// 仅统计拥有者引用数，避免读线程持有 `child` 阻止最后一个实例 drop 时收尾。
+    owner: Arc<()>,
 }
 
 impl ClaudeTransport {
@@ -108,6 +124,7 @@ impl ClaudeTransport {
             .collect::<Vec<_>>();
         all_args.extend(args.iter().cloned());
         let mut command = build_provider_command(program, &all_args);
+        child_process_reaper::configure_process_group(&mut command);
         // 放开 claude 后台子代理 10 分钟等待 cap，避免长任务子代理被静默
         // 中断（见 CLAUDE_PRINT_BG_WAIT_CEILING_ENV 注释）。
         command.env(CLAUDE_PRINT_BG_WAIT_CEILING_ENV, "0");
@@ -128,22 +145,12 @@ impl ClaudeTransport {
             }
         })?;
 
-        let stdin = child
-            .stdin
-            .take()
-            .ok_or_else(|| ClaudeStreamingError::SpawnFailed("子进程未提供 stdin".to_string()))?;
-        let stdout = child
-            .stdout
-            .take()
-            .ok_or_else(|| ClaudeStreamingError::SpawnFailed("子进程未提供 stdout".to_string()))?;
-        let stderr = child
-            .stderr
-            .take()
-            .ok_or_else(|| ClaudeStreamingError::SpawnFailed("子进程未提供 stderr".to_string()))?;
+        let (stdin, stdout, stderr) = child_process_reaper::take_piped_stdio(&mut child)
+            .map_err(|error| ClaudeStreamingError::SpawnFailed(error.to_string()))?;
 
         let state = Arc::new(TransportState {
             message_handler: Mutex::new(None),
-            stderr_buffer: Mutex::new(String::new()),
+            stderr_buffer: Arc::new(Mutex::new(String::new())),
             closed: Mutex::new(None),
             eof_sender: Mutex::new(None),
             stdin: Mutex::new(Some(stdin)),
@@ -151,11 +158,15 @@ impl ClaudeTransport {
         let child = Arc::new(Mutex::new(Some(child)));
 
         // child 也交给 stdout reader：进程自然退出（stdout EOF）时由 reader
-        // 线程 take + wait 回收，避免父进程未及时 reap 而残留僵尸。
+        // 线程轮询回收，避免父进程未及时 reap 而残留僵尸。
         spawn_stdout_reader(stdout, Arc::clone(&state), Arc::clone(&child));
         spawn_stderr_reader(stderr, Arc::clone(&state));
 
-        Ok(Self { state, child })
+        Ok(Self {
+            state,
+            child,
+            owner: Arc::new(()),
+        })
     }
 
     /// 注册 SDKMessage 回调。覆盖式设置，整个 turn 只有一个消费者。
@@ -176,11 +187,11 @@ impl ClaudeTransport {
 
     /// 读取 stderr 尾部缓冲（best-effort），用于诊断。
     pub fn stderr_tail(&self) -> String {
-        self.state
-            .stderr_buffer
-            .lock()
-            .map(|buffer| buffer.clone())
-            .unwrap_or_default()
+        self.stderr_tail_handle().stderr_tail()
+    }
+
+    pub(crate) fn stderr_tail_handle(&self) -> StderrTailHandle {
+        StderrTailHandle(Arc::clone(&self.state.stderr_buffer))
     }
 
     /// 写一行 JSON 到 stdin（图片多模态输入走 stream-json 时使用）。
@@ -228,22 +239,15 @@ impl ClaudeTransport {
         if let Ok(mut stdin_guard) = self.state.stdin.lock() {
             stdin_guard.take();
         }
-        // kill 子进程。
-        if let Ok(mut child_guard) = self.child.lock() {
-            if let Some(mut child) = child_guard.take() {
-                let _ = child.kill();
-                let _ = child.wait();
-            }
-        }
+        // 终止子进程及其进程组。
+        child_process_reaper::shutdown_child_group(&self.child);
     }
 }
 
 impl Drop for ClaudeTransport {
     fn drop(&mut self) {
-        // 仅当最后一个 Arc 引用释放时执行关闭。stdout reader 线程也持有 child
-        // 的 Arc clone，但它读到 EOF（并 reap 子进程）后即退出，引用随之回落，
-        // 因此 struct 释放时这里仍能按预期 kill 仍存活的进程。
-        if Arc::strong_count(&self.child) == 1 {
+        // 仅当最后一个拥有者释放时执行关闭，不受读线程或外部克隆 child Arc 影响。
+        if Arc::strong_count(&self.owner) == 1 {
             self.shutdown();
         }
     }
@@ -256,10 +260,14 @@ fn spawn_stdout_reader(
 ) {
     thread::spawn(move || {
         let reader = BufReader::new(stdout);
+        let mut kill_before_wait = false;
         for line in reader.lines() {
             let line = match line {
                 Ok(line) => line,
-                Err(_) => break,
+                Err(_) => {
+                    kill_before_wait = true;
+                    break;
+                }
             };
             if line.trim().is_empty() {
                 continue;
@@ -287,20 +295,8 @@ fn spawn_stdout_reader(
                 let _ = sender.send(reason);
             }
         }
-        // 进程已关闭 stdout（通常即将或已经退出）。此处 wait 回收子进程，避免
-        // 父进程未及时 reap 而残留僵尸。若 child 已被显式 shutdown 取走，此处
-        // take 到 None，跳过。
-        reap_child(&child);
+        child_process_reaper::reap_child_on_eof(&child, kill_before_wait);
     });
-}
-
-/// 回收子进程（take + wait），避免僵尸。
-fn reap_child(child: &Arc<Mutex<Option<Child>>>) {
-    if let Ok(mut guard) = child.lock() {
-        if let Some(mut child) = guard.take() {
-            let _ = child.wait();
-        }
-    }
 }
 
 fn spawn_stderr_reader(stderr: ChildStderr, state: Arc<TransportState>) {
@@ -346,7 +342,7 @@ mod tests {
     fn dispatch_message_invokes_handler() {
         let state = TransportState {
             message_handler: Mutex::new(None),
-            stderr_buffer: Mutex::new(String::new()),
+            stderr_buffer: Arc::new(Mutex::new(String::new())),
             closed: Mutex::new(None),
             eof_sender: Mutex::new(None),
             stdin: Mutex::new(None),
@@ -403,3 +399,7 @@ mod tests {
         assert!(reaped, "进程退出后 child 应被 reap，避免僵尸");
     }
 }
+
+#[cfg(test)]
+#[path = "transport_lifecycle_tests.rs"]
+mod lifecycle_tests;

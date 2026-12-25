@@ -185,13 +185,13 @@ impl OpenCodeSessionHandle {
         let state_for_eof = Arc::clone(&self.state);
         let config_for_eof = self.config.clone();
         let turn_id_for_eof = turn_id.clone();
-        let transport_for_eof = transport.clone();
         let rx = transport.subscribe_eof();
+        let stderr_for_eof = transport.stderr_tail_handle();
         std::thread::spawn(move || {
             if let Ok(reason) = rx.recv() {
                 let finalized = mark_process_exit(&state_for_eof);
                 if should_emit_turn_failed_on_process_exit(finalized, &reason) {
-                    let stderr = transport_for_eof.stderr_tail();
+                    let stderr = stderr_for_eof.stderr_tail();
                     let error = format_unexpected_exit_error(&reason, &stderr);
                     config_for_eof.broadcaster.emit_stream_event(
                         config_for_eof.project_id,

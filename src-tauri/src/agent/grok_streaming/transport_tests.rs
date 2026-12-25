@@ -7,7 +7,7 @@ fn state_with(server_request_handler: Option<ServerRequestHandler>) -> Transport
         pending: Mutex::new(HashMap::new()),
         notification_handler: Mutex::new(None),
         server_request_handler: Mutex::new(server_request_handler),
-        stderr_buffer: Mutex::new(String::new()),
+        stderr_buffer: Arc::new(Mutex::new(String::new())),
         closed: Mutex::new(None),
         eof_sender: Mutex::new(None),
         next_id: AtomicI64::new(1),

@@ -21,6 +21,7 @@ use std::thread;
 use serde_json::{json, Value};
 
 use crate::agent::acp_permission::AcpPermissionError;
+use crate::agent::child_process_reaper;
 use crate::agent::provider_spawn::{apply_extra_env, build_provider_command, split_command_line};
 
 /// 默认请求超时（14 天）：ACP 的 `session/prompt` 可能长时间不返回，
@@ -76,11 +77,24 @@ struct TransportState {
     pending: Mutex<HashMap<i64, PendingRequest>>,
     notification_handler: Mutex<Option<NotificationHandler>>,
     server_request_handler: Mutex<Option<ServerRequestHandler>>,
-    stderr_buffer: Mutex<String>,
+    stderr_buffer: Arc<Mutex<String>>,
     closed: Mutex<Option<String>>,
     eof_sender: Mutex<Option<mpsc::Sender<String>>>,
     next_id: AtomicI64,
     stdin: Mutex<Option<ChildStdin>>,
+}
+
+/// 仅持共享 `stderr_buffer` 的只读非 `owner` 句柄，供后台线程读取 stderr 而不阻塞 `Drop`。
+#[derive(Clone)]
+pub(crate) struct StderrTailHandle(Arc<Mutex<String>>);
+
+impl StderrTailHandle {
+    pub(crate) fn stderr_tail(&self) -> String {
+        self.0
+            .lock()
+            .map(|buffer| buffer.clone())
+            .unwrap_or_default()
+    }
 }
 
 /// `grok agent stdio` 长驻子进程传输层。
@@ -88,6 +102,8 @@ struct TransportState {
 pub struct GrokStreamingTransport {
     state: Arc<TransportState>,
     child: Arc<Mutex<Option<Child>>>,
+    /// 仅统计拥有者引用数，避免读线程持有 `child` 阻止最后一个实例 drop 时收尾。
+    owner: Arc<()>,
 }
 
 impl GrokStreamingTransport {
@@ -119,6 +135,7 @@ impl GrokStreamingTransport {
         all_args.extend(args.iter().cloned());
 
         let mut command = build_provider_command(program, &all_args);
+        child_process_reaper::configure_process_group(&mut command);
         apply_extra_env(&mut command, extra_env);
         command
             .stdin(Stdio::piped())
@@ -136,24 +153,14 @@ impl GrokStreamingTransport {
             }
         })?;
 
-        let stdin = child
-            .stdin
-            .take()
-            .ok_or_else(|| GrokStreamingError::SpawnFailed("子进程未提供 stdin".into()))?;
-        let stdout = child
-            .stdout
-            .take()
-            .ok_or_else(|| GrokStreamingError::SpawnFailed("子进程未提供 stdout".into()))?;
-        let stderr = child
-            .stderr
-            .take()
-            .ok_or_else(|| GrokStreamingError::SpawnFailed("子进程未提供 stderr".into()))?;
+        let (stdin, stdout, stderr) = child_process_reaper::take_piped_stdio(&mut child)
+            .map_err(|error| GrokStreamingError::SpawnFailed(error.to_string()))?;
 
         let state = Arc::new(TransportState {
             pending: Mutex::new(HashMap::new()),
             notification_handler: Mutex::new(None),
             server_request_handler: Mutex::new(None),
-            stderr_buffer: Mutex::new(String::new()),
+            stderr_buffer: Arc::new(Mutex::new(String::new())),
             closed: Mutex::new(None),
             eof_sender: Mutex::new(None),
             next_id: AtomicI64::new(1),
@@ -164,7 +171,11 @@ impl GrokStreamingTransport {
         spawn_stdout_reader(stdout, Arc::clone(&state), Arc::clone(&child));
         spawn_stderr_reader(stderr, Arc::clone(&state));
 
-        Ok(Self { state, child })
+        Ok(Self {
+            state,
+            child,
+            owner: Arc::new(()),
+        })
     }
 
     /// 注册 notification 回调（覆盖式；整 session 只有一个消费者）。
@@ -194,11 +205,11 @@ impl GrokStreamingTransport {
     }
 
     pub fn stderr_tail(&self) -> String {
-        self.state
-            .stderr_buffer
-            .lock()
-            .map(|buffer| buffer.clone())
-            .unwrap_or_default()
+        self.stderr_tail_handle().stderr_tail()
+    }
+
+    pub(crate) fn stderr_tail_handle(&self) -> StderrTailHandle {
+        StderrTailHandle(Arc::clone(&self.state.stderr_buffer))
     }
 
     pub fn is_closed(&self) -> bool {
@@ -325,12 +336,7 @@ impl GrokStreamingTransport {
                 }
             }
         }
-        if let Ok(mut child_guard) = self.child.lock() {
-            if let Some(mut child) = child_guard.take() {
-                let _ = child.kill();
-                let _ = child.wait();
-            }
-        }
+        child_process_reaper::shutdown_child_group(&self.child);
     }
 
     fn write_line(&self, value: &Value) -> Result<(), GrokStreamingError> {
@@ -346,7 +352,7 @@ impl GrokStreamingTransport {
 
 impl Drop for GrokStreamingTransport {
     fn drop(&mut self) {
-        if Arc::strong_count(&self.child) == 1 {
+        if Arc::strong_count(&self.owner) == 1 {
             self.shutdown();
         }
     }
@@ -359,10 +365,14 @@ fn spawn_stdout_reader(
 ) {
     thread::spawn(move || {
         let reader = BufReader::new(stdout);
+        let mut kill_before_wait = false;
         for line in reader.lines() {
             let line = match line {
                 Ok(line) => line,
-                Err(_) => break,
+                Err(_) => {
+                    kill_before_wait = true;
+                    break;
+                }
             };
             if line.trim().is_empty() {
                 continue;
@@ -375,11 +385,7 @@ fn spawn_stdout_reader(
             dispatch_message(&state, value);
         }
         mark_closed(&state);
-        if let Ok(mut guard) = child.lock() {
-            if let Some(mut child) = guard.take() {
-                let _ = child.wait();
-            }
-        }
+        child_process_reaper::reap_child_on_eof(&child, kill_before_wait);
     });
 }
 
@@ -440,3 +446,7 @@ use dispatch::{dispatch_message, write_state_line};
 #[cfg(test)]
 #[path = "transport_tests.rs"]
 mod transport_tests;
+
+#[cfg(test)]
+#[path = "transport_lifecycle_tests.rs"]
+mod lifecycle_tests;

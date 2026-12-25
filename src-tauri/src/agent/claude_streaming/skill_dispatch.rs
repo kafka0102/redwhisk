@@ -198,13 +198,13 @@ pub(super) fn send_message_with_context(
     let state_for_eof = Arc::clone(&handle.state);
     let config_for_eof = handle.config.clone();
     let turn_id_for_eof = turn_id;
-    let transport_for_eof = transport.clone();
     let rx = transport.subscribe_eof();
+    let stderr_for_eof = transport.stderr_tail_handle();
     std::thread::spawn(move || {
         if let Ok(reason) = rx.recv() {
             let finalized = handle_process_exit(&state_for_eof, &reason);
             if should_emit_turn_failed_on_process_exit(finalized, &reason) {
-                let stderr = transport_for_eof.stderr_tail();
+                let stderr = stderr_for_eof.stderr_tail();
                 config_for_eof.broadcaster.emit_stream_event(
                     config_for_eof.project_id,
                     config_for_eof.session_id,

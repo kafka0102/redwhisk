@@ -38,14 +38,14 @@ pub(super) fn watch_process_exit(
     transport: &GrokStreamingTransport,
     emitter: AcpSessionEmitter<SessionState>,
 ) {
-    let transport = transport.clone();
     let rx = transport.subscribe_eof();
+    let stderr = transport.stderr_tail_handle();
     std::thread::spawn(move || {
         let Ok(reason) = rx.recv() else { return };
         if reason == CLIENT_INITIATED_CLOSE_REASON {
             return;
         }
-        let error = format_unexpected_exit_error(&reason, &transport.stderr_tail());
+        let error = format_unexpected_exit_error(&reason, &stderr.stderr_tail());
         emitter.run_and_emit(|guard| {
             let events = guard.mapper.on_process_exit_at(error, Instant::now());
             (events, guard.mapper.next_flush_deadline())

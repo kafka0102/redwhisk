@@ -14,6 +14,7 @@ use std::thread;
 
 use serde_json::Value;
 
+use crate::agent::child_process_reaper;
 use crate::agent::provider_spawn::{apply_extra_env, build_provider_command, split_command_line};
 
 const STDERR_BUFFER_LIMIT: usize = 8192;
@@ -40,10 +41,23 @@ pub type MessageHandler = Arc<dyn Fn(&Value) + Send + Sync>;
 
 struct TransportState {
     message_handler: Mutex<Option<MessageHandler>>,
-    stderr_buffer: Mutex<String>,
+    stderr_buffer: Arc<Mutex<String>>,
     closed: Mutex<Option<String>>,
     eof_sender: Mutex<Option<mpsc::Sender<String>>>,
     stdin: Mutex<Option<ChildStdin>>,
+}
+
+/// 仅持共享 `stderr_buffer` 的只读非 `owner` 句柄，供后台线程读取 stderr 而不阻塞 `Drop`。
+#[derive(Clone)]
+pub(crate) struct StderrTailHandle(Arc<Mutex<String>>);
+
+impl StderrTailHandle {
+    pub(crate) fn stderr_tail(&self) -> String {
+        self.0
+            .lock()
+            .map(|buffer| buffer.clone())
+            .unwrap_or_default()
+    }
 }
 
 /// `opencode run --format json` 子进程传输层。
@@ -51,6 +65,8 @@ struct TransportState {
 pub struct OpenCodeTransport {
     state: Arc<TransportState>,
     child: Arc<Mutex<Option<Child>>>,
+    /// 仅统计拥有者引用数，避免读线程持有 `child` 阻止最后一个实例 drop 时收尾。
+    owner: Arc<()>,
 }
 
 impl OpenCodeTransport {
@@ -84,6 +100,7 @@ impl OpenCodeTransport {
             .collect::<Vec<_>>();
         all_args.extend(args.iter().cloned());
         let mut command = build_provider_command(program, &all_args);
+        child_process_reaper::configure_process_group(&mut command);
         apply_extra_env(&mut command, extra_env);
         command
             .stdin(Stdio::piped())
@@ -101,22 +118,12 @@ impl OpenCodeTransport {
             }
         })?;
 
-        let stdin = child
-            .stdin
-            .take()
-            .ok_or_else(|| OpenCodeStreamingError::SpawnFailed("子进程未提供 stdin".into()))?;
-        let stdout = child
-            .stdout
-            .take()
-            .ok_or_else(|| OpenCodeStreamingError::SpawnFailed("子进程未提供 stdout".into()))?;
-        let stderr = child
-            .stderr
-            .take()
-            .ok_or_else(|| OpenCodeStreamingError::SpawnFailed("子进程未提供 stderr".into()))?;
+        let (stdin, stdout, stderr) = child_process_reaper::take_piped_stdio(&mut child)
+            .map_err(|error| OpenCodeStreamingError::SpawnFailed(error.to_string()))?;
 
         let state = Arc::new(TransportState {
             message_handler: Mutex::new(None),
-            stderr_buffer: Mutex::new(String::new()),
+            stderr_buffer: Arc::new(Mutex::new(String::new())),
             closed: Mutex::new(None),
             eof_sender: Mutex::new(None),
             stdin: Mutex::new(Some(stdin)),
@@ -126,7 +133,11 @@ impl OpenCodeTransport {
         spawn_stdout_reader(stdout, Arc::clone(&state), Arc::clone(&child));
         spawn_stderr_reader(stderr, Arc::clone(&state));
 
-        Ok(Self { state, child })
+        Ok(Self {
+            state,
+            child,
+            owner: Arc::new(()),
+        })
     }
 
     pub fn set_message_handler(&self, handler: MessageHandler) {
@@ -144,11 +155,11 @@ impl OpenCodeTransport {
     }
 
     pub fn stderr_tail(&self) -> String {
-        self.state
-            .stderr_buffer
-            .lock()
-            .map(|buffer| buffer.clone())
-            .unwrap_or_default()
+        self.stderr_tail_handle().stderr_tail()
+    }
+
+    pub(crate) fn stderr_tail_handle(&self) -> StderrTailHandle {
+        StderrTailHandle(Arc::clone(&self.state.stderr_buffer))
     }
 
     pub fn is_closed(&self) -> bool {
@@ -168,18 +179,13 @@ impl OpenCodeTransport {
         if let Ok(mut stdin_guard) = self.state.stdin.lock() {
             stdin_guard.take();
         }
-        if let Ok(mut child_guard) = self.child.lock() {
-            if let Some(mut child) = child_guard.take() {
-                let _ = child.kill();
-                let _ = child.wait();
-            }
-        }
+        child_process_reaper::shutdown_child_group(&self.child);
     }
 }
 
 impl Drop for OpenCodeTransport {
     fn drop(&mut self) {
-        if Arc::strong_count(&self.child) == 1 {
+        if Arc::strong_count(&self.owner) == 1 {
             self.shutdown();
         }
     }
@@ -192,10 +198,14 @@ fn spawn_stdout_reader(
 ) {
     thread::spawn(move || {
         let reader = BufReader::new(stdout);
+        let mut kill_before_wait = false;
         for line in reader.lines() {
             let line = match line {
                 Ok(line) => line,
-                Err(_) => break,
+                Err(_) => {
+                    kill_before_wait = true;
+                    break;
+                }
             };
             if line.trim().is_empty() {
                 continue;
@@ -226,11 +236,7 @@ fn spawn_stdout_reader(
                 let _ = sender.send(reason);
             }
         }
-        if let Ok(mut guard) = child.lock() {
-            if let Some(mut child) = guard.take() {
-                let _ = child.wait();
-            }
-        }
+        child_process_reaper::reap_child_on_eof(&child, kill_before_wait);
     });
 }
 
@@ -265,3 +271,7 @@ mod tests {
         assert_eq!(args, vec!["--foo"]);
     }
 }
+
+#[cfg(test)]
+#[path = "transport_lifecycle_tests.rs"]
+mod lifecycle_tests;
