@@ -243,7 +243,6 @@ describe("TeamCollabOverviewPanel timer gate & isActive forwarding", () => {
           return <div />;
         },
         memberTabs: undefined,
-        activeMemberSessionId: null,
         activeMemberTabSwitchLabel: null,
         transitionButtonLabel: null,
         subagents: {

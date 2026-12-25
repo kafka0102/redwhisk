@@ -587,6 +587,146 @@ describe("resolveMemberTabsForPane 与 SingleWindowSessionsPane 渲染隔离", (
       expect.anything(),
     );
   });
+
+  it("小队模式下携带 renderMemberTabContent 时仅解析一次并完整透传 Subagent 上下文，无关重渲染命中 WeakMap 不击穿 SessionWorkspacePane memo", async () => {
+    const host = makeAgentSession({ sessionId: -31, projectId: 1 });
+    const member501 = makeAgentSession({ sessionId: 501, projectId: 1 });
+    const tab501 = makeMemberTab(501, "开发");
+    const memberTabsBySessionId = { [-31]: [tab501] };
+    const executionMetaBySessionId = {
+      [-31]: { kind: "team" as const, teamName: "核心小队" },
+    };
+    const teamMembersBySessionId = {
+      [-31]: [
+        {
+          nodeId: "n-dev",
+          name: "开发节点",
+          memberName: "开发",
+          status: "running" as const,
+          sessionId: 501,
+        },
+      ],
+    };
+    const capturedContexts: MemberTabRenderContext[] = [];
+    const contentRenderSpy = vi.fn();
+    function TeamMemberContentBox({
+      memberId,
+      activeSubagentId,
+    }: {
+      memberId: number;
+      activeSubagentId?: string | null;
+    }) {
+      contentRenderSpy(memberId, activeSubagentId);
+      return (
+        <div
+          data-active-subagent={activeSubagentId ?? ""}
+          data-testid={`team-member-box-${memberId}`}
+        />
+      );
+    }
+    const renderMemberTabContent = vi.fn(
+      (memberId: number, context: MemberTabRenderContext) => {
+        capturedContexts.push(context);
+        return (
+          <TeamMemberContentBox
+            activeSubagentId={context.activeSubagentId}
+            memberId={memberId}
+          />
+        );
+      },
+    );
+    const refreshSessions = vi.fn().mockResolvedValue([host, member501]);
+    const setAllSessions = vi.fn();
+    const allSessions = [host, member501];
+
+    workflowTestState.workspacePaneRenderSpy.mockClear();
+    const { rerender } = render(
+      <I18nProvider fixedLocale="zh">
+        <SingleWindowSessionsPane
+          allSessions={allSessions}
+          executionMetaBySessionId={executionMetaBySessionId}
+          memberTabsBySessionId={memberTabsBySessionId}
+          refreshSessions={refreshSessions}
+          renderMemberTabContent={renderMemberTabContent}
+          selectedSession={host}
+          setAllSessions={setAllSessions}
+          teamMembersBySessionId={teamMembersBySessionId}
+        />
+      </I18nProvider>,
+    );
+
+    expect(renderMemberTabContent).toHaveBeenCalledTimes(1);
+    expect(capturedContexts[0]?.activeSubagentId).toBeNull();
+    expect(capturedContexts[0]?.onOpenSubagentTab).toBeTypeOf("function");
+    expect(capturedContexts[0]?.onSessionSubagentsChange).toBeTypeOf(
+      "function",
+    );
+    const initialOpenSubagentTab = capturedContexts[0]!.onOpenSubagentTab!;
+    const initialReportSubagents =
+      capturedContexts[0]!.onSessionSubagentsChange!;
+
+    const contentCallsBeforeRerender = contentRenderSpy.mock.calls.length;
+    workflowTestState.workspacePaneRenderSpy.mockClear();
+
+    rerender(
+      <I18nProvider fixedLocale="zh">
+        <SingleWindowSessionsPane
+          allSessions={allSessions}
+          emptyStateMessage="无关提示变更"
+          executionMetaBySessionId={executionMetaBySessionId}
+          memberTabsBySessionId={memberTabsBySessionId}
+          refreshSessions={refreshSessions}
+          renderMemberTabContent={renderMemberTabContent}
+          selectedSession={host}
+          setAllSessions={setAllSessions}
+          teamMembersBySessionId={teamMembersBySessionId}
+        />
+      </I18nProvider>,
+    );
+
+    expect(renderMemberTabContent).toHaveBeenCalledTimes(1);
+    expect(contentRenderSpy.mock.calls.length).toBe(contentCallsBeforeRerender);
+    expect(workflowTestState.workspacePaneRenderSpy).not.toHaveBeenCalled();
+
+    // 通过完整透传的 Subagent 上下文打开子代理 Tab，再触发无关重渲染仍命中 WeakMap
+    act(() => {
+      initialOpenSubagentTab(501, "sub-1");
+    });
+
+    await waitFor(() =>
+      expect(renderMemberTabContent).toHaveBeenCalledTimes(2),
+    );
+    expect(capturedContexts[1]?.activeSubagentId).toBe("sub-1");
+    expect(capturedContexts[1]?.onOpenSubagentTab).toBe(initialOpenSubagentTab);
+    expect(capturedContexts[1]?.onSessionSubagentsChange).toBe(
+      initialReportSubagents,
+    );
+
+    const contentCallsAfterSubagentOpen = contentRenderSpy.mock.calls.length;
+    workflowTestState.workspacePaneRenderSpy.mockClear();
+
+    rerender(
+      <I18nProvider fixedLocale="zh">
+        <SingleWindowSessionsPane
+          allSessions={allSessions}
+          emptyStateMessage="再次无关提示变更"
+          executionMetaBySessionId={executionMetaBySessionId}
+          memberTabsBySessionId={memberTabsBySessionId}
+          refreshSessions={refreshSessions}
+          renderMemberTabContent={renderMemberTabContent}
+          selectedSession={host}
+          setAllSessions={setAllSessions}
+          teamMembersBySessionId={teamMembersBySessionId}
+        />
+      </I18nProvider>,
+    );
+
+    expect(renderMemberTabContent).toHaveBeenCalledTimes(2);
+    expect(contentRenderSpy.mock.calls.length).toBe(
+      contentCallsAfterSubagentOpen,
+    );
+    expect(workflowTestState.workspacePaneRenderSpy).not.toHaveBeenCalled();
+  });
 });
 
 function makeWorkflowNode(

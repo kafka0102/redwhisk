@@ -12,7 +12,10 @@ import type { SessionWorkspaceMemberTab } from "../session-workspace/session-wor
 import { clearSessionWorkspaceCacheForTest } from "../session-workspace/use-session-workspace-cache";
 import { clearSessionToolTabsCacheForTest } from "../use-session-tool-tabs";
 import { SingleWindowSessionsPane } from "./single-window-sessions-pane";
-import { resolveMemberTabSwitchMeta } from "./single-window-sessions-pane-props";
+import {
+  buildAgentsSessionPaneProps,
+  resolveMemberTabSwitchMeta,
+} from "./single-window-sessions-pane-props";
 
 vi.mock("../agent-session-commands", async (importOriginal) => {
   const actual =
@@ -472,5 +475,108 @@ describe("SingleWindowSessionsPane member tab wiring", () => {
       "data-active-tab",
       "session",
     );
+  });
+});
+
+describe("buildAgentsSessionPaneProps memberTabs 透传", () => {
+  function makeBaseInput(
+    overrides: Partial<Parameters<typeof buildAgentsSessionPaneProps>[0]> = {},
+  ): Parameters<typeof buildAgentsSessionPaneProps>[0] {
+    return {
+      selectedSession: makeAgentSession({ sessionId: -12, projectId: 7 }),
+      executionMeta: undefined,
+      linkedIssue: null,
+      isActivityVisible: true,
+      isSidePanelOpen: false,
+      setIsSidePanelOpen: vi.fn(),
+      isTransitionMenuOpen: false,
+      setIsTransitionMenuOpen: vi.fn(),
+      teamCollabContent: null,
+      memberTabs: undefined,
+      activeMemberTabSwitchLabel: null,
+      transitionButtonLabel: null,
+      subagents: {
+        activeSubagentId: null,
+        activeSubagents: [],
+        clearSubagentsForSession: vi.fn(),
+        effectiveSidePanelTab: "issue",
+        handleOpenSubagentTab: vi.fn(),
+        handleSessionSubagentsChange: vi.fn(),
+      },
+      workspaceCache: {
+        openFilePathForSession: vi.fn(),
+        openChangePathForSession: vi.fn(),
+        setSidePanelTab: vi.fn(),
+        selectWorkspaceTabForSession: vi.fn(),
+      } as unknown as Parameters<
+        typeof buildAgentsSessionPaneProps
+      >[0]["workspaceCache"],
+      toolTabs: {
+        handleCreateBrowserTabForSession: vi.fn(),
+        handleOpenTerminalPanelForSession: vi.fn(),
+      } as unknown as Parameters<
+        typeof buildAgentsSessionPaneProps
+      >[0]["toolTabs"],
+      actions: {
+        cachedSessionIds: [-12],
+        handleDeleteSession: vi.fn(),
+        handleRenameSessionTitle: vi.fn(),
+        isRenamingSessionTitle: false,
+        sessionWorkspaces: [],
+      } as unknown as Parameters<
+        typeof buildAgentsSessionPaneProps
+      >[0]["actions"],
+      lifecycle: {
+        acknowledgeSessionAttention: vi.fn(),
+        canRenderTransitionButton: false,
+        canRenderTransitionMenu: false,
+        handleCompleteStandaloneSession: vi.fn(),
+        handleRequestDeleteLinkedIssue: vi.fn(),
+        handleTransitionAction: vi.fn(),
+        handleTransitionMainAction: vi.fn(),
+        isCompletingStandalone: false,
+        isDeletingAnySession: false,
+        isTransitionPending: false,
+        sessionTransitionPhase: "idle",
+        transitionMenuOptions: [],
+      } as unknown as Parameters<
+        typeof buildAgentsSessionPaneProps
+      >[0]["lifecycle"],
+      onCloseWorkspaceTab: vi.fn(),
+      onDisplayModeSwitchError: vi.fn(),
+      ...overrides,
+    };
+  }
+
+  it("直接透传上游已解析的 memberTabs 引用且保留 content 引用不被覆写", () => {
+    const prefilledContent = (
+      <div data-active-subagent="sub-1" data-testid="upstream-member-content" />
+    );
+    const resolvedMemberTabs: SessionWorkspaceMemberTab[] = [
+      {
+        id: "member:501",
+        sessionId: 501,
+        label: "开发",
+        status: "running",
+        content: prefilledContent,
+      },
+    ];
+
+    const props = buildAgentsSessionPaneProps(
+      makeBaseInput({
+        memberTabs: resolvedMemberTabs,
+      }),
+    );
+
+    expect(props.memberTabs).toBe(resolvedMemberTabs);
+    expect(props.memberTabs?.[0]?.content).toBe(prefilledContent);
+  });
+
+  it("memberTabs 为 undefined 时直接透传 undefined", () => {
+    const props = buildAgentsSessionPaneProps(
+      makeBaseInput({ memberTabs: undefined }),
+    );
+
+    expect(props.memberTabs).toBeUndefined();
   });
 });

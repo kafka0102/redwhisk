@@ -389,7 +389,6 @@ export function SingleWindowSessionsPane(
     renderTeamCollabContent: props.renderTeamCollabContent,
     memberTabs,
     extraSubagentTabs,
-    activeMemberSessionId,
     activeMemberTabSwitchLabel: memberSwitchMeta.label,
     transitionButtonLabel: singleWindowTransitionButtonLabel,
     subagents,

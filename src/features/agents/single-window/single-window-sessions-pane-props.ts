@@ -26,9 +26,7 @@ import type { useSessionLifecycleActions } from "../use-session-lifecycle-action
 import type { useSessionToolTabs } from "../use-session-tool-tabs";
 import type { ExecutionDisplayMeta } from "./execution-card-model";
 import {
-  resolveMemberTabsForPane,
   useResolvedMemberTabs,
-  type MemberTabRenderer,
   type ResolveMemberTabsOptions,
 } from "./resolve-member-tabs";
 import type { useSingleWindowSessionActions } from "./use-single-window-session-actions";
@@ -239,8 +237,6 @@ interface BuildPanePropsInput {
   renderTeamCollabContent?: (actions: TeamCollabWorkspaceActions) => ReactNode;
   memberTabs: SessionWorkspaceMemberTab[] | undefined;
   extraSubagentTabs?: SessionWorkspaceSubagentTab[];
-  activeMemberSessionId: number | null;
-  renderMemberTabContent?: MemberTabRenderer;
   activeMemberTabSwitchLabel: string | null;
   transitionButtonLabel: string | null;
   subagents: Subagents;
@@ -275,14 +271,6 @@ export function buildAgentsSessionPaneProps(a: BuildPanePropsInput): PaneProps {
         }),
       )
     : a.teamCollabContent;
-  const memberTabs = resolveMemberTabsForPane({
-    selectedSessionId: sid,
-    memberTabs: a.memberTabs,
-    activeMemberSessionId: a.activeMemberSessionId,
-    isActivityVisible: a.isActivityVisible,
-    renderMemberTabContent: a.renderMemberTabContent,
-    openFilePathForSession: a.workspaceCache.openFilePathForSession,
-  });
   return {
     layoutMode: "single-row",
     executionKind: a.executionMeta?.kind,
@@ -292,7 +280,7 @@ export function buildAgentsSessionPaneProps(a: BuildPanePropsInput): PaneProps {
     canRerunReviewWorkflow: a.canRerunReviewWorkflow,
     activeMemberTabSwitchLabel: a.activeMemberTabSwitchLabel,
     teamCollabContent,
-    memberTabs,
+    memberTabs: a.memberTabs,
     extraSubagentTabs: a.extraSubagentTabs,
     canRenderSidePanelToggle: false,
     canRenderTransitionButton: a.lifecycle.canRenderTransitionButton,

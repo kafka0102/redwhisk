@@ -964,7 +964,6 @@ describe("useSingleWindowSessionActions 与 AgentsSessionPane 隐藏实例复用
         setIsTransitionMenuOpen: sharedCallbacks.setIsTransitionMenuOpen,
         teamCollabContent: null,
         memberTabs: undefined,
-        activeMemberSessionId: null,
         activeMemberTabSwitchLabel: null,
         transitionButtonLabel: null,
         subagents: {
