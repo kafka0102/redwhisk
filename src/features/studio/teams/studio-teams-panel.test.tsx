@@ -266,20 +266,47 @@ describe("StudioTeamsPanel 列表、详情规范调度、删除与异常态", ()
     );
 
     expect(await screen.findByText("核心研发小队")).toBeInTheDocument();
-    const row = screen.getByRole("row", { name: /核心研发小队/ });
-    expect(within(row).getByText("5 名")).toBeInTheDocument();
-    expect(within(row).getByText("架构师")).toBeInTheDocument();
-    expect(within(row).getByText("测试")).toBeInTheDocument();
-    expect(within(row).queryByText("发布")).toBeNull();
-    expect(within(row).getByText("+1")).toBeInTheDocument();
-    expect(within(row).getByText("已启用")).toBeInTheDocument();
-    expect(within(row).getByText("1 条")).toBeInTheDocument();
-    expect(within(row).queryByRole("button", { name: /复制/ })).toBeNull();
+    const card = screen
+      .getByRole("button", { name: "查看小队 核心研发小队" })
+      .closest("article");
+    expect(card).not.toBeNull();
+    const scoped = within(card as HTMLElement);
     expect(
-      within(row).getByRole("button", { name: "编辑 核心研发小队" }),
+      scoped
+        .getByText("成员")
+        .closest(".studio-stat-cell")
+        ?.querySelector(".studio-stat-cell__val"),
+    ).toHaveTextContent("5");
+    expect(
+      scoped
+        .getByText("挂载技能")
+        .closest(".studio-stat-cell")
+        ?.querySelector(".studio-stat-cell__val"),
+    ).toHaveTextContent("1");
+    expect(
+      scoped
+        .getByText("工作流")
+        .closest(".studio-stat-cell")
+        ?.querySelector(".studio-stat-cell__val"),
+    ).toHaveTextContent("1");
+    expect(
+      scoped
+        .getByText("累计运行")
+        .closest(".studio-stat-cell")
+        ?.querySelector(".studio-stat-cell__val"),
+    ).toHaveTextContent("0");
+    expect(scoped.getByText("架构师")).toBeInTheDocument();
+    expect(scoped.getByText("测试")).toBeInTheDocument();
+    expect(scoped.queryByText("发布")).toBeNull();
+    expect(scoped.getByText("+1")).toBeInTheDocument();
+    expect(scoped.getByText("Leader · 架构师")).toBeInTheDocument();
+    expect(scoped.getByText("熔断上限 ≤6 轮")).toBeInTheDocument();
+    expect(scoped.queryByRole("button", { name: /复制/ })).toBeNull();
+    expect(
+      scoped.getByRole("button", { name: "编辑 核心研发小队" }),
     ).toBeInTheDocument();
     expect(
-      within(row).getByRole("button", { name: "删除 核心研发小队" }),
+      scoped.getByRole("button", { name: "删除 核心研发小队" }),
     ).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: /新建小队/ }));

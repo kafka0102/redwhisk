@@ -94,9 +94,20 @@ describe("StudioTeams 边界分支、错误回退与工具单测", () => {
       </I18nProvider>,
     );
 
-    const row = await screen.findByRole("row", { name: /轻量小队/ });
-    expect(within(row).getByText("暂无成员")).toBeInTheDocument();
-    expect(within(row).getByText("-")).toBeInTheDocument();
+    const main = await screen.findByRole("button", {
+      name: "查看小队 轻量小队",
+    });
+    const card = main.closest("article");
+    expect(card).not.toBeNull();
+    expect(
+      within(card as HTMLElement).getByText("暂无成员"),
+    ).toBeInTheDocument();
+    expect(
+      within(card as HTMLElement)
+        .getByText("工作流")
+        .closest(".studio-stat-cell")
+        ?.querySelector(".studio-stat-cell__val"),
+    ).toHaveTextContent("0");
 
     // 新建弹窗空名称校验 + 描述编辑 + 后端报错 + 取消
     await user.click(screen.getByRole("button", { name: /新建小队/ }));

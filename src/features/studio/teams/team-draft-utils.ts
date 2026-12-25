@@ -58,6 +58,32 @@ export function deriveMemberAbbr(name: string): string {
   return trimmed ? Array.from(trimmed)[0] : "";
 }
 
+export function stripMarkdownToPlainText(markdown: string): string {
+  return markdown
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+    .replace(/[#*`]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+export function countUniqueTeamSkillIds(
+  members: readonly Pick<
+    TeamMemberRecord,
+    "requiredSkillIds" | "availableSkillIds"
+  >[],
+): number {
+  const uniqueIds = new Set<number>();
+  for (const member of members) {
+    for (const id of member.requiredSkillIds) {
+      uniqueIds.add(id);
+    }
+    for (const id of member.availableSkillIds) {
+      uniqueIds.add(id);
+    }
+  }
+  return uniqueIds.size;
+}
+
 export function isValidHexColor(value: string): boolean {
   return /^#[0-9a-fA-F]{6}$/.test(value.trim());
 }
