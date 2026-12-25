@@ -92,7 +92,9 @@ export async function openWorkspaceFileTab({
     updateSessionCache(sessionId, (cache) => ({
       ...cache,
       fileTab:
-        cache.fileTab?.filePath === filePath
+        cache.fileTab?.filePath === filePath &&
+        cache.fileTab.isLoading &&
+        !cache.fileTab.needsRehydrate
           ? {
               ...cache.fileTab,
               content,
@@ -105,7 +107,9 @@ export async function openWorkspaceFileTab({
     updateSessionCache(sessionId, (cache) => ({
       ...cache,
       fileTab:
-        cache.fileTab?.filePath === filePath
+        cache.fileTab?.filePath === filePath &&
+        cache.fileTab.isLoading &&
+        !cache.fileTab.needsRehydrate
           ? {
               ...cache.fileTab,
               errorMessage: translateError(error),

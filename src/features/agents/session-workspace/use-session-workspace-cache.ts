@@ -93,6 +93,7 @@ import {
 } from "./session-workspace-types";
 import { useSessionChangesRefreshPolicy } from "./use-session-changes-refresh-policy";
 import { useSessionWorkspaceChangesInvalidation } from "./use-session-workspace-changes-invalidation";
+import { useSessionWorkspacePayloadRehydrate } from "./use-session-workspace-payload-rehydrate";
 
 const COMMIT_HISTORY_POLL_INTERVAL_MS = 5_000;
 const FILE_TREE_POLL_INTERVAL_MS = 5_000;
@@ -843,7 +844,9 @@ export function useSessionWorkspaceCache({
           changeTab:
             isSingleFileChangeTab(cache.changeTab) &&
             cache.changeTab.filePath === change.filePath &&
-            cache.changeTab.commitHash == null
+            cache.changeTab.commitHash == null &&
+            cache.changeTab.isLoading &&
+            !cache.changeTab.needsRehydrate
               ? {
                   ...cache.changeTab,
                   diff,
@@ -858,7 +861,9 @@ export function useSessionWorkspaceCache({
           changeTab:
             isSingleFileChangeTab(cache.changeTab) &&
             cache.changeTab.filePath === change.filePath &&
-            cache.changeTab.commitHash == null
+            cache.changeTab.commitHash == null &&
+            cache.changeTab.isLoading &&
+            !cache.changeTab.needsRehydrate
               ? {
                   ...cache.changeTab,
                   errorMessage: getCommandErrorMessage(error, t),
@@ -913,7 +918,9 @@ export function useSessionWorkspaceCache({
           changeTab:
             isSingleFileChangeTab(cache.changeTab) &&
             cache.changeTab.filePath === change.filePath &&
-            cache.changeTab.commitHash === commitHash
+            cache.changeTab.commitHash === commitHash &&
+            cache.changeTab.isLoading &&
+            !cache.changeTab.needsRehydrate
               ? {
                   ...cache.changeTab,
                   diff,
@@ -928,7 +935,9 @@ export function useSessionWorkspaceCache({
           changeTab:
             isSingleFileChangeTab(cache.changeTab) &&
             cache.changeTab.filePath === change.filePath &&
-            cache.changeTab.commitHash === commitHash
+            cache.changeTab.commitHash === commitHash &&
+            cache.changeTab.isLoading &&
+            !cache.changeTab.needsRehydrate
               ? {
                   ...cache.changeTab,
                   errorMessage: getCommandErrorMessage(error, t),
@@ -1112,6 +1121,18 @@ export function useSessionWorkspaceCache({
     isActive: isFileTreeRefreshActive,
   });
 
+  useSessionWorkspacePayloadRehydrate({
+    projectId,
+    sessionId,
+    isWorkspaceVisible,
+    activeWorkspaceTab: currentCache.activeWorkspaceTab,
+    fileTab: currentCache.fileTab,
+    changeTab: currentCache.changeTab,
+    createGuardedSessionUpdater,
+    translateError,
+    multiDiffConcurrency: MULTI_DIFF_CONCURRENCY,
+  });
+
   const activeFileTab =
     currentCache.activeWorkspaceTab === "file" ? currentCache.fileTab : null;
   useSessionActiveFileRefresh({
@@ -1122,7 +1143,8 @@ export function useSessionWorkspaceCache({
       isWorkspaceVisible &&
       sessionId != null &&
       currentCache.activeWorkspaceTab === "file" &&
-      activeFileTab != null,
+      activeFileTab != null &&
+      !activeFileTab.needsRehydrate,
     updateSessionCache,
     resolveErrorMessage: translateError,
   });
@@ -1149,7 +1171,8 @@ export function useSessionWorkspaceCache({
       isWorkspaceVisible &&
       sessionId != null &&
       currentCache.activeWorkspaceTab === "changes" &&
-      activeUncommittedChangeTab != null,
+      activeUncommittedChangeTab != null &&
+      !activeUncommittedChangeTab.needsRehydrate,
     changesPresence: activeChangePresence,
     updateSessionCache,
     resolveErrorMessage: translateError,

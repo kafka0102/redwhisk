@@ -15,6 +15,7 @@ export interface SessionWorkspaceFileTab extends SessionWorkspaceFile {
   content: WorkspaceFileContent | null;
   isLoading: boolean;
   errorMessage: string | null;
+  needsRehydrate?: boolean;
 }
 
 /** Session 变更类 tab：单文件 diff 与提交全部更改互斥共用同一槽位。 */
@@ -26,6 +27,7 @@ export interface SessionWorkspaceSingleFileChangeTab extends WorkspaceDiffTab {
   mode: "file";
   change: WorkspaceChangedFile | WorkspaceCommitChangedFile;
   commitHash?: string | null;
+  needsRehydrate?: boolean;
 }
 
 export interface SessionWorkspaceMultiDiffChangeTab {
@@ -34,6 +36,7 @@ export interface SessionWorkspaceMultiDiffChangeTab {
   label: string;
   commitHash: string;
   multiDiff: MultiDiffViewState;
+  needsRehydrate?: boolean;
 }
 
 export type SessionWorkspaceToolTabKind =

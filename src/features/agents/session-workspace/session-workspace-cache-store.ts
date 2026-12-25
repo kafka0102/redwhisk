@@ -19,6 +19,7 @@ import {
   clearSessionChangeRefreshStateForSession,
   resetSessionChangeRefreshStateForTests,
 } from "./session-workspace-change-tab";
+import { trimHeavySessionWorkspacePayloads } from "./session-workspace-payload-trim";
 
 /** 模块级 Session 工作区缓存容量上限（保留最近访问的 20 条）。 */
 export const MAX_SESSION_WORKSPACE_CACHE_ENTRIES = 20;
@@ -162,14 +163,45 @@ export function defaultWorkspaceCache(
   };
 }
 
-/** 同步当前活跃会话与保活池 ID，避免正在使用的会话被 LRU 淘汰。 */
-export function syncProtectedSessionWorkspaceIds(
+/** 释放全部非当前活跃会话的重型文件正文与 diff 载荷，保留轻量 UI 元信息。 */
+export function trimInactiveSessionWorkspacePayloads(
+  activeSessionId: number | null,
+): number {
+  let trimmedCount = 0;
+  for (const [sessionId, cache] of sessionWorkspaceCacheBySessionId.entries()) {
+    if (sessionId === activeSessionId) {
+      continue;
+    }
+    const { cache: nextCache, trimmedMultiDiff } =
+      trimHeavySessionWorkspacePayloads(cache);
+    if (nextCache === cache) {
+      continue;
+    }
+    sessionWorkspaceCacheBySessionId.set(sessionId, nextCache);
+    if (trimmedMultiDiff) {
+      bumpMultiDiffGeneration(sessionId);
+    }
+    trimmedCount += 1;
+  }
+  return trimmedCount;
+}
+
+function setProtectedSessionWorkspaceIds(
   activeSessionId: number | null,
   cachedSessionIds: readonly number[],
 ): void {
   activeProtectedSessionId = activeSessionId;
   keptAliveSessionIds = new Set(cachedSessionIds);
   syncProtectedMessageStreamSessionIds(activeSessionId, cachedSessionIds);
+}
+
+/** 同步当前活跃会话与保活池 ID，避免正在使用的会话被 LRU 淘汰。 */
+export function syncProtectedSessionWorkspaceIds(
+  activeSessionId: number | null,
+  cachedSessionIds: readonly number[],
+): void {
+  setProtectedSessionWorkspaceIds(activeSessionId, cachedSessionIds);
+  trimInactiveSessionWorkspacePayloads(activeSessionId);
 }
 
 /** 将当前活跃会话与实例池保活 ID 同步到工作区缓存保护集，卸载时自动释放。 */
@@ -179,7 +211,7 @@ export function useProtectedSessionWorkspaceIds(
 ): void {
   useEffect(() => {
     syncProtectedSessionWorkspaceIds(activeSessionId, cachedSessionIds);
-    return () => syncProtectedSessionWorkspaceIds(null, []);
+    return () => setProtectedSessionWorkspaceIds(null, []);
   }, [activeSessionId, cachedSessionIds]);
 }
 

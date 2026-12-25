@@ -114,9 +114,12 @@ export async function openWorkspaceChangePathTab({
   ) => {
     updateSessionCache(sessionId, (cache) => ({
       ...cache,
-      changeTab: isMatchingUncommittedFileTab(cache.changeTab, filePath)
-        ? patch(cache.changeTab)
-        : cache.changeTab,
+      changeTab:
+        isMatchingUncommittedFileTab(cache.changeTab, filePath) &&
+        cache.changeTab.isLoading &&
+        !cache.changeTab.needsRehydrate
+          ? patch(cache.changeTab)
+          : cache.changeTab,
     }));
   };
 

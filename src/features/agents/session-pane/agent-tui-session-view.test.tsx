@@ -13,6 +13,7 @@ const terminalSurfaceMock = vi.hoisted(() => ({
   lastDisableInput: null as boolean | null | undefined,
   lastIsActive: null as boolean | null | undefined,
   lastAriaLabel: null as string | null,
+  lastScrollbackProfile: null as string | null | undefined,
   lastScrollToBottomOnReturn: null as boolean | null | undefined,
   lastShowScrollNav: null as boolean | null | undefined,
   remountCount: 0,
@@ -49,6 +50,7 @@ vi.mock("../../terminals/terminal-surface", () => ({
     transportKey,
     viewStateKey,
     isActive,
+    scrollbackProfile,
     scrollToBottomOnReturn,
     showScrollNav,
   }: {
@@ -58,6 +60,7 @@ vi.mock("../../terminals/terminal-surface", () => ({
     transportKey: string | number;
     viewStateKey?: string;
     isActive?: boolean;
+    scrollbackProfile?: string;
     scrollToBottomOnReturn?: boolean;
     showScrollNav?: boolean;
   }) => {
@@ -67,6 +70,7 @@ vi.mock("../../terminals/terminal-surface", () => ({
     terminalSurfaceMock.lastTransportKey = transportKey;
     terminalSurfaceMock.lastViewStateKey = viewStateKey;
     terminalSurfaceMock.lastIsActive = isActive;
+    terminalSurfaceMock.lastScrollbackProfile = scrollbackProfile;
     terminalSurfaceMock.lastScrollToBottomOnReturn = scrollToBottomOnReturn;
     terminalSurfaceMock.lastShowScrollNav = showScrollNav;
     terminalSurfaceMock.remountCount += 1;
@@ -141,6 +145,7 @@ describe("AgentTuiSessionView", () => {
     terminalSurfaceMock.lastDisableInput = null;
     terminalSurfaceMock.lastIsActive = null;
     terminalSurfaceMock.lastAriaLabel = null;
+    terminalSurfaceMock.lastScrollbackProfile = null;
     terminalSurfaceMock.lastScrollToBottomOnReturn = null;
     terminalSurfaceMock.lastShowScrollNav = null;
     terminalSurfaceMock.remountCount = 0;
@@ -173,6 +178,7 @@ describe("AgentTuiSessionView", () => {
     ).toBeInTheDocument();
     expect(terminalSurfaceMock.lastAriaLabel).toMatch(/TUI|终端|会话/i);
     expect(terminalSurfaceMock.lastTransportKey).toBe("agent-tui:7:42:0");
+    expect(terminalSurfaceMock.lastScrollbackProfile).toBe("agent-tui");
     expect(terminalSurfaceMock.lastShowScrollNav).toBe(true);
   });
 

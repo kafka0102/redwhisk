@@ -15,7 +15,6 @@ import {
   createTerminalSurfaceHandle,
   type TerminalSurfaceHandle,
 } from "./terminal-surface-handle";
-
 import { attachTerminalDragDrop } from "./terminal-drag-drop";
 import {
   applyTerminalBottomInset,
@@ -44,7 +43,10 @@ import {
 } from "./terminal-surface-size";
 import { createTerminalStatusPoll } from "./terminal-status-poll";
 import { createTerminalWebglSession } from "./terminal-webgl-session";
-import { createTerminalXtermOptions } from "./terminal-xterm-options";
+import {
+  createTerminalXtermOptions,
+  type TerminalScrollbackProfile,
+} from "./terminal-xterm-options";
 import { TerminalLivePipeline } from "./terminal-live-pipeline";
 import {
   isCopyShortcut,
@@ -71,6 +73,7 @@ interface TerminalSurfaceProps {
   /** 表面当前是否可见/激活；切走时在 layoutEffect 同步落盘并退订 live。 */
   isActive?: boolean;
   ref?: Ref<TerminalSurfaceHandle | null>;
+  scrollbackProfile?: TerminalScrollbackProfile;
   shellClassName?: string;
   terminalClassName?: string;
   transport: TerminalTransport;
@@ -89,6 +92,7 @@ export const TerminalSurface = memo(function TerminalSurface({
   disableInput = false,
   isActive = true,
   ref,
+  scrollbackProfile,
   shellClassName = "terminal-surface-shell",
   terminalClassName = "terminal-surface",
   scrollToBottomOnReturn,
@@ -152,7 +156,6 @@ export const TerminalSurface = memo(function TerminalSurface({
     if (!terminal) {
       return;
     }
-
     terminal.options.theme = getTerminalTheme(theme);
   }, [theme]);
 
@@ -205,7 +208,6 @@ export const TerminalSurface = memo(function TerminalSurface({
       if (source && statusSourceRef.current !== source) {
         return;
       }
-
       statusSourceRef.current = null;
       setStatusMessage(null);
     };
@@ -215,6 +217,7 @@ export const TerminalSurface = memo(function TerminalSurface({
         createTerminalXtermOptions({
           contentFontSize: contentFontSizeRef.current,
           disableStdin: disableInput,
+          scrollbackProfile,
           theme: themeRef.current,
         }),
       );
@@ -229,9 +232,7 @@ export const TerminalSurface = memo(function TerminalSurface({
             },
           })
         : null;
-      // 不在 boot 时立刻挂 WebGL：多终端 keep-alive 会共享 addon-webgl 的
-      // texture atlas，隐藏实例挂着 WebGL 时容易「一个花屏全家花屏」。
-      // 仅在 layout 可见时 setActive(true)。
+      // 避免多终端共享 WebGL atlas 花屏，仅在 layout 可见时 setActive(true)。
       webglSession = createTerminalWebglSession(terminal, {
         isCurrent: () => !isDisposed && terminalRef.current === terminal,
       });
@@ -319,10 +320,7 @@ export const TerminalSurface = memo(function TerminalSurface({
 
     let unlistenOutput: (() => void) | null = null;
 
-    // Tauri 默认拦截 HTML5 drop（dragDropEnabled:true），xterm 容器收不到浏览器
-    // drop 事件；改监听原生 webview 拖拽事件，落点命中终端宿主时把文件路径写入
-    // stdin —— 对齐 iTerm2 / Warp 拖入文件「插入路径」，使 Codex / Claude Code
-    // 输入框能接收拖入文件。
+    // Tauri 拦截 HTML5 drop；监听原生拖拽，命中宿主时把路径写入 stdin。
     const disposeDragDrop = attachTerminalDragDrop({
       host,
       isDisposed: () => isDisposed,
@@ -467,6 +465,7 @@ export const TerminalSurface = memo(function TerminalSurface({
     resolvedViewStateKey,
     returnScrollControllerRef,
     scrollToBottomOnReturnRef,
+    scrollbackProfile,
     showScrollNav,
     t,
     transportKey,

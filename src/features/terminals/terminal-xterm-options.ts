@@ -4,12 +4,18 @@ import { getTerminalTheme } from "./terminal-theme";
 
 const TERMINAL_WORD_SEPARATOR = " ()[]{}',\"`";
 
+export const PROJECT_TERMINAL_SCROLLBACK = 3_000;
+export const AGENT_TUI_TERMINAL_SCROLLBACK = 5_000;
+
+export type TerminalScrollbackProfile = "project" | "agent-tui";
+
 export const TERMINAL_FONT_FAMILY =
   '"SFMono-Regular", "JetBrains Mono", "IBM Plex Mono", Menlo, Monaco, Consolas, "Sarasa Mono SC", "Noto Sans Mono CJK SC", "PingFang SC", monospace';
 
 export function createTerminalXtermOptions(input: {
   contentFontSize: number;
   disableStdin?: boolean;
+  scrollbackProfile?: TerminalScrollbackProfile;
   theme: "light" | "dark";
 }): ITerminalOptions {
   return {
@@ -31,7 +37,10 @@ export function createTerminalXtermOptions(input: {
     rightClickSelectsWord: false,
     scrollOnEraseInDisplay: true,
     scrollOnUserInput: true,
-    scrollback: 10_000,
+    scrollback:
+      input.scrollbackProfile === "agent-tui"
+        ? AGENT_TUI_TERMINAL_SCROLLBACK
+        : PROJECT_TERMINAL_SCROLLBACK,
     smoothScrollDuration: 0,
     theme: getTerminalTheme(input.theme),
     wordSeparator: TERMINAL_WORD_SEPARATOR,

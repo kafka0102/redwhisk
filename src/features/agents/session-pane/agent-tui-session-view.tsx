@@ -201,6 +201,7 @@ export function AgentTuiSessionView({
         confirmReturnScroll={confirmReturnScroll}
         disableInput={isTerminalReadOnly}
         isActive={isActive}
+        scrollbackProfile="agent-tui"
         scrollToBottomOnReturn={scrollToBottomOnReturn}
         showScrollNav
         transport={transport}
