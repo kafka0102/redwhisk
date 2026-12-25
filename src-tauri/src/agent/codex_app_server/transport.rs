@@ -21,6 +21,7 @@ use std::thread;
 
 use serde_json::Value;
 
+use crate::agent::child_process_reaper;
 use crate::agent::provider_spawn::{apply_extra_env, build_provider_command, split_command_line};
 
 /// 默认请求超时（14 天，等价于不超时，仅兜底死循环）。
@@ -113,6 +114,7 @@ impl CodexTransport {
         args.push("app-server".to_string());
         args.extend(extra_args.iter().cloned());
         let mut command = build_provider_command(program, &args);
+        child_process_reaper::configure_process_group(&mut command);
         apply_extra_env(&mut command, extra_env);
         command
             .stdin(Stdio::piped())
@@ -130,18 +132,8 @@ impl CodexTransport {
             }
         })?;
 
-        let stdin = child
-            .stdin
-            .take()
-            .ok_or_else(|| CodexAppServerError::SpawnFailed("子进程未提供 stdin".to_string()))?;
-        let stdout = child
-            .stdout
-            .take()
-            .ok_or_else(|| CodexAppServerError::SpawnFailed("子进程未提供 stdout".to_string()))?;
-        let stderr = child
-            .stderr
-            .take()
-            .ok_or_else(|| CodexAppServerError::SpawnFailed("子进程未提供 stderr".to_string()))?;
+        let (stdin, stdout, stderr) = child_process_reaper::take_piped_stdio(&mut child)
+            .map_err(|error| CodexAppServerError::SpawnFailed(error.to_string()))?;
 
         let state = Arc::new(TransportState {
             pending: Mutex::new(HashMap::new()),
@@ -273,7 +265,7 @@ impl CodexTransport {
             }
         }
         // 若已被读线程回收为 None，安全跳过不再二次 kill/wait。
-        reaper::kill_and_wait_child(&self.child);
+        child_process_reaper::shutdown_child_group(&self.child);
     }
 
     fn is_closed(&self) -> bool {
@@ -356,7 +348,7 @@ fn spawn_stdout_reader(
                 }
             }
         }
-        reaper::reap_child(&child, kill_before_wait);
+        child_process_reaper::reap_child_on_eof(&child, kill_before_wait);
     });
 }
 

@@ -49,7 +49,7 @@ hex = "0.4"
 # 跨平台钥匙串存储：Multica PAT 等凭据仅存系统钥匙串，不落 SQLite/日志。
 keyring = { version = "3.6", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }
 
-[target.'cfg(target_os = "macos")'.dependencies]
+[target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
 # Dev 编译与链接提速：本仓保留行号表（保证测试回溯可读），第三方依赖关闭调试符号

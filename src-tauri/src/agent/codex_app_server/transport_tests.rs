@@ -323,3 +323,146 @@ fn stdout_eof_with_lingering_child_allows_concurrent_shutdown_to_kill_and_wait()
     );
     drop(transport);
 }
+
+#[cfg(unix)]
+fn wait_until_condition(timeout: std::time::Duration, mut check: impl FnMut() -> bool) -> bool {
+    let deadline = std::time::Instant::now() + timeout;
+    while !check() {
+        if std::time::Instant::now() >= deadline {
+            return false;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    true
+}
+
+#[cfg(unix)]
+fn kill_pid_if_alive(pid: u32) {
+    if let Ok(raw_pid) = i32::try_from(pid) {
+        if raw_pid > 0 {
+            unsafe {
+                let _ = libc::kill(raw_pid, libc::SIGKILL);
+            }
+        }
+    }
+}
+
+#[cfg(unix)]
+fn spawn_grandchild_holding_stdout(
+    temp_dir: &std::path::Path,
+) -> (
+    CodexTransport,
+    u32,
+    u32,
+    Arc<Mutex<Option<Child>>>,
+    std::sync::Weak<Mutex<Option<Child>>>,
+) {
+    let grandchild = temp_dir.join("grandchild_stdout.sh");
+    let main_script = temp_dir.join("main_stdout.sh");
+    let pid_file = temp_dir.join("grandchild.pid");
+    write_executable_script(
+        &grandchild,
+        "#!/bin/sh\ntrap '' TERM\necho $$ > \"$1\"\nwhile :; do sleep 1; done\n",
+    );
+    // CodexTransport appends "app-server" as $1 before extra_args ($2, $3).
+    write_executable_script(
+        &main_script,
+        "#!/bin/sh\n\"$2\" \"$3\" </dev/null 2>/dev/null &\nexec sleep 30\n",
+    );
+    let transport = CodexTransport::spawn_with_options(
+        &main_script.to_string_lossy(),
+        None,
+        &[
+            grandchild.to_string_lossy().into(),
+            pid_file.to_string_lossy().into(),
+        ],
+        &[],
+    )
+    .expect("spawn main_stdout script failed");
+    let child_slot = Arc::clone(&transport.child);
+    let weak_child = Arc::downgrade(&child_slot);
+    let main_pid = child_slot
+        .lock()
+        .ok()
+        .and_then(|guard| guard.as_ref().map(Child::id))
+        .expect("spawn should store child pid");
+    let ready = wait_until_condition(std::time::Duration::from_secs(5), || {
+        std::fs::read_to_string(&pid_file)
+            .ok()
+            .and_then(|text| text.trim().parse::<u32>().ok())
+            .is_some()
+    });
+    if !ready {
+        transport.shutdown();
+        panic!("timed out waiting for pid file: {}", pid_file.display());
+    }
+    let grandchild_pid: u32 = std::fs::read_to_string(&pid_file)
+        .expect("read pid file")
+        .trim()
+        .parse()
+        .expect("parse grandchild pid");
+    (transport, main_pid, grandchild_pid, child_slot, weak_child)
+}
+
+#[cfg(unix)]
+fn assert_grandchild_cleaned_up(
+    label: &str,
+    main_pid: u32,
+    grandchild_pid: u32,
+    weak_child: &std::sync::Weak<Mutex<Option<Child>>>,
+    elapsed: std::time::Duration,
+) {
+    let main_reaped = process_is_reaped(main_pid);
+    let grandchild_reaped = wait_until_condition(std::time::Duration::from_secs(1), || {
+        process_is_reaped(grandchild_pid)
+    });
+    let reader_exited = wait_until_condition(std::time::Duration::from_secs(1), || {
+        weak_child.strong_count() == 0
+    });
+    if !main_reaped {
+        kill_pid_if_alive(main_pid);
+    }
+    if !grandchild_reaped {
+        kill_pid_if_alive(grandchild_pid);
+    }
+    assert!(
+        main_reaped,
+        "{label}: main process {main_pid} must be reaped"
+    );
+    assert!(
+        grandchild_reaped,
+        "{label}: grandchild {grandchild_pid} must be killed"
+    );
+    assert!(reader_exited, "{label}: stdout reader thread must exit");
+    assert!(
+        elapsed < std::time::Duration::from_millis(300),
+        "{label} took {elapsed:?}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn shutdown_kills_grandchild_holding_stdout_and_exits_reader() {
+    let temp_dir = tempfile::tempdir().expect("create temp dir failed");
+    let (transport, main_pid, grandchild_pid, child_slot, weak_child) =
+        spawn_grandchild_holding_stdout(temp_dir.path());
+    let started = std::time::Instant::now();
+    transport.shutdown();
+    let elapsed = started.elapsed();
+    drop(child_slot);
+    drop(transport);
+    assert_grandchild_cleaned_up("shutdown", main_pid, grandchild_pid, &weak_child, elapsed);
+}
+
+#[cfg(unix)]
+#[test]
+fn drop_kills_grandchild_holding_stdout_and_exits_reader() {
+    let temp_dir = tempfile::tempdir().expect("create temp dir failed");
+    let (transport, main_pid, grandchild_pid, child_slot, weak_child) =
+        spawn_grandchild_holding_stdout(temp_dir.path());
+    drop(child_slot);
+    let started = std::time::Instant::now();
+    drop(transport);
+    let elapsed = started.elapsed();
+    assert_grandchild_cleaned_up("drop", main_pid, grandchild_pid, &weak_child, elapsed);
+}
