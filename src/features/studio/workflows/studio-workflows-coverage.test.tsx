@@ -194,7 +194,9 @@ describe("StudioWorkflows 边界态、错误恢复与交互细节覆盖", () => 
     });
 
     await user.click(await screen.findByRole("button", { name: "返回" }));
-    await user.click(await screen.findByRole("button", { name: "全禁用流" }));
+    await user.click(
+      await screen.findByRole("button", { name: "查看工作流 全禁用流" }),
+    );
     expect(screen.getByText("$ 未配置命令")).toBeInTheDocument();
     expect(screen.getByDisplayValue("999")).toBeInTheDocument();
   });

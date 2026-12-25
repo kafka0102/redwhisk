@@ -253,7 +253,7 @@ describe("StudioWorkflowsPanel 列表、创建、轨道与删除流", () => {
       },
     ]);
 
-    render(
+    const { container } = render(
       <I18nProvider fixedLocale="zh">
         <StudioWorkflowsPanel />
       </I18nProvider>,
@@ -262,13 +262,16 @@ describe("StudioWorkflowsPanel 列表、创建、轨道与删除流", () => {
     expect(
       await screen.findByRole("button", { name: "新建工作流" }),
     ).toBeInTheDocument();
-    const table = screen.getByRole("table", { name: "全局工作流列表" });
-    expect(within(table).getByText("默认")).toBeInTheDocument();
+    const grid = container.querySelector(".studio-card-grid") as HTMLElement;
+    expect(grid).not.toBeNull();
+    expect(within(grid).getByText("默认")).toBeInTheDocument();
     expect(
-      within(table).getByText("需求澄清 → 原型设计?↺"),
-    ).toBeInTheDocument();
-    expect(within(table).getByText("RedWhisk")).toBeInTheDocument();
-    expect(within(table).getByText("未绑定")).toBeInTheDocument();
+      grid.querySelector(
+        '.studio-pipeline-preview[title="需求澄清 → 原型设计?↺"]',
+      ),
+    ).not.toBeNull();
+    expect(within(grid).getByText("RedWhisk")).toBeInTheDocument();
+    expect(within(grid).getByText("未绑定")).toBeInTheDocument();
     expect(screen.queryByText(/待规划|待验收|状态映射/)).toBeNull();
   });
 
