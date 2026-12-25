@@ -92,6 +92,7 @@ pub(super) fn attach_transport_handlers(
             let mut events = guard.mapper.flush_pending_at(now);
             events.extend(drain_ended_subagent_events(guard));
             let detached_was_active = guard.detached.take_active();
+            guard.idle_reconcile.clear();
             let exit_events = guard.mapper.on_process_exit_at(error.clone(), now);
             if !exit_events.is_empty() {
                 events.extend(exit_events);
@@ -151,9 +152,11 @@ pub(super) fn begin_prompt_turn_runtime(
                     return (Vec::new(), guard.mapper.next_flush_deadline(), Err(err));
                 }
             };
-            let mut events = guard.mapper.flush_pending_at(Instant::now());
+            let now = Instant::now();
+            let mut events = guard.mapper.flush_pending_at(now);
             guard.transient.begin_turn();
             guard.detached.clear();
+            guard.idle_reconcile.begin_turn(now);
             let started = guard.mapper.begin_turn(local_turn_id.to_string());
             let prompt_gen = guard.mapper.active_prompt_gen();
             events.push(timeline_event(
@@ -249,9 +252,11 @@ pub(super) fn steer_active_turn_runtime(
                     );
                 }
             };
+            let now = Instant::now();
             guard.transient.on_steer();
+            guard.idle_reconcile.on_steer(now);
             retry.notify_superseded();
-            let (next_gen, mut events) = guard.mapper.begin_steer_at(Instant::now());
+            let (next_gen, mut events) = guard.mapper.begin_steer_at(now);
             events.push(timeline_event(
                 Some(local_turn_id.clone()),
                 AgentTimelineItem::UserMessage {
@@ -336,6 +341,7 @@ pub(super) fn cancel_active_turn_runtime(
             let (flushed_head, backoff_cancel_events) = if parent_turn_active {
                 watcher.update_active_count(0);
                 if let Some(cancel_events) = prepare_parent_turn_cancel(guard, retry, now) {
+                    guard.idle_reconcile.clear();
                     (Vec::new(), cancel_events)
                 } else {
                     (guard.mapper.flush_pending_at(now), Vec::new())
@@ -344,6 +350,7 @@ pub(super) fn cancel_active_turn_runtime(
                 let flushed = guard.mapper.flush_pending_at(now);
                 guard.mapper.clear_all_text_buffers();
                 if detached_active {
+                    guard.idle_reconcile.clear();
                     watcher.update_active_count(0);
                     watcher.set_detached_active(false);
                 } else {
@@ -467,6 +474,9 @@ fn handle_notification_with_lifecycle(
         guard
             .transient
             .observe_notification(is_child, method, params);
+        guard
+            .idle_reconcile
+            .observe_notification(is_child, method, params, now);
         let mut events = guard.mapper.on_notification_at(method, params, now);
         let full_access = guard.full_access_override;
         let state_ref = &mut *guard;

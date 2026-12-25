@@ -7,9 +7,10 @@ use std::time::{Duration, Instant};
 use serde_json::Value;
 
 use super::event_mapper::{content_text, AntigravityStreamMapper, METHOD_SESSION_UPDATE};
+use super::idle_turn_reconcile::maybe_settle_stalled_background_turn;
 use super::session::AntigravitySessionConfig;
 use super::session_runtime::SessionState;
-use super::subagent_discovery::DiscoveredSubagent;
+use super::subagent_discovery::{ConversationTreeSnapshot, DiscoveredSubagent};
 use super::subagent_watcher::{SubagentWatcher, WatcherControl};
 use super::transcript_usage::AntigravityTreeUsageTracker;
 use super::transient_retry::{detect_retryable_transient_error, RetryCoordinator};
@@ -214,24 +215,42 @@ fn resolve_detached_quiet_window(config: &AntigravitySessionConfig) -> Duration 
     Duration::from_millis(DEFAULT_DETACHED_QUIET_WINDOW_MS)
 }
 
-/// 在不持有 `SessionState` 锁时检查静默窗与整树空闲态，确认可收口后二次 CAS 补发 `TurnCompleted`。
+/// 在不持有 `SessionState` 锁时检查静默窗与整树空闲态，确认可收口后二次 CAS 补发 `TurnCompleted`；
+/// 若仍处于残留后台任务导致的 `CASCADE_RUN_STATUS_IDLE + not_fully_idle=1`，则委派给 `idle_turn_reconcile`。
 #[allow(clippy::too_many_arguments)]
 pub(super) fn maybe_settle_detached_continuation(
     control: &(Mutex<WatcherControl>, Condvar),
     cli_dir: &Path,
     root_session_id: &str,
     descendants: &[DiscoveredSubagent],
-    tree_running: Option<bool>,
+    tree_snapshot: Option<&ConversationTreeSnapshot>,
     state: &Arc<Mutex<SessionState>>,
     emitter: &AcpSessionEmitter<SessionState>,
     config: &AntigravitySessionConfig,
     tree_usage: &Arc<Mutex<AntigravityTreeUsageTracker>>,
 ) {
+    let tree_running = tree_snapshot.and_then(ConversationTreeSnapshot::is_tree_running);
     let observed_at = {
-        let Ok(guard) = state.lock() else {
+        let Ok(mut guard) = state.lock() else {
             return;
         };
-        if !guard.detached.is_active() || guard.mapper.is_turn_active() {
+        let detached_running = guard.detached.is_active() && !guard.mapper.is_turn_active();
+        if !detached_running || tree_running != Some(false) {
+            if detached_running {
+                guard.detached.reset_idle_ticks();
+            }
+            drop(guard);
+            maybe_settle_stalled_background_turn(
+                control,
+                cli_dir,
+                root_session_id,
+                descendants,
+                tree_snapshot,
+                state,
+                emitter,
+                config,
+                tree_usage,
+            );
             return;
         }
         let Some(observed_at) = guard.detached.last_activity_at() else {
@@ -265,6 +284,17 @@ pub(super) fn maybe_settle_detached_continuation(
             .evaluate_idle_poll(tree_running, Instant::now(), quiet_window)
     };
     if !should_settle {
+        maybe_settle_stalled_background_turn(
+            control,
+            cli_dir,
+            root_session_id,
+            descendants,
+            tree_snapshot,
+            state,
+            emitter,
+            config,
+            tree_usage,
+        );
         return;
     }
 

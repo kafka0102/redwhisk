@@ -11,6 +11,7 @@
 //! - `pending_question`：主会话 `ask_question` 待答跟踪；带图片发送前先撤销该问题
 //! - `transient_retry`：主会话瞬时错误识别、可中断退避协调与单轮内自动续跑
 //! - `detached_continuation`：无在途 RPC 续跑与退避自恢复交接的状态跟踪与整树收口
+//! - `idle_turn_reconcile`：残留后台任务导致根会话空闲滞留时的静默自愈收口
 //! - `subagent_discovery`：子智能体发现与名称解析
 //! - `summaries_db_cache`：`conversation_summaries.db` 只读连接复用与文件签名缓存
 //! - `session_permission`：ACP 权限请求挂起与决策写回
@@ -20,6 +21,7 @@ pub mod argv;
 pub mod catalog;
 mod detached_continuation;
 pub mod event_mapper;
+mod idle_turn_reconcile;
 mod pending_question;
 pub mod prompt;
 pub mod session;
@@ -117,3 +119,9 @@ mod session_throttle_tests;
 
 #[cfg(test)]
 mod session_throttle_edge_tests;
+
+#[cfg(test)]
+mod session_idle_reconcile_tests;
+
+#[cfg(test)]
+mod session_idle_reconcile_guards_tests;

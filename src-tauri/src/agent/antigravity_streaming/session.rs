@@ -4,7 +4,6 @@
 //! 启动配置同步 → 每轮 `session/prompt` / `session/cancel` / `session/request_permission` /
 //! 会话内 `set_model`、`set_effort`、`set_mode`。
 
-use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -14,7 +13,6 @@ use crate::agent::agent_event_broadcaster::AgentEventBroadcaster;
 use crate::agent::antigravity_streaming::argv::{
     build_antigravity_acp_args, ANTIGRAVITY_FALLBACK_BINARY,
 };
-use crate::agent::antigravity_streaming::detached_continuation::DetachedContinuationState;
 use crate::agent::antigravity_streaming::event_mapper::AntigravityStreamMapper;
 use crate::agent::antigravity_streaming::prompt::{build_prompt_blocks, declares_image_input};
 use crate::agent::antigravity_streaming::session_control::{
@@ -28,9 +26,7 @@ use crate::agent::antigravity_streaming::session_runtime::{
     steer_active_turn_runtime, SessionState,
 };
 use crate::agent::antigravity_streaming::subagent_watcher::{SubagentTracker, SubagentWatcher};
-use crate::agent::antigravity_streaming::transient_retry::{
-    spawn_prompt_waiter, RetryCoordinator, TransientTurnState,
-};
+use crate::agent::antigravity_streaming::transient_retry::{spawn_prompt_waiter, RetryCoordinator};
 use crate::agent::antigravity_streaming::transport::{
     AntigravityStreamingError, AntigravityStreamingTransport,
 };
@@ -78,6 +74,8 @@ pub struct AntigravitySessionConfig {
     pub transient_retry_delays_ms: Option<Vec<u64>>,
     #[cfg(test)]
     pub detached_quiet_window_ms: Option<u64>,
+    #[cfg(test)]
+    pub stalled_bg_idle_quiet_window_ms: Option<u64>,
 }
 
 /// 长驻 `agy acp` 结构化会话句柄。
@@ -166,11 +164,8 @@ impl AntigravitySessionHandle {
             full_access_override: startup.full_access_override,
             catalog: opened.catalog,
             mapper,
-            transient: TransientTurnState::default(),
-            detached: DetachedContinuationState::default(),
-            pending_permissions: HashMap::new(),
             subagents,
-            watcher: None,
+            ..SessionState::default()
         }));
         let emitter = AcpSessionEmitter::new(
             Arc::clone(&state),
@@ -192,6 +187,7 @@ impl AntigravitySessionHandle {
         ));
         if let Ok(mut guard) = state.lock() {
             guard.watcher = Some(Arc::downgrade(&watcher));
+            guard.retry = Some(Arc::downgrade(&retry));
         }
         attach_transport_handlers(&transport, &state, &emitter, &config, &watcher, &retry);
         let early_slash_commands = backfill_early_commands(&early_commands, &state, &session_id);
@@ -292,6 +288,7 @@ impl AntigravitySessionHandle {
         self.emitter.stop_and_flush_with(|state, now| {
             state.pending_permissions.clear();
             state.detached.clear();
+            state.idle_reconcile.clear();
             let mut events = state.mapper.flush_pending_at(now);
             events.extend(drain_ended_subagent_events(state));
             events

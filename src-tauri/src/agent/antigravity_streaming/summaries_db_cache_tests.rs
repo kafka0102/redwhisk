@@ -1,4 +1,3 @@
-use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex};
@@ -12,6 +11,7 @@ use super::*;
 use crate::agent::acp_session_flush::AcpSessionEmitter;
 use crate::agent::antigravity_streaming::detached_continuation::DetachedContinuationState;
 use crate::agent::antigravity_streaming::event_mapper::AntigravityStreamMapper;
+use crate::agent::antigravity_streaming::idle_turn_reconcile::RootSummaryStatus;
 use crate::agent::antigravity_streaming::session_runtime::SessionState;
 use crate::agent::antigravity_streaming::session_test_support::base_config;
 use crate::agent::antigravity_streaming::subagent_discovery::{
@@ -19,10 +19,9 @@ use crate::agent::antigravity_streaming::subagent_discovery::{
 };
 use crate::agent::antigravity_streaming::subagent_watcher::{
     is_scan_changed, notify_turn_started_on, resolve_poll_interval_ms, run_watcher_loop_with,
-    scan_once, PollBackoff, SubagentTracker, WatcherControl, DEFAULT_SUBAGENT_POLL_INTERVAL_MS,
+    scan_once, PollBackoff, WatcherControl, DEFAULT_SUBAGENT_POLL_INTERVAL_MS,
 };
 use crate::agent::antigravity_streaming::transcript_usage::AntigravityTreeUsageTracker;
-use crate::agent::antigravity_streaming::transient_retry::TransientTurnState;
 use crate::agent::antigravity_streaming::transport::AntigravityStreamingTransport;
 use crate::types::agent_session_stream::AgentStreamEvent;
 
@@ -93,7 +92,7 @@ fn summaries_db_cache_skips_queries_reuses_conn_and_reopens_on_replace() {
 
     let (other1, other_refreshed1) = query_cached_tree_snapshot(&mut cache, cli_dir, "root-other");
     assert!(other_refreshed1);
-    assert_eq!(other1.as_ref().and_then(|s| s.root_running), None);
+    assert_eq!(other1.as_ref().and_then(|s| s.root_status), None);
     assert_eq!(cache.stats().open_count, 1);
     assert_eq!(cache.stats().query_count, 2);
     let (_, other_refreshed2) = query_cached_tree_snapshot(&mut cache, cli_dir, "root-other");
@@ -295,36 +294,37 @@ fn summaries_db_cache_signature_identity_helpers_and_path_switch_guards() {
         is_running: false,
         ..running_child.clone()
     };
+    let run_root = Some(RootSummaryStatus {
+        cascade_running: true,
+        ..Default::default()
+    });
+    let idle_root = Some(RootSummaryStatus {
+        cascade_idle: true,
+        ..Default::default()
+    });
+    let snap = |root_status, has_running_spawned, descendants| ConversationTreeSnapshot {
+        root_status,
+        has_running_spawned,
+        descendants,
+    };
     assert_eq!(
-        ConversationTreeSnapshot {
-            root_running: Some(true),
-            descendants: vec![idle_child.clone()],
-        }
-        .is_tree_running(),
+        snap(run_root, false, vec![idle_child.clone()]).is_tree_running(),
         Some(true)
     );
     assert_eq!(
-        ConversationTreeSnapshot {
-            root_running: Some(false),
-            descendants: vec![running_child.clone()],
-        }
-        .is_tree_running(),
+        snap(idle_root, false, vec![running_child.clone()]).is_tree_running(),
         Some(true)
     );
     assert_eq!(
-        ConversationTreeSnapshot {
-            root_running: Some(false),
-            descendants: vec![idle_child],
-        }
-        .is_tree_running(),
+        snap(idle_root, true, vec![idle_child.clone()]).is_tree_running(),
+        Some(true)
+    );
+    assert_eq!(
+        snap(idle_root, false, vec![idle_child]).is_tree_running(),
         Some(false)
     );
     assert_eq!(
-        ConversationTreeSnapshot {
-            root_running: None,
-            descendants: vec![running_child],
-        }
-        .is_tree_running(),
+        snap(None, false, vec![running_child]).is_tree_running(),
         None
     );
 }
@@ -374,15 +374,9 @@ fn subagent_watcher_scan_once_shares_tree_snapshot_with_detached_settle() {
 
     let state = Arc::new(Mutex::new(SessionState {
         session_id: Some("root-1".into()),
-        current_mode_id: None,
-        full_access_override: false,
-        catalog: Default::default(),
         mapper,
-        transient: TransientTurnState::default(),
         detached,
-        pending_permissions: HashMap::new(),
-        subagents: SubagentTracker::default(),
-        watcher: None,
+        ..SessionState::default()
     }));
     let emitter = AcpSessionEmitter::new(
         Arc::clone(&state),

@@ -134,6 +134,12 @@ impl AntigravityStreamMapper {
         self.pending_question.is_pending()
     }
 
+    pub(super) fn has_running_non_shell_async_tool(&self) -> bool {
+        self.tools
+            .values()
+            .any(ToolCallState::is_running_non_shell_async_wait_tool)
+    }
+
     pub fn on_notification(&mut self, method: &str, params: &Value) -> Vec<AgentStreamEvent> {
         self.on_notification_at(method, params, Instant::now())
     }

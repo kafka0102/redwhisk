@@ -299,15 +299,10 @@ done
 #[test]
 fn backfill_early_commands_preserves_live_update_and_backfills_when_absent() {
     use serde_json::json;
-    use std::collections::HashMap;
 
-    use super::catalog::AntigravityCatalog;
-    use super::detached_continuation::DetachedContinuationState;
     use super::event_mapper::AntigravityStreamMapper;
     use super::session_control::backfill_early_commands;
     use super::session_runtime::{handle_notification, SessionState};
-    use super::subagent_watcher::SubagentTracker;
-    use super::transient_retry::TransientTurnState;
     use crate::agent::acp_commands::EarlyAcpCommandsCollector;
 
     let temp = tempfile::tempdir().expect("temp");
@@ -316,15 +311,8 @@ fn backfill_early_commands_preserves_live_update_and_backfills_when_absent() {
         mapper.set_parent_session_id(session_id.to_string());
         Arc::new(Mutex::new(SessionState {
             session_id: Some(session_id.to_string()),
-            current_mode_id: None,
-            full_access_override: false,
-            catalog: AntigravityCatalog::default(),
             mapper,
-            transient: TransientTurnState::default(),
-            detached: DetachedContinuationState::default(),
-            pending_permissions: HashMap::new(),
-            subagents: SubagentTracker::default(),
-            watcher: None,
+            ..SessionState::default()
         }))
     };
 

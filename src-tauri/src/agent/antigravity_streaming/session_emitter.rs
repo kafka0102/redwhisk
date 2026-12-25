@@ -10,16 +10,18 @@ use crate::agent::antigravity_streaming::detached_continuation::{
     stream_events_indicate_parent_active_work, DetachedContinuationState,
 };
 use crate::agent::antigravity_streaming::event_mapper::AntigravityStreamMapper;
+use crate::agent::antigravity_streaming::idle_turn_reconcile::IdleTurnReconcileState;
 use crate::agent::antigravity_streaming::session::AntigravitySessionConfig;
 use crate::agent::antigravity_streaming::session_permission::PendingPermission;
 use crate::agent::antigravity_streaming::subagent_watcher::{SubagentTracker, SubagentWatcher};
-use crate::agent::antigravity_streaming::transient_retry::TransientTurnState;
+use crate::agent::antigravity_streaming::transient_retry::{RetryCoordinator, TransientTurnState};
 use crate::agent::antigravity_streaming::transport::{
     AntigravityStreamingError, AntigravityStreamingTransport,
 };
 use crate::agent::session_handle::AgentSessionError;
 use crate::types::agent_session_stream::{AgentStreamEvent, AgentTimelineItem};
 
+#[derive(Default)]
 pub(super) struct SessionState {
     pub(super) session_id: Option<String>,
     pub(super) current_mode_id: Option<String>,
@@ -28,9 +30,11 @@ pub(super) struct SessionState {
     pub(super) mapper: AntigravityStreamMapper,
     pub(super) transient: TransientTurnState,
     pub(super) detached: DetachedContinuationState,
+    pub(super) idle_reconcile: IdleTurnReconcileState,
     pub(super) pending_permissions: HashMap<String, PendingPermission>,
     pub(super) subagents: SubagentTracker,
     pub(super) watcher: Option<Weak<SubagentWatcher>>,
+    pub(super) retry: Option<Weak<RetryCoordinator>>,
 }
 
 impl AcpFlushState for SessionState {

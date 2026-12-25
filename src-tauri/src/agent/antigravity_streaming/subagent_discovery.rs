@@ -8,9 +8,12 @@ use std::fs::File;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, Connection};
 use serde_json::{Deserializer, Value};
 
+use super::idle_turn_reconcile::{
+    has_running_spawned_descendant_on_conn, query_root_summary_status_on_conn, RootSummaryStatus,
+};
 use super::summaries_db_cache::{
     evaluate_summary_is_running, open_summaries_db_readonly_path, value_ref_to_bool,
     value_ref_to_string, value_ref_to_trimmed_string, SummariesDbCache, CONVERSATION_SUMMARIES_DB,
@@ -77,11 +80,6 @@ SELECT
 FROM descendants
 ORDER BY depth ASC, last_modified_time ASC, conversation_id ASC";
 
-const ROOT_RUN_STATUS_QUERY: &str = "\
-SELECT status, not_fully_idle, killed
-FROM conversation_summaries
-WHERE conversation_id = ?1";
-
 /// `conversation_summaries.db` 中发现的后代子智能体元数据。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DiscoveredSubagent {
@@ -128,16 +126,28 @@ fn non_empty_os_path(value: Option<&OsStr>) -> Option<PathBuf> {
 }
 
 /// 单次查询获得的根会话运行态与后代列表快照（供 watcher 与 detached 收口同 tick 共享）。
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub(super) struct ConversationTreeSnapshot {
-    pub(super) root_running: Option<bool>,
+    pub(super) root_status: Option<RootSummaryStatus>,
+    pub(super) has_running_spawned: bool,
     pub(super) descendants: Vec<DiscoveredSubagent>,
 }
 
 impl ConversationTreeSnapshot {
     pub(super) fn is_tree_running(&self) -> Option<bool> {
-        let root_running = self.root_running?;
-        Some(root_running || self.descendants.iter().any(|child| child.is_running))
+        let root = self.root_status?;
+        Some(
+            root.is_running()
+                || self.has_running_spawned
+                || self.descendants.iter().any(|child| child.is_running),
+        )
+    }
+
+    pub(super) fn is_root_cascade_idle_without_running_descendants(&self) -> bool {
+        self.root_status
+            .is_some_and(RootSummaryStatus::is_idle_without_waiting_steps)
+            && !self.has_running_spawned
+            && !self.descendants.iter().any(|child| child.is_running)
     }
 }
 
@@ -145,30 +155,16 @@ fn open_summaries_db_readonly(cli_dir: &Path) -> Option<Connection> {
     open_summaries_db_readonly_path(&cli_dir.join(CONVERSATION_SUMMARIES_DB))
 }
 
-fn query_root_running_on_conn(conn: &Connection, root_id: &str) -> Option<bool> {
-    conn.query_row(ROOT_RUN_STATUS_QUERY, params![root_id], |row| {
-        let status = value_ref_to_trimmed_string(row.get_ref(0)?);
-        let not_fully_idle = value_ref_to_bool(row.get_ref(1)?);
-        let killed = value_ref_to_bool(row.get_ref(2)?);
-        Ok(evaluate_summary_is_running(
-            status.as_deref(),
-            not_fully_idle,
-            killed,
-        ))
-    })
-    .optional()
-    .ok()
-    .flatten()
-}
-
 pub(super) fn query_tree_snapshot_on_conn(
     conn: &Connection,
     root_id: &str,
 ) -> Option<ConversationTreeSnapshot> {
-    let root_running = query_root_running_on_conn(conn, root_id);
+    let root_status = query_root_summary_status_on_conn(conn, root_id);
     let descendants = query_descendants_on_conn(conn, root_id)?;
+    let has_running_spawned = has_running_spawned_descendant_on_conn(conn, root_id);
     Some(ConversationTreeSnapshot {
-        root_running,
+        root_status,
+        has_running_spawned,
         descendants,
     })
 }
@@ -231,12 +227,15 @@ pub fn is_conversation_tree_running(cli_dir: &Path, root_session_id: &str) -> Op
         return None;
     }
     let conn = open_summaries_db_readonly(cli_dir)?;
-    let root_running = query_root_running_on_conn(&conn, root_id)?;
-    if root_running {
+    let root_status = query_root_summary_status_on_conn(&conn, root_id)?;
+    if root_status.is_running() {
         return Some(true);
     }
     let descendants = query_descendants_on_conn(&conn, root_id)?;
-    Some(descendants.iter().any(|child| child.is_running))
+    if descendants.iter().any(|child| child.is_running) {
+        return Some(true);
+    }
+    Some(has_running_spawned_descendant_on_conn(&conn, root_id))
 }
 
 fn raw_row_to_subagent(row: &rusqlite::Row<'_>) -> Option<DiscoveredSubagent> {

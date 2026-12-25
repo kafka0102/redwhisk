@@ -338,9 +338,6 @@ pub(super) fn scan_once(
         .map(|mut c| query_cached_tree_snapshot(&mut c, &cli_dir, root_session_id))
         .unwrap_or((None, false));
     let descendants = tree_snapshot.as_ref().map_or(&[][..], |s| &s.descendants);
-    let tree_running = tree_snapshot
-        .as_ref()
-        .and_then(ConversationTreeSnapshot::is_tree_running);
     let usage_event = tree_usage
         .lock()
         .ok()
@@ -427,7 +424,7 @@ pub(super) fn scan_once(
             &cli_dir,
             root_session_id,
             descendants,
-            tree_running,
+            tree_snapshot.as_ref(),
             state,
             emitter,
             config,

@@ -89,6 +89,7 @@ pub(super) fn base_config(
         subagent_poll_interval_ms: Some(25),
         transient_retry_delays_ms: None,
         detached_quiet_window_ms: None,
+        stalled_bg_idle_quiet_window_ms: None,
     }
 }
 

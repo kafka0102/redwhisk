@@ -1,15 +1,11 @@
 //! `AntigravitySessionHandle` 80ms 节流定时尾帧、`cancel`、`shutdown` 与 detached 心跳保活测试。
 
-use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use serde_json::json;
 
-use super::catalog::AntigravityCatalog;
-use super::detached_continuation::{
-    observe_parent_notification_lifecycle, DetachedContinuationState,
-};
+use super::detached_continuation::observe_parent_notification_lifecycle;
 use super::event_mapper::{AntigravityStreamMapper, METHOD_SESSION_UPDATE};
 use super::session::{AntigravitySessionConfig, AntigravitySessionHandle};
 use super::session_runtime::SessionState;
@@ -17,8 +13,8 @@ use super::session_test_support::{
     assert_sink_envelopes_valid, base_config, install_sink_and_log, sink_assistant_items,
     write_script,
 };
-use super::subagent_watcher::{SubagentTracker, SubagentWatcher};
-use super::transient_retry::{RetryCoordinator, TransientTurnState};
+use super::subagent_watcher::SubagentWatcher;
+use super::transient_retry::RetryCoordinator;
 use super::transport::AntigravityStreamingTransport;
 use crate::agent::acp_session_flush::{AcpFlushState, AcpSessionEmitter};
 use crate::agent::agent_event_broadcaster::AgentEventBroadcaster;
@@ -84,15 +80,8 @@ fn detached_active_refreshes_last_activity_at_when_chunk_is_throttled() {
     );
     let state = Arc::new(Mutex::new(SessionState {
         session_id: Some("parent-1".into()),
-        current_mode_id: None,
-        full_access_override: false,
-        catalog: AntigravityCatalog::default(),
         mapper,
-        transient: TransientTurnState::default(),
-        detached: DetachedContinuationState::default(),
-        pending_permissions: HashMap::new(),
-        subagents: SubagentTracker::default(),
-        watcher: None,
+        ..SessionState::default()
     }));
     let emitter = AcpSessionEmitter::new(
         Arc::clone(&state),
@@ -277,6 +266,7 @@ for raw in sys.stdin:
         subagent_poll_interval_ms: Some(25),
         transient_retry_delays_ms: None,
         detached_quiet_window_ms: None,
+        stalled_bg_idle_quiet_window_ms: None,
     };
     let handle = AntigravitySessionHandle::start(cfg).expect("start agy");
     handle.send_message("stall_tail".into()).expect("send");

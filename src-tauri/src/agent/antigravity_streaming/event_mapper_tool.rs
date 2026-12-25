@@ -21,6 +21,26 @@ pub(in crate::agent::antigravity_streaming) struct ToolCallState {
     pub(in crate::agent::antigravity_streaming) status: Option<ToolCallStatus>,
 }
 
+impl ToolCallState {
+    pub(in crate::agent::antigravity_streaming) fn is_running_non_shell_async_wait_tool(
+        &self,
+    ) -> bool {
+        if self.status != Some(ToolCallStatus::Running) {
+            return false;
+        }
+        [self.name.as_deref(), self.title.as_deref()]
+            .into_iter()
+            .flatten()
+            .map(str::trim)
+            .any(|raw| {
+                raw.eq_ignore_ascii_case("schedule")
+                    || raw.eq_ignore_ascii_case("run schedule")
+                    || raw.eq_ignore_ascii_case("run_workflow")
+                    || raw.eq_ignore_ascii_case("run run_workflow")
+            })
+    }
+}
+
 pub(in crate::agent::antigravity_streaming) fn apply_tool_update_to_state(
     tools: &mut HashMap<String, ToolCallState>,
     update: &Value,

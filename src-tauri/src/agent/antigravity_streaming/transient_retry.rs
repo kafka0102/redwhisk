@@ -72,6 +72,10 @@ impl TransientTurnState {
         self.last_error.take()
     }
 
+    pub(super) fn has_pending_error(&self) -> bool {
+        self.last_error.is_some()
+    }
+
     /// 观察主会话通知；子会话消息完全隔离，仅父会话正文/思考/工具进展会更新或清除标记。
     pub(super) fn observe_notification(&mut self, is_child: bool, method: &str, params: &Value) {
         if is_child || method != METHOD_SESSION_UPDATE {
@@ -198,7 +202,6 @@ impl RetryCoordinator {
         self.inner.lock().map(|g| g.shutdown).unwrap_or(true)
     }
 
-    #[cfg(test)]
     pub(super) fn is_sleeping(&self) -> bool {
         self.inner
             .lock()
