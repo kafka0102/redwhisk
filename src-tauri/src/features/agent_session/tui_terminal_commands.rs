@@ -16,14 +16,38 @@ use crate::types::agent_session_terminal::{
 use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
 
 use super::commands::{build_agent_session_service, open_initialized_agent_session_database};
-use super::service::AgentSessionService;
+use super::service::{inactive_terminal_error, AgentSessionService};
+
+pub(super) async fn run_agent_session_terminal_write_blocking<T, F>(
+    task: F,
+) -> Result<T, CommandError>
+where
+    T: Send + 'static,
+    F: FnOnce() -> Result<T, CommandError> + Send + 'static,
+{
+    tauri::async_runtime::spawn_blocking(task)
+        .await
+        .map_err(|error| inactive_terminal_error(error.to_string()))?
+}
+
+pub(super) async fn write_agent_session_terminal_blocking(
+    input: WriteAgentSessionTerminalInput,
+    pty_sessions: PtySessionManager,
+) -> Result<(), CommandError> {
+    run_agent_session_terminal_write_blocking(move || {
+        AgentSessionService::write_agent_session_terminal(input, &pty_sessions)
+    })
+    .await
+}
 
 #[tauri::command]
-pub fn write_agent_session_terminal(
+pub async fn write_agent_session_terminal(
     state: State<'_, AppState>,
     input: WriteAgentSessionTerminalInput,
 ) -> Result<(), CommandError> {
-    AgentSessionService::write_agent_session_terminal(input, &state.pty_sessions)
+    // 热路径：禁止 prepare_data_dir / open SQLite（每个按键一次），
+    // 同时派发到阻塞线程池避免 PTY 缓冲区写满时卡死主线程。
+    write_agent_session_terminal_blocking(input, state.pty_sessions.clone()).await
 }
 
 #[tauri::command]
@@ -290,3 +314,7 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "tui_terminal_write_tests.rs"]
+mod write_tests;
