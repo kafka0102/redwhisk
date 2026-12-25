@@ -21,6 +21,7 @@ export interface SavedAgentSkillRecord {
   managedPath: string | null;
   contentSha256: string | null;
   summary: string;
+  refCount?: number | null;
 }
 
 export type SkillInstallConflictPolicy = "overwrite" | "rename" | "skip";

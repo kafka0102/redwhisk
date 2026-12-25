@@ -53,6 +53,8 @@ impl<'connection> AgentTeamRepository<'connection> {
             .collect::<rusqlite::Result<Vec<_>>>()?;
         let team_ids: Vec<i64> = rows.iter().map(|row| row.id).collect();
         let mut members_by_team = load_members_for_teams(self.connection, &team_ids)?;
+        let run_counts =
+            agent_team_ref_queries::load_run_counts_for_teams(self.connection, &team_ids)?;
         Ok(rows
             .into_iter()
             .map(|row| AgentTeamRecord {
@@ -64,6 +66,7 @@ impl<'connection> AgentTeamRepository<'connection> {
                 leader_member_id: row.leader_member_id,
                 max_dispatch_rounds: row.max_dispatch_rounds,
                 members: members_by_team.remove(&row.id).unwrap_or_default(),
+                run_count: Some(run_counts.get(&row.id).copied().unwrap_or(0)),
                 created_at: row.created_at,
                 updated_at: row.updated_at,
             })
@@ -85,6 +88,8 @@ impl<'connection> AgentTeamRepository<'connection> {
             return Ok(None);
         };
         let mut members_by_team = load_members_for_teams(self.connection, &[row.id])?;
+        let run_counts =
+            agent_team_ref_queries::load_run_counts_for_teams(self.connection, &[row.id])?;
         Ok(Some(AgentTeamRecord {
             id: row.id,
             name: row.name,
@@ -94,6 +99,7 @@ impl<'connection> AgentTeamRepository<'connection> {
             leader_member_id: row.leader_member_id,
             max_dispatch_rounds: row.max_dispatch_rounds,
             members: members_by_team.remove(&row.id).unwrap_or_default(),
+            run_count: Some(run_counts.get(&row.id).copied().unwrap_or(0)),
             created_at: row.created_at,
             updated_at: row.updated_at,
         }))

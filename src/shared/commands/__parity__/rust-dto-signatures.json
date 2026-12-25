@@ -289,6 +289,7 @@
         "maxDispatchRounds": "required",
         "members": "required",
         "name": "required",
+        "runCount": "optional",
         "updatedAt": "required"
       }
     },
@@ -2661,6 +2662,7 @@
         "managedPath": "required",
         "name": "required",
         "projectId": "required",
+        "refCount": "optional",
         "scope": "required",
         "skillPaths": "required",
         "sourceKind": "required",
@@ -3212,6 +3214,7 @@
         "isDefault": "required",
         "name": "required",
         "nodes": "required",
+        "runStats": "optional",
         "templateKey": "required",
         "updatedAt": "required"
       }
@@ -3442,6 +3445,14 @@
         "workflowNameSnapshot": "required",
         "workspaceMode": "required",
         "workspacePath": "required"
+      }
+    },
+    "WorkflowRunStatsSummary": {
+      "fields": {
+        "avgScore": "required",
+        "runActive": "required",
+        "runTotal": "required",
+        "successRate": "required"
       }
     },
     "WorkflowRunTelemetryAndEvalResponse": {

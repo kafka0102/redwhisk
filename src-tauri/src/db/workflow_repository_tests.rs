@@ -329,3 +329,133 @@ fn workflow_ref_queries_propagate_corrupted_nodes_json_errors_without_overwritin
     assert_eq!(stored_json, corrupted_json);
     assert_eq!(stored_team_id, default_team.id);
 }
+
+#[test]
+fn load_run_stats_returns_empty_map_for_empty_workflow_ids() {
+    let connection = open_db();
+    let stats = super::workflow_ref_queries::load_run_stats_for_workflows(&connection, &[])
+        .expect("query empty workflow_ids");
+    assert!(stats.is_empty());
+}
+
+#[test]
+fn workflow_run_stats_aggregates_counts_success_rate_and_rounded_avg_score() {
+    use crate::types::workflow::WorkflowRunStatsSummary;
+
+    let connection = open_db();
+    let default_team = AgentTeamRepository::new(&connection)
+        .find_default_team()
+        .expect("q")
+        .expect("team");
+    let wf_repo = WorkflowRepository::new(&connection);
+    let wf_empty = wf_repo
+        .save_workflow(None, "空流程", default_team.id, None, &[])
+        .expect("empty wf");
+    let wf_mixed = wf_repo
+        .save_workflow(None, "混合流程", default_team.id, None, &[])
+        .expect("mixed wf");
+    let wf_no_terminal = wf_repo
+        .save_workflow(None, "未终态流程", default_team.id, None, &[])
+        .expect("no terminal wf");
+
+    connection
+        .execute("INSERT INTO projects (id, name, repo_path, created_at, last_opened_at) VALUES (1, 'P', '/tmp/p', 1, 1)", [])
+        .expect("project");
+    connection
+        .execute("INSERT INTO issues (id, project_id, number, title, description, status, label_ids, created_at, updated_at, del) VALUES (1, 1, 1, 'I', '', 'running', '[]', 1, 1, 0)", [])
+        .expect("issue");
+
+    let ins_run = |id: i64, wf_id: Option<i64>, status: &str| {
+        connection
+            .execute(
+                "INSERT INTO workflow_runs (id, project_id, issue_id, workflow_definition_id, team_id, workflow_name_snapshot, team_name_snapshot, snapshot_json, status, revision, workspace_mode, started_at, updated_at)
+                 VALUES (?1, 1, 1, ?2, ?3, 'W', 'T', '{}', ?4, 1, 'current_branch', 1, 1)",
+                params![id, wf_id, default_team.id, status],
+            )
+            .expect("insert run");
+    };
+    let ins_eval = |id: i64, run_id: i64, wf_id: i64, score: i64| {
+        connection
+            .execute(
+                "INSERT INTO workflow_run_evals (id, run_id, workflow_definition_id, project_id, total_score, passed_threshold, dimensions_json, recommendations_json, summary, created_at)
+                 VALUES (?1, ?2, ?3, 1, ?4, 1, '[]', '[]', 'ok', 1)",
+                params![id, run_id, wf_id, score],
+            )
+            .expect("insert eval");
+    };
+    for (id, status) in [
+        (1, "completed"),
+        (2, "completed"),
+        (3, "failed"),
+        (4, "cancelled"),
+        (5, "waiting_approval"),
+        (6, "running"),
+    ] {
+        ins_run(id, Some(wf_mixed.id), status);
+    }
+    ins_eval(1, 1, wf_mixed.id, 90);
+    ins_eval(2, 2, wf_mixed.id, 91);
+    ins_run(7, Some(wf_no_terminal.id), "cancelled");
+    ins_run(8, Some(wf_no_terminal.id), "running");
+    ins_run(9, None, "completed");
+
+    let listed = wf_repo.list_workflows().expect("list");
+    let stats_of = |id: i64| {
+        listed
+            .iter()
+            .find(|w| w.id == id)
+            .expect("wf")
+            .run_stats
+            .clone()
+    };
+    let empty_expected = WorkflowRunStatsSummary::default();
+    let mixed_expected = WorkflowRunStatsSummary {
+        run_total: 6,
+        run_active: 2,
+        success_rate: Some(67),
+        avg_score: Some(91),
+    };
+    let no_term_expected = WorkflowRunStatsSummary {
+        run_total: 2,
+        run_active: 1,
+        success_rate: None,
+        avg_score: None,
+    };
+    assert_eq!(stats_of(wf_empty.id), Some(empty_expected.clone()));
+    assert_eq!(stats_of(wf_mixed.id), Some(mixed_expected.clone()));
+    assert_eq!(stats_of(wf_no_terminal.id), Some(no_term_expected));
+    assert_eq!(
+        wf_repo
+            .find_workflow_by_id(wf_empty.id)
+            .expect("q")
+            .expect("wf")
+            .run_stats,
+        Some(empty_expected)
+    );
+    assert_eq!(
+        wf_repo
+            .find_workflow_by_id(wf_mixed.id)
+            .expect("q")
+            .expect("wf")
+            .run_stats,
+        Some(mixed_expected)
+    );
+}
+
+#[test]
+fn workflow_definition_record_omits_run_stats_when_none() {
+    let record = crate::types::workflow::WorkflowDefinitionRecord {
+        id: 1,
+        name: "WF".to_string(),
+        default_team_id: 1,
+        template_key: None,
+        is_default: false,
+        nodes: vec![],
+        bound_project_names: vec![],
+        run_stats: None,
+        created_at: 1,
+        updated_at: 1,
+    };
+    let json = serde_json::to_value(&record).expect("serialize");
+    assert!(json.get("runStats").is_none());
+}

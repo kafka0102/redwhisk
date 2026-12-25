@@ -1,4 +1,6 @@
-use rusqlite::{params, Connection};
+use std::collections::HashMap;
+
+use rusqlite::{params, params_from_iter, Connection};
 
 use super::agent_team_repository_helpers::current_unix_timestamp;
 use crate::types::managed_skill::SavedAgentSkillTeamMemberRef;
@@ -74,4 +76,32 @@ pub(super) fn delete_skill_references(
         "DELETE FROM team_member_skills WHERE skill_id = ?1",
         params![skill_id],
     )
+}
+
+pub(super) fn load_run_counts_for_teams(
+    connection: &Connection,
+    team_ids: &[i64],
+) -> rusqlite::Result<HashMap<i64, i64>> {
+    let mut counts: HashMap<i64, i64> = HashMap::new();
+    if team_ids.is_empty() {
+        return Ok(counts);
+    }
+    for &team_id in team_ids {
+        counts.entry(team_id).or_insert(0);
+    }
+    let placeholders = vec!["?"; team_ids.len()].join(", ");
+    let sql = format!(
+        "SELECT team_id, COUNT(*)
+         FROM workflow_runs
+         WHERE team_id IN ({placeholders})
+         GROUP BY team_id"
+    );
+    let mut statement = connection.prepare(&sql)?;
+    let mut rows = statement.query(params_from_iter(team_ids.iter().copied()))?;
+    while let Some(row) = rows.next()? {
+        let team_id: i64 = row.get(0)?;
+        let count: i64 = row.get(1)?;
+        counts.insert(team_id, count);
+    }
+    Ok(counts)
 }

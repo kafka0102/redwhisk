@@ -29,6 +29,7 @@ export interface AgentTeamRecord {
   leaderMemberId: number | null;
   maxDispatchRounds: number;
   members: TeamMemberRecord[];
+  runCount?: number | null;
   createdAt: number;
   updatedAt: number;
 }

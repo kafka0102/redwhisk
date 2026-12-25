@@ -33,6 +33,7 @@ pub mod project_label_links_repository;
 pub mod project_label_repository;
 pub mod project_repository;
 pub mod project_terminal_shortcut_command_repository;
+pub mod saved_agent_skill_ref_queries;
 pub mod saved_agent_skill_repository;
 pub mod skill_delivery_receipt_repository;
 pub mod tui_hook_preference_repository;

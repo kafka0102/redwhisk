@@ -197,3 +197,104 @@ fn duplicate_set_default_and_soft_delete_team_manage_default_flag_and_refs() {
         .expect("count members");
     assert_eq!(del_members, 0);
 }
+
+#[test]
+fn load_run_counts_returns_empty_map_for_empty_team_ids() {
+    let connection = open_db();
+    let counts = super::agent_team_ref_queries::load_run_counts_for_teams(&connection, &[])
+        .expect("query empty team_ids");
+    assert!(counts.is_empty());
+}
+
+#[test]
+fn team_run_count_counts_all_statuses_defaults_zero_and_excludes_null_team_id() {
+    let connection = open_db();
+    let repo = AgentTeamRepository::new(&connection);
+    let default_team = repo.find_default_team().expect("q").expect("seed");
+    let idle_team = repo
+        .save_team(&SaveAgentTeamDbInput {
+            id: None,
+            name: "空闲小队",
+            description: "",
+            enable_leader: false,
+            leader_member_index: None,
+            max_dispatch_rounds: 6,
+            members: &[],
+        })
+        .expect("create idle team");
+
+    connection
+        .execute(
+            "INSERT INTO projects (id, name, repo_path, created_at, last_opened_at)
+             VALUES (1, 'Proj', '/tmp/proj', 1, 1)",
+            [],
+        )
+        .expect("insert project");
+    connection
+        .execute(
+            "INSERT INTO issues (id, project_id, number, title, description, status, label_ids, created_at, updated_at, del)
+             VALUES (1, 1, 1, 'Issue 1', '', 'running', '[]', 1, 1, 0)",
+            [],
+        )
+        .expect("insert issue");
+
+    let insert_run = |id: i64, team_id: Option<i64>, status: &str| {
+        connection
+            .execute(
+                "INSERT INTO workflow_runs (id, project_id, issue_id, workflow_definition_id, team_id, workflow_name_snapshot, team_name_snapshot, snapshot_json, status, revision, workspace_mode, started_at, updated_at)
+                 VALUES (?1, 1, 1, NULL, ?2, 'W', 'T', '{}', ?3, 1, 'current_branch', 1, 1)",
+                params![id, team_id, status],
+            )
+            .expect("insert run");
+    };
+    insert_run(1, Some(default_team.id), "completed");
+    insert_run(2, Some(default_team.id), "completed");
+    insert_run(3, Some(default_team.id), "cancelled");
+    insert_run(4, Some(default_team.id), "running");
+    insert_run(5, None, "completed");
+
+    let listed = repo.list_teams().expect("list teams");
+    let listed_default = listed
+        .iter()
+        .find(|t| t.id == default_team.id)
+        .expect("default team");
+    let listed_idle = listed
+        .iter()
+        .find(|t| t.id == idle_team.id)
+        .expect("idle team");
+    assert_eq!(listed_default.run_count, Some(4));
+    assert_eq!(listed_idle.run_count, Some(0));
+    assert_eq!(
+        repo.find_team_by_id(default_team.id)
+            .expect("q")
+            .expect("exists")
+            .run_count,
+        Some(4)
+    );
+    assert_eq!(
+        repo.find_team_by_id(idle_team.id)
+            .expect("q")
+            .expect("exists")
+            .run_count,
+        Some(0)
+    );
+}
+
+#[test]
+fn agent_team_record_omits_run_count_when_none() {
+    let record = crate::types::agent_team::AgentTeamRecord {
+        id: 1,
+        name: "Team".to_string(),
+        description: String::new(),
+        is_default: false,
+        enable_leader: false,
+        leader_member_id: None,
+        max_dispatch_rounds: 6,
+        members: vec![],
+        run_count: None,
+        created_at: 1,
+        updated_at: 1,
+    };
+    let json = serde_json::to_value(&record).expect("serialize");
+    assert!(json.get("runCount").is_none());
+}

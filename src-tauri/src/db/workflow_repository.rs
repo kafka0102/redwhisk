@@ -34,6 +34,8 @@ impl<'connection> WorkflowRepository<'connection> {
             self.connection,
             &workflow_ids,
         )?;
+        let mut run_stats_by_workflow =
+            workflow_ref_queries::load_run_stats_for_workflows(self.connection, &workflow_ids)?;
         Ok(rows
             .into_iter()
             .map(|row| WorkflowDefinitionRecord {
@@ -44,6 +46,7 @@ impl<'connection> WorkflowRepository<'connection> {
                 is_default: row.is_default,
                 nodes: row.nodes,
                 bound_project_names: projects_by_workflow.remove(&row.id).unwrap_or_default(),
+                run_stats: Some(run_stats_by_workflow.remove(&row.id).unwrap_or_default()),
                 created_at: row.created_at,
                 updated_at: row.updated_at,
             })
@@ -68,6 +71,8 @@ impl<'connection> WorkflowRepository<'connection> {
             return Ok(None);
         };
         let bound_project_names = self.list_bound_project_names(row.id)?;
+        let mut run_stats_by_workflow =
+            workflow_ref_queries::load_run_stats_for_workflows(self.connection, &[row.id])?;
         Ok(Some(WorkflowDefinitionRecord {
             id: row.id,
             name: row.name,
@@ -76,6 +81,7 @@ impl<'connection> WorkflowRepository<'connection> {
             is_default: row.is_default,
             nodes: row.nodes,
             bound_project_names,
+            run_stats: Some(run_stats_by_workflow.remove(&row.id).unwrap_or_default()),
             created_at: row.created_at,
             updated_at: row.updated_at,
         }))

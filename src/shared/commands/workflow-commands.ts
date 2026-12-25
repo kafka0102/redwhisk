@@ -36,6 +36,13 @@ export interface WorkflowNodeConfig {
   preSubmitCheckCommand?: string | null;
 }
 
+export interface WorkflowRunStatsSummary {
+  runTotal: number;
+  runActive: number;
+  successRate: number | null;
+  avgScore: number | null;
+}
+
 export interface WorkflowDefinitionRecord {
   id: number;
   name: string;
@@ -44,6 +51,7 @@ export interface WorkflowDefinitionRecord {
   isDefault: boolean;
   nodes: WorkflowNodeConfig[];
   boundProjectNames: string[];
+  runStats?: WorkflowRunStatsSummary | null;
   createdAt: number;
   updatedAt: number;
 }

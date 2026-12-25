@@ -208,6 +208,7 @@ pub(super) fn saved_agent_skill_record_from_row(row: SavedAgentSkillRow) -> Save
         managed_path: row.managed_path,
         content_sha256: row.content_sha256,
         summary: row.summary,
+        ref_count: None,
     }
 }
 

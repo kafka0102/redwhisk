@@ -49,6 +49,8 @@ pub struct SavedAgentSkillRecord {
     pub managed_path: Option<String>,
     pub content_sha256: Option<String>,
     pub summary: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ref_count: Option<i64>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

@@ -131,6 +131,15 @@ pub struct WorkflowNodeConfig {
     pub pre_submit_check_command: Option<String>,
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkflowRunStatsSummary {
+    pub run_total: i64,
+    pub run_active: i64,
+    pub success_rate: Option<i64>,
+    pub avg_score: Option<i64>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkflowDefinitionRecord {
@@ -141,6 +150,8 @@ pub struct WorkflowDefinitionRecord {
     pub is_default: bool,
     pub nodes: Vec<WorkflowNodeConfig>,
     pub bound_project_names: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run_stats: Option<WorkflowRunStatsSummary>,
     pub created_at: i64,
     pub updated_at: i64,
 }

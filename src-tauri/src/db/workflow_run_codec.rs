@@ -5,7 +5,8 @@ use crate::types::agent_team::{AgentTeamRecord, TeamMemberRecord, ToolPermission
 use crate::types::saved_agent_skill::SkillSourceKind;
 use crate::types::workflow::{
     WorkflowDefinitionRecord, WorkflowExecutionSnapshot, WorkflowNodeConfig,
-    WorkflowSnapshotAgentProfile, WorkflowSnapshotMember, WorkflowSnapshotSkill,
+    WorkflowRunStatsSummary, WorkflowSnapshotAgentProfile, WorkflowSnapshotMember,
+    WorkflowSnapshotSkill,
 };
 use crate::types::workflow_run::{
     WorkflowNodeOverride, WorkflowSnapshotPayload, WorkflowWorkspaceMode,
@@ -86,6 +87,35 @@ struct StoredNodeOverride {
 }
 
 #[derive(Serialize, Deserialize)]
+#[serde(remote = "WorkflowRunStatsSummary", rename_all = "camelCase")]
+struct StoredWorkflowRunStatsSummary {
+    run_total: i64,
+    run_active: i64,
+    success_rate: Option<i64>,
+    avg_score: Option<i64>,
+}
+
+mod option_workflow_run_stats_serde {
+    use super::*;
+    #[derive(Serialize)]
+    struct Wrap<'a>(#[serde(with = "StoredWorkflowRunStatsSummary")] &'a WorkflowRunStatsSummary);
+    #[derive(Deserialize)]
+    struct Unwrap(#[serde(with = "StoredWorkflowRunStatsSummary")] WorkflowRunStatsSummary);
+
+    pub fn serialize<S: Serializer>(
+        v: &Option<WorkflowRunStatsSummary>,
+        s: S,
+    ) -> Result<S::Ok, S::Error> {
+        v.as_ref().map(Wrap).serialize(s)
+    }
+    pub fn deserialize<'de, D: Deserializer<'de>>(
+        d: D,
+    ) -> Result<Option<WorkflowRunStatsSummary>, D::Error> {
+        Ok(Option::<Unwrap>::deserialize(d)?.map(|u| u.0))
+    }
+}
+
+#[derive(Serialize, Deserialize)]
 #[serde(remote = "WorkflowDefinitionRecord", rename_all = "camelCase")]
 struct StoredWorkflowDefinition {
     id: i64,
@@ -96,6 +126,12 @@ struct StoredWorkflowDefinition {
     nodes: Vec<WorkflowNodeConfig>,
     #[serde(default)]
     bound_project_names: Vec<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        with = "option_workflow_run_stats_serde"
+    )]
+    run_stats: Option<WorkflowRunStatsSummary>,
     created_at: i64,
     updated_at: i64,
 }
@@ -134,6 +170,8 @@ struct StoredAgentTeam {
     max_dispatch_rounds: i64,
     #[serde(with = "vec_member_serde")]
     members: Vec<TeamMemberRecord>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    run_count: Option<i64>,
     created_at: i64,
     updated_at: i64,
 }
@@ -231,4 +269,132 @@ pub(super) fn encode_json_value(value: &serde_json::Value) -> rusqlite::Result<S
 
 pub(super) fn decode_json_value(json_str: &str) -> rusqlite::Result<serde_json::Value> {
     serde_json::from_str(json_str).map_err(|_| rusqlite::Error::InvalidQuery)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_snapshot(
+        run_stats: Option<WorkflowRunStatsSummary>,
+        run_count: Option<i64>,
+    ) -> WorkflowSnapshotPayload {
+        WorkflowSnapshotPayload {
+            execution: WorkflowExecutionSnapshot {
+                workflow: WorkflowDefinitionRecord {
+                    id: 1,
+                    name: "wf".to_string(),
+                    default_team_id: 2,
+                    template_key: None,
+                    is_default: true,
+                    nodes: vec![],
+                    bound_project_names: vec![],
+                    run_stats,
+                    created_at: 10,
+                    updated_at: 20,
+                },
+                team: AgentTeamRecord {
+                    id: 2,
+                    name: "team".to_string(),
+                    description: String::new(),
+                    is_default: true,
+                    enable_leader: false,
+                    leader_member_id: None,
+                    max_dispatch_rounds: 6,
+                    members: vec![],
+                    run_count,
+                    created_at: 10,
+                    updated_at: 20,
+                },
+                members: vec![],
+            },
+            overrides: vec![],
+            skipped_node_ids: vec![],
+            workspace_mode: WorkflowWorkspaceMode::CurrentBranch,
+            target_branch: None,
+            worktree_setup_command: None,
+            source_context_summary: None,
+            base_commit_sha: None,
+        }
+    }
+
+    #[test]
+    fn decode_snapshot_defaults_missing_run_stats_and_run_count() {
+        // 历史快照不包含 workflow.runStats 与 team.runCount 键。
+        let legacy_json = serde_json::json!({
+            "execution": {
+                "workflow": {
+                    "id": 1,
+                    "name": "wf",
+                    "defaultTeamId": 2,
+                    "templateKey": null,
+                    "isDefault": true,
+                    "nodes": [],
+                    "boundProjectNames": [],
+                    "createdAt": 10,
+                    "updatedAt": 20
+                },
+                "team": {
+                    "id": 2,
+                    "name": "team",
+                    "description": "",
+                    "isDefault": true,
+                    "enableLeader": false,
+                    "leaderMemberId": null,
+                    "maxDispatchRounds": 6,
+                    "members": [],
+                    "createdAt": 10,
+                    "updatedAt": 20
+                },
+                "members": []
+            },
+            "overrides": [],
+            "skippedNodeIds": [],
+            "workspaceMode": "current_branch",
+            "targetBranch": null,
+            "worktreeSetupCommand": null,
+            "sourceContextSummary": null
+        })
+        .to_string();
+
+        let decoded = decode_snapshot_payload(&legacy_json).expect("legacy snapshot should decode");
+        assert_eq!(decoded.execution.workflow.run_stats, None);
+        assert_eq!(decoded.execution.team.run_count, None);
+    }
+
+    #[test]
+    fn encode_snapshot_omits_none_run_stats_and_run_count() {
+        let encoded = encode_snapshot_payload(&sample_snapshot(None, None))
+            .expect("snapshot with None stats should encode");
+        let value: serde_json::Value =
+            serde_json::from_str(&encoded).expect("encoded snapshot should be valid json");
+
+        let workflow = value["execution"]["workflow"]
+            .as_object()
+            .expect("workflow should be a json object");
+        let team = value["execution"]["team"]
+            .as_object()
+            .expect("team should be a json object");
+
+        assert!(!workflow.contains_key("runStats"));
+        assert!(!team.contains_key("runCount"));
+    }
+
+    #[test]
+    fn round_trips_some_run_stats_and_run_count() {
+        let expected_stats = WorkflowRunStatsSummary {
+            run_total: 6,
+            run_active: 2,
+            success_rate: Some(67),
+            avg_score: Some(91),
+        };
+        let snapshot = sample_snapshot(Some(expected_stats.clone()), Some(4));
+
+        let encoded = encode_snapshot_payload(&snapshot).expect("snapshot should encode");
+        let decoded = decode_snapshot_payload(&encoded).expect("snapshot should decode");
+
+        assert_eq!(decoded.execution.workflow.run_stats, Some(expected_stats));
+        assert_eq!(decoded.execution.team.run_count, Some(4));
+        assert_eq!(decoded, snapshot);
+    }
 }

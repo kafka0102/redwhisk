@@ -328,12 +328,24 @@ where
         &self,
         input: ListSavedAgentSkillsInput,
     ) -> Result<SavedAgentSkillListResponse, CommandError> {
-        let skills = self
+        let rows = self
             .saved_agent_skill_repository
             .list_skills(input.scope.as_ref(), input.project_id)
-            .map_err(settings_database_error)?
+            .map_err(settings_database_error)?;
+        let skill_keys: Vec<(i64, &str)> =
+            rows.iter().map(|row| (row.id, row.name.as_str())).collect();
+        let ref_counts = crate::db::saved_agent_skill_ref_queries::load_ref_counts_for_skills(
+            self.saved_agent_skill_repository.connection(),
+            &skill_keys,
+        )
+        .map_err(settings_database_error)?;
+        let skills = rows
             .into_iter()
-            .map(saved_agent_skill_record_from_row)
+            .map(|row| {
+                let mut record = saved_agent_skill_record_from_row(row);
+                record.ref_count = Some(ref_counts.get(&record.id).copied().unwrap_or(0));
+                record
+            })
             .collect();
 
         Ok(SavedAgentSkillListResponse { skills })
@@ -692,6 +704,7 @@ fn saved_agent_skill_record_from_row(
         managed_path: row.managed_path,
         content_sha256: row.content_sha256,
         summary: row.summary,
+        ref_count: None,
     }
 }
 

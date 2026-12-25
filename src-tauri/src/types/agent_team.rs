@@ -83,6 +83,8 @@ pub struct AgentTeamRecord {
     pub leader_member_id: Option<i64>,
     pub max_dispatch_rounds: i64,
     pub members: Vec<TeamMemberRecord>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run_count: Option<i64>,
     pub created_at: i64,
     pub updated_at: i64,
 }
