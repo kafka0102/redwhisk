@@ -3,7 +3,9 @@ use std::sync::{Arc, Mutex};
 
 use tauri::{Emitter, State};
 
-use super::service::ProjectTerminalService;
+use super::registry::ProjectTerminalRegistry;
+use super::service::{project_terminal_inactive_error, ProjectTerminalService};
+use crate::agent::pty_session_manager::PtySessionManager;
 use crate::app_state::AppState;
 use crate::local_data_service::{initialize_shared_local_data, LocalDataService};
 use crate::types::app_theme::{AppThemePreferenceChangedEvent, SetAppThemeInput};
@@ -155,16 +157,18 @@ pub async fn ensure_project_terminals(
 }
 
 #[tauri::command]
-pub fn write_project_terminal(
+pub async fn write_project_terminal(
     state: State<'_, AppState>,
     input: WriteProjectTerminalInput,
 ) -> Result<(), CommandError> {
-    // 热路径：禁止 prepare_data_dir / open SQLite（每个按键一次）。
-    ProjectTerminalService::write_terminal_input(
+    // 热路径：禁止 prepare_data_dir / open SQLite（每个按键一次），
+    // 同时派发到阻塞线程池避免 PTY 缓冲区写满时卡死主线程。
+    write_project_terminal_blocking(
         input,
-        &state.project_terminals,
-        &state.pty_sessions,
+        state.project_terminals.clone(),
+        state.pty_sessions.clone(),
     )
+    .await
 }
 
 #[tauri::command]
@@ -446,6 +450,27 @@ where
                 error.to_string(),
             )
         })?
+}
+
+pub(super) async fn run_project_terminal_write_blocking<T, F>(task: F) -> Result<T, CommandError>
+where
+    T: Send + 'static,
+    F: FnOnce() -> Result<T, CommandError> + Send + 'static,
+{
+    tauri::async_runtime::spawn_blocking(task)
+        .await
+        .map_err(|error| project_terminal_inactive_error(error.to_string()))?
+}
+
+pub(super) async fn write_project_terminal_blocking(
+    input: WriteProjectTerminalInput,
+    project_terminals: ProjectTerminalRegistry,
+    pty_sessions: PtySessionManager,
+) -> Result<(), CommandError> {
+    run_project_terminal_write_blocking(move || {
+        ProjectTerminalService::write_terminal_input(input, &project_terminals, &pty_sessions)
+    })
+    .await
 }
 
 #[cfg(test)]

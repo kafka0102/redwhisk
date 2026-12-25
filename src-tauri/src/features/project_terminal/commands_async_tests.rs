@@ -1,16 +1,20 @@
-use std::sync::{Arc, Mutex};
+use std::sync::{mpsc, Arc, Mutex};
+use std::time::Duration;
 
 use super::super::registry::ProjectTerminalRegistry;
 use super::super::service::ProjectTerminalService;
 use super::{
     apply_set_app_theme, run_project_terminal_blocking, run_project_terminal_blocking_in_data_dir,
+    run_project_terminal_write_blocking, write_project_terminal_blocking,
 };
 use crate::agent::pty_osc_color_reply::format_theme_osc_color_reports;
 use crate::agent::pty_session_manager::PtySessionManager;
 use crate::local_data_service::LocalDataService;
 use crate::types::app_theme::{SetAppThemeInput, TerminalBackgroundTheme, ThemePreference};
 use crate::types::errors::CommandErrorCode;
-use crate::types::project_terminal::{ListProjectTerminalsInput, ReadProjectTerminalInput};
+use crate::types::project_terminal::{
+    ListProjectTerminalsInput, ReadProjectTerminalInput, WriteProjectTerminalInput,
+};
 use crate::types::project_terminal_shortcut_command::{
     ListProjectTerminalShortcutCommandsInput, ReadProjectTerminalCwdInput,
     SaveProjectTerminalShortcutCommandInput,
@@ -254,4 +258,156 @@ fn run_project_terminal_blocking_reads_snapshot_cwd_and_maps_join_panic() {
     );
     assert_eq!(join_err.message, "Failed to read project terminal state.");
     assert_eq!(join_err.reason.as_deref(), Some("queryFailed"));
+}
+
+#[test]
+fn write_project_terminal_blocking_runs_off_caller_thread_and_writes_to_pty() {
+    let caller_thread_id = std::thread::current().id();
+    let worker_thread_id =
+        tauri::async_runtime::block_on(run_project_terminal_write_blocking(|| {
+            Ok(std::thread::current().id())
+        }))
+        .expect("write blocking task should return worker thread id");
+    assert_ne!(worker_thread_id, caller_thread_id);
+
+    let registry = ProjectTerminalRegistry::new();
+    let pty_sessions = PtySessionManager::new();
+    let sid = registry.register_for_test_session(1, 10, true);
+    let buf = pty_sessions.insert_capturing_session_for_project_for_test(sid, 1, false);
+
+    let write_result = tauri::async_runtime::block_on(write_project_terminal_blocking(
+        WriteProjectTerminalInput {
+            project_id: 1,
+            session_id: sid,
+            data: "echo ok\r".to_string(),
+        },
+        registry,
+        pty_sessions.clone(),
+    ));
+    let _ = pty_sessions.kill(sid);
+
+    write_result.expect("write_project_terminal_blocking should succeed");
+    assert_eq!(buf.lock().expect("buf lock").as_slice(), b"echo ok\r");
+}
+
+#[test]
+fn write_project_terminal_blocking_does_not_block_concurrent_tasks_when_writer_stalls() {
+    let registry = ProjectTerminalRegistry::new();
+    let pty_sessions = PtySessionManager::new();
+    let fast_sid = registry.register_for_test_session(1, 10, true);
+    let fast_buf = pty_sessions.insert_capturing_session_for_project_for_test(fast_sid, 1, false);
+
+    let (entered_tx, entered_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel();
+
+    let stalled_result = tauri::async_runtime::block_on(async {
+        let stalled_handle =
+            tauri::async_runtime::spawn(run_project_terminal_write_blocking(move || {
+                entered_tx.send(()).expect("signal entered");
+                release_rx
+                    .recv_timeout(Duration::from_secs(5))
+                    .expect("wait for release");
+                Ok(())
+            }));
+
+        entered_rx
+            .recv_timeout(Duration::from_secs(2))
+            .expect("stalled writer should enter blocking pool");
+
+        let fast_res = write_project_terminal_blocking(
+            WriteProjectTerminalInput {
+                project_id: 1,
+                session_id: fast_sid,
+                data: "fast\r".to_string(),
+            },
+            registry,
+            pty_sessions.clone(),
+        )
+        .await;
+
+        release_tx.send(()).expect("release stalled writer");
+        let stalled_res = stalled_handle.await.expect("join stalled task");
+        (fast_res, stalled_res)
+    });
+    let _ = pty_sessions.kill(fast_sid);
+
+    stalled_result
+        .0
+        .expect("concurrent write to healthy terminal should succeed");
+    stalled_result
+        .1
+        .expect("stalled write should finish once released");
+    assert_eq!(
+        fast_buf.lock().expect("fast buf lock").as_slice(),
+        b"fast\r"
+    );
+}
+
+#[test]
+fn write_project_terminal_blocking_maps_missing_failing_and_panic_errors() {
+    let registry = ProjectTerminalRegistry::new();
+    let pty_sessions = PtySessionManager::new();
+
+    let missing_err = tauri::async_runtime::block_on(write_project_terminal_blocking(
+        WriteProjectTerminalInput {
+            project_id: 1,
+            session_id: -999,
+            data: "x".to_string(),
+        },
+        registry.clone(),
+        pty_sessions.clone(),
+    ))
+    .expect_err("missing session should fail");
+    assert_eq!(
+        missing_err.code,
+        CommandErrorCode::ProjectTerminalValidationFailed
+    );
+
+    let inactive_sid = registry.register_for_test_session(1, 10, false);
+    let inactive_err = tauri::async_runtime::block_on(write_project_terminal_blocking(
+        WriteProjectTerminalInput {
+            project_id: 1,
+            session_id: inactive_sid,
+            data: "x".to_string(),
+        },
+        registry.clone(),
+        pty_sessions.clone(),
+    ))
+    .expect_err("inactive session should fail");
+    assert_eq!(
+        inactive_err.code,
+        CommandErrorCode::ProjectTerminalValidationFailed
+    );
+    assert_eq!(inactive_err.reason.as_deref(), Some("terminalUnavailable"));
+
+    let failing_sid = registry.register_for_test_session(1, 11, true);
+    pty_sessions.insert_failing_session_for_test(failing_sid);
+    let failing_res = tauri::async_runtime::block_on(write_project_terminal_blocking(
+        WriteProjectTerminalInput {
+            project_id: 1,
+            session_id: failing_sid,
+            data: "x".to_string(),
+        },
+        registry,
+        pty_sessions.clone(),
+    ));
+    let _ = pty_sessions.kill(failing_sid);
+    let failing_err = failing_res.expect_err("failing writer should fail");
+    assert_eq!(
+        failing_err.code,
+        CommandErrorCode::ProjectTerminalValidationFailed
+    );
+    assert_eq!(failing_err.reason.as_deref(), Some("terminalUnavailable"));
+
+    let join_err =
+        tauri::async_runtime::block_on(run_project_terminal_write_blocking(|| -> Result<(), _> {
+            panic!("boom in write blocking")
+        }))
+        .expect_err("blocking panic should map to JoinError");
+    assert_eq!(
+        join_err.code,
+        CommandErrorCode::ProjectTerminalValidationFailed
+    );
+    assert_eq!(join_err.message, "Project Terminal 不可用。");
+    assert_eq!(join_err.reason.as_deref(), Some("terminalUnavailable"));
 }

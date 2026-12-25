@@ -1027,7 +1027,7 @@ pub(super) fn project_terminal_start_error(error: impl Into<String>) -> CommandE
     .with_detail(ErrorDetail::new("Cause").with_value("message", error.into()))
 }
 
-fn project_terminal_inactive_error(error: impl Into<String>) -> CommandError {
+pub(super) fn project_terminal_inactive_error(error: impl Into<String>) -> CommandError {
     CommandError::new(
         CommandErrorCode::ProjectTerminalValidationFailed,
         "Project Terminal 不可用。",
