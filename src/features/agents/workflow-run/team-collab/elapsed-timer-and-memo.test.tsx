@@ -685,7 +685,9 @@ describe("TeamCollab 组件无定时器、liveActivity 增量更新与 memo 渲�
     expect(screen.getByText("已完成架构方案。")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "arch.ts" })).toBeInTheDocument();
     expect(screen.getByText("请实现核心模块")).toBeInTheDocument();
-    expect(setSpy).not.toHaveBeenCalled();
+    expect(
+      setSpy.mock.calls.filter(([, delay]) => delay !== 1000 / 60),
+    ).toHaveLength(0);
     expect(container.querySelector(".tf-live-pill")).toBeNull();
     expect(container.querySelector(".tf-sticky-status")).toHaveTextContent(
       "流式接收 JSON 事件中…",

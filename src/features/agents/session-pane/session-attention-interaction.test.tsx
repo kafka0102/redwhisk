@@ -522,6 +522,10 @@ describe("四处程序化 scrollTop 写入抑制", () => {
     // 先让 useMessageStreamReturnScroll 消费掉初始 pendingReturnScroll，确保后续走 rAF 分支
     setMetrics(scroller, 600, 200, 395);
     rerender(<Wrapper messageCount={2} />);
+    act(() => {
+      const pending = rafCallbacks.splice(0);
+      for (const cb of pending) cb(16);
+    });
     act(() => vi.advanceTimersByTime(150));
     setMetrics(scroller, 600, 200, 395);
     markProgrammaticScroll(scroller);
@@ -530,12 +534,24 @@ describe("四处程序化 scrollTop 写入抑制", () => {
     rafCallbacks.length = 0;
     rerender(<Wrapper messageCount={3} />);
     act(() => {
-      for (const cb of rafCallbacks) cb(16);
+      const pending = rafCallbacks.splice(0);
+      for (const cb of pending) cb(16);
     });
     assertProgrammaticScrollSuppressed(scroller, 600, onInteraction);
   });
 
   it("useMessageStreamReturnScroll 三个写入点均调用 markProgrammaticScroll", () => {
+    const rafCallbacks: FrameRequestCallback[] = [];
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => {
+      rafCallbacks.push(cb);
+      return rafCallbacks.length;
+    });
+    const flushRaf = () => {
+      act(() => {
+        const pending = rafCallbacks.splice(0);
+        for (const cb of pending) cb(16);
+      });
+    };
     const onInteraction = vi.fn();
     const { rerender } = render(
       <MessageReturnHarness
@@ -560,6 +576,7 @@ describe("四处程序化 scrollTop 写入抑制", () => {
         sessionId={101}
       />,
     );
+    flushRaf();
     assertProgrammaticScrollSuppressed(scroller, 240, onInteraction);
 
     act(() => vi.advanceTimersByTime(150));
@@ -579,7 +596,8 @@ describe("四处程序化 scrollTop 写入抑制", () => {
         sessionId={101}
       />,
     );
-    assertProgrammaticScrollSuppressed(scroller, 600, onInteraction);
+    flushRaf();
+    assertProgrammaticScrollSuppressed(scroller, 400, onInteraction);
 
     act(() => vi.advanceTimersByTime(150));
     setMetrics(scroller, 600, 200, 50);
@@ -587,10 +605,22 @@ describe("四处程序化 scrollTop 写入抑制", () => {
     scroller.dispatchEvent(new Event("scroll"));
     act(() => vi.advanceTimersByTime(150));
     act(() => requestConfirmReturnScroll(sessionConfirmReturnScrollKey(101)));
-    assertProgrammaticScrollSuppressed(scroller, 600, onInteraction);
+    flushRaf();
+    assertProgrammaticScrollSuppressed(scroller, 400, onInteraction);
   });
 
   it("useTeamCollabReturnScroll 四个写入点均调用 markProgrammaticScroll", () => {
+    const rafCallbacks: FrameRequestCallback[] = [];
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => {
+      rafCallbacks.push(cb);
+      return rafCallbacks.length;
+    });
+    const flushRaf = () => {
+      act(() => {
+        const pending = rafCallbacks.splice(0);
+        for (const cb of pending) cb(16);
+      });
+    };
     const onInteraction = vi.fn();
     const { rerender } = render(
       <TeamReturnHarness
@@ -616,6 +646,7 @@ describe("四处程序化 scrollTop 写入抑制", () => {
         runId={201}
       />,
     );
+    flushRaf();
     assertProgrammaticScrollSuppressed(scroller, 180, onInteraction);
 
     act(() => vi.advanceTimersByTime(150));
@@ -637,7 +668,8 @@ describe("四处程序化 scrollTop 写入抑制", () => {
         runId={201}
       />,
     );
-    assertProgrammaticScrollSuppressed(scroller, 600, onInteraction);
+    flushRaf();
+    assertProgrammaticScrollSuppressed(scroller, 400, onInteraction);
 
     act(() => vi.advanceTimersByTime(150));
     setMetrics(scroller, 600, 200, 390);
@@ -653,7 +685,8 @@ describe("四处程序化 scrollTop 写入抑制", () => {
         runId={201}
       />,
     );
-    assertProgrammaticScrollSuppressed(scroller, 600, onInteraction);
+    flushRaf();
+    assertProgrammaticScrollSuppressed(scroller, 400, onInteraction);
 
     act(() => vi.advanceTimersByTime(150));
     setMetrics(scroller, 600, 200, 40);
@@ -663,7 +696,8 @@ describe("四处程序化 scrollTop 写入抑制", () => {
     act(() =>
       requestConfirmReturnScroll(teamCollabConfirmReturnScrollKey(201)),
     );
-    assertProgrammaticScrollSuppressed(scroller, 600, onInteraction);
+    flushRaf();
+    assertProgrammaticScrollSuppressed(scroller, 400, onInteraction);
   });
 
   it("AgentTuiArchiveMarkdownView 恢复偏移与切换会话归零前均调用 markProgrammaticScroll", async () => {

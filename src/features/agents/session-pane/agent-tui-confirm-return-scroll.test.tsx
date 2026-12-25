@@ -213,12 +213,20 @@ function encodeTextToBase64(text: string): string {
   return btoa(binary);
 }
 
+const rafCallbacks = new Map<number, FrameRequestCallback>();
+let rafNextId = 0;
+
 async function flushAsync(): Promise<void> {
   await act(async () => {
-    await Promise.resolve();
-    await Promise.resolve();
-    await Promise.resolve();
-    await Promise.resolve();
+    for (let round = 0; round < 3; round += 1) {
+      const batch = [...rafCallbacks.entries()];
+      rafCallbacks.clear();
+      for (const [, cb] of batch) {
+        cb(performance.now());
+      }
+      await Promise.resolve();
+      await Promise.resolve();
+    }
   });
 }
 
@@ -250,6 +258,16 @@ describe("AgentTuiSessionView confirm-return-scroll", () => {
     mockState.resizeCallbacks = [];
     mockState.onClearTextureAtlas = null;
     visibilityState = "visible";
+    rafCallbacks.clear();
+    rafNextId = 0;
+    vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
+      const id = ++rafNextId;
+      rafCallbacks.set(id, cb);
+      return id;
+    });
+    vi.stubGlobal("cancelAnimationFrame", (id: number) => {
+      rafCallbacks.delete(id);
+    });
 
     commandMocks.readAgentSessionTerminal.mockResolvedValue({
       snapshot: "initial history\r\n",

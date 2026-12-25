@@ -61,6 +61,12 @@ function installManualRafQueue() {
     get cancelCount() {
       return cancelCount;
     },
+    flushNext: () => {
+      act(() => {
+        const frame = queue.shift();
+        frame?.callback(performance.now());
+      });
+    },
     flushAll: () => {
       act(() => {
         while (queue.length > 0) {
@@ -277,7 +283,7 @@ describe("AgentMessageStreamView 单 rAF 先读后写合帧与 useScrollNav 预�
     expect(raf.pendingIds()).toEqual([]);
     expect(metrics.readScrollTopRaw()).toBe(50);
 
-    // 切回 isActive={true} 后触发单 rAF 完成贴底与 nav 更新
+    // 切回 isActive={true} 后分别排入 return-scroll 与 nav/auto-scroll 帧，flush 后完成贴底与 nav 更新
     rerender(
       <AgentMessageStreamView
         state={createStreamState("初始+追加")}
@@ -286,7 +292,7 @@ describe("AgentMessageStreamView 单 rAF 先读后写合帧与 useScrollNav 预�
         sessionFileLinks={STREAM_FILE_LINKS}
       />,
     );
-    expect(raf.pendingIds()).toHaveLength(1);
+    expect(raf.pendingIds()).toHaveLength(2);
     raf.flushAll();
     expect(metrics.readScrollTopRaw()).toBe(500);
     expect(
@@ -320,9 +326,9 @@ describe("AgentMessageStreamView 单 rAF 先读后写合帧与 useScrollNav 预�
       clampScrollTop: true,
     });
 
-    // 通过内容更新驱动 useLayoutEffect 执行 applyPendingReturnScroll：
-    // scrollOffset(650) 超过当前 maxTop(400)，isPinnedRef 为 true 但 pendingReturnScrollRef 仍非空；
-    // 随后将 autoScrollOnActivate 置 true 以隔离锁定 !pendingReturnScrollRef.current 门控。
+    // 通过内容更新调度 return-scroll 帧（rAF #1）与 nav/auto-scroll 帧（rAF #2）：
+    // 先执行 rAF #1 将 scrollOffset(650) 夹到 maxTop(400) 且保留 pendingReturnScrollRef 非空，
+    // 再增高至 620 后执行 rAF #2 以隔离锁定 !pendingReturnScrollRef.current 门控。
     rerender(
       <AgentMessageStreamView
         state={createStreamState("初始内容+继续流式")}
@@ -332,9 +338,10 @@ describe("AgentMessageStreamView 单 rAF 先读后写合帧与 useScrollNav 预�
         sessionFileLinks={STREAM_FILE_LINKS}
       />,
     );
+    raf.flushNext();
     expect(metrics.readScrollTopRaw()).toBe(400);
 
-    // rAF flush 前模拟内容继续增高至 620，清理日志后 flush
+    // rAF #2 flush 前模拟内容继续增高至 620，清理日志后 flush
     metrics.setMetrics({ scrollHeight: 620 });
     metrics.clearLog();
     raf.flushAll();

@@ -1,6 +1,6 @@
 import { act, renderHook } from "@testing-library/react";
 import { useRef, useState, type ReactNode } from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { I18nProvider, useI18n } from "../../../shared/i18n/i18n";
 import { makeAgentSession } from "../../../test/agent-session-fixture";
@@ -127,10 +127,47 @@ function wrapper({ children }: { children: ReactNode }) {
   return <I18nProvider fixedLocale="zh">{children}</I18nProvider>;
 }
 
+let rafCallbacks = new Map<number, FrameRequestCallback>();
+let rafNextId = 1;
+let rafRequestSpy: ReturnType<typeof vi.spyOn> | null = null;
+let rafCancelSpy: ReturnType<typeof vi.spyOn> | null = null;
+
+function flushRaf(): void {
+  const batch = [...rafCallbacks.entries()];
+  rafCallbacks.clear();
+  act(() => {
+    for (const [, cb] of batch) {
+      cb(performance.now());
+    }
+  });
+}
+
 beforeEach(() => {
   resetConfirmReturnScrollIntentsForTests();
   resetMessageStreamReturnStateCacheForTests();
   vi.clearAllMocks();
+  rafCallbacks = new Map();
+  rafNextId = 1;
+  rafRequestSpy = vi
+    .spyOn(globalThis, "requestAnimationFrame")
+    .mockImplementation((cb) => {
+      const id = rafNextId;
+      rafNextId += 1;
+      rafCallbacks.set(id, cb);
+      return id;
+    });
+  rafCancelSpy = vi
+    .spyOn(globalThis, "cancelAnimationFrame")
+    .mockImplementation((id) => {
+      rafCallbacks.delete(id);
+    });
+});
+
+afterEach(() => {
+  rafRequestSpy?.mockRestore();
+  rafCancelSpy?.mockRestore();
+  rafRequestSpy = null;
+  rafCancelSpy = null;
 });
 
 describe("useMessageStreamReturnScroll confirm_bottom 意图消费", () => {
@@ -168,6 +205,7 @@ describe("useMessageStreamReturnScroll confirm_bottom 意图消费", () => {
       windowFocused: true,
       contentVersion: "v1",
     });
+    flushRaf();
 
     expect(node.scrollTop).toBe(900);
     expect(isPinnedRef.current).toBe(true);
@@ -200,6 +238,7 @@ describe("useMessageStreamReturnScroll confirm_bottom 意图消费", () => {
     act(() => {
       requestConfirmReturnScroll(sessionKey);
     });
+    flushRaf();
 
     expect(node.scrollTop).toBe(750);
     expect(isPinnedRef.current).toBe(true);
@@ -241,6 +280,7 @@ describe("useMessageStreamReturnScroll confirm_bottom 意图消费", () => {
       windowFocused: true,
       contentVersion: "v2",
     });
+    flushRaf();
 
     expect(node.scrollTop).toBe(800);
     expect(isPinnedRef.current).toBe(true);
@@ -282,6 +322,7 @@ describe("useMessageStreamReturnScroll confirm_bottom 意图消费", () => {
       windowFocused: true,
       contentVersion: "v2",
     });
+    flushRaf();
 
     expect(node.scrollTop).toBe(600);
     expect(isPinnedRef.current).toBe(true);
@@ -322,6 +363,7 @@ describe("useMessageStreamReturnScroll confirm_bottom 意图消费", () => {
       windowFocused: true,
       contentVersion: "v2",
     });
+    flushRaf();
 
     expect(nodeWithOffset.scrollTop).toBe(210);
     expect(renderedWithOffset.isPinnedRef.current).toBe(false);
@@ -356,6 +398,7 @@ describe("useMessageStreamReturnScroll confirm_bottom 意图消费", () => {
       windowFocused: true,
       contentVersion: "v2",
     });
+    flushRaf();
 
     expect(nodeWithoutOffset.scrollTop).toBe(55);
     expect(renderedWithoutOffset.isPinnedRef.current).toBe(false);
@@ -379,6 +422,7 @@ describe("useMessageStreamReturnScroll confirm_bottom 意图消费", () => {
       windowFocused: true,
       contentVersion: "v1",
     });
+    flushRaf();
     expect(node.scrollTop).toBe(900);
     expect(peekConfirmReturnScrollToken(sessionKey)).toBeNull();
 
@@ -403,6 +447,7 @@ describe("useMessageStreamReturnScroll confirm_bottom 意图消费", () => {
       windowFocused: true,
       contentVersion: "v1",
     });
+    flushRaf();
 
     expect(node.scrollTop).toBe(320);
     expect(isPinnedRef.current).toBe(false);
@@ -464,6 +509,7 @@ describe("useMessageStreamReturnScroll confirm_bottom 意图消费", () => {
       windowFocused: true,
       contentVersion: "v2",
     });
+    flushRaf();
 
     expect(node.scrollTop).toBe(750);
     expect(isPinnedRef.current).toBe(true);
@@ -486,6 +532,7 @@ describe("useMessageStreamReturnScroll confirm_bottom 意图消费", () => {
       windowFocused: true,
       contentVersion: "v1",
     });
+    flushRaf();
 
     expect(node.scrollTop).toBe(800);
     expect(isPinnedRef.current).toBe(true);

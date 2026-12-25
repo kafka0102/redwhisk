@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createElement } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -252,6 +252,10 @@ describe("SessionWorkspacePane", () => {
       configurable: true,
       get: () => 400,
     });
+    Object.defineProperty(scroller, "scrollHeight", {
+      configurable: true,
+      get: () => 1200,
+    });
     scroller.scrollTop = 220;
     fireEvent.scroll(scroller);
 
@@ -285,7 +289,7 @@ describe("SessionWorkspacePane", () => {
         onSelectWorkspaceTab={vi.fn()}
       />,
     );
-    expect(scroller.scrollTop).toBe(220);
+    await waitFor(() => expect(scroller.scrollTop).toBe(220));
   });
 
   it("结构化会话将 agentProfileId 与 agentProfileName 透传给 AgentSessionView", () => {

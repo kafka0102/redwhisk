@@ -593,15 +593,31 @@ describe("useAgentMessageStream 后台刷帧与 isSyncing 生命周期", () => {
 });
 
 describe("useMessageStreamReturnScroll 与 AgentSessionView isSyncing 防过早消费", () => {
-  let originalRaf: typeof window.requestAnimationFrame;
-  let originalCaf: typeof window.cancelAnimationFrame;
+  let rafCallbacks = new Map<number, FrameRequestCallback>();
+  let rafNextId = 1;
+
+  function flushRaf() {
+    const batch = [...rafCallbacks.entries()];
+    rafCallbacks.clear();
+    act(() => {
+      for (const [, cb] of batch) {
+        cb(performance.now());
+      }
+    });
+  }
 
   beforeEach(() => {
-    originalRaf = window.requestAnimationFrame;
-    originalCaf = window.cancelAnimationFrame;
-    window.requestAnimationFrame = (cb) =>
-      window.setTimeout(() => cb(performance.now()), 16);
-    window.cancelAnimationFrame = (handle) => window.clearTimeout(handle);
+    rafCallbacks = new Map();
+    rafNextId = 1;
+    vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
+      const id = rafNextId;
+      rafNextId += 1;
+      rafCallbacks.set(id, cb);
+      return id;
+    });
+    vi.stubGlobal("cancelAnimationFrame", (id: number) => {
+      rafCallbacks.delete(id);
+    });
     mocks.focusFocused = true;
     mocks.focusUnsupported = false;
     mocks.focusHandlers.length = 0;
@@ -610,8 +626,7 @@ describe("useMessageStreamReturnScroll 与 AgentSessionView isSyncing 防过早�
   });
 
   afterEach(() => {
-    window.requestAnimationFrame = originalRaf;
-    window.cancelAnimationFrame = originalCaf;
+    vi.unstubAllGlobals();
     resetConfirmReturnScrollIntentsForTests();
     resetMessageStreamReturnStateCacheForTests();
   });
@@ -652,6 +667,7 @@ describe("useMessageStreamReturnScroll 与 AgentSessionView isSyncing 防过早�
     // 模拟追平完成写入最新内容高度且 contentVersion 不变，仅 isSyncing 转 false
     setScrollHeight(1600);
     rerender({ isSyncing: false, contentVersion: "v1" });
+    flushRaf();
 
     expect(node.scrollTop).toBe(1300);
     expect(isPinnedRef.current).toBe(true);
@@ -686,6 +702,7 @@ describe("useMessageStreamReturnScroll 与 AgentSessionView isSyncing 防过早�
         contentVersion: "v1",
       });
     });
+    flushRaf();
 
     expect(node.scrollTop).toBe(600);
     expect(peekConfirmReturnScrollToken(key)).toBeNull();
@@ -723,6 +740,7 @@ describe("useMessageStreamReturnScroll 与 AgentSessionView isSyncing 防过早�
             stream={{ state: baseState, dispatch, isSyncing: false }}
           />,
         );
+        flushRaf();
         expect(peekConfirmReturnScrollToken(key)).toBeNull();
         expect(getTop()).toBe(900);
         unmount();
@@ -843,6 +861,7 @@ describe("useMessageStreamReturnScroll 与 AgentSessionView isSyncing 防过早�
             }}
           />,
         );
+        flushRaf();
         expect(peekConfirmReturnScrollToken(key)).toBeNull();
         expect(getTop()).toBe(1100);
         unmount();
@@ -905,6 +924,7 @@ describe("useMessageStreamReturnScroll 与 AgentSessionView isSyncing 防过早�
           });
           await replayDeferred.promise;
         });
+        flushRaf();
         await waitFor(() => {
           expect(peekConfirmReturnScrollToken(key)).toBeNull();
         });
@@ -972,6 +992,7 @@ describe("useMessageStreamReturnScroll 与 AgentSessionView isSyncing 防过早�
       await roTimeline.promise;
     });
     await waitFor(() => expect(result.current.state.isInitialized).toBe(true));
+    flushRaf();
     expect(result.current.state.entries.map((e) => e.id)).toEqual(["h2"]);
     expect(result.current.isSyncing).toBe(false);
     expect(peekConfirmReturnScrollToken(key)).toBeNull();

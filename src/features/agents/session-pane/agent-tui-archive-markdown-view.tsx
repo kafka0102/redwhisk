@@ -1,7 +1,6 @@
 import {
   useCallback,
   useEffect,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -24,6 +23,10 @@ import {
   writeArchiveReviewScrollOffset,
   type ArchiveReviewScrollWriter,
 } from "./archive-review-scroll-state";
+import {
+  computeOffsetRestoreResult,
+  readScrollContainerMetrics,
+} from "../message-stream/return-scroll-geometry";
 import { useScrollNav } from "../message-stream/scroll-nav";
 import { ScrollNavButton } from "../message-stream/scroll-nav-button";
 import { markProgrammaticScroll } from "./programmatic-scroll-guard";
@@ -164,6 +167,25 @@ export function AgentTuiArchiveMarkdownView({
     isContentReady,
     isWindowFocused,
   });
+  const rafIdRef = useRef<number | null>(null);
+  const runScheduledRef = useRef<() => void>(() => undefined);
+
+  const cancelScheduledFrame = useCallback(() => {
+    if (rafIdRef.current !== null) {
+      cancelAnimationFrame(rafIdRef.current);
+      rafIdRef.current = null;
+    }
+  }, []);
+
+  const scheduleFrame = useCallback(() => {
+    if (rafIdRef.current !== null) {
+      return;
+    }
+    rafIdRef.current = requestAnimationFrame(() => {
+      rafIdRef.current = null;
+      runScheduledRef.current();
+    });
+  }, []);
 
   const rememberScrollOffset = useCallback(
     (targetWriter: ArchiveReviewScrollWriter) => {
@@ -177,21 +199,40 @@ export function AgentTuiArchiveMarkdownView({
     [],
   );
 
-  const applyPendingRestore = useCallback(() => {
+  const applyPendingRestoreOrMeasureNav = useCallback(() => {
     const node = scrollRef.current;
-    const pendingOffset = pendingOffsetRef.current;
-    if (!node || pendingOffset === null || node.clientHeight <= 0) {
+    if (!node) {
       return;
     }
-    markProgrammaticScroll(node);
-    node.scrollTop = pendingOffset;
-    if (node.scrollTop >= pendingOffset) {
-      pendingOffsetRef.current = null;
+    const { scrollHeight, clientHeight, scrollTop } =
+      readScrollContainerMetrics(node);
+    const pendingOffset = pendingOffsetRef.current;
+    if (pendingOffset !== null && clientHeight > 0) {
+      const { effectiveScrollTop, isSatisfied } = computeOffsetRestoreResult({
+        offset: pendingOffset,
+        scrollHeight,
+        clientHeight,
+      });
+      markProgrammaticScroll(node);
+      node.scrollTop = effectiveScrollTop;
+      if (isSatisfied) {
+        pendingOffsetRef.current = null;
+      }
+      measureNav({
+        scrollHeight,
+        clientHeight,
+        scrollTop: effectiveScrollTop,
+      });
+      return;
     }
-    measureNav();
+    measureNav({ scrollHeight, clientHeight, scrollTop });
   }, [measureNav]);
 
-  useLayoutEffect(() => {
+  useEffect(() => {
+    runScheduledRef.current = applyPendingRestoreOrMeasureNav;
+  }, [applyPendingRestoreOrMeasureNav]);
+
+  useEffect(() => {
     const sessionChanged = previousSessionKeyRef.current !== sessionKey;
     const wasActive = previousActiveRef.current;
     latestStateRef.current = {
@@ -211,14 +252,17 @@ export function AgentTuiArchiveMarkdownView({
         markProgrammaticScroll(scrollRef.current);
         scrollRef.current.scrollTop = 0;
       }
-      if (isActive && isContentReady) {
-        applyPendingRestore();
+      if (isActive) {
+        scheduleFrame();
+      } else {
+        cancelScheduledFrame();
       }
       return;
     }
 
     previousActiveRef.current = isActive;
     if (wasActive && !isActive) {
+      cancelScheduledFrame();
       if (
         isContentReady &&
         pendingOffsetRef.current === null &&
@@ -238,22 +282,22 @@ export function AgentTuiArchiveMarkdownView({
       pendingOffsetRef.current = readArchiveReviewScrollOffset(sessionId);
     }
 
-    if (isContentReady) {
-      applyPendingRestore();
-    }
+    scheduleFrame();
   }, [
-    applyPendingRestore,
+    applyPendingRestoreOrMeasureNav,
+    cancelScheduledFrame,
     isActive,
     isContentReady,
     isWindowFocused,
     rememberScrollOffset,
+    scheduleFrame,
     sessionId,
     sessionKey,
     state,
     writer,
   ]);
 
-  useLayoutEffect(() => {
+  useEffect(() => {
     latestStateRef.current.isWindowFocused = isWindowFocused;
     const wasFocused = previousFocusedRef.current;
     previousFocusedRef.current = isWindowFocused;
@@ -269,16 +313,16 @@ export function AgentTuiArchiveMarkdownView({
       if (isActive) {
         pendingOffsetRef.current = readArchiveReviewScrollOffset(sessionId);
         if (isContentReady) {
-          applyPendingRestore();
+          scheduleFrame();
         }
       }
     }
   }, [
-    applyPendingRestore,
     isActive,
     isContentReady,
     isWindowFocused,
     rememberScrollOffset,
+    scheduleFrame,
     sessionId,
     writer,
   ]);
@@ -295,6 +339,7 @@ export function AgentTuiArchiveMarkdownView({
       const becameHidden = previousHeight > 0 && nextHeight === 0;
       previousHeight = nextHeight;
       if (becameHidden) {
+        cancelScheduledFrame();
         return;
       }
       const latest = latestStateRef.current;
@@ -307,15 +352,16 @@ export function AgentTuiArchiveMarkdownView({
         );
       }
       if (pendingOffsetRef.current !== null) {
-        applyPendingRestore();
+        scheduleFrame();
       }
     });
     observer.observe(node);
     return () => observer.disconnect();
-  }, [applyPendingRestore]);
+  }, [cancelScheduledFrame, scheduleFrame]);
 
   useEffect(
     () => () => {
+      cancelScheduledFrame();
       const latest = latestStateRef.current;
       if (
         latest.isActive &&
@@ -326,7 +372,7 @@ export function AgentTuiArchiveMarkdownView({
         rememberScrollOffset(latest.writer);
       }
     },
-    [rememberScrollOffset],
+    [cancelScheduledFrame, rememberScrollOffset],
   );
 
   useEffect(() => {
@@ -372,12 +418,6 @@ export function AgentTuiArchiveMarkdownView({
       cancelled = true;
     };
   }, [messages.agentsFeature.tuiArchiveLoadFailed, projectId, sessionId]);
-
-  // 归档内容异步填充，等 DOM 提交后再测量按钮方向；随状态变化重测。
-  useEffect(() => {
-    const id = requestAnimationFrame(() => measureNav());
-    return () => cancelAnimationFrame(id);
-  }, [measureNav, state]);
 
   function handleScrollEvent(event: UIEvent<HTMLDivElement>) {
     const node = event.currentTarget;

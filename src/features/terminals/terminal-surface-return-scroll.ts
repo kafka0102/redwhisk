@@ -1,5 +1,5 @@
 import type { Terminal } from "@xterm/xterm";
-import { useCallback, useLayoutEffect, useRef, type RefObject } from "react";
+import { useCallback, useEffect, useRef, type RefObject } from "react";
 
 import {
   createTerminalViewStateWriter,
@@ -16,6 +16,7 @@ import type {
   TerminalLivePipeline,
 } from "./terminal-live-pipeline";
 import { shouldFitTerminalHost } from "./terminal-surface-size";
+import { createTerminalVisibilityFrameScheduler } from "./terminal-visibility-frame";
 
 export interface TerminalReturnScrollPipeline {
   getPhase: () => TerminalLivePhase;
@@ -85,7 +86,7 @@ export interface AttachedTerminalVisibility {
   controller: TerminalSurfaceReturnScrollController;
   isTerminalVisible: () => boolean;
   markOutputSubscribed: () => void;
-  refreshLiveVisibility: () => Promise<void>;
+  refreshLiveVisibility: (options?: { deferWebgl?: boolean }) => Promise<void>;
   dispose: () => void;
 }
 
@@ -96,6 +97,7 @@ export function createTerminalSurfaceReturnScrollController(
     deps.writer ?? createTerminalViewStateWriter(deps.viewStateKey);
   let isReconciling = false;
   let hasLatchedWhileUnfocused = false;
+  let isVisibleRestorePending = false;
 
   const persistSnapshot = (
     wasTurnRunning: boolean | undefined,
@@ -134,6 +136,7 @@ export function createTerminalSurfaceReturnScrollController(
   };
 
   const canApplyConfirmReturnScroll = (): boolean =>
+    !isVisibleRestorePending &&
     deps.isTerminalVisible() &&
     deps.isWindowFocused() &&
     deps.pipeline.hasLoaded() &&
@@ -166,6 +169,7 @@ export function createTerminalSurfaceReturnScrollController(
       previousScrollToBottomOnReturn,
     ) => {
       if (wasActive && !isActive) {
+        isVisibleRestorePending = false;
         if (canPersistActiveSurface()) {
           persistSnapshot(previousScrollToBottomOnReturn);
         }
@@ -174,6 +178,7 @@ export function createTerminalSurfaceReturnScrollController(
         return;
       }
       if (!wasActive && isActive) {
+        isVisibleRestorePending = true;
         hasLatchedWhileUnfocused = false;
         deps.onSyncVisibleVisibility();
       }
@@ -196,11 +201,7 @@ export function createTerminalSurfaceReturnScrollController(
       }
       if (!wasFocused && isFocused) {
         hasLatchedWhileUnfocused = false;
-        if (
-          deps.isTerminalVisible() &&
-          deps.pipeline.hasLoaded() &&
-          deps.pipeline.getPhase() !== "catchingUp"
-        ) {
+        if (canApplyConfirmReturnScroll()) {
           reconcileReturnViewport();
           return true;
         }
@@ -208,14 +209,17 @@ export function createTerminalSurfaceReturnScrollController(
       return false;
     },
     handleVisibilityHidden: () => {
+      isVisibleRestorePending = false;
       if (canPersistActiveSurface()) {
         persistSnapshot(deps.readScrollToBottomOnReturn());
       }
     },
     handleVisibilityVisible: () => {
+      isVisibleRestorePending = false;
       hasLatchedWhileUnfocused = false;
     },
     handleDispose: (wasDesiredVisible) => {
+      isVisibleRestorePending = false;
       if (wasDesiredVisible && canPersistActiveSurface()) {
         persistSnapshot(deps.readScrollToBottomOnReturn());
       }
@@ -238,31 +242,40 @@ export function attachTerminalVisibilityAndReturnScroll(
   const isTerminalVisible = (): boolean =>
     options.isActiveRef.current && isLayoutVisible() && isDocumentVisible();
 
-  const refreshLiveVisibility = async (): Promise<void> => {
-    if (options.isDisposed()) {
-      return;
-    }
-
+  const refreshLiveVisibility = async (refreshOptions?: {
+    deferWebgl?: boolean;
+  }): Promise<void> => {
+    if (options.isDisposed()) return;
     const shouldBeVisible = isTerminalVisible();
-    // 无论 live 订阅是否变化，都按可见性对齐 WebGL：
-    // 隐藏实例必须卸下 addon，否则会继续占用跨 Terminal 共享的字形 atlas。
-    options.webglSession?.setActive(shouldBeVisible);
-    options.statusPoll.sync(shouldBeVisible);
-
-    if (!isOutputSubscribed || shouldBeVisible === desiredVisible) {
-      return;
+    // 隐藏实例必须同步卸下 WebGL，否则会继续占用跨 Terminal 共享的字形 atlas。
+    if (!shouldBeVisible || !refreshOptions?.deferWebgl) {
+      options.webglSession?.setActive(shouldBeVisible);
     }
+    options.statusPoll.sync(shouldBeVisible);
+    if (!isOutputSubscribed || shouldBeVisible === desiredVisible) return;
     desiredVisible = shouldBeVisible;
-
     if (shouldBeVisible) {
       controller.handleVisibilityVisible();
       await options.pipeline.becomeVisible();
       return;
     }
-
     controller.handleVisibilityHidden();
     await options.pipeline.becomeHidden();
   };
+
+  const visibilityScheduler = createTerminalVisibilityFrameScheduler({
+    onMeasureAndShow: () => {
+      if (options.isDisposed() || !isTerminalVisible()) return false;
+      options.syncSize();
+      void refreshLiveVisibility({ deferWebgl: true });
+      return isTerminalVisible();
+    },
+    onActivateWebgl: ({ recreateWebgl }) => {
+      if (options.isDisposed() || !isTerminalVisible()) return;
+      options.webglSession?.setActive(true);
+      if (recreateWebgl) options.webglSession?.recreate();
+    },
+  });
 
   const controller = createTerminalSurfaceReturnScrollController({
     viewStateKey: options.viewStateKey,
@@ -277,16 +290,13 @@ export function attachTerminalVisibilityAndReturnScroll(
     isWindowFocused: () => options.isWindowFocusedRef.current,
     readScrollToBottomOnReturn: () => options.scrollToBottomOnReturnRef.current,
     onSyncHiddenVisibility: () => {
+      visibilityScheduler.cancel();
       desiredVisible = false;
       options.webglSession?.setActive(false);
       options.statusPoll.sync(false);
     },
     onSyncVisibleVisibility: () => {
-      if (!isOutputSubscribed) {
-        return;
-      }
-      options.syncSize();
-      void refreshLiveVisibility();
+      if (isOutputSubscribed) visibilityScheduler.scheduleVisibleRestore();
     },
   });
 
@@ -294,31 +304,33 @@ export function attachTerminalVisibilityAndReturnScroll(
     controller.handleTerminalScroll(reportedViewportY);
   });
 
-  const resizeObserver =
-    typeof ResizeObserver === "undefined"
-      ? null
-      : new ResizeObserver(() => {
-          options.syncSize();
-          void refreshLiveVisibility();
-        });
-  resizeObserver?.observe(options.host);
-
-  const handleWindowResize = () => {
+  const syncAfterResize = () => {
+    if (isTerminalVisible()) {
+      visibilityScheduler.scheduleVisibleRestore();
+      return;
+    }
+    visibilityScheduler.cancel();
     options.syncSize();
     void refreshLiveVisibility();
   };
-  window.addEventListener("resize", handleWindowResize);
+  const resizeObserver =
+    typeof ResizeObserver === "undefined"
+      ? null
+      : new ResizeObserver(syncAfterResize);
+  resizeObserver?.observe(options.host);
+  window.addEventListener("resize", syncAfterResize);
 
   const handleVisibilityChange = () => {
-    // 休眠恢复：GPU 纹理常已失效。clearTextureAtlas 不够时，整实例 recreate WebGL。
     if (
       document.visibilityState === "visible" &&
       options.isActiveRef.current &&
       isLayoutVisible()
     ) {
-      options.webglSession?.setActive(true);
-      options.webglSession?.recreate();
-    } else if (document.visibilityState === "hidden") {
+      visibilityScheduler.scheduleVisibleRestore({ recreateWebgl: true });
+      return;
+    }
+    if (document.visibilityState === "hidden") {
+      visibilityScheduler.cancel();
       options.webglSession?.setActive(false);
     }
     void refreshLiveVisibility();
@@ -327,9 +339,7 @@ export function attachTerminalVisibilityAndReturnScroll(
 
   // 鼠标划过会触发局部重绘，用户常靠此「暂时看清」；主动 heal 把整屏纹理拉回。
   const handlePointerEnter = () => {
-    if (!isTerminalVisible()) {
-      return;
-    }
+    if (!isTerminalVisible()) return;
     healTerminalViewport(options.terminal);
   };
   options.host.addEventListener("pointerenter", handlePointerEnter);
@@ -342,13 +352,14 @@ export function attachTerminalVisibilityAndReturnScroll(
     },
     refreshLiveVisibility,
     dispose: () => {
+      visibilityScheduler.cancel();
       const wasDesiredVisible = desiredVisible;
       desiredVisible = false;
       controller.handleDispose(wasDesiredVisible);
       document.removeEventListener("visibilitychange", handleVisibilityChange);
       options.host.removeEventListener("pointerenter", handlePointerEnter);
       resizeObserver?.disconnect();
-      window.removeEventListener("resize", handleWindowResize);
+      window.removeEventListener("resize", syncAfterResize);
       disposeScroll.dispose();
     },
   };
@@ -430,12 +441,12 @@ export function useTerminalSurfaceReturnScroll({
     [consumeConfirmReturnScroll],
   );
 
-  useLayoutEffect(() => {
+  useEffect(() => {
     confirmReturnScrollRef.current = confirmReturnScroll;
     scrollToBottomOnReturnRef.current = effectiveScrollToBottomOnReturn;
   }, [confirmReturnScroll, effectiveScrollToBottomOnReturn]);
 
-  useLayoutEffect(() => {
+  useEffect(() => {
     isActiveRef.current = isActive;
     const previous = previousActiveStateRef.current;
     previousActiveStateRef.current = {
@@ -449,7 +460,7 @@ export function useTerminalSurfaceReturnScroll({
     );
   }, [isActive, effectiveScrollToBottomOnReturn]);
 
-  useLayoutEffect(() => {
+  useEffect(() => {
     isWindowFocusedRef.current = isWindowFocused;
     const previous = previousFocusStateRef.current;
     previousFocusStateRef.current = {
@@ -471,7 +482,7 @@ export function useTerminalSurfaceReturnScroll({
     effectiveScrollToBottomOnReturn,
   ]);
 
-  useLayoutEffect(() => {
+  useEffect(() => {
     handleConfirmReturnScrollRequest(confirmReturnScroll);
   }, [confirmReturnScroll, handleConfirmReturnScrollRequest]);
 

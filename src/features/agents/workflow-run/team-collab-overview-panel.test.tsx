@@ -600,7 +600,9 @@ describe("TeamCollabOverviewPanel", () => {
       onOpenMemberTab,
     });
 
-    expect(setSpy).not.toHaveBeenCalled();
+    expect(
+      setSpy.mock.calls.filter(([, delay]) => delay !== 1000 / 60),
+    ).toHaveLength(0);
     expect(container.querySelector(".tf-live-pill")).toBeNull();
     expect(container.querySelector(".tf-sticky-status")).toBeNull();
 

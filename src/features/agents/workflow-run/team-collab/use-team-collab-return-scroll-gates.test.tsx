@@ -89,14 +89,48 @@ function emitWindowFocus(focused: boolean): void {
 }
 
 describe("useTeamCollabReturnScroll 守卫条件隔离", () => {
+  let rafCallbacks = new Map<number, FrameRequestCallback>();
+  let rafNextId = 1;
+  let rafSpy: ReturnType<typeof vi.spyOn> | null = null;
+  let cafSpy: ReturnType<typeof vi.spyOn> | null = null;
+
+  function flushRaf(): void {
+    const batch = [...rafCallbacks.entries()];
+    rafCallbacks.clear();
+    act(() => {
+      for (const [, cb] of batch) {
+        cb(performance.now());
+      }
+    });
+  }
+
   beforeEach(() => {
     resetTeamCollabReturnStateCacheForTests();
     resetConfirmReturnScrollIntentsForTests();
     windowFocusState.focused = true;
     windowFocusState.handler = null;
+    rafCallbacks = new Map();
+    rafNextId = 1;
+    rafSpy = vi
+      .spyOn(globalThis, "requestAnimationFrame")
+      .mockImplementation((cb) => {
+        const id = rafNextId;
+        rafNextId += 1;
+        rafCallbacks.set(id, cb);
+        return id;
+      });
+    cafSpy = vi
+      .spyOn(globalThis, "cancelAnimationFrame")
+      .mockImplementation((id) => {
+        rafCallbacks.delete(id);
+      });
   });
 
   afterEach(() => {
+    rafSpy?.mockRestore();
+    cafSpy?.mockRestore();
+    rafSpy = null;
+    cafSpy = null;
     resetTeamCollabReturnStateCacheForTests();
     resetConfirmReturnScrollIntentsForTests();
     windowFocusState.focused = true;
@@ -166,6 +200,7 @@ describe("useTeamCollabReturnScroll 守卫条件隔离", () => {
         },
       },
     );
+    flushRaf();
 
     expect(peekConfirmReturnScrollToken(key)).toBeNull();
     expect(token).toBeGreaterThan(0);
@@ -181,6 +216,7 @@ describe("useTeamCollabReturnScroll 守卫条件隔离", () => {
       isInitialized: true,
       contentVersion: "v2",
     });
+    flushRaf();
 
     expect(scroll.getScrollTop()).toBe(600);
   });
@@ -210,6 +246,7 @@ describe("useTeamCollabReturnScroll 守卫条件隔离", () => {
         },
       },
     );
+    flushRaf();
 
     expect(scroll.getScrollTop()).toBe(180);
     expect(windowFocusState.handler).not.toBeNull();
@@ -293,6 +330,7 @@ describe("useTeamCollabReturnScroll 守卫条件隔离", () => {
         },
       },
     );
+    flushRaf();
 
     expect(scroll.getScrollTop()).toBe(210);
 
@@ -351,6 +389,7 @@ describe("useTeamCollabReturnScroll 守卫条件隔离", () => {
       isSyncing: false,
       contentVersion: "v1",
     });
+    flushRaf();
 
     expect(peekConfirmReturnScrollToken(key)).toBeNull();
     expect(scroll.getScrollTop()).toBe(1100);
@@ -390,6 +429,7 @@ describe("useTeamCollabReturnScroll 守卫条件隔离", () => {
       act(() => {
         requestConfirmReturnScroll(key);
       });
+      flushRaf();
       expect(scroll.getScrollTop()).toBe(700);
       expect(peekConfirmReturnScrollToken(key)).toBeNull();
 
@@ -400,6 +440,7 @@ describe("useTeamCollabReturnScroll 守卫条件隔离", () => {
         requestConfirmReturnScroll(key);
       });
       emitWindowFocus(true);
+      flushRaf();
       expect(scroll.getScrollTop()).toBe(700);
       expect(peekConfirmReturnScrollToken(key)).toBeNull();
     } finally {

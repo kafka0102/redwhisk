@@ -203,11 +203,21 @@ function attachScrollMetrics(
   };
 }
 
+const rafQueue = new Map<number, FrameRequestCallback>();
+let rafSeq = 0;
+function flushRaf(): void {
+  const batch = [...rafQueue.entries()];
+  rafQueue.clear();
+  act(() => {
+    for (const [, cb] of batch) cb(performance.now());
+  });
+}
 function emitWindowFocus(focused: boolean): void {
   windowFocusState.focused = focused;
   act(() => {
     windowFocusState.handler?.({ payload: focused });
   });
+  flushRaf();
 }
 
 function installMockResizeObserver() {
@@ -235,10 +245,9 @@ function installMockResizeObserver() {
     instances,
     trigger: () => {
       act(() => {
-        for (const inst of instances) {
-          inst.cb([], {} as ResizeObserver);
-        }
+        for (const inst of instances) inst.cb([], {} as ResizeObserver);
       });
+      flushRaf();
     },
     restore: () => {
       globalThis.ResizeObserver = Original;
@@ -555,14 +564,35 @@ describe("useTeamCollabReturnScroll", () => {
     metrics: ScrollMetricsController,
     initial: HookProps,
   ) {
-    return renderHook(
+    const rendered = renderHook(
       (props: HookProps) => {
         const ref = useRef<HTMLDivElement | null>(metrics.node);
         return useTeamCollabReturnScroll({ scrollRef: ref, ...props });
       },
       { initialProps: initial },
     );
+    flushRaf();
+    const rawRerender = rendered.rerender;
+    return {
+      ...rendered,
+      rerender: (next: HookProps) => {
+        rawRerender(next);
+        flushRaf();
+      },
+    };
   }
+  beforeEach(() => {
+    rafQueue.clear();
+    rafSeq = 0;
+    vi.spyOn(globalThis, "requestAnimationFrame").mockImplementation((cb) => {
+      const id = ++rafSeq;
+      rafQueue.set(id, cb);
+      return id;
+    });
+    vi.spyOn(globalThis, "cancelAnimationFrame").mockImplementation((id) => {
+      rafQueue.delete(id);
+    });
+  });
 
   it("蓝点首次打开停顶部不滚底，离开/切子 Tab/失焦重聚焦恢复偏移且支持 clamp 延迟补齐", () => {
     const metrics = createScrollContainer({
@@ -571,43 +601,26 @@ describe("useTeamCollabReturnScroll", () => {
       clientHeight: 400,
       clamp: true,
     });
-    const first = mountReturnScroll(metrics, {
+    const p12 = {
       runId: 12,
       isActive: true,
       isRunning: false,
       isInitialized: true,
       contentVersion: "v1",
-    });
+    };
+    const first = mountReturnScroll(metrics, p12);
     expect(metrics.getScrollTop()).toBe(0);
 
-    first.rerender({
-      runId: 12,
-      isActive: true,
-      isRunning: false,
-      isInitialized: true,
-      contentVersion: "v2",
-    });
+    first.rerender({ ...p12, contentVersion: "v2" });
     expect(metrics.getScrollTop()).toBe(0);
 
     metrics.setScrollTop(340);
     act(() => {
       first.result.current.handleScroll(metrics.node);
     });
-    first.rerender({
-      runId: 12,
-      isActive: false,
-      isRunning: false,
-      isInitialized: true,
-      contentVersion: "v2",
-    });
+    first.rerender({ ...p12, isActive: false, contentVersion: "v2" });
     metrics.setScrollTop(0);
-    first.rerender({
-      runId: 12,
-      isActive: true,
-      isRunning: false,
-      isInitialized: true,
-      contentVersion: "v2",
-    });
+    first.rerender({ ...p12, contentVersion: "v2" });
     expect(metrics.getScrollTop()).toBe(340);
 
     emitWindowFocus(false);
@@ -623,22 +636,10 @@ describe("useTeamCollabReturnScroll", () => {
       clientHeight: 400,
       clamp: true,
     });
-    const remount = mountReturnScroll(remountMetrics, {
-      runId: 12,
-      isActive: true,
-      isRunning: false,
-      isInitialized: true,
-      contentVersion: "v1",
-    });
+    const remount = mountReturnScroll(remountMetrics, p12);
     expect(remountMetrics.getScrollTop()).toBe(200);
     remountMetrics.setScrollHeight(1200);
-    remount.rerender({
-      runId: 12,
-      isActive: true,
-      isRunning: false,
-      isInitialized: true,
-      contentVersion: "v2",
-    });
+    remount.rerender({ ...p12, contentVersion: "v2" });
     expect(remountMetrics.getScrollTop()).toBe(340);
   });
 
@@ -655,7 +656,7 @@ describe("useTeamCollabReturnScroll", () => {
       isInitialized: true,
       contentVersion: "v1",
     });
-    expect(metrics.getScrollTop()).toBe(1000);
+    expect(metrics.getScrollTop()).toBe(600);
 
     metrics.setScrollHeight(1300);
     hook.rerender({
@@ -665,7 +666,7 @@ describe("useTeamCollabReturnScroll", () => {
       isInitialized: true,
       contentVersion: "v2",
     });
-    expect(metrics.getScrollTop()).toBe(1300);
+    expect(metrics.getScrollTop()).toBe(900);
 
     // 距底 80px 仍在阈值内，继续贴底跟随
     metrics.setScrollTop(820);
@@ -680,7 +681,7 @@ describe("useTeamCollabReturnScroll", () => {
       isInitialized: true,
       contentVersion: "v3",
     });
-    expect(metrics.getScrollTop()).toBe(1500);
+    expect(metrics.getScrollTop()).toBe(1100);
 
     // 手动上翻超过 80px，不再拽底
     metrics.setScrollTop(700);
@@ -712,14 +713,14 @@ describe("useTeamCollabReturnScroll", () => {
       isInitialized: true,
       contentVersion: "v4",
     });
-    expect(metrics.getScrollTop()).toBe(1800);
+    expect(metrics.getScrollTop()).toBe(1400);
 
     // 失焦期间内容增长，重聚焦滚底
     metrics.setScrollTop(500);
     emitWindowFocus(false);
     metrics.setScrollHeight(2000);
     emitWindowFocus(true);
-    expect(metrics.getScrollTop()).toBe(2000);
+    expect(metrics.getScrollTop()).toBe(1600);
 
     // 待应用 bottom 在转为蓝点后回退已保存偏移
     writeTeamCollabReturnState(createTeamCollabReturnStateWriter(15), {
@@ -815,9 +816,9 @@ describe("useTeamCollabReturnScroll", () => {
     // ResizeObserver 可见后滚底并消费，且写入最新底部偏移
     metrics.setClientHeight(400);
     resize.trigger();
-    expect(metrics.getScrollTop()).toBe(1400);
+    expect(metrics.getScrollTop()).toBe(1000);
     expect(peekConfirmReturnScrollToken(key)).toBeNull();
-    expect(readTeamCollabReturnState(12)).toEqual({ scrollOffset: 1400 });
+    expect(readTeamCollabReturnState(12)).toEqual({ scrollOffset: 1000 });
 
     // 消费后（hard confirm 仍为 true）上翻并切子 Tab 返回保持位置
     metrics.setScrollTop(280);
@@ -848,8 +849,9 @@ describe("useTeamCollabReturnScroll", () => {
     act(() => {
       token2 = requestConfirmReturnScroll(key);
     });
+    flushRaf();
     expect(token2).toBeGreaterThan(token1);
-    expect(metrics.getScrollTop()).toBe(1400);
+    expect(metrics.getScrollTop()).toBe(1000);
     expect(peekConfirmReturnScrollToken(key)).toBeNull();
 
     // 外部 clear 后回退保存偏移而不误滚底
@@ -1173,7 +1175,7 @@ describe("useTeamCollabReturnScroll", () => {
       isInitialized: true,
       contentVersion: "v1",
     });
-    expect(m35.getScrollTop()).toBe(1000);
+    expect(m35.getScrollTop()).toBe(600);
     m35.setScrollHeight(1400);
     h35.rerender({
       runId: 35,
@@ -1182,7 +1184,7 @@ describe("useTeamCollabReturnScroll", () => {
       isInitialized: false,
       contentVersion: "v2",
     });
-    expect(m35.getScrollTop()).toBe(1000);
+    expect(m35.getScrollTop()).toBe(600);
     m35.setClientHeight(0);
     h35.rerender({
       runId: 35,
@@ -1191,7 +1193,7 @@ describe("useTeamCollabReturnScroll", () => {
       isInitialized: true,
       contentVersion: "v3",
     });
-    expect(m35.getScrollTop()).toBe(1000);
+    expect(m35.getScrollTop()).toBe(600);
     h35.unmount();
     resize.restore();
   });
@@ -1236,7 +1238,7 @@ describe("TeamCollabOverviewPanel 与桥接层集成", () => {
     await waitFor(() => {
       expect(peekConfirmReturnScrollToken(key)).toBeNull();
     });
-    expect(ctrl.getScrollTop()).toBe(1600);
+    expect(ctrl.getScrollTop()).toBe(1100);
 
     ctrl.setScrollTop(260);
     fireEvent.scroll(stream);
@@ -1265,7 +1267,7 @@ describe("TeamCollabOverviewPanel 与桥接层集成", () => {
       </I18nProvider>,
     );
     await waitFor(() => {
-      expect(runningCtrl.getScrollTop()).toBe(1400);
+      expect(runningCtrl.getScrollTop()).toBe(900);
     });
     runningRender.unmount();
 
@@ -1318,8 +1320,8 @@ describe("TeamCollabOverviewPanel 与桥接层集成", () => {
       expectedScroll: number;
     }> = [
       { name: "命中", waiting: new Set([-12]), expectedScroll: 200 },
-      { name: "未命中", waiting: new Set([999]), expectedScroll: 1500 },
-      { name: "省略", waiting: undefined, expectedScroll: 1500 },
+      { name: "未命中", waiting: new Set([999]), expectedScroll: 1000 },
+      { name: "省略", waiting: undefined, expectedScroll: 1000 },
     ];
 
     for (const c of cases) {

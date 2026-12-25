@@ -240,10 +240,10 @@ function mockScrollBox(
   });
 }
 
-function withScrollLayout(
+function withScrollLayout<T>(
   metrics: { clientHeight: number; scrollHeight: number },
-  run: () => void,
-): void {
+  run: () => T,
+): T {
   const host = HTMLElement.prototype;
   const previousClientHeight = Object.getOwnPropertyDescriptor(
     host,
@@ -286,7 +286,7 @@ function withScrollLayout(
     },
   });
   try {
-    run();
+    return run();
   } finally {
     if (previousClientHeight) {
       Object.defineProperty(host, "clientHeight", previousClientHeight);
@@ -703,7 +703,7 @@ describe("AgentSessionView", () => {
       expect(screen.getByText("最终结论")).toBeInTheDocument();
     });
 
-    expect(scroll.scrollTop).toBe(200);
+    await waitFor(() => expect(scroll.scrollTop).toBe(200));
   });
 
   it("非运行态 session 切回时恢复记录位置，不定位到底部", async () => {
@@ -746,7 +746,7 @@ describe("AgentSessionView", () => {
       />,
     );
 
-    expect(scroll.scrollTop).toBe(200);
+    await waitFor(() => expect(scroll.scrollTop).toBe(200));
   });
 
   it("非运行态 closed 切走再回到 closed 时恢复原阅读位置", async () => {
@@ -791,7 +791,7 @@ describe("AgentSessionView", () => {
     metrics.clientHeight = 100;
     rerender(<AgentSessionView {...viewProps} isActive />);
 
-    expect(scroll.scrollTop).toBe(180);
+    await waitFor(() => expect(scroll.scrollTop).toBe(180));
     expect(scroll.scrollTop).not.toBe(0);
     expect(scroll.scrollTop).not.toBe(400);
   });
@@ -837,7 +837,7 @@ describe("AgentSessionView", () => {
       />,
     );
 
-    expect(scroll.scrollTop).toBe(400);
+    await waitFor(() => expect(scroll.scrollTop).toBe(400));
   });
 
   it.each(["closed", "crashed", "stopped"] as const)(
@@ -868,9 +868,10 @@ describe("AgentSessionView", () => {
       const metrics = { clientHeight: 100, scrollHeight: 500 };
       mockScrollBox(scroll, metrics);
 
-      await waitFor(() => {
-        expect(screen.getByText("结束前已产生的输出")).toBeInTheDocument();
-      });
+      await waitFor(() =>
+        expect(screen.getByText("结束前已产生的输出")).toBeInTheDocument(),
+      );
+      await waitFor(() => expect(scroll.scrollTop).toBe(400));
       scroll.scrollTop = 200;
       fireEvent.scroll(scroll);
 
@@ -896,7 +897,7 @@ describe("AgentSessionView", () => {
         />,
       );
 
-      expect(scroll.scrollTop).toBe(200);
+      await waitFor(() => expect(scroll.scrollTop).toBe(200));
       expect(scroll.scrollTop).not.toBe(400);
     },
   );
@@ -970,7 +971,7 @@ describe("AgentSessionView", () => {
       />,
     );
 
-    expect(scroll.scrollTop).toBe(180);
+    await waitFor(() => expect(scroll.scrollTop).toBe(180));
     expect(scroll.scrollTop).not.toBe(400);
   });
 
@@ -1001,6 +1002,7 @@ describe("AgentSessionView", () => {
 
     await waitFor(() => {
       expect(screen.getByText("卸载前的运行输出")).toBeInTheDocument();
+      expect(firstScroll.scrollTop).toBe(400);
     });
     firstScroll.scrollTop = 160;
     fireEvent.scroll(firstScroll);
@@ -1010,32 +1012,31 @@ describe("AgentSessionView", () => {
     });
     first.unmount();
 
-    let second: ReturnType<typeof render> | undefined;
-    withScrollLayout({ clientHeight: 100, scrollHeight: 500 }, () => {
-      second = render(
-        <AgentSessionView
-          projectId={1}
-          sessionId={10}
-          agentType="codex"
-          sessionStatus="closed"
-          issueStatus="review"
-          isTurnRunning={false}
-          isActive
-        />,
-      );
-    });
-    if (!second) {
-      throw new Error("remount did not render");
-    }
+    const second = withScrollLayout(
+      { clientHeight: 100, scrollHeight: 500 },
+      () =>
+        render(
+          <AgentSessionView
+            projectId={1}
+            sessionId={10}
+            agentType="codex"
+            sessionStatus="closed"
+            issueStatus="review"
+            isTurnRunning={false}
+            isActive
+          />,
+        ),
+    );
     const secondScroll = second.container.querySelector(
       ".agents-message-stream__scroll",
     ) as HTMLElement;
+    mockScrollBox(secondScroll, { clientHeight: 100, scrollHeight: 500 });
 
     await waitFor(() => {
       expect(screen.getByText("卸载前的运行输出")).toBeInTheDocument();
     });
 
-    expect(secondScroll.scrollTop).toBe(160);
+    await waitFor(() => expect(secondScroll.scrollTop).toBe(160));
     expect(secondScroll.scrollTop).not.toBe(400);
   });
 
@@ -1066,6 +1067,7 @@ describe("AgentSessionView", () => {
 
     await waitFor(() => {
       expect(screen.getByText("待删除 Session 的输出")).toBeInTheDocument();
+      expect(firstScroll.scrollTop).toBe(400);
     });
     firstScroll.scrollTop = 180;
     fireEvent.scroll(firstScroll);
@@ -1163,7 +1165,7 @@ describe("AgentSessionView", () => {
     metrics.clientHeight = 100;
     rerender(<AgentSessionView {...viewProps} isActive />);
 
-    expect(scroll.scrollTop).toBe(200);
+    await waitFor(() => expect(scroll.scrollTop).toBe(200));
     expect(scroll.scrollTop).not.toBe(0);
     expect(scroll.scrollTop).not.toBe(400);
   });
@@ -1202,22 +1204,20 @@ describe("AgentSessionView", () => {
 
     first.unmount();
 
-    let second: ReturnType<typeof render> | undefined;
-    withScrollLayout({ clientHeight: 100, scrollHeight: 500 }, () => {
-      second = render(<AgentSessionView {...viewProps} isActive />);
-    });
-    if (!second) {
-      throw new Error("remount did not render");
-    }
+    const second = withScrollLayout(
+      { clientHeight: 100, scrollHeight: 500 },
+      () => render(<AgentSessionView {...viewProps} isActive />),
+    );
     const secondScroll = second.container.querySelector(
       ".agents-message-stream__scroll",
     ) as HTMLElement;
+    mockScrollBox(secondScroll, { clientHeight: 100, scrollHeight: 500 });
 
     await waitFor(() => {
       expect(screen.getByText("切走前的结论")).toBeInTheDocument();
     });
 
-    expect(secondScroll.scrollTop).toBe(200);
+    await waitFor(() => expect(secondScroll.scrollTop).toBe(200));
     expect(secondScroll.scrollTop).not.toBe(0);
     expect(secondScroll.scrollTop).not.toBe(400);
   });
@@ -1269,7 +1269,7 @@ describe("AgentSessionView", () => {
       windowMocks.focusListener?.({ payload: true });
     });
 
-    expect(scroll.scrollTop).toBe(200);
+    await waitFor(() => expect(scroll.scrollTop).toBe(200));
     expect(scroll.scrollTop).not.toBe(0);
   });
 
@@ -1299,12 +1299,10 @@ describe("AgentSessionView", () => {
     const metrics = { clientHeight: 100, scrollHeight: 500 };
     mockScrollBox(scroll, metrics);
 
-    await waitFor(() => {
-      expect(screen.getByText("失焦前仍在运行的输出")).toBeInTheDocument();
-    });
-    await act(async () => {
-      await Promise.resolve();
-    });
+    await waitFor(() =>
+      expect(screen.getByText("失焦前仍在运行的输出")).toBeInTheDocument(),
+    );
+    await waitFor(() => expect(scroll.scrollTop).toBe(400));
     scroll.scrollTop = 140;
     fireEvent.scroll(scroll);
 
@@ -1330,7 +1328,7 @@ describe("AgentSessionView", () => {
       windowMocks.focusListener?.({ payload: true });
     });
 
-    expect(scroll.scrollTop).toBe(140);
+    await waitFor(() => expect(scroll.scrollTop).toBe(140));
     expect(scroll.scrollTop).not.toBe(400);
   });
 
@@ -1399,7 +1397,7 @@ describe("AgentSessionView", () => {
         }
       });
 
-      expect(scroll.scrollTop).toBe(200);
+      await waitFor(() => expect(scroll.scrollTop).toBe(200));
       expect(scroll.scrollTop).not.toBe(0);
     } finally {
       globalThis.ResizeObserver = originalResizeObserver;
@@ -1449,9 +1447,10 @@ describe("AgentSessionView", () => {
       const metrics = { clientHeight: 100, scrollHeight: 500 };
       mockScrollBox(scroll, metrics);
 
-      await waitFor(() => {
-        expect(screen.getByText("隐藏前仍在运行的输出")).toBeInTheDocument();
-      });
+      await waitFor(() =>
+        expect(screen.getByText("隐藏前仍在运行的输出")).toBeInTheDocument(),
+      );
+      await waitFor(() => expect(scroll.scrollTop).toBe(400));
       scroll.scrollTop = 160;
       fireEvent.scroll(scroll);
 
@@ -1481,7 +1480,7 @@ describe("AgentSessionView", () => {
         }
       });
 
-      expect(scroll.scrollTop).toBe(160);
+      await waitFor(() => expect(scroll.scrollTop).toBe(160));
       expect(scroll.scrollTop).not.toBe(400);
     } finally {
       globalThis.ResizeObserver = originalResizeObserver;
@@ -1529,7 +1528,7 @@ describe("AgentSessionView", () => {
     metrics.clientHeight = 100;
     rerender(<AgentSessionView {...viewProps} isActive />);
 
-    expect(scroll.scrollTop).toBe(400);
+    await waitFor(() => expect(scroll.scrollTop).toBe(400));
     expect(scroll.scrollTop).not.toBe(200);
   });
 
@@ -1565,22 +1564,20 @@ describe("AgentSessionView", () => {
     expect(firstScroll.scrollTop).toBe(200);
     first.unmount();
 
-    let second: ReturnType<typeof render> | undefined;
-    withScrollLayout({ clientHeight: 100, scrollHeight: 500 }, () => {
-      second = render(<AgentSessionView {...viewProps} isActive />);
-    });
-    if (!second) {
-      throw new Error("remount did not render");
-    }
+    const second = withScrollLayout(
+      { clientHeight: 100, scrollHeight: 500 },
+      () => render(<AgentSessionView {...viewProps} isActive />),
+    );
     const secondScroll = second.container.querySelector(
       ".agents-message-stream__scroll",
     ) as HTMLElement;
+    mockScrollBox(secondScroll, { clientHeight: 100, scrollHeight: 500 });
 
     await waitFor(() => {
       expect(screen.getByText("运行中的输出")).toBeInTheDocument();
     });
 
-    expect(secondScroll.scrollTop).toBe(400);
+    await waitFor(() => expect(secondScroll.scrollTop).toBe(400));
     expect(secondScroll.scrollTop).not.toBe(200);
   });
 
@@ -1631,7 +1628,7 @@ describe("AgentSessionView", () => {
       windowMocks.focusListener?.({ payload: true });
     });
 
-    expect(scroll.scrollTop).toBe(400);
+    await waitFor(() => expect(scroll.scrollTop).toBe(400));
     expect(scroll.scrollTop).not.toBe(200);
   });
 
@@ -1700,7 +1697,7 @@ describe("AgentSessionView", () => {
         }
       });
 
-      expect(scroll.scrollTop).toBe(400);
+      await waitFor(() => expect(scroll.scrollTop).toBe(400));
       expect(scroll.scrollTop).not.toBe(200);
     } finally {
       globalThis.ResizeObserver = originalResizeObserver;
@@ -1775,6 +1772,7 @@ describe("AgentSessionView", () => {
 
     await waitFor(() => {
       expect(screen.getByText("运行中的输出")).toBeInTheDocument();
+      expect(scroll.scrollTop).toBe(400);
     });
     scroll.scrollTop = 200;
     fireEvent.scroll(scroll);
@@ -1870,7 +1868,7 @@ describe("AgentSessionView", () => {
         }
       });
 
-      expect(scroll.scrollTop).toBe(200);
+      await waitFor(() => expect(scroll.scrollTop).toBe(200));
       expect(scroll.scrollTop).not.toBe(0);
     } finally {
       globalThis.ResizeObserver = originalResizeObserver;
@@ -1907,7 +1905,7 @@ describe("AgentSessionView", () => {
     await waitFor(() => {
       expect(screen.getByText("先到的一段")).toBeInTheDocument();
     });
-    expect(scroll.scrollTop).toBe(400);
+    await waitFor(() => expect(scroll.scrollTop).toBe(400));
 
     metrics.scrollHeight = 2000;
     emitEvent({
@@ -1930,7 +1928,7 @@ describe("AgentSessionView", () => {
     await waitFor(() => {
       expect(screen.getByText("随后增高的正文")).toBeInTheDocument();
     });
-    expect(scroll.scrollTop).toBe(900);
+    await waitFor(() => expect(scroll.scrollTop).toBe(900));
     expect(scroll.scrollTop).not.toBe(400);
     expect(scroll.scrollTop).not.toBe(0);
   });
@@ -1961,9 +1959,10 @@ describe("AgentSessionView", () => {
     const metrics = { clientHeight: 100, scrollHeight: 500 };
     mockScrollBox(scroll, metrics);
 
-    await waitFor(() => {
-      expect(screen.getByText("先到的一段完成输出")).toBeInTheDocument();
-    });
+    await waitFor(() =>
+      expect(screen.getByText("先到的一段完成输出")).toBeInTheDocument(),
+    );
+    await waitFor(() => expect(scroll.scrollTop).toBe(400));
     scroll.scrollTop = 180;
     fireEvent.scroll(scroll);
 
@@ -1987,7 +1986,7 @@ describe("AgentSessionView", () => {
         isActive
       />,
     );
-    expect(scroll.scrollTop).toBe(180);
+    await waitFor(() => expect(scroll.scrollTop).toBe(180));
 
     metrics.scrollHeight = 2000;
     emitEvent({
@@ -2075,7 +2074,7 @@ describe("AgentSessionView", () => {
     await waitFor(() =>
       expect(screen.getByText("离开期间的正文")).toBeInTheDocument(),
     );
-    expect(scroll.scrollTop).toBe(200);
+    await waitFor(() => expect(scroll.scrollTop).toBe(200));
     expect(scroll.scrollTop).not.toBe(0);
     expect(scroll.scrollTop).not.toBe(700);
   });

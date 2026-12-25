@@ -839,7 +839,7 @@ describe("AgentMessageStreamView 切换 session 时的滚动定位", () => {
     });
   }
 
-  it("切换到非完成态 session 时将消息流定位到底部", () => {
+  it("切换到非完成态 session 时将消息流定位到底部", async () => {
     const state = createStateWithMessages();
     const { container, rerender } = render(
       <AgentMessageStreamView
@@ -864,7 +864,7 @@ describe("AgentMessageStreamView 切换 session 时的滚动定位", () => {
       />,
     );
 
-    expect(scroll.scrollTop).toBe(500);
+    await waitFor(() => expect(scroll.scrollTop).toBe(500));
   });
 
   it("完成态 session 切换时保持原滚动位置", () => {
@@ -1146,7 +1146,7 @@ describe("AgentMessageStreamView 完成态 session 重挂载后的滚动位置",
     });
   }
 
-  it("重挂载后内容填充到可恢复高度时回到记录位置，而不是跳到底部", () => {
+  it("重挂载后内容填充到可恢复高度时回到记录位置，而不是跳到底部", async () => {
     writeMessageStreamReturnState(createMessageStreamReturnStateWriter(9), {
       scrollOffset: 200,
       wasTurnRunning: false,
@@ -1174,10 +1174,10 @@ describe("AgentMessageStreamView 完成态 session 重挂载后的滚动位置",
       />,
     );
 
-    expect(scroll.scrollTop).toBe(200);
+    await waitFor(() => expect(scroll.scrollTop).toBe(200));
   });
 
-  it("内容先到一屏、完整 timeline 后到时，最终仍落在记录位置", () => {
+  it("内容先到一屏、完整 timeline 后到时，最终仍落在记录位置", async () => {
     writeMessageStreamReturnState(createMessageStreamReturnStateWriter(9), {
       scrollOffset: 900,
       wasTurnRunning: false,
@@ -1204,7 +1204,7 @@ describe("AgentMessageStreamView 完成态 session 重挂载后的滚动位置",
         autoScrollOnActivate={false}
       />,
     );
-    expect(scroll.scrollTop).toBe(400);
+    await waitFor(() => expect(scroll.scrollTop).toBe(400));
 
     // 完整 timeline 到位后恢复到记录位置。
     mockScrollBox(scroll, { clientHeight: 100, scrollHeight: 2000 });
@@ -1216,10 +1216,10 @@ describe("AgentMessageStreamView 完成态 session 重挂载后的滚动位置",
         autoScrollOnActivate={false}
       />,
     );
-    expect(scroll.scrollTop).toBe(900);
+    await waitFor(() => expect(scroll.scrollTop).toBe(900));
   });
 
-  it("运行中 session 忽略记录位置，仍跟随到底部", () => {
+  it("运行中 session 忽略记录位置，仍跟随到底部", async () => {
     writeMessageStreamReturnState(createMessageStreamReturnStateWriter(9), {
       scrollOffset: 200,
       wasTurnRunning: false,
@@ -1247,7 +1247,7 @@ describe("AgentMessageStreamView 完成态 session 重挂载后的滚动位置",
     );
 
     // 500 - 100：贴底即最大可滚动高度。
-    expect(scroll.scrollTop).toBe(400);
+    await waitFor(() => expect(scroll.scrollTop).toBe(400));
   });
 
   it("滚动时记录当前位置，供切回时恢复", () => {

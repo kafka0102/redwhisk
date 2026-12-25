@@ -1,7 +1,6 @@
 import {
   useCallback,
   useEffect,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -21,8 +20,11 @@ import {
   writeMessageStreamReturnState,
   type MessageStreamReturnStateWriter,
 } from "./message-stream-return-state";
+import {
+  computeOffsetRestoreResult,
+  readScrollContainerMetrics,
+} from "./return-scroll-geometry";
 import type { TurnStatus } from "./message-stream-types";
-import { PIN_TO_BOTTOM_THRESHOLD_PX } from "./scroll-nav";
 import { markProgrammaticScroll } from "../session-pane/programmatic-scroll-guard";
 
 export interface ShouldAutoScrollJsonSessionOnReturnInput {
@@ -158,13 +160,50 @@ export function useMessageStreamReturnScroll({
     isTurnRunning,
   });
   const wasWindowFocusedRef = useRef(windowFocused);
+  const rafIdRef = useRef<number | null>(null);
+  const applyRef = useRef<() => void>(() => undefined);
+  const resizeContextRef = useRef<{
+    isActive: boolean;
+    isTurnRunning: boolean;
+    returnStateWriter: MessageStreamReturnStateWriter | null;
+    sessionId: number | undefined;
+    rememberReturnState: (
+      writer: MessageStreamReturnStateWriter | null,
+      wasTurnRunning: boolean,
+    ) => void;
+    restoreReturnScroll: (restoringSessionId: number | undefined) => void;
+  }>({
+    isActive,
+    isTurnRunning,
+    returnStateWriter,
+    sessionId,
+    rememberReturnState: () => undefined,
+    restoreReturnScroll: () => undefined,
+  });
+
+  const cancelScheduledReturnScroll = useCallback(() => {
+    if (rafIdRef.current !== null) {
+      cancelAnimationFrame(rafIdRef.current);
+      rafIdRef.current = null;
+    }
+  }, []);
+
+  const scheduleApplyPendingReturnScroll = useCallback(() => {
+    if (rafIdRef.current !== null) {
+      return;
+    }
+    rafIdRef.current = requestAnimationFrame(() => {
+      rafIdRef.current = null;
+      applyRef.current();
+    });
+  }, []);
 
   const rememberReturnState = useCallback(
     (
       writer: MessageStreamReturnStateWriter | null,
       wasTurnRunning: boolean,
     ) => {
-      if (writer === null) {
+      if (writer === null || pendingReturnScrollRef.current !== null) {
         return;
       }
       const node = scrollRef.current;
@@ -180,80 +219,101 @@ export function useMessageStreamReturnScroll({
     },
     [scrollRef],
   );
-  const applyPendingReturnScroll = useCallback(
-    (node: HTMLDivElement) => {
-      const pendingScroll = pendingReturnScrollRef.current;
+  const applyPendingReturnScroll = useCallback(() => {
+    const node = scrollRef.current;
+    const pendingScroll = pendingReturnScrollRef.current;
+    if (
+      !node ||
+      !pendingScroll ||
+      !isInitialized ||
+      isSyncing ||
+      hasPendingHiddenSync?.()
+    ) {
+      return;
+    }
+    const { scrollHeight, clientHeight } = readScrollContainerMetrics(node);
+    if (clientHeight === 0) {
+      return;
+    }
+    let offset: number;
+    if (pendingScroll.kind === "confirm_bottom") {
       if (
-        !pendingScroll ||
-        !isInitialized ||
-        isSyncing ||
-        hasPendingHiddenSync?.() ||
-        node.clientHeight === 0
+        peekConfirmReturnScrollToken(pendingScroll.sessionKey) !==
+        pendingScroll.confirmToken
       ) {
+        const fallback = resolveSavedReturnOffset(sessionId);
+        pendingReturnScrollRef.current = fallback;
+        if (!fallback) {
+          return;
+        }
+        offset = fallback.offset;
+      } else {
+        const { maxScrollTop } = computeOffsetRestoreResult({
+          offset: scrollHeight,
+          scrollHeight,
+          clientHeight,
+        });
+        markProgrammaticScroll(node);
+        node.scrollTop = maxScrollTop;
+        isPinnedRef.current = true;
+        pendingReturnScrollRef.current = null;
+        if (returnStateWriter !== null) {
+          writeMessageStreamReturnState(returnStateWriter, {
+            scrollOffset: maxScrollTop,
+            wasTurnRunning: isTurnRunning,
+          });
+        }
+        consumeConfirmReturnScrollToken(
+          pendingScroll.sessionKey,
+          pendingScroll.confirmToken,
+        );
         return;
       }
-      let offset: number;
-      if (pendingScroll.kind === "confirm_bottom") {
-        if (
-          peekConfirmReturnScrollToken(pendingScroll.sessionKey) !==
-          pendingScroll.confirmToken
-        ) {
-          const fallback = resolveSavedReturnOffset(sessionId);
-          pendingReturnScrollRef.current = fallback;
-          if (!fallback) {
-            return;
-          }
-          offset = fallback.offset;
-        } else {
-          markProgrammaticScroll(node);
-          node.scrollTop = node.scrollHeight;
-          isPinnedRef.current = true;
-          pendingReturnScrollRef.current = null;
-          rememberReturnState(returnStateWriter, isTurnRunning);
-          consumeConfirmReturnScrollToken(
-            pendingScroll.sessionKey,
-            pendingScroll.confirmToken,
-          );
+    } else if (pendingScroll.kind === "bottom") {
+      if (!isTurnRunning) {
+        const fallback = resolveSavedReturnOffset(sessionId);
+        pendingReturnScrollRef.current = fallback;
+        if (!fallback) {
           return;
         }
-      } else if (pendingScroll.kind === "bottom") {
-        if (!isTurnRunning) {
-          const fallback = resolveSavedReturnOffset(sessionId);
-          pendingReturnScrollRef.current = fallback;
-          if (!fallback) {
-            return;
-          }
-          offset = fallback.offset;
-        } else {
-          markProgrammaticScroll(node);
-          node.scrollTop = node.scrollHeight;
-          isPinnedRef.current = true;
-          pendingReturnScrollRef.current = null;
-          return;
-        }
+        offset = fallback.offset;
       } else {
-        offset = pendingScroll.offset;
-      }
-      markProgrammaticScroll(node);
-      node.scrollTop = offset;
-      isPinnedRef.current =
-        node.scrollHeight - node.scrollTop - node.clientHeight <=
-        PIN_TO_BOTTOM_THRESHOLD_PX;
-      if (node.scrollTop >= offset) {
+        const { maxScrollTop } = computeOffsetRestoreResult({
+          offset: scrollHeight,
+          scrollHeight,
+          clientHeight,
+        });
+        markProgrammaticScroll(node);
+        node.scrollTop = maxScrollTop;
+        isPinnedRef.current = true;
         pendingReturnScrollRef.current = null;
+        return;
       }
-    },
-    [
-      hasPendingHiddenSync,
-      isInitialized,
-      isPinnedRef,
-      isSyncing,
-      isTurnRunning,
-      rememberReturnState,
-      returnStateWriter,
-      sessionId,
-    ],
-  );
+    } else {
+      offset = pendingScroll.offset;
+    }
+    const { effectiveScrollTop, isPinned, isSatisfied } =
+      computeOffsetRestoreResult({
+        offset,
+        scrollHeight,
+        clientHeight,
+      });
+    markProgrammaticScroll(node);
+    node.scrollTop = effectiveScrollTop;
+    isPinnedRef.current = isPinned;
+    if (isSatisfied) {
+      pendingReturnScrollRef.current = null;
+    }
+  }, [
+    hasPendingHiddenSync,
+    isInitialized,
+    isPinnedRef,
+    isSyncing,
+    isTurnRunning,
+    returnStateWriter,
+    scrollRef,
+    sessionId,
+  ]);
   const restoreReturnScroll = useCallback(
     (restoringSessionId: number | undefined) => {
       pendingReturnScrollRef.current = resolveReturnScrollForSession(
@@ -261,15 +321,32 @@ export function useMessageStreamReturnScroll({
         isTurnRunning,
         confirmIntent,
       );
-      const node = scrollRef.current;
-      if (node) {
-        applyPendingReturnScroll(node);
-      }
+      scheduleApplyPendingReturnScroll();
     },
-    [applyPendingReturnScroll, confirmIntent, isTurnRunning, scrollRef],
+    [confirmIntent, isTurnRunning, scheduleApplyPendingReturnScroll],
   );
 
-  useLayoutEffect(() => {
+  useEffect(() => {
+    applyRef.current = applyPendingReturnScroll;
+    resizeContextRef.current = {
+      isActive,
+      isTurnRunning,
+      returnStateWriter,
+      sessionId,
+      rememberReturnState,
+      restoreReturnScroll,
+    };
+  }, [
+    applyPendingReturnScroll,
+    isActive,
+    isTurnRunning,
+    rememberReturnState,
+    restoreReturnScroll,
+    returnStateWriter,
+    sessionId,
+  ]);
+
+  useEffect(() => {
     const previousVisibility = previousVisibilityRef.current;
     latestVisibilityRef.current = {
       returnStateWriter,
@@ -277,6 +354,7 @@ export function useMessageStreamReturnScroll({
       isTurnRunning,
     };
     if (previousVisibility.isActive && !isActive) {
+      cancelScheduledReturnScroll();
       rememberReturnState(returnStateWriter, previousVisibility.isTurnRunning);
     }
     previousVisibilityRef.current = {
@@ -297,23 +375,23 @@ export function useMessageStreamReturnScroll({
         confirmToken: confirmIntent.confirmToken,
       };
     }
-    const node = scrollRef.current;
-    if (node) {
-      applyPendingReturnScroll(node);
+    if (pendingReturnScrollRef.current !== null) {
+      scheduleApplyPendingReturnScroll();
     }
   }, [
-    applyPendingReturnScroll,
+    cancelScheduledReturnScroll,
     confirmIntent,
     isActive,
     isTurnRunning,
     rememberReturnState,
     restoreReturnScroll,
     returnStateWriter,
-    scrollRef,
+    scheduleApplyPendingReturnScroll,
     sessionId,
+    applyPendingReturnScroll,
   ]);
 
-  useLayoutEffect(() => {
+  useEffect(() => {
     const wasFocused = wasWindowFocusedRef.current;
     wasWindowFocusedRef.current = windowFocused;
     if (!windowFocused && wasFocused) {
@@ -347,45 +425,37 @@ export function useMessageStreamReturnScroll({
       const becameVisible = previousHeight === 0 && nextHeight > 0;
       const becameHidden = previousHeight > 0 && nextHeight === 0;
       previousHeight = nextHeight;
-      if (becameHidden && isActive) {
-        rememberReturnState(returnStateWriter, isTurnRunning);
+      const ctx = resizeContextRef.current;
+      if (becameHidden && ctx.isActive) {
+        cancelScheduledReturnScroll();
+        ctx.rememberReturnState(ctx.returnStateWriter, ctx.isTurnRunning);
         return;
       }
-      if (!becameVisible || !isActive || sessionId === undefined) {
+      if (!becameVisible || !ctx.isActive || ctx.sessionId === undefined) {
         return;
       }
-      restoreReturnScroll(sessionId);
+      ctx.restoreReturnScroll(ctx.sessionId);
     });
     observer.observe(node);
     return () => observer.disconnect();
-  }, [
-    isActive,
-    isTurnRunning,
-    rememberReturnState,
-    restoreReturnScroll,
-    returnStateWriter,
-    scrollRef,
-    sessionId,
-  ]);
+  }, [cancelScheduledReturnScroll, scrollRef]);
 
-  useLayoutEffect(() => {
-    if (!isActive) {
+  useEffect(() => {
+    if (!isActive || pendingReturnScrollRef.current === null) {
       return;
     }
-    const node = scrollRef.current;
-    if (node) {
-      applyPendingReturnScroll(node);
-    }
-  }, [applyPendingReturnScroll, contentVersion, isActive, scrollRef]);
+    scheduleApplyPendingReturnScroll();
+  }, [contentVersion, isActive, scheduleApplyPendingReturnScroll]);
 
   useEffect(
     () => () => {
+      cancelScheduledReturnScroll();
       const latest = latestVisibilityRef.current;
       if (latest.isActive) {
         rememberReturnState(latest.returnStateWriter, latest.isTurnRunning);
       }
     },
-    [rememberReturnState],
+    [cancelScheduledReturnScroll, rememberReturnState],
   );
 
   const rememberScrollPosition = useCallback(
