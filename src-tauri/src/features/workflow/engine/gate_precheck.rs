@@ -6,7 +6,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use crate::agent::command_detector::resolve_interactive_shell_path;
-use crate::git::command::run_git;
+use crate::git::command::run_git_bytes;
 use crate::types::errors::CommandError;
 use crate::types::workflow::{WorkflowGateEvidenceMode, WorkflowNodeType};
 use crate::types::workflow_run::{WorkflowRunDetail, WorkflowRunNodeStatus};
@@ -81,22 +81,16 @@ pub(super) fn run_gate_evidence_precheck_with_timeout(
         return Ok(());
     }
 
-    if let Ok(status_out) = run_git(ws_path, &["status", "--porcelain"]) {
-        let dirty_lines: Vec<&str> = status_out
-            .lines()
-            .filter(|line| !line.trim().is_empty())
-            .collect();
-        if !dirty_lines.is_empty() {
-            let preview: Vec<String> = dirty_lines
+    if let Ok(status_out) = run_git_bytes(ws_path, &["status", "--porcelain=v1", "-z"]) {
+        let dirty_paths = crate::git::status::parse_porcelain_z_display_paths(&status_out);
+        if !dirty_paths.is_empty() {
+            let preview: Vec<String> = dirty_paths
                 .iter()
                 .take(MAX_DIRTY_PATHS)
-                .map(|line| {
-                    let rel = parse_porcelain_path(line);
-                    sanitize_relative_output(rel, ws_path)
-                })
+                .map(|path| sanitize_relative_output(path, ws_path))
                 .collect();
-            let suffix = if dirty_lines.len() > MAX_DIRTY_PATHS {
-                format!(" (+{} more)", dirty_lines.len() - MAX_DIRTY_PATHS)
+            let suffix = if dirty_paths.len() > MAX_DIRTY_PATHS {
+                format!(" (+{} more)", dirty_paths.len() - MAX_DIRTY_PATHS)
             } else {
                 String::new()
             };
@@ -234,10 +228,6 @@ fn spawn_limited_reader<R: Read + Send + 'static>(stream: Option<R>) -> JoinHand
         }
         captured
     })
-}
-
-pub(super) fn parse_porcelain_path(line: &str) -> &str {
-    line.get(3..).unwrap_or(line).trim()
 }
 
 pub(super) fn join_reader_output(handle: JoinHandle<Vec<u8>>) -> Vec<u8> {

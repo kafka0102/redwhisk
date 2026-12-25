@@ -5,9 +5,9 @@ use std::process::Command;
 use tempfile::{tempdir, TempDir};
 
 use super::worktree::{
-    branch_exists, classify_merge_block, current_branch, list_code_workspaces, reconcile_worktree,
-    worktree_has_no_new_commits, GitWorktreeDirtyRole, GitWorktreeError, MergeBlockClassification,
-    WorktreeReconcileRequest,
+    branch_exists, classify_merge_block, current_branch, ensure_clean_worktree,
+    list_code_workspaces, reconcile_worktree, worktree_has_no_new_commits, GitWorktreeDirtyRole,
+    GitWorktreeError, MergeBlockClassification, WorktreeReconcileRequest,
 };
 
 struct Fixture {
@@ -308,4 +308,58 @@ fn reconcile_worktree_keeps_dirty_and_conflict_guards_for_new_commits_and_dirty_
     ));
     assert!(fx_self_dirty.worktree.join("wip.tmp").is_file());
     assert!(branch_exists(&fx_self_dirty.repo, "issue-self-dirty").unwrap());
+}
+
+#[test]
+fn ensure_clean_worktree_and_reconcile_report_utf8_paths_rename_and_truncate_at_ten() {
+    let fx = setup_repo_with_worktree("issue-utf8-dirty");
+    git(&fx.worktree, &["config", "core.quotePath", "true"]);
+    fs::create_dir_all(fx.worktree.join("docs")).expect("create docs");
+    commit_file(&fx.worktree, "docs/旧名.md", "old\n", "add old");
+    commit_file(&fx.worktree, "docs/修改.md", "base\n", "add modified");
+    git(&fx.repo, &["merge", "--ff-only", "issue-utf8-dirty"]);
+
+    fs::write(fx.worktree.join("docs/修改.md"), "edited\n").expect("modify utf8 file");
+    git(&fx.worktree, &["mv", "docs/旧名.md", "docs/新名.md"]);
+    fs::write(fx.worktree.join("docs/中文 \"a\".md"), "new\n").expect("write quoted utf8 file");
+
+    let err = reconcile_worktree(WorktreeReconcileRequest {
+        repo_path: &fx.repo,
+        workspace_path: &fx.worktree,
+        workspace_branch: "issue-utf8-dirty",
+        target_branch: "main",
+    })
+    .expect_err("dirty utf8 worktree must block reconcile");
+    let GitWorktreeError::DirtyWorktree { role, files, .. } = err else {
+        panic!("expected DirtyWorktree, got {err:?}");
+    };
+    assert_eq!(role, GitWorktreeDirtyRole::Workspace);
+    assert!(
+        files.contains("docs/修改.md")
+            && files.contains("docs/旧名.md -> docs/新名.md")
+            && files.contains("docs/中文 \"a\".md"),
+        "expected unescaped utf8 paths and rename arrow, got: {files}"
+    );
+    assert!(
+        !files.contains("\\344") && !files.contains("\\345") && !files.contains("\\346"),
+        "unexpected octal escape in dirty files: {files}"
+    );
+
+    for idx in 1..=10 {
+        fs::write(
+            fx.worktree.join(format!("docs/附加-{idx}.md")),
+            format!("extra {idx}\n"),
+        )
+        .expect("write extra utf8 file");
+    }
+    let truncated_err = ensure_clean_worktree(&fx.worktree, GitWorktreeDirtyRole::Workspace)
+        .expect_err("many dirty utf8 files must fail");
+    let GitWorktreeError::DirtyWorktree { files, .. } = truncated_err else {
+        panic!("expected DirtyWorktree, got {truncated_err:?}");
+    };
+    assert_eq!(files.split(", ").count(), 10, "files={files}");
+    assert!(
+        !files.contains("\\344") && !files.contains("\\345") && !files.contains("\\346"),
+        "unexpected octal escape in truncated dirty files: {files}"
+    );
 }

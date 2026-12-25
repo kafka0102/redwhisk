@@ -577,11 +577,9 @@ pub(super) fn ensure_clean_worktree(
     repo_path: &Path,
     role: GitWorktreeDirtyRole,
 ) -> Result<(), GitWorktreeError> {
-    let output = run_git(repo_path, &["status", "--porcelain"])?;
-    let files = output
-        .lines()
-        .map(format_status_line_path)
-        .filter(|path| !path.is_empty())
+    let output = run_git_bytes(repo_path, &["status", "--porcelain=v1", "-z"])?;
+    let files = crate::git::status::parse_porcelain_z_display_paths(&output)
+        .into_iter()
         .take(10)
         .collect::<Vec<_>>();
 
@@ -594,10 +592,6 @@ pub(super) fn ensure_clean_worktree(
         path: repo_path.to_string_lossy().to_string(),
         files: files.join(", "),
     })
-}
-
-fn format_status_line_path(line: &str) -> String {
-    line.get(3..).unwrap_or(line).trim().to_string()
 }
 
 pub(crate) fn unique_worktree_path(root: &Path, base_name: &str) -> PathBuf {
@@ -614,6 +608,10 @@ pub(crate) fn unique_worktree_path(root: &Path, base_name: &str) -> PathBuf {
     }
 
     root.join(format!("{base_name}-overflow"))
+}
+
+fn run_git_bytes(repo_path: &Path, args: &[&str]) -> Result<Vec<u8>, GitWorktreeError> {
+    crate::git::index_lock::run_git_bytes(repo_path, args).map_err(GitWorktreeError::from)
 }
 
 pub(super) fn run_git(repo_path: &Path, args: &[&str]) -> Result<String, GitWorktreeError> {

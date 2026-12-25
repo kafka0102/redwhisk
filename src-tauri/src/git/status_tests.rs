@@ -3,9 +3,9 @@ use std::path::Path;
 use std::process::Command;
 
 use super::{
-    format_status_porcelain, parse_changed_files_z, parse_head_and_git_dir, read_git_snapshot,
-    read_git_snapshot_with, run_git, run_git_bytes, GitChangedFile, GitOperationState,
-    GitStatusError,
+    format_status_porcelain, parse_changed_files_z, parse_head_and_git_dir,
+    parse_porcelain_z_display_paths, read_git_snapshot, read_git_snapshot_with, run_git,
+    run_git_bytes, GitChangedFile, GitOperationState, GitStatusError,
 };
 
 fn git(repo: &Path, args: &[&str]) {
@@ -245,4 +245,62 @@ fn read_git_snapshot_works_in_linked_worktree_including_merge_conflict() {
         .changed_files
         .iter()
         .any(|f| f.status == "UU" && f.path == "tracked.txt"));
+}
+
+#[test]
+fn parse_porcelain_z_display_paths_handles_utf8_quotes_and_empty_records() {
+    assert_eq!(parse_porcelain_z_display_paths(b""), Vec::<String>::new());
+    assert_eq!(
+        parse_porcelain_z_display_paths("?? docs/中文 \"a\".md\0".as_bytes()),
+        vec!["docs/中文 \"a\".md"]
+    );
+    assert_eq!(
+        parse_porcelain_z_display_paths(b"\0\0 M a.txt\0\0"),
+        vec!["a.txt"]
+    );
+}
+
+#[test]
+fn parse_porcelain_z_display_paths_formats_rename_copy_and_missing_source() {
+    assert_eq!(
+        parse_porcelain_z_display_paths("R  docs/新名.md\0docs/旧名.md\0".as_bytes()),
+        vec!["docs/旧名.md -> docs/新名.md"]
+    );
+    assert_eq!(
+        parse_porcelain_z_display_paths("C  docs/副本.md\0docs/原件.md\0".as_bytes()),
+        vec!["docs/原件.md -> docs/副本.md"]
+    );
+    assert_eq!(
+        parse_porcelain_z_display_paths("R  docs/新名.md\0".as_bytes()),
+        vec!["docs/新名.md"]
+    );
+    assert_eq!(
+        parse_porcelain_z_display_paths("C  docs/副本.md\0".as_bytes()),
+        vec!["docs/副本.md"]
+    );
+}
+
+#[test]
+fn parse_porcelain_z_display_paths_handles_short_and_non_space_separator_records() {
+    // 复合条件 record.len() < 4 || record[2] != b' ' 独立正反例：
+    // 1. 仅左子条件为真（len == 3 且 record[2] == b' '）。
+    assert_eq!(parse_porcelain_z_display_paths(b"M  \0"), vec!["M"]);
+    assert_eq!(
+        parse_porcelain_z_display_paths(b"   \0"),
+        Vec::<String>::new()
+    );
+    // 2. 仅右子条件为真（len >= 4 且 record[2] != b' '）。
+    assert_eq!(
+        parse_porcelain_z_display_paths(b"M__path\0"),
+        vec!["M__path"]
+    );
+    assert_eq!(
+        parse_porcelain_z_display_paths(b"\t\t\t\t\0"),
+        Vec::<String>::new()
+    );
+    // 3. 左右子条件皆真（len < 4 且非空格分隔）。
+    assert_eq!(parse_porcelain_z_display_paths(b"M \0"), vec!["M"]);
+    assert_eq!(parse_porcelain_z_display_paths(b"x\0"), vec!["x"]);
+    // 4. 左右子条件皆假（len == 4 且 record[2] == b' '，常规条目）。
+    assert_eq!(parse_porcelain_z_display_paths(b" M a\0"), vec!["a"]);
 }

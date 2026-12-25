@@ -178,6 +178,38 @@ fn format_status_porcelain(changed_files: &[GitChangedFile]) -> String {
         .join("\n")
 }
 
+pub(crate) fn parse_porcelain_z_display_paths(status_porcelain_z: &[u8]) -> Vec<String> {
+    let mut paths = Vec::new();
+    let mut records = status_porcelain_z
+        .split(|byte| *byte == b'\0')
+        .filter(|record| !record.is_empty());
+
+    while let Some(record) = records.next() {
+        if record.len() < 4 || record[2] != b' ' {
+            let trimmed = path_bytes_to_string(record);
+            let trimmed = trimmed.trim();
+            if !trimmed.is_empty() {
+                paths.push(trimmed.to_string());
+            }
+            continue;
+        }
+
+        let status = String::from_utf8_lossy(&record[..2]);
+        let path = path_bytes_to_string(&record[3..]);
+        if is_rename_or_copy_status(&status) {
+            if let Some(old_record) = records.next() {
+                paths.push(format!("{} -> {path}", path_bytes_to_string(old_record)));
+            } else {
+                paths.push(path);
+            }
+        } else {
+            paths.push(path);
+        }
+    }
+
+    paths
+}
+
 fn parse_changed_files_z(status_porcelain_z: &[u8]) -> Result<Vec<GitChangedFile>, GitStatusError> {
     let mut files = Vec::new();
     let mut records = status_porcelain_z

@@ -16,12 +16,14 @@ use super::command::{self, GitCommandError};
 const RETRY_ATTEMPTS: u32 = 25;
 const RETRY_DELAY: Duration = Duration::from_millis(120);
 
-pub(crate) fn run_git(repo_path: &Path, args: &[&str]) -> Result<String, GitCommandError> {
+fn run_git_with_retry<T>(
+    mut op: impl FnMut() -> Result<T, GitCommandError>,
+) -> Result<T, GitCommandError> {
     let attempts = retry_attempts();
     let delay = retry_delay();
     let mut attempt = 0u32;
     loop {
-        match command::run_git(repo_path, args) {
+        match op() {
             Ok(output) => return Ok(output),
             Err(error) if is_index_lock_contention(&error) && attempt + 1 < attempts => {
                 attempt += 1;
@@ -34,6 +36,14 @@ pub(crate) fn run_git(repo_path: &Path, args: &[&str]) -> Result<String, GitComm
             Err(error) => return Err(error),
         }
     }
+}
+
+pub(crate) fn run_git_bytes(repo_path: &Path, args: &[&str]) -> Result<Vec<u8>, GitCommandError> {
+    run_git_with_retry(|| command::run_git_bytes(repo_path, args))
+}
+
+pub(crate) fn run_git(repo_path: &Path, args: &[&str]) -> Result<String, GitCommandError> {
+    run_git_with_retry(|| command::run_git(repo_path, args))
 }
 
 fn retry_attempts() -> u32 {
@@ -171,6 +181,39 @@ mod tests {
             !fixture.repo.join("feature.txt").exists(),
             "target branch must not receive the commit"
         );
+    }
+
+    #[test]
+    fn run_git_bytes_retries_cleared_index_lock_and_returns_raw_bytes() {
+        let fixture = WorktreeFixture::new("issue-119");
+        let lock = fixture.worktree_index_lock();
+        fs::write(fixture.worktree.join("bytes.txt"), "bytes\n").expect("write bytes file");
+        fs::write(&lock, "").expect("plant index.lock");
+        let _guard = super::override_index_lock_retry_for_test(4, Duration::ZERO, Some(&lock));
+
+        let output = super::run_git_bytes(&fixture.worktree, &["add", "-v", "bytes.txt"])
+            .expect("run_git_bytes after lock clears");
+        assert_eq!(output, b"add 'bytes.txt'\n");
+        assert!(!lock.exists(), "contended lock should be cleared");
+    }
+
+    #[test]
+    fn run_git_bytes_returns_failed_error_when_index_lock_stays() {
+        let fixture = WorktreeFixture::new("issue-119");
+        let lock = fixture.worktree_index_lock();
+        fs::write(fixture.worktree.join("bytes.txt"), "bytes\n").expect("write bytes file");
+        fs::write(&lock, "").expect("plant index.lock");
+        let _guard = super::override_index_lock_retry_for_test(2, Duration::ZERO, None);
+
+        let error = super::run_git_bytes(&fixture.worktree, &["add", "-v", "bytes.txt"])
+            .expect_err("persistent lock must fail");
+        assert!(matches!(
+            error,
+            GitCommandError::Failed { ref command, ref message }
+                if command == "git add -v bytes.txt"
+                    && message.contains("index.lock")
+                    && message.contains("File exists")
+        ));
     }
 
     struct WorktreeFixture {
