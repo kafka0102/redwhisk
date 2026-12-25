@@ -11,6 +11,7 @@ import {
   touchLruEntry,
 } from "../../../shared/workspace/lru-map";
 import { registerWorkspaceCacheCleaner } from "../../../shared/workspace/workspace-cache-invalidation";
+import { syncProtectedMessageStreamSessionIds } from "../message-stream/message-stream-cache";
 import { clearWorkspaceFileExistenceCacheForSession } from "../message-stream/use-workspace-file-existence";
 import { clearSessionFileReadingPositions } from "./session-file-reading-position";
 import type { SessionWorkspaceCache } from "./session-workspace-cache-types";
@@ -168,6 +169,7 @@ export function syncProtectedSessionWorkspaceIds(
 ): void {
   activeProtectedSessionId = activeSessionId;
   keptAliveSessionIds = new Set(cachedSessionIds);
+  syncProtectedMessageStreamSessionIds(activeSessionId, cachedSessionIds);
 }
 
 /** 将当前活跃会话与实例池保活 ID 同步到工作区缓存保护集，卸载时自动释放。 */

@@ -201,7 +201,7 @@ describe("会话工作区与终端资源收敛（H1–H3）", () => {
     clearSessionToolTabsCacheForTest();
   });
 
-  it("H1: 连续访问 12 条空闲 running 会话时，实例池收敛至 <= 5", () => {
+  it("H1: 连续访问 12 条空闲 running 会话时，实例池收敛至 <= 3", () => {
     const sessions = Array.from({ length: 12 }, (_, idx) =>
       makeAgentSession({
         sessionId: idx + 1,
@@ -246,7 +246,7 @@ describe("会话工作区与终端资源收敛（H1–H3）", () => {
       rerender({ selectedIndex: i });
     }
 
-    expect(result.current.cachedSessionIds.length).toBeLessThanOrEqual(5);
+    expect(result.current.cachedSessionIds.length).toBeLessThanOrEqual(3);
     expect(result.current.cachedSessionIds).toContain(12);
   });
 
@@ -406,8 +406,8 @@ describe("会话工作区与终端资源收敛（H1–H3）", () => {
     for (let i = 1; i < activeTurnSessions.length; i += 1) {
       rerender({ selectedIndex: i });
     }
-    // 6 条活跃 Turn 会话全部保留（在硬上限 8 内）
-    expect(result.current.cachedSessionIds).toHaveLength(6);
+    // 6 条活跃 Turn 会话触发硬上限收敛至 5
+    expect(result.current.cachedSessionIds).toHaveLength(5);
   });
 
   it("H3: SessionTerminalTab 将可见性透传给 ProjectTerminal，且非 session Tab 与 subagent Tab 正确控制 isActive", async () => {

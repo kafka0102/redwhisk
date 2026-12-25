@@ -14,10 +14,12 @@ import { readProjectWorktreeFile } from "../../../shared/workspace/workspace-com
 import {
   buildSandboxedHtmlSrcDoc,
   clampHtmlPreviewHeight,
+  createInlineHtmlCardKey,
   HTML_PREVIEW_DEFAULT_HEIGHT,
   HTML_PREVIEW_HEIGHT_MESSAGE_TYPE,
   HTML_PREVIEW_IFRAME_SANDBOX,
 } from "./html-prototype-utils";
+import { useMessageStreamActive } from "./message-stream-active-context";
 import type { SessionFileLinks } from "./session-file-links";
 
 export type HtmlPrototypeSource =
@@ -44,6 +46,12 @@ type WorkspaceLoadResult =
 function fileBasename(filePath: string): string {
   const segments = filePath.split(/[\\/]/);
   return segments[segments.length - 1] || filePath;
+}
+
+function formatWorkspaceRequestKey(
+  source: Extract<HtmlPrototypeSource, { kind: "workspace" }>,
+): string {
+  return `${source.sessionFileLinks.projectId}:${source.sessionFileLinks.sessionId}:${source.sessionFileLinks.workspacePath ?? ""}:${source.filePath}`;
 }
 
 interface HtmlPrototypeFullscreenDialogProps {
@@ -116,8 +124,10 @@ export function HtmlPrototypeFullscreenDialog({
 
 export function HtmlPrototypeCard({ source }: HtmlPrototypeCardProps) {
   const { t, theme } = useI18n();
+  const isActive = useMessageStreamActive();
   const frameId = useId();
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  const loadedRequestKeyRef = useRef<string | null>(null);
   const [heightState, setHeightState] = useState<{
     key: string;
     height: number;
@@ -141,17 +151,16 @@ export function HtmlPrototypeCard({ source }: HtmlPrototypeCardProps) {
     : null;
   const filePath = isWorkspace ? source.filePath : null;
 
-  const requestKey =
-    projectId !== null && sessionId !== null && filePath !== null
-      ? `${projectId}:${sessionId}:${workspacePath ?? ""}:${filePath}`
-      : null;
+  const requestKey = isWorkspace ? formatWorkspaceRequestKey(source) : null;
 
   useEffect(() => {
     if (
+      !isActive ||
       requestKey === null ||
       projectId === null ||
       sessionId === null ||
-      filePath === null
+      filePath === null ||
+      loadedRequestKeyRef.current === requestKey
     ) {
       return;
     }
@@ -167,6 +176,7 @@ export function HtmlPrototypeCard({ source }: HtmlPrototypeCardProps) {
         if (isCancelled) {
           return;
         }
+        loadedRequestKeyRef.current = requestKey;
         if (content.isTooLarge || content.isBinary) {
           setWorkspaceResult({
             key: requestKey,
@@ -181,6 +191,7 @@ export function HtmlPrototypeCard({ source }: HtmlPrototypeCardProps) {
       })
       .catch(() => {
         if (!isCancelled) {
+          loadedRequestKeyRef.current = requestKey;
           setWorkspaceResult({
             key: requestKey,
             result: { kind: "error" },
@@ -191,12 +202,17 @@ export function HtmlPrototypeCard({ source }: HtmlPrototypeCardProps) {
     return () => {
       isCancelled = true;
     };
-  }, [filePath, projectId, requestKey, sessionId, workspacePath]);
+  }, [filePath, isActive, projectId, requestKey, sessionId, workspacePath]);
 
   const cardStateKey =
-    source.kind === "inline" ? `inline:${source.html}` : (requestKey ?? "");
+    source.kind === "inline"
+      ? createInlineHtmlCardKey(source.html)
+      : formatWorkspaceRequestKey(source);
 
   useEffect(() => {
+    if (!isActive) {
+      return;
+    }
     const handleMessage = (event: MessageEvent<unknown>) => {
       const frameWindow = iframeRef.current?.contentWindow;
       if (!frameWindow || event.source !== frameWindow) {
@@ -223,7 +239,7 @@ export function HtmlPrototypeCard({ source }: HtmlPrototypeCardProps) {
     return () => {
       window.removeEventListener("message", handleMessage);
     };
-  }, [cardStateKey, frameId]);
+  }, [cardStateKey, frameId, isActive]);
 
   const displayTitle =
     source.kind === "workspace"
@@ -248,7 +264,7 @@ export function HtmlPrototypeCard({ source }: HtmlPrototypeCardProps) {
     resolvedState.kind === "loaded" ? resolvedState.html : null;
 
   const srcDoc = useMemo(() => {
-    if (loadedHtml === null) {
+    if (!isActive || loadedHtml === null) {
       return null;
     }
     return buildSandboxedHtmlSrcDoc({
@@ -256,10 +272,10 @@ export function HtmlPrototypeCard({ source }: HtmlPrototypeCardProps) {
       theme,
       frameId,
     });
-  }, [frameId, loadedHtml, theme]);
+  }, [frameId, isActive, loadedHtml, theme]);
 
   const fullscreenSrcDoc = useMemo(() => {
-    if (loadedHtml === null || !isFullscreenOpen) {
+    if (!isActive || loadedHtml === null || !isFullscreenOpen) {
       return null;
     }
     return buildSandboxedHtmlSrcDoc({
@@ -267,7 +283,7 @@ export function HtmlPrototypeCard({ source }: HtmlPrototypeCardProps) {
       theme,
       frameId: `${frameId}-fullscreen`,
     });
-  }, [frameId, isFullscreenOpen, loadedHtml, theme]);
+  }, [frameId, isActive, isFullscreenOpen, loadedHtml, theme]);
 
   const canOpenInBrowser =
     source.kind === "workspace" &&
@@ -361,12 +377,19 @@ export function HtmlPrototypeCard({ source }: HtmlPrototypeCardProps) {
             <div className="agents-message__html-card-status agents-message__html-card-status--error">
               {t("agentsFeature.htmlPreviewLoadFailed")}
             </div>
+          ) : srcDoc === null ? (
+            <div
+              className="agents-message__html-card-placeholder"
+              data-testid="html-prototype-card-placeholder"
+              style={{ height: `${iframeHeight}px` }}
+              aria-hidden="true"
+            />
           ) : (
             <iframe
               ref={iframeRef}
               className="agents-message__html-card-iframe"
               sandbox={HTML_PREVIEW_IFRAME_SANDBOX}
-              srcDoc={srcDoc ?? undefined}
+              srcDoc={srcDoc}
               title={displayTitle}
               style={{ height: `${iframeHeight}px` }}
             />

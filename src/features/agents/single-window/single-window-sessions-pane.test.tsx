@@ -794,7 +794,7 @@ describe("SingleWindowSessionsPane", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("跨项目切换超过 5 条缓存上限时，最早的 running 会话免疫淘汰且非 running 旧会话被卸载", async () => {
+  it("跨项目切换超过 3 条缓存上限时，最早的 running 会话免疫淘汰且非 running 旧会话被卸载", async () => {
     const user = userEvent.setup();
     const sessions: AgentSessionListItem[] = [
       makeAgentSession({
@@ -883,17 +883,14 @@ describe("SingleWindowSessionsPane", () => {
     expect(retainedRunning).toHaveAttribute("data-project-id", "10");
     expect(retainedRunning).toHaveAttribute("data-current", "false");
 
-    // 最旧的两条非 running 会话（102、103）超出 5 上限已被淘汰
-    expect(
-      screen.queryByTestId("mock-workspace-pane-102"),
-    ).not.toBeInTheDocument();
-    expect(
-      screen.queryByTestId("mock-workspace-pane-103"),
-    ).not.toBeInTheDocument();
+    // 最旧的四条非 running 会话（102~105）超出 3 上限已被淘汰
+    for (const evictedId of [102, 103, 104, 105]) {
+      expect(
+        screen.queryByTestId(`mock-workspace-pane-${evictedId}`),
+      ).not.toBeInTheDocument();
+    }
 
-    // 最近访问的 104~107 保留在池中，且 107 为当前激活会话
-    expect(screen.getByTestId("mock-workspace-pane-104")).toBeInTheDocument();
-    expect(screen.getByTestId("mock-workspace-pane-105")).toBeInTheDocument();
+    // 最近访问的 106~107 保留在池中，且 107 为当前激活会话
     expect(screen.getByTestId("mock-workspace-pane-106")).toBeInTheDocument();
     expect(screen.getByTestId("mock-workspace-pane-107")).toHaveAttribute(
       "data-current",
@@ -954,7 +951,11 @@ describe("SingleWindowSessionsPane", () => {
       "data-current",
       "true",
     );
-    for (const runningId of [201, 202, 203, 204, 205]) {
+    // 硬上限 5：最旧的 201 被回收，202~205 与当前会话 206 保留
+    expect(
+      screen.queryByTestId("mock-workspace-pane-201"),
+    ).not.toBeInTheDocument();
+    for (const runningId of [202, 203, 204, 205]) {
       expect(
         screen.getByTestId(`mock-workspace-pane-${runningId}`),
       ).toBeInTheDocument();
@@ -973,7 +974,7 @@ describe("SingleWindowSessionsPane", () => {
       "data-current",
       "true",
     );
-    for (const runningId of [201, 202, 203, 204, 205]) {
+    for (const runningId of [202, 203, 204, 205]) {
       expect(
         screen.getByTestId(`mock-workspace-pane-${runningId}`),
       ).toBeInTheDocument();

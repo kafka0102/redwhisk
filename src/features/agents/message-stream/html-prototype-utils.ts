@@ -350,6 +350,26 @@ function buildInjectedHeadMarkup(
   return `${baseStyle}\n${heightScript}`;
 }
 
+const FNV1A_OFFSET_BASIS_PRIMARY = 0x811c9dc5;
+const FNV1A_OFFSET_BASIS_SECONDARY = 0x050c5d1f;
+const FNV1A_PRIME = 0x01000193;
+
+/** 生成确定性的内联 HTML 卡片短键（长度 + 双 32 位 FNV-1a）。 */
+export function createInlineHtmlCardKey(html: string): string {
+  let primary = FNV1A_OFFSET_BASIS_PRIMARY;
+  let secondary = FNV1A_OFFSET_BASIS_SECONDARY;
+  for (let i = 0; i < html.length; i += 1) {
+    const code = html.charCodeAt(i);
+    primary ^= code;
+    primary = Math.imul(primary, FNV1A_PRIME);
+    secondary ^= code ^ (i & 0xff);
+    secondary = Math.imul(secondary, FNV1A_PRIME);
+  }
+  const h1 = (primary >>> 0).toString(16).padStart(8, "0");
+  const h2 = (secondary >>> 0).toString(16).padStart(8, "0");
+  return `inline:${html.length}:${h1}:${h2}`;
+}
+
 /** 构造注入基础主题样式与高度上报脚本的沙箱 `srcdoc`。 */
 export function buildSandboxedHtmlSrcDoc({
   html,

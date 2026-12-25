@@ -13,22 +13,44 @@ export interface CachedSessionState {
   readOnly?: boolean;
 }
 
-// 最大缓存的 session 数量（LRU 策略），与实例保活池硬上限 MAX_HARD_CACHED_SESSION_VIEWS 对齐。
+// 最大缓存的 session 数量（LRU 策略），保留多于 DOM 保活池硬上限的近期会话内存态。
 const MAX_CACHED_SESSIONS = 8;
 
 // 全局的 session 状态缓存。键含 projectId，避免不同项目的同号会话串缓存。
 const sessionStateCache = new Map<string, CachedSessionState>();
 const staleSubscriptions = new Set<string>();
+let activeProtectedSessionId: number | null = null;
+let keptAliveSessionIds: ReadonlySet<number> = new Set();
 
 function cacheKey(projectId: number, sessionId: number): string {
   return `${projectId}:${sessionId}`;
+}
+
+function isProtectedCacheKey(key: string): boolean {
+  const sessionId = Number(key.slice(key.indexOf(":") + 1));
+  return (
+    sessionId === activeProtectedSessionId || keptAliveSessionIds.has(sessionId)
+  );
+}
+
+/** 同步当前活跃会话与保活池 ID，避免正在使用的会话在 LRU 淘汰时被驱逐。 */
+export function syncProtectedMessageStreamSessionIds(
+  activeSessionId: number | null,
+  sessionIds: readonly number[],
+): void {
+  activeProtectedSessionId = activeSessionId;
+  keptAliveSessionIds = new Set(sessionIds);
 }
 
 export function getCachedSessionState(
   projectId: number,
   sessionId: number,
 ): CachedSessionState | undefined {
-  return sessionStateCache.get(cacheKey(projectId, sessionId));
+  const cached = sessionStateCache.get(cacheKey(projectId, sessionId));
+  if (cached) {
+    cached.lastAccessTime = Date.now();
+  }
+  return cached;
 }
 
 export function deleteCachedSessionState(
@@ -99,6 +121,27 @@ export function rememberLogOffset(
   cached.logOffset = mergeMaxOffset(cached.logOffset, logOffset);
 }
 
+function findEvictionKey(): string | null {
+  let oldestUnprotectedKey: string | null = null;
+  let oldestUnprotectedTime = Infinity;
+  let oldestAnyKey: string | null = null;
+  let oldestAnyTime = Infinity;
+  for (const [id, cached] of sessionStateCache.entries()) {
+    if (cached.lastAccessTime < oldestAnyTime) {
+      oldestAnyTime = cached.lastAccessTime;
+      oldestAnyKey = id;
+    }
+    if (
+      !isProtectedCacheKey(id) &&
+      cached.lastAccessTime < oldestUnprotectedTime
+    ) {
+      oldestUnprotectedTime = cached.lastAccessTime;
+      oldestUnprotectedKey = id;
+    }
+  }
+  return oldestUnprotectedKey ?? oldestAnyKey;
+}
+
 export function updateCachedSessionState(
   projectId: number,
   sessionId: number,
@@ -106,19 +149,12 @@ export function updateCachedSessionState(
   readOnly: boolean,
 ): void {
   const key = cacheKey(projectId, sessionId);
-  // LRU 清理：如果超过最大数量，删除最久未使用的
+  // LRU 清理：优先淘汰未受保护最旧项，全部受保护时回退淘汰全局最旧项。
   if (
     !sessionStateCache.has(key) &&
     sessionStateCache.size >= MAX_CACHED_SESSIONS
   ) {
-    let oldestKey: string | null = null;
-    let oldestTime = Infinity;
-    for (const [id, cached] of sessionStateCache.entries()) {
-      if (cached.lastAccessTime < oldestTime) {
-        oldestTime = cached.lastAccessTime;
-        oldestKey = id;
-      }
-    }
+    const oldestKey = findEvictionKey();
     if (oldestKey !== null) {
       sessionStateCache.delete(oldestKey);
     }
@@ -141,6 +177,8 @@ export function updateCachedSessionState(
 export function clearAgentMessageStreamCacheForTest(): void {
   sessionStateCache.clear();
   staleSubscriptions.clear();
+  activeProtectedSessionId = null;
+  keptAliveSessionIds = new Set();
 }
 
 export function isAgentMessageStreamSubscriptionStaleForTest(

@@ -25,8 +25,8 @@ import type { SessionWorkspaceTabState } from "../session-workspace/use-session-
 import type { SessionBrowserToolTab } from "../use-session-tool-tabs";
 import { useStandaloneSessionDelete } from "../use-standalone-session-delete";
 
-const MAX_CACHED_SESSION_VIEWS = 5;
-const MAX_HARD_CACHED_SESSION_VIEWS = 8;
+const MAX_CACHED_SESSION_VIEWS = 3;
+const MAX_HARD_CACHED_SESSION_VIEWS = 5;
 const EMPTY_TERMINALS: readonly SessionInlineTerminal[] = [];
 const EMPTY_BROWSER_TABS: readonly SessionBrowserToolTab[] = [];
 
