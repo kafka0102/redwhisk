@@ -328,7 +328,9 @@
     },
     "ApplyRunEvalRecommendationInput": {
       "fields": {
+        "anchorId": "optional",
         "evalId": "required",
+        "instructionText": "optional",
         "recommendationId": "required"
       }
     },
@@ -1815,6 +1817,14 @@
         "title": "required"
       }
     },
+    "PreviewRunEvalRecommendationInput": {
+      "fields": {
+        "anchorId": "optional",
+        "evalId": "required",
+        "instructionText": "optional",
+        "recommendationId": "required"
+      }
+    },
     "ProbeGithubCommitInput": {
       "fields": {
         "commitHash": "required",
@@ -2492,6 +2502,17 @@
         "projectId": "required"
       }
     },
+    "RunEvalAnchorOption": {
+      "fields": {
+        "anchorKind": "required",
+        "desc": "required",
+        "id": "required",
+        "insertLine": "required",
+        "label": "required",
+        "recommended": "required",
+        "sectionHeader": "required"
+      }
+    },
     "RunEvalDimensionScore": {
       "fields": {
         "detail": "required",
@@ -2511,6 +2532,32 @@
         "targetNodeId": "required",
         "targetTeamId": "required",
         "title": "required"
+      }
+    },
+    "RunEvalRecommendationPreview": {
+      "fields": {
+        "afterValue": "required",
+        "alreadySatisfied": "required",
+        "anchorOptions": "required",
+        "applied": "required",
+        "beforeValue": "required",
+        "defaultSnippet": "required",
+        "evalId": "required",
+        "fieldKey": "required",
+        "fieldLabel": "required",
+        "impactKey": "required",
+        "impactNote": "required",
+        "kind": "required",
+        "positionKey": "required",
+        "positionReason": "required",
+        "recommendationId": "required",
+        "selectedAnchorId": "required",
+        "targetNodeId": "required",
+        "targetNodeName": "required",
+        "targetTeamId": "required",
+        "targetTeamName": "required",
+        "triggerReason": "required",
+        "workflowName": "required"
       }
     },
     "SaveAgentAttachmentInput": {

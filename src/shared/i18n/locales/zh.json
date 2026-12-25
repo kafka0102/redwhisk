@@ -1786,6 +1786,8 @@
       "runEvalNotTerminal": "仅终态工作流运行支持重算 RunEval。",
       "runEvalRecommendationNotFound": "未找到对应的 RunEval 改进建议。",
       "runEvalRecommendationAlreadyApplied": "该 RunEval 改进建议已采纳，不能重复应用。",
+      "runEvalInstructionSnippetEmpty": "拟追加的节点指令内容不能为空。",
+      "runEvalInvalidAnchor": "指定的模板插入锚点不存在或已失效。",
       "workflowRunNotInProject": "工作流运行记录不属于当前项目。",
       "retroReportNotFound": "未找到对应的环境级 Retro 复盘报告。"
     },

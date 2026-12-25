@@ -95,6 +95,50 @@ export interface WorkflowRunTelemetryAndEvalResponse {
 export interface ApplyRunEvalRecommendationInput {
   evalId: number;
   recommendationId: string;
+  anchorId?: string | null;
+  instructionText?: string | null;
+}
+
+export interface RunEvalAnchorOption {
+  id: string;
+  label: string;
+  desc: string;
+  insertLine: number;
+  recommended: boolean;
+  anchorKind: string;
+  sectionHeader: string | null;
+}
+
+export interface PreviewRunEvalRecommendationInput {
+  evalId: number;
+  recommendationId: string;
+  anchorId?: string | null;
+  instructionText?: string | null;
+}
+
+export interface RunEvalRecommendationPreview {
+  evalId: number;
+  recommendationId: string;
+  kind: RunEvalRecommendationKind;
+  workflowName: string;
+  targetNodeId: string | null;
+  targetNodeName: string | null;
+  targetTeamId: number | null;
+  targetTeamName: string | null;
+  fieldKey: string;
+  fieldLabel: string;
+  triggerReason: string;
+  positionKey: string;
+  positionReason: string;
+  impactKey: string;
+  impactNote: string;
+  beforeValue: string;
+  afterValue: string;
+  selectedAnchorId: string | null;
+  anchorOptions: RunEvalAnchorOption[];
+  defaultSnippet: string | null;
+  alreadySatisfied: boolean;
+  applied: boolean;
 }
 
 export type RetroScope = "single_run" | "workflow_aggregate";
@@ -171,6 +215,15 @@ export function getWorkflowRunTelemetryAndEval(
 ): Promise<WorkflowRunTelemetryAndEvalResponse> {
   return invokeCommand<WorkflowRunTelemetryAndEvalResponse>(
     "get_workflow_run_telemetry_and_eval",
+    { input },
+  );
+}
+
+export function previewRunEvalRecommendation(
+  input: PreviewRunEvalRecommendationInput,
+): Promise<RunEvalRecommendationPreview> {
+  return invokeCommand<RunEvalRecommendationPreview>(
+    "preview_run_eval_recommendation",
     { input },
   );
 }

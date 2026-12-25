@@ -148,6 +148,65 @@ pub struct WorkflowRunTelemetryAndEvalResponse {
 pub struct ApplyRunEvalRecommendationInput {
     pub eval_id: i64,
     pub recommendation_id: String,
+    #[serde(default)]
+    pub anchor_id: Option<String>,
+    #[serde(default)]
+    pub instruction_text: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RunEvalAnchorOption {
+    pub id: String,
+    pub label: String,
+    pub desc: String,
+    pub insert_line: i64,
+    pub recommended: bool,
+    #[serde(default)]
+    pub anchor_kind: String,
+    #[serde(default)]
+    pub section_header: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PreviewRunEvalRecommendationInput {
+    pub eval_id: i64,
+    pub recommendation_id: String,
+    #[serde(default)]
+    pub anchor_id: Option<String>,
+    #[serde(default)]
+    pub instruction_text: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RunEvalRecommendationPreview {
+    pub eval_id: i64,
+    pub recommendation_id: String,
+    pub kind: RunEvalRecommendationKind,
+    pub workflow_name: String,
+    pub target_node_id: Option<String>,
+    pub target_node_name: Option<String>,
+    pub target_team_id: Option<i64>,
+    pub target_team_name: Option<String>,
+    #[serde(default)]
+    pub field_key: String,
+    pub field_label: String,
+    pub trigger_reason: String,
+    #[serde(default)]
+    pub position_key: String,
+    pub position_reason: String,
+    #[serde(default)]
+    pub impact_key: String,
+    pub impact_note: String,
+    pub before_value: String,
+    pub after_value: String,
+    pub selected_anchor_id: Option<String>,
+    pub anchor_options: Vec<RunEvalAnchorOption>,
+    pub default_snippet: Option<String>,
+    pub already_satisfied: bool,
+    pub applied: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

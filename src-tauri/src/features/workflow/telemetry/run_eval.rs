@@ -4,14 +4,16 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use rusqlite::{params, Connection, OptionalExtension};
 
 use super::collector::list_run_node_telemetry;
-pub use super::run_eval_apply::apply_run_eval_recommendation;
+pub use super::run_eval_apply::{apply_run_eval_recommendation, preview_run_eval_recommendation};
 use super::run_eval_recommendations::{
     build_recommendations, merge_preserved_applied_recommendations,
 };
 pub use super::run_eval_scoring::RUN_EVAL_PASS_THRESHOLD;
 use super::run_eval_scoring::{compute_run_eval_stats, score_run_eval, RunEvalEventRow};
+use crate::db::workflow_node_codec::decode_workflow_nodes;
 use crate::db::workflow_run_repository::WorkflowRunRepository;
 use crate::types::errors::{CommandError, CommandErrorCode};
+use crate::types::workflow::WorkflowNodeConfig;
 use crate::types::workflow_eval::WorkflowRunEvalRecord;
 use crate::types::workflow_run::{WorkflowRunDetail, WorkflowRunEventType, WorkflowRunStatus};
 
@@ -78,14 +80,22 @@ pub fn evaluate_and_persist_run_eval(
         )
         .optional()
         .map_err(|e| db_err("Failed to query existing run eval recommendations", e))?;
-    let recommendations = merge_preserved_applied_recommendations(
-        build_recommendations(detail, &telemetry, scored.has_circuit_breaker),
-        existing_recs_json.as_deref(),
-    );
-
     let workflow_definition_id = run
         .workflow_definition_id
         .unwrap_or(run.snapshot.execution.workflow.id);
+    let team_id = run.team_id.unwrap_or(run.snapshot.execution.team.id);
+    let template_nodes = load_template_nodes(conn, workflow_definition_id)?;
+    let current_max_dispatch_rounds = load_team_max_dispatch_rounds(conn, team_id)?;
+    let recommendations = merge_preserved_applied_recommendations(
+        build_recommendations(
+            detail,
+            &telemetry,
+            scored.has_circuit_breaker,
+            template_nodes.as_deref(),
+            current_max_dispatch_rounds,
+        ),
+        existing_recs_json.as_deref(),
+    );
     let dims_json = serde_json::to_string(&scored.dimensions)
         .map_err(|e| db_err("Failed to serialize run eval dimensions", e))?;
     let recs_json = serde_json::to_string(&recommendations)
@@ -163,6 +173,39 @@ fn load_issue_status(conn: &Connection, issue_id: i64) -> Result<Option<String>,
     )
     .optional()
     .map_err(|e| db_err("Failed to query issue status for run eval", e))
+}
+
+fn load_template_nodes(
+    conn: &Connection,
+    workflow_definition_id: i64,
+) -> Result<Option<Vec<WorkflowNodeConfig>>, CommandError> {
+    let nodes_json: Option<String> = conn
+        .query_row(
+            "SELECT nodes_json FROM workflow_definitions WHERE id = ?1 AND del = 0",
+            params![workflow_definition_id],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(|e| db_err("Failed to query workflow template nodes", e))?;
+    match nodes_json {
+        Some(raw) => decode_workflow_nodes(&raw)
+            .map(Some)
+            .map_err(|e| db_err("Failed to decode workflow template nodes", e)),
+        None => Ok(None),
+    }
+}
+
+fn load_team_max_dispatch_rounds(
+    conn: &Connection,
+    team_id: i64,
+) -> Result<Option<i64>, CommandError> {
+    conn.query_row(
+        "SELECT max_dispatch_rounds FROM agent_teams WHERE id = ?1 AND del = 0",
+        params![team_id],
+        |row| row.get(0),
+    )
+    .optional()
+    .map_err(|e| db_err("Failed to query team max_dispatch_rounds", e))
 }
 
 fn hydrate_run_eval_stats(

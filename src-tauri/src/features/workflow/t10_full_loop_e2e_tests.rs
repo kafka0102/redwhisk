@@ -289,6 +289,8 @@ fn e2e_run_eval_apply_without_mutating_snapshot_and_retro_clean_skip_7d_redacted
         ApplyRunEvalRecommendationInput {
             eval_id: eval.id,
             recommendation_id: rec.id.clone(),
+            anchor_id: None,
+            instruction_text: None,
         },
     )
     .unwrap();

@@ -7,13 +7,14 @@ use super::eval_commands::{
     apply_run_eval_recommendation_in_connection, generate_retro_report_in_connection,
     get_workflow_run_telemetry_and_eval_in_connection,
     launch_retro_deep_dive_session_in_connection, list_retro_reports_in_connection,
+    preview_run_eval_recommendation_in_connection,
 };
 use crate::agent_skill::index::AgentSkillIndex;
 use crate::types::errors::CommandErrorCode;
 use crate::types::workflow::WorkflowNodeType;
 use crate::types::workflow_eval::{
     ApplyRunEvalRecommendationInput, GenerateRetroReportInput, LaunchRetroDeepDiveInput,
-    ListRetroReportsInput,
+    ListRetroReportsInput, PreviewRunEvalRecommendationInput,
 };
 use crate::types::workflow_run::WorkflowWorkspaceMode;
 
@@ -61,6 +62,8 @@ fn apply_run_eval_recommendation_command_validates_missing_ids_and_duplicate_app
         ApplyRunEvalRecommendationInput {
             eval_id: 999_999,
             recommendation_id: "rec:x".to_string(),
+            anchor_id: None,
+            instruction_text: None,
         },
     )
     .expect_err("missing eval_id must fail");
@@ -80,6 +83,8 @@ fn apply_run_eval_recommendation_command_validates_missing_ids_and_duplicate_app
         ApplyRunEvalRecommendationInput {
             eval_id,
             recommendation_id: "rec:missing".to_string(),
+            anchor_id: None,
+            instruction_text: None,
         },
     )
     .expect_err("missing recommendation_id must fail");
@@ -93,6 +98,8 @@ fn apply_run_eval_recommendation_command_validates_missing_ids_and_duplicate_app
         ApplyRunEvalRecommendationInput {
             eval_id,
             recommendation_id: "rec:increase_max_reworks:n0".to_string(),
+            anchor_id: None,
+            instruction_text: None,
         },
     )
     .expect("apply recommendation");
@@ -103,6 +110,8 @@ fn apply_run_eval_recommendation_command_validates_missing_ids_and_duplicate_app
         ApplyRunEvalRecommendationInput {
             eval_id,
             recommendation_id: "rec:increase_max_reworks:n0".to_string(),
+            anchor_id: None,
+            instruction_text: None,
         },
     )
     .expect_err("reapply must fail");
@@ -290,4 +299,83 @@ fn launch_retro_deep_dive_session_creates_session_links_report_and_rejects_error
     )
     .expect_err("no enabled profile must fail");
     assert_eq!(no_profile.reason.as_deref(), Some("profileNotFound"));
+}
+
+#[test]
+fn preview_run_eval_recommendation_validates_errors_and_is_read_only() {
+    let env = setup_env_with_nodes(|mid| {
+        let mut n0 = make_node("n0", "Code", WorkflowNodeType::Agent, Some(mid));
+        n0.instruction = "## Checklist\n- lint".to_string();
+        vec![n0]
+    });
+    let run = env
+        .start_default_run(WorkflowWorkspaceMode::CurrentBranch)
+        .run;
+    let missing_eval = preview_run_eval_recommendation_in_connection(
+        &env.conn,
+        PreviewRunEvalRecommendationInput {
+            eval_id: 999_999,
+            recommendation_id: "rec:x".to_string(),
+            anchor_id: None,
+            instruction_text: None,
+        },
+    )
+    .expect_err("missing eval_id must fail");
+    assert_eq!(missing_eval.reason.as_deref(), Some("runEvalNotFound"));
+
+    env.conn
+        .execute(
+            "INSERT INTO workflow_run_evals (run_id, workflow_definition_id, project_id, total_score, passed_threshold, dimensions_json, recommendations_json, summary, created_at)
+             VALUES (?1, ?2, 1, 60, 0, '[]', '[{\"id\":\"rec:append_node_instruction:n0\",\"kind\":\"append_node_instruction\",\"title\":\"t\",\"description\":\"d\",\"targetNodeId\":\"n0\",\"targetTeamId\":null,\"payload\":{\"instructionSuffix\":\"- check\"},\"applied\":false,\"appliedAt\":null}]', 's', 1)",
+            params![run.id, env.workflow_id],
+        )
+        .unwrap();
+    let eval_id = env.conn.last_insert_rowid();
+
+    let missing_rec = preview_run_eval_recommendation_in_connection(
+        &env.conn,
+        PreviewRunEvalRecommendationInput {
+            eval_id,
+            recommendation_id: "rec:missing".to_string(),
+            anchor_id: None,
+            instruction_text: None,
+        },
+    )
+    .expect_err("missing recommendation_id must fail");
+    assert_eq!(
+        missing_rec.reason.as_deref(),
+        Some("runEvalRecommendationNotFound")
+    );
+
+    let invalid_anchor = preview_run_eval_recommendation_in_connection(
+        &env.conn,
+        PreviewRunEvalRecommendationInput {
+            eval_id,
+            recommendation_id: "rec:append_node_instruction:n0".to_string(),
+            anchor_id: Some("anchor:missing".to_string()),
+            instruction_text: None,
+        },
+    )
+    .expect_err("invalid anchor must fail");
+    assert_eq!(
+        invalid_anchor.reason.as_deref(),
+        Some("runEvalInvalidAnchor")
+    );
+
+    let preview = preview_run_eval_recommendation_in_connection(
+        &env.conn,
+        PreviewRunEvalRecommendationInput {
+            eval_id,
+            recommendation_id: "rec:append_node_instruction:n0".to_string(),
+            anchor_id: None,
+            instruction_text: None,
+        },
+    )
+    .expect("preview should succeed");
+    assert_eq!(
+        preview.selected_anchor_id.as_deref(),
+        Some("anchor:md_checklist")
+    );
+    assert_eq!(preview.after_value, "## Checklist\n- lint\n- check");
+    assert!(!preview.applied);
 }

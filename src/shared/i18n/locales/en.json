@@ -1786,6 +1786,8 @@
       "runEvalNotTerminal": "RunEval can only be recalculated for terminal workflow runs.",
       "runEvalRecommendationNotFound": "RunEval recommendation was not found.",
       "runEvalRecommendationAlreadyApplied": "This RunEval recommendation has already been applied.",
+      "runEvalInstructionSnippetEmpty": "Instruction snippet must not be empty.",
+      "runEvalInvalidAnchor": "Selected template insertion anchor is invalid.",
       "workflowRunNotInProject": "Workflow run does not belong to this project.",
       "retroReportNotFound": "Retro report was not found."
     },

@@ -1,0 +1,96 @@
+{
+  "rules": [
+    {
+      "id": "anchor:closing",
+      "prefix": "【收口】",
+      "anchorKind": "closing",
+      "sectionHeader": "【收口】",
+      "priority": 1,
+      "isMarkdown": false
+    },
+    {
+      "id": "anchor:handoff",
+      "prefix": "【产出与交接】",
+      "anchorKind": "handoff",
+      "sectionHeader": "【产出与交接】",
+      "priority": 1,
+      "isMarkdown": false
+    },
+    {
+      "id": "anchor:constraints",
+      "prefix": "【约束】",
+      "anchorKind": "constraints",
+      "sectionHeader": "【约束】",
+      "priority": 1,
+      "isMarkdown": false
+    },
+    {
+      "id": "anchor:checks",
+      "prefix": "【检查】",
+      "anchorKind": "checks",
+      "sectionHeader": "【检查】",
+      "priority": 1,
+      "isMarkdown": false
+    },
+    {
+      "id": "anchor:md_closing",
+      "prefix": "## 收口",
+      "anchorKind": "closing",
+      "sectionHeader": "## 收口",
+      "priority": 1,
+      "isMarkdown": true
+    },
+    {
+      "id": "anchor:md_checklist",
+      "prefix": "## Checklist",
+      "anchorKind": "checks",
+      "sectionHeader": "## Checklist",
+      "priority": 1,
+      "isMarkdown": true
+    },
+    {
+      "id": "anchor:ticket_loop",
+      "prefix": "【逐票闭环",
+      "anchorKind": "ticket_loop",
+      "sectionHeader": "【逐票闭环】",
+      "priority": 2,
+      "isMarkdown": false
+    },
+    {
+      "id": "anchor:execution",
+      "prefix": "【执行要点】",
+      "anchorKind": "execution",
+      "sectionHeader": "【执行要点】",
+      "priority": 2,
+      "isMarkdown": false
+    },
+    {
+      "id": "anchor:steps",
+      "prefix": "【步骤】",
+      "anchorKind": "steps",
+      "sectionHeader": "【步骤】",
+      "priority": 2,
+      "isMarkdown": false
+    },
+    {
+      "id": "anchor:md_steps",
+      "prefix": "## Steps",
+      "anchorKind": "steps",
+      "sectionHeader": "## Steps",
+      "priority": 2,
+      "isMarkdown": true
+    }
+  ],
+  "headingMarkers": {
+    "bracketOpen": "【",
+    "bracketClose": "】",
+    "colonFullwidth": "："
+  },
+  "dedupPhraseGroups": [
+    ["提交门禁前", "git status --short"],
+    ["before submitting", "git status --short"],
+    ["before finishing", "verify modified files"]
+  ],
+  "defaultInstructionSuffixZh": "提交门禁前请执行 `git status --short` 核对改动文件，运行相关测试与门禁检查，并修复失败命令后再提交门禁结论。",
+  "defaultInstructionSuffixEn": "Before submitting the gate result, run `git status --short` to inspect changes, execute relevant checks, and fix failing commands."
+}

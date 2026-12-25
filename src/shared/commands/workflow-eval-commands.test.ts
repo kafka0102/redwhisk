@@ -7,6 +7,7 @@ import {
   getWorkflowRunTelemetryAndEval,
   launchRetroDeepDiveSession,
   listRetroReports,
+  previewRunEvalRecommendation,
   recalculateWorkflowRunEval,
 } from "./workflow-eval-commands";
 
@@ -30,13 +31,40 @@ describe("workflow-eval-commands", () => {
       { input: { runId: 12 } },
     );
 
+    await previewRunEvalRecommendation({
+      evalId: 71,
+      recommendationId: "rec-1",
+      anchorId: "anchor:handoff",
+      instructionText: "append note",
+    });
+    expect(invokeCommandMock).toHaveBeenCalledWith(
+      "preview_run_eval_recommendation",
+      {
+        input: {
+          evalId: 71,
+          recommendationId: "rec-1",
+          anchorId: "anchor:handoff",
+          instructionText: "append note",
+        },
+      },
+    );
+
     await applyRunEvalRecommendation({
       evalId: 71,
       recommendationId: "rec-1",
+      anchorId: "anchor:execution",
+      instructionText: "verify",
     });
     expect(invokeCommandMock).toHaveBeenCalledWith(
       "apply_run_eval_recommendation",
-      { input: { evalId: 71, recommendationId: "rec-1" } },
+      {
+        input: {
+          evalId: 71,
+          recommendationId: "rec-1",
+          anchorId: "anchor:execution",
+          instructionText: "verify",
+        },
+      },
     );
 
     await recalculateWorkflowRunEval({ runId: 12 });

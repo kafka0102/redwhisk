@@ -213,7 +213,7 @@ fn recover_runs_on_startup_failed_run_records_telemetry_and_run_eval() {
 #[test]
 fn apply_recommendation_handles_confirm_after_and_append_instruction_variants_without_touching_snapshot(
 ) {
-    let suffix = "Before finishing, verify modified files, run relevant checks, and resolve failing commands before submitting the gate result.";
+    let suffix = super::run_eval_anchor::pick_default_instruction_suffix("");
     let env = setup_env_with_nodes(|mid| {
         let mut n_empty = make_node("n_empty", "EmptyInst", WorkflowNodeType::Agent, Some(mid));
         n_empty.instruction = "   ".to_string();
@@ -260,6 +260,12 @@ fn apply_recommendation_handles_confirm_after_and_append_instruction_variants_wi
 
     let fresh = env.svc().get_workflow_run(run_id).unwrap();
     let eval = evaluate_and_persist_run_eval(&env.conn, &fresh, 6_000).unwrap();
+    assert!(
+        eval.recommendations.iter().all(|r| !(r.kind
+            == RunEvalRecommendationKind::AppendNodeInstruction
+            && r.target_node_id.as_deref() == Some("n_idem"))),
+        "already-satisfied node template must not emit duplicate AppendNodeInstruction"
+    );
     let find_rec = |kind: RunEvalRecommendationKind, nid: &str| {
         eval.recommendations
             .iter()
@@ -276,14 +282,18 @@ fn apply_recommendation_handles_confirm_after_and_append_instruction_variants_wi
             RunEvalRecommendationKind::EnableRequireConfirmAfter,
             "n_empty",
         ),
+        None,
+        None,
         7_000,
     )
     .expect("apply enable_require_confirm_after");
-    for nid in ["n_empty", "n_existing", "n_idem"] {
+    for nid in ["n_empty", "n_existing"] {
         apply_run_eval_recommendation(
             &env.conn,
             eval.id,
             &find_rec(RunEvalRecommendationKind::AppendNodeInstruction, nid),
+            None,
+            None,
             7_100,
         )
         .expect("apply append_node_instruction");
@@ -306,7 +316,6 @@ fn apply_recommendation_handles_confirm_after_and_append_instruction_variants_wi
         find_node("n_idem").instruction,
         format!("Keep existing.\n{suffix}")
     );
-    assert_eq!(find_node("n_idem").instruction.matches(suffix).count(), 1);
     assert_eq!(
         query_text(
             &env,

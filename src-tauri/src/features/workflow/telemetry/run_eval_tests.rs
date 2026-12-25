@@ -289,8 +289,9 @@ fn apply_run_eval_recommendation_updates_template_only_preserving_snapshot_and_r
         .find(|r| r.kind == RunEvalRecommendationKind::AdjustTeamMaxDispatchRounds)
         .expect("adjust_team_max_dispatch_rounds recommendation");
 
-    let updated = apply_run_eval_recommendation(&env.conn, eval.id, &rec_rework.id, 7_000)
-        .expect("apply rework recommendation");
+    let updated =
+        apply_run_eval_recommendation(&env.conn, eval.id, &rec_rework.id, None, None, 7_000)
+            .expect("apply rework recommendation");
     assert!(
         updated
             .recommendations
@@ -300,8 +301,9 @@ fn apply_run_eval_recommendation_updates_template_only_preserving_snapshot_and_r
             .applied
     );
 
-    let updated_2 = apply_run_eval_recommendation(&env.conn, eval.id, &rec_rounds.id, 7_100)
-        .expect("apply team dispatch rounds recommendation");
+    let updated_2 =
+        apply_run_eval_recommendation(&env.conn, eval.id, &rec_rounds.id, None, None, 7_100)
+            .expect("apply team dispatch rounds recommendation");
     assert!(
         updated_2
             .recommendations
@@ -344,8 +346,9 @@ fn apply_run_eval_recommendation_updates_template_only_preserving_snapshot_and_r
         "historical workflow_runs.snapshot_json must never be modified"
     );
 
-    let dup_err = apply_run_eval_recommendation(&env.conn, eval.id, &rec_rework.id, 7_200)
-        .expect_err("reapplying applied recommendation must fail");
+    let dup_err =
+        apply_run_eval_recommendation(&env.conn, eval.id, &rec_rework.id, None, None, 7_200)
+            .expect_err("reapplying applied recommendation must fail");
     assert_eq!(
         dup_err.reason.as_deref(),
         Some("runEvalRecommendationAlreadyApplied")

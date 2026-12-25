@@ -13,7 +13,7 @@ use super::telemetry::retro_aggregator::{
 use super::telemetry::retro_deep_dive::launch_retro_deep_dive_session as launch_deep_dive_impl;
 use super::telemetry::run_eval::{
     apply_run_eval_recommendation as eval_apply_rec, evaluate_and_persist_run_eval,
-    get_run_eval_by_run_id,
+    get_run_eval_by_run_id, preview_run_eval_recommendation as eval_preview_rec,
 };
 use crate::agent::agent_event_broadcaster::AgentEventBroadcaster;
 #[cfg(test)]
@@ -29,8 +29,9 @@ use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
 use crate::types::workflow_eval::{
     ApplyRunEvalRecommendationInput, GenerateRetroReportInput, GetWorkflowRunTelemetryAndEvalInput,
     LaunchRetroDeepDiveInput, LaunchRetroDeepDiveResponse, ListRetroReportsInput,
-    RecalculateWorkflowRunEvalInput, RetroReportListResponse, RetroReportRecord,
-    WorkflowRunEvalRecord, WorkflowRunTelemetryAndEvalResponse,
+    PreviewRunEvalRecommendationInput, RecalculateWorkflowRunEvalInput, RetroReportListResponse,
+    RetroReportRecord, RunEvalRecommendationPreview, WorkflowRunEvalRecord,
+    WorkflowRunTelemetryAndEvalResponse,
 };
 use crate::types::workflow_run::WorkflowRunStatus;
 
@@ -85,12 +86,32 @@ pub(crate) fn get_workflow_run_telemetry_and_eval_in_connection(
     })
 }
 
+pub(crate) fn preview_run_eval_recommendation_in_connection(
+    conn: &Connection,
+    input: PreviewRunEvalRecommendationInput,
+) -> Result<RunEvalRecommendationPreview, CommandError> {
+    eval_preview_rec(
+        conn,
+        input.eval_id,
+        &input.recommendation_id,
+        input.anchor_id.as_deref(),
+        input.instruction_text.as_deref(),
+    )
+}
+
 pub(crate) fn apply_run_eval_recommendation_in_connection(
     conn: &Connection,
     input: ApplyRunEvalRecommendationInput,
 ) -> Result<WorkflowRunEvalRecord, CommandError> {
     let now_ms = now_millis()?;
-    eval_apply_rec(conn, input.eval_id, &input.recommendation_id, now_ms)
+    eval_apply_rec(
+        conn,
+        input.eval_id,
+        &input.recommendation_id,
+        input.anchor_id.as_deref(),
+        input.instruction_text.as_deref(),
+        now_ms,
+    )
 }
 
 pub(crate) fn recalculate_workflow_run_eval_in_connection(
@@ -190,6 +211,21 @@ pub async fn get_workflow_run_telemetry_and_eval(
     })
     .await
     .map_err(|e| persistence_err("Failed to query run telemetry and eval.", e))?
+}
+
+#[tauri::command]
+pub async fn preview_run_eval_recommendation(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    input: PreviewRunEvalRecommendationInput,
+) -> Result<RunEvalRecommendationPreview, CommandError> {
+    let data_dir = prepare_eval_data_dir(&app, &state)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let db = open_migrated_db(&data_dir)?;
+        preview_run_eval_recommendation_in_connection(&db.connection, input)
+    })
+    .await
+    .map_err(|e| persistence_err("Failed to preview run eval recommendation.", e))?
 }
 
 #[tauri::command]

@@ -383,7 +383,7 @@ fn recalculation_preserves_applied_recommendation_and_auto_refreshes_terminal_ru
         .expect("rework recommendation")
         .id
         .clone();
-    apply_run_eval_recommendation(&env.conn, initial.id, &rec_id, 6_500).unwrap();
+    apply_run_eval_recommendation(&env.conn, initial.id, &rec_id, None, None, 6_500).unwrap();
 
     env.conn
         .execute("UPDATE issues SET status = 'completed' WHERE id = 10", [])
