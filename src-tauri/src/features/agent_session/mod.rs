@@ -149,6 +149,17 @@ pub(crate) use storage_cleanup::{
 };
 pub(crate) use tui_provider_session_capture::prepare_tui_archive_source_with_backfill;
 
+pub(super) fn register_replacing(
+    registry: &crate::agent::session_registry::AgentSessionRegistry,
+    project_id: i64,
+    session_id: i64,
+    handle: std::sync::Arc<dyn crate::agent::session_handle::AgentSessionHandle>,
+) {
+    if let Some(previous) = registry.register(project_id, session_id, handle) {
+        previous.shutdown();
+    }
+}
+
 #[cfg(test)]
 mod claude_tui_archive_tests;
 #[cfg(test)]

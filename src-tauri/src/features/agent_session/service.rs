@@ -1926,7 +1926,7 @@ impl AgentSessionService<'_> {
             return Err(error);
         }
         broadcaster.register_session(session.id);
-        agent_registry.register(project_id, session.id, started.handle);
+        super::register_replacing(agent_registry, project_id, session.id, started.handle);
 
         Ok(ResumeAgentSessionResult {
             session_id: session.id,
@@ -3152,6 +3152,10 @@ fn missing_session_workspace_error(
 #[cfg(test)]
 #[path = "resume_restore_tests.rs"]
 mod resume_restore_tests;
+
+#[cfg(test)]
+#[path = "resume_registry_tests.rs"]
+mod resume_registry_tests;
 
 #[cfg(test)]
 mod tests {
@@ -5937,10 +5941,10 @@ mod tests {
         );
     }
 
-    struct ControllableHandle {
-        thread_id: Option<String>,
-        send_error: Option<String>,
-        shutdown_count: Arc<std::sync::Mutex<u32>>,
+    pub(super) struct ControllableHandle {
+        pub(super) thread_id: Option<String>,
+        pub(super) send_error: Option<String>,
+        pub(super) shutdown_count: Arc<std::sync::Mutex<u32>>,
     }
 
     impl AgentSessionHandle for ControllableHandle {
@@ -7035,57 +7039,6 @@ mod tests {
             .expect("live handle should short-circuit without provider_session_id");
         assert_eq!(result.session_id, 602);
         assert_eq!(result.thread_id, "thread-live");
-    }
-
-    #[test]
-    fn resume_agent_session_short_circuits_when_already_registered() {
-        let connection = setup_session_list_database();
-        insert_session_list_row(
-            &connection,
-            601,
-            Some(61),
-            Some("registered resume issue"),
-            Some("review"),
-            AgentSessionStatus::Stopped,
-            100,
-            Some(200),
-        );
-        // 写入可续接 thread id
-        connection
-            .execute(
-                "UPDATE agent_sessions SET provider_session_id = 'thread-resume', status = 'stopped' WHERE id = 601",
-                [],
-            )
-            .expect("set thread id");
-        let service = test_agent_session_service(&connection);
-        let registry = crate::agent::session_registry::AgentSessionRegistry::new();
-        let broadcaster = crate::agent::agent_event_broadcaster::AgentEventBroadcaster::new();
-        let pty = crate::agent::pty_session_manager::PtySessionManager::new();
-        registry.register(
-            1,
-            601,
-            Arc::new(ControllableHandle {
-                thread_id: Some("thread-active".into()),
-                send_error: None,
-                shutdown_count: Arc::new(std::sync::Mutex::new(0)),
-            }),
-        );
-        let result = service
-            .resume_agent_session(
-                std::env::temp_dir().as_path(),
-                crate::types::agent_session::ResumeAgentSessionInput {
-                    project_id: 1,
-                    session_id: 601,
-                    reopen_completed: false,
-                    workspace_branch: None,
-                },
-                &registry,
-                &broadcaster,
-                &pty,
-            )
-            .expect("resume short circuit");
-        assert_eq!(result.session_id, 601);
-        assert_eq!(result.thread_id, "thread-active");
     }
 
     fn branch_exists(repo_dir: &Path, branch: &str) -> bool {

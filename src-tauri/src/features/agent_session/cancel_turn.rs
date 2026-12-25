@@ -41,7 +41,9 @@ pub(super) fn execute_cancel_agent_turn(
     match handle.cancel_turn() {
         Ok(()) => Ok(()),
         Err(AgentSessionError::NotRunning(_)) => {
-            agent_sessions.unregister(session_id);
+            if let Some(removed) = agent_sessions.unregister(session_id) {
+                removed.shutdown();
+            }
             if AgentSessionRepository::new(connection)
                 .is_turn_in_progress(session_id)
                 .unwrap_or(false)

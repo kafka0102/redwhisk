@@ -547,6 +547,17 @@ impl PtySessionManager {
     }
 
     pub fn spawn_pending(&self, request: &PtySpawnRequest) -> Result<PendingPtySession, String> {
+        self.spawn_pending_inner(request, |_| {})
+    }
+
+    fn spawn_pending_inner<F>(
+        &self,
+        request: &PtySpawnRequest,
+        on_spawn: F,
+    ) -> Result<PendingPtySession, String>
+    where
+        F: FnOnce(Option<u32>),
+    {
         let pty_system = native_pty_system();
         let pair = pty_system
             .openpty(PtySize {
@@ -586,10 +597,12 @@ impl PtySessionManager {
             command.env(key, value);
         }
 
-        let mut child = pair
+        let child = pair
             .slave
             .spawn_command(command)
             .map_err(|error| error.to_string())?;
+        let mut child_guard = SpawnedPtyChildGuard::new(child);
+        on_spawn(child_guard.child_mut().process_id());
         // 释放父进程侧 slave 句柄，使子进程早退时 master reader 能立刻收到 EOF。
         drop(pair.slave);
 
@@ -612,7 +625,6 @@ impl PtySessionManager {
             .try_clone_reader()
             .map_err(|error| error.to_string())?;
         let writer = master.take_writer().map_err(|error| error.to_string())?;
-        let mut killer = child.clone_killer();
 
         // Codex TUI 启动后约 100ms 内会发 OSC 10/11 探测默认色；若等到 DB register
         // 再开 reader，探测必超时，底部 composer 退回默认背景与输出区同色。
@@ -626,7 +638,7 @@ impl PtySessionManager {
         let handle = Arc::new(PtySessionHandle {
             master: Mutex::new(master),
             writer: Mutex::new(writer),
-            killer: Mutex::new(child.clone_killer()),
+            killer: Mutex::new(child_guard.clone_killer()),
             restore_buffer: Mutex::new(PtyRestoreBuffer::new()),
             restore_boundary_sequence: AtomicU64::new(0),
             log: Mutex::new(log_writer),
@@ -658,15 +670,14 @@ impl PtySessionManager {
 
         // 启动探测窗口内 reader 已在应答 OSC；此处稳定性等待不再饿死颜色探测。
         let early_exit_result = ensure_child_started(
-            child.as_mut(),
+            child_guard.child_mut(),
             request.startup_check_total_ms,
             request.startup_check_interval_ms,
         );
         let early_exit_error = match early_exit_result {
             Ok(None) => None,
             Ok(Some(exit_code)) => {
-                let _ = killer.kill();
-                let _ = child.wait();
+                child_guard.kill_and_wait();
                 let wait_deadline = Instant::now() + Duration::from_millis(150);
                 while !reader_done.load(Ordering::Acquire) && Instant::now() < wait_deadline {
                     thread::sleep(Duration::from_millis(10));
@@ -691,8 +702,7 @@ impl PtySessionManager {
                 )
             }
             Err(error) => {
-                let _ = killer.kill();
-                let _ = child.wait();
+                child_guard.kill_and_wait();
                 Some(error)
             }
         };
@@ -704,6 +714,7 @@ impl PtySessionManager {
             return Err(error);
         }
 
+        let (child, killer) = child_guard.disarm();
         Ok(PendingPtySession {
             pending_id,
             child: Some(child),
@@ -1448,6 +1459,65 @@ pub fn read_terminal_snapshot_with_meta(
     Ok((String::from_utf8_lossy(&tail).to_string(), is_truncated))
 }
 
+/// 托管 `spawn_pending` 期间尚未交接给 `PendingPtySession` 的 PTY 子进程，确保任意早返回路径都执行 `kill + wait`。
+struct SpawnedPtyChildGuard {
+    child: Option<Box<dyn Child + Send + Sync>>,
+    killer: Option<Box<dyn ChildKiller + Send + Sync>>,
+}
+
+impl SpawnedPtyChildGuard {
+    fn new(child: Box<dyn Child + Send + Sync>) -> Self {
+        let killer = child.clone_killer();
+        Self {
+            child: Some(child),
+            killer: Some(killer),
+        }
+    }
+
+    fn clone_killer(&self) -> Box<dyn ChildKiller + Send + Sync> {
+        self.child
+            .as_ref()
+            .expect("spawned PTY child still present")
+            .clone_killer()
+    }
+
+    fn child_mut(&mut self) -> &mut dyn Child {
+        self.child
+            .as_mut()
+            .expect("spawned PTY child still present")
+            .as_mut()
+    }
+
+    fn kill_and_wait(&mut self) {
+        if let Some(mut killer) = self.killer.take() {
+            let _ = killer.kill();
+        }
+        if let Some(mut child) = self.child.take() {
+            let _ = child.wait();
+        }
+    }
+
+    fn disarm(
+        mut self,
+    ) -> (
+        Box<dyn Child + Send + Sync>,
+        Box<dyn ChildKiller + Send + Sync>,
+    ) {
+        (
+            self.child.take().expect("spawned PTY child still present"),
+            self.killer
+                .take()
+                .expect("spawned PTY killer still present"),
+        )
+    }
+}
+
+impl Drop for SpawnedPtyChildGuard {
+    fn drop(&mut self) {
+        self.kill_and_wait();
+    }
+}
+
 fn ensure_child_started(
     child: &mut dyn Child,
     total_ms: u64,
@@ -1924,3 +1994,7 @@ mod tests {
 #[cfg(test)]
 #[path = "pty_session_manager_tests.rs"]
 mod extra_tests;
+
+#[cfg(test)]
+#[path = "pty_spawn_pending_reap_tests.rs"]
+mod spawn_pending_reap_tests;

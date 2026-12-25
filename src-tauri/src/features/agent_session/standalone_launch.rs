@@ -331,7 +331,7 @@ impl AgentSessionService<'_> {
         }
 
         broadcaster.register_session(session.id);
-        agent_registry.register(input.project_id, session.id, started.handle);
+        super::register_replacing(agent_registry, input.project_id, session.id, started.handle);
         Ok(StartStandaloneAgentSessionResult {
             session_id: session.id,
         })

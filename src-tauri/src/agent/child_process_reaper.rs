@@ -45,8 +45,6 @@ pub(crate) fn take_piped_stdio(
 }
 
 /// 依次提取 `stdout` / `stderr`（无 stdin 管道命令）；任一缺失时先释放已取管道再强杀并回收进程组。
-/// 本票尚无非测试调用方，待 `command_lookup_process.rs` 接入时移除 `#[cfg(test)]`。
-#[cfg(test)]
 pub(crate) fn take_piped_stdout_stderr(
     child: &mut Child,
 ) -> Result<(ChildStdout, ChildStderr), &'static str> {
@@ -190,7 +188,7 @@ fn force_kill_and_wait_slot(child: &Arc<Mutex<Option<Child>>>) -> bool {
     true
 }
 
-fn force_kill_and_wait_child_group(child: &mut Child) {
+pub(crate) fn force_kill_and_wait_child_group(child: &mut Child) {
     #[cfg(unix)]
     if let Some(pgid) = positive_pgid(child.id()) {
         send_signal_to_group(pgid, libc::SIGKILL);

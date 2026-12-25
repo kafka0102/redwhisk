@@ -58,17 +58,29 @@ impl AgentSessionRegistry {
         }
     }
 
-    /// 注册一个运行中的会话句柄，并登记其项目归属。若同 id 已存在，旧句柄被
-    /// 覆盖（调用方负责确保旧句柄已 `shutdown`）。
+    /// 注册一个运行中的会话句柄，并登记其项目归属。若同 id 已存在不同句柄，
+    /// 返回被覆盖的旧句柄（在锁外供调用方执行 `shutdown`）；同 `Arc` 返回 `None`。
     ///
     /// 注册成功后自动清除 `mark_starting` 留下的启动中标记。
-    pub fn register(&self, project_id: i64, session_id: i64, handle: Arc<dyn AgentSessionHandle>) {
-        if let Ok(mut sessions) = self.store.sessions.lock() {
-            sessions.insert(session_id, RegisteredSession { project_id, handle });
-        }
+    pub fn register(
+        &self,
+        project_id: i64,
+        session_id: i64,
+        handle: Arc<dyn AgentSessionHandle>,
+    ) -> Option<Arc<dyn AgentSessionHandle>> {
+        let previous = self.store.sessions.lock().ok().and_then(|mut sessions| {
+            let next = RegisteredSession {
+                project_id,
+                handle: Arc::clone(&handle),
+            };
+            sessions.insert(session_id, next)
+        });
         if let Ok(mut starting) = self.store.starting.lock() {
             starting.remove(&session_id);
         }
+        previous
+            .map(|entry| entry.handle)
+            .filter(|old| !Arc::ptr_eq(old, &handle))
     }
 
     /// 注销会话句柄并返回（供调用方执行 `shutdown`）。
@@ -201,12 +213,21 @@ pub(crate) mod test_support {
     /// 只记录 `shutdown` 调用次数的句柄替身：其余方法为空实现。
     pub(crate) struct RecordingStubHandle {
         shutdown_count: AtomicUsize,
+        on_shutdown: std::sync::Mutex<Option<Box<dyn Fn() + Send>>>,
     }
 
     impl RecordingStubHandle {
         pub(crate) fn new() -> Self {
             Self {
                 shutdown_count: AtomicUsize::new(0),
+                on_shutdown: std::sync::Mutex::new(None),
+            }
+        }
+
+        pub(crate) fn with_on_shutdown(on_shutdown: impl Fn() + Send + 'static) -> Self {
+            Self {
+                shutdown_count: AtomicUsize::new(0),
+                on_shutdown: std::sync::Mutex::new(Some(Box::new(on_shutdown))),
             }
         }
 
@@ -253,6 +274,11 @@ pub(crate) mod test_support {
         }
         fn shutdown(&self) {
             self.shutdown_count.fetch_add(1, Ordering::AcqRel);
+            if let Ok(guard) = self.on_shutdown.lock() {
+                if let Some(callback) = guard.as_ref() {
+                    callback();
+                }
+            }
         }
         fn thread_id(&self) -> Option<String> {
             None
@@ -425,5 +451,48 @@ mod tests {
             vec![7, 9],
             "应返回仍持有结构化句柄的项目 id（去重、升序）"
         );
+    }
+
+    #[test]
+    fn register_returns_replaced_handle_without_holding_sessions_lock() {
+        let registry = AgentSessionRegistry::new();
+        let new_handle: Arc<dyn AgentSessionHandle> = Arc::new(RecordingStubHandle::new());
+        let saw_new = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let reg_probe = registry.clone();
+        let expected_new = Arc::clone(&new_handle);
+        let saw_new_probe = Arc::clone(&saw_new);
+        let old_handle = Arc::new(RecordingStubHandle::with_on_shutdown(move || {
+            if let Some(current) = reg_probe.get(7) {
+                saw_new_probe.store(
+                    Arc::ptr_eq(&current, &expected_new),
+                    std::sync::atomic::Ordering::Release,
+                );
+            }
+        }));
+        registry.register(1, 7, Arc::clone(&old_handle) as Arc<dyn AgentSessionHandle>);
+        let replaced = registry
+            .register(1, 7, Arc::clone(&new_handle))
+            .expect("replacing distinct handle should return old handle");
+        let old_dyn: Arc<dyn AgentSessionHandle> =
+            Arc::clone(&old_handle) as Arc<dyn AgentSessionHandle>;
+        assert!(Arc::ptr_eq(&replaced, &old_dyn));
+        replaced.shutdown();
+        assert_eq!(old_handle.shutdown_count(), 1);
+        assert!(saw_new.load(std::sync::atomic::Ordering::Acquire));
+    }
+
+    #[test]
+    fn register_same_arc_returns_none_without_replacing_handle() {
+        let registry = AgentSessionRegistry::new();
+        let handle: Arc<dyn AgentSessionHandle> = Arc::new(RecordingStubHandle::new());
+        registry.register(1, 7, Arc::clone(&handle));
+        let replaced = registry.register(1, 7, Arc::clone(&handle));
+        assert!(
+            replaced.is_none(),
+            "re-registering the same Arc must return None"
+        );
+        assert!(registry
+            .get(7)
+            .is_some_and(|current| Arc::ptr_eq(&current, &handle)));
     }
 }

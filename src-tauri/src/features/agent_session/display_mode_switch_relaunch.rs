@@ -103,7 +103,12 @@ pub(super) fn relaunch_structured(
         return Err(error);
     }
     broadcaster.register_session(session.id);
-    agent_registry.register(session.project_id, session.id, started.handle);
+    super::register_replacing(
+        agent_registry,
+        session.project_id,
+        session.id,
+        started.handle,
+    );
     Ok(())
 }
 

@@ -133,7 +133,7 @@ impl AgentSessionService<'_> {
             }
             return Err(agent_session_error_to_command_error(error));
         }
-        agent_registry.register(project_id, session_id, handle);
+        super::register_replacing(agent_registry, project_id, session_id, handle);
         remove_session_log_file(previous_archive_path);
         Ok(())
     }

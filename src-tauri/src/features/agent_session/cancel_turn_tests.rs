@@ -1,5 +1,6 @@
 use std::fs;
 use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use rusqlite::{params, Connection};
@@ -18,13 +19,19 @@ use crate::types::errors::CommandErrorCode;
 
 struct FakeCancelHandle {
     result: Mutex<Result<(), AgentSessionError>>,
+    shutdown_count: AtomicUsize,
 }
 
 impl FakeCancelHandle {
     fn returning(result: Result<(), AgentSessionError>) -> Arc<Self> {
         Arc::new(Self {
             result: Mutex::new(result),
+            shutdown_count: AtomicUsize::new(0),
         })
+    }
+
+    fn shutdown_count(&self) -> usize {
+        self.shutdown_count.load(Ordering::Acquire)
     }
 }
 
@@ -90,7 +97,9 @@ impl AgentSessionHandle for FakeCancelHandle {
         Ok(Vec::new())
     }
 
-    fn shutdown(&self) {}
+    fn shutdown(&self) {
+        self.shutdown_count.fetch_add(1, Ordering::AcqRel);
+    }
 
     fn thread_id(&self) -> Option<String> {
         Some("parent-thread-1".to_string())
@@ -163,11 +172,8 @@ fn no_interruptible_turn_with_stale_running_db_heals_and_closes_orphan_subagents
     seed_orphan_subagent_log(&log_path);
     let conn = setup_db_with_session(&log_path, 1, None);
     let registry = AgentSessionRegistry::new();
-    registry.register(
-        1,
-        42,
-        FakeCancelHandle::returning(Err(AgentSessionError::NoInterruptibleTurn)),
-    );
+    let handle = FakeCancelHandle::returning(Err(AgentSessionError::NoInterruptibleTurn));
+    registry.register(1, 42, Arc::clone(&handle) as Arc<dyn AgentSessionHandle>);
 
     let mut emitted = Vec::new();
     execute_cancel_agent_turn(&conn, &registry, 1, 42, |ev| emitted.push(ev))
@@ -179,6 +185,7 @@ fn no_interruptible_turn_with_stale_running_db_heals_and_closes_orphan_subagents
     ));
     let log_text = fs::read_to_string(&log_path).expect("read log");
     assert!(log_text.contains("\"status\":\"ended\""));
+    assert_eq!(handle.shutdown_count(), 0);
 }
 
 #[test]
@@ -187,16 +194,14 @@ fn no_interruptible_turn_during_grace_window_also_heals() {
     let log_path = dir.path().join("session.jsonl");
     let conn = setup_db_with_session(&log_path, 0, Some(12345));
     let registry = AgentSessionRegistry::new();
-    registry.register(
-        1,
-        42,
-        FakeCancelHandle::returning(Err(AgentSessionError::NoInterruptibleTurn)),
-    );
+    let handle = FakeCancelHandle::returning(Err(AgentSessionError::NoInterruptibleTurn));
+    registry.register(1, 42, Arc::clone(&handle) as Arc<dyn AgentSessionHandle>);
 
     let mut emitted = Vec::new();
     execute_cancel_agent_turn(&conn, &registry, 1, 42, |ev| emitted.push(ev))
         .expect("grace window should heal");
     assert_eq!(emitted.len(), 1);
+    assert_eq!(handle.shutdown_count(), 0);
 }
 
 #[test]
@@ -205,11 +210,8 @@ fn no_interruptible_turn_when_db_idle_returns_validation_error() {
     let log_path = dir.path().join("session.jsonl");
     let conn = setup_db_with_session(&log_path, 0, None);
     let registry = AgentSessionRegistry::new();
-    registry.register(
-        1,
-        42,
-        FakeCancelHandle::returning(Err(AgentSessionError::NoInterruptibleTurn)),
-    );
+    let handle = FakeCancelHandle::returning(Err(AgentSessionError::NoInterruptibleTurn));
+    registry.register(1, 42, Arc::clone(&handle) as Arc<dyn AgentSessionHandle>);
 
     let mut emitted = Vec::new();
     let err = execute_cancel_agent_turn(&conn, &registry, 1, 42, |ev| emitted.push(ev))
@@ -217,6 +219,7 @@ fn no_interruptible_turn_when_db_idle_returns_validation_error() {
     assert_eq!(err.code, CommandErrorCode::AgentSessionValidationFailed);
     assert_eq!(err.reason.as_deref(), Some("noInterruptibleTurn"));
     assert!(emitted.is_empty());
+    assert_eq!(handle.shutdown_count(), 0);
 }
 
 #[test]
@@ -226,10 +229,12 @@ fn not_running_unregisters_and_heals_only_when_db_still_in_progress() {
     seed_orphan_subagent_log(&log_running);
     let conn_running = setup_db_with_session(&log_running, 1, None);
     let reg_running = AgentSessionRegistry::new();
+    let running_handle =
+        FakeCancelHandle::returning(Err(AgentSessionError::NotRunning("closed".into())));
     reg_running.register(
         1,
         42,
-        FakeCancelHandle::returning(Err(AgentSessionError::NotRunning("closed".into()))),
+        Arc::clone(&running_handle) as Arc<dyn AgentSessionHandle>,
     );
     let mut emitted_running = Vec::new();
     execute_cancel_agent_turn(&conn_running, &reg_running, 1, 42, |ev| {
@@ -238,20 +243,32 @@ fn not_running_unregisters_and_heals_only_when_db_still_in_progress() {
     .expect("not running with running db heals");
     assert!(reg_running.get(42).is_none());
     assert_eq!(emitted_running.len(), 1);
+    assert_eq!(
+        running_handle.shutdown_count(),
+        1,
+        "NotRunning with active db turn must shutdown removed handle once"
+    );
 
     let log_idle = dir.path().join("idle.jsonl");
     let conn_idle = setup_db_with_session(&log_idle, 0, None);
     let reg_idle = AgentSessionRegistry::new();
+    let idle_handle =
+        FakeCancelHandle::returning(Err(AgentSessionError::NotRunning("closed".into())));
     reg_idle.register(
         1,
         42,
-        FakeCancelHandle::returning(Err(AgentSessionError::NotRunning("closed".into()))),
+        Arc::clone(&idle_handle) as Arc<dyn AgentSessionHandle>,
     );
     let mut emitted_idle = Vec::new();
     execute_cancel_agent_turn(&conn_idle, &reg_idle, 1, 42, |ev| emitted_idle.push(ev))
         .expect("not running with idle db succeeds");
     assert!(reg_idle.get(42).is_none());
     assert!(emitted_idle.is_empty());
+    assert_eq!(
+        idle_handle.shutdown_count(),
+        1,
+        "NotRunning with idle db turn must shutdown removed handle once"
+    );
 }
 
 #[test]
@@ -267,11 +284,13 @@ fn cancel_handles_missing_handle_ok_and_protocol_error() {
         .expect("missing handle reconciles");
     assert_eq!(emitted.len(), 1);
 
-    registry.register(1, 42, FakeCancelHandle::returning(Ok(())));
+    let ok_handle = FakeCancelHandle::returning(Ok(()));
+    registry.register(1, 42, Arc::clone(&ok_handle) as Arc<dyn AgentSessionHandle>);
     let mut emitted_ok = Vec::new();
     execute_cancel_agent_turn(&conn, &registry, 1, 42, |ev| emitted_ok.push(ev))
         .expect("active handle ok");
     assert!(emitted_ok.is_empty());
+    assert_eq!(ok_handle.shutdown_count(), 0);
 
     registry.register(
         1,
