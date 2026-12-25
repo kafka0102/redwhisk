@@ -6,7 +6,10 @@ import type {
   WorkflowRunNodeStatus,
 } from "../../../shared/commands/workflow-run-commands";
 import { useI18n } from "../../../shared/i18n/i18n";
-import { WORKFLOW_NODE_STATUS_I18N_KEY } from "./workflow-run-node-labels";
+import {
+  WORKFLOW_NODE_STATUS_I18N_KEY,
+  isTemplateDisabledNode,
+} from "./workflow-run-node-labels";
 import "./workflow-run.css";
 
 export interface WorkflowRunStepperProps {
@@ -66,10 +69,12 @@ export function WorkflowRunStepper({
   onOpenMemberTab,
 }: WorkflowRunStepperProps): ReactElement | null {
   const { t } = useI18n();
-  if (nodes.length === 0) {
+  const ordered = nodes
+    .filter((node) => !isTemplateDisabledNode(node))
+    .sort((a, b) => a.nodeOrder - b.nodeOrder);
+  if (ordered.length === 0) {
     return null;
   }
-  const ordered = [...nodes].sort((a, b) => a.nodeOrder - b.nodeOrder);
 
   return (
     <div

@@ -12,6 +12,8 @@ import {
   buildRejectSelectItems,
   buildWorkflowNodeMeta,
   getWorkflowStatusBadgeVariant,
+  isTemplateDisabledNode,
+  isTemplateDisabledReason,
   resolveRerunAncestor,
 } from "./workflow-run-node-labels";
 
@@ -237,5 +239,53 @@ describe("buildRejectSelectItems", () => {
       { value: "s0", label: "#1 子流程 (子工作流)" },
       { value: "c1", label: "#2 子屏障 (子 Issue 屏障)" },
     ]);
+  });
+});
+
+describe("isTemplateDisabledReason / isTemplateDisabledNode", () => {
+  it("isTemplateDisabledReason 仅对 disabled_in_template 返回 true", () => {
+    expect(isTemplateDisabledReason("disabled_in_template")).toBe(true);
+    for (const reason of [
+      "skipped_at_launch",
+      "skipped_by_plan_revision",
+      "",
+      null,
+      undefined,
+    ]) {
+      expect(isTemplateDisabledReason(reason)).toBe(false);
+    }
+  });
+
+  it("isTemplateDisabledNode 锁定 status === skipped 与 skipReason 两侧独立子句", () => {
+    expect(
+      isTemplateDisabledNode(
+        mkNode("hidden", 0, "集成测试", {
+          status: "skipped",
+          skipReason: "disabled_in_template",
+        }),
+      ),
+    ).toBe(true);
+    expect(
+      isTemplateDisabledNode(
+        mkNode("not-skipped", 1, "待执行", {
+          status: "pending",
+          skipReason: "disabled_in_template",
+        }),
+      ),
+    ).toBe(false);
+    for (const reason of [
+      "skipped_at_launch",
+      "skipped_by_plan_revision",
+      null,
+    ]) {
+      expect(
+        isTemplateDisabledNode(
+          mkNode("other-skip", 2, "其他跳过", {
+            status: "skipped",
+            skipReason: reason,
+          }),
+        ),
+      ).toBe(false);
+    }
   });
 });

@@ -7,6 +7,7 @@ import type {
   WorkflowSteerDeliveryMode,
 } from "../../../../shared/commands/workflow-run-commands";
 import type { AgentSessionListItem } from "../../agent-session-commands";
+import { isTemplateDisabledReason } from "../workflow-run-node-labels";
 import {
   parseBlockingCategoryCounts,
   parseBlockingItems,
@@ -333,6 +334,9 @@ export function assembleTeamCollabFeed(
         return;
       }
       case "node_skipped": {
+        const reason =
+          readString(payload, "skipReason") ?? node?.skipReason ?? null;
+        if (isTemplateDisabledReason(reason)) return;
         feed.push({
           kind: "engine_handoff",
           id: `handoff:${evt.seq}`,
@@ -344,7 +348,7 @@ export function assembleTeamCollabFeed(
           targetNodeId: null,
           targetNodeName: null,
           action: null,
-          reason: readString(payload, "skipReason") ?? node?.skipReason ?? null,
+          reason,
           trigger: null,
         });
         return;

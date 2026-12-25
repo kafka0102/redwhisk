@@ -12,6 +12,7 @@ import type {
 import { formatSubagentElapsed } from "../message-stream/subagent-roster";
 import type { TeamMemberCardItem } from "../session-side-panel/session-subagent-panel";
 import type { ExecutionDisplayMeta } from "../single-window/execution-card-model";
+import { isTemplateDisabledNode } from "./workflow-run-node-labels";
 
 export interface ResolvedWorkflowDisplaySession {
   displaySessionId: number;
@@ -271,7 +272,8 @@ export function projectWorkflowRuns({
         ? "waiting_approval"
         : (activeNode?.status ?? detail.run.status),
     };
-    teamMembersBySessionId[displayId] = [...detail.nodes]
+    teamMembersBySessionId[displayId] = detail.nodes
+      .filter((node) => !isTemplateDisabledNode(node))
       .sort((a, b) => a.nodeOrder - b.nodeOrder)
       .map((node) => ({
         nodeId: node.nodeId,

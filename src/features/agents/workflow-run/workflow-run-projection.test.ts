@@ -477,4 +477,52 @@ describe("workflow-run-projection", () => {
       memberSessionIdToOpen: 301,
     });
   });
+
+  it("teamMembersBySessionId 仅剔除 skipped 且 disabled_in_template 的节点并保持 nodeOrder 升序", () => {
+    const res = projectWorkflowRuns({
+      sessions: [wf(401, 55, "run:30:node:design:attempt:1")],
+      runs: [
+        mkRun(
+          { id: 30, issueId: 55, status: "running", anchorSessionId: 401 },
+          [
+            mkNode("pending-flag", 5, "待办带标", {
+              status: "pending",
+              skipReason: "disabled_in_template",
+            }),
+            mkNode("hidden", 2, "集成测试", {
+              nodeType: "script",
+              status: "skipped",
+              skipReason: "disabled_in_template",
+            }),
+            mkNode("null-skip", 4, "无因跳过", {
+              nodeType: "script",
+              status: "skipped",
+              skipReason: null,
+            }),
+            mkNode("rev-skip", 3, "修订跳过", {
+              nodeType: "script",
+              status: "skipped",
+              skipReason: "skipped_by_plan_revision",
+            }),
+            mkNode("launch-skip", 1, "启动跳过", {
+              nodeType: "script",
+              status: "skipped",
+              skipReason: "skipped_at_launch",
+            }),
+            mkNode("design", 0, "方案设计", {
+              status: "running",
+              sessionId: 401,
+            }),
+          ],
+        ),
+      ],
+    });
+    expect(res.teamMembersBySessionId[401].map((item) => item.nodeId)).toEqual([
+      "design",
+      "launch-skip",
+      "rev-skip",
+      "null-skip",
+      "pending-flag",
+    ]);
+  });
 });

@@ -159,15 +159,19 @@ let currentRun = {
     mkNode("review", 4, "最终审查", "pending", {
       teamMemberId: 73, memberNameSnapshot: "审计官", sessionId: 203, attempt: 0, startedAt: null,
     }),
+    mkNode("hidden-test", 5, "集成测试", "skipped", {
+      nodeType: "script", skipReason: "disabled_in_template", sessionId: null, attempt: 0, startedAt: null,
+    }),
   ],
 };
 
 let currentEvents = [
-  { seq: 1, runId: 50, issueId: 12, projectId: 1, nodeId: "prep", eventType: "node_skipped", attempt: 1, reworkCount: 0, payload: { skipReason: "disabled_in_template" }, createdAt: NOW - 125_000 },
-  { seq: 2, runId: 50, issueId: 12, projectId: 1, nodeId: "arch", eventType: "node_started", attempt: 1, reworkCount: 0, payload: {}, createdAt: NOW - 122_000 },
-  { seq: 3, runId: 50, issueId: 12, projectId: 1, nodeId: "arch", eventType: "user_steer", attempt: 1, reworkCount: 0, payload: { message: "请补充产物链接格式", targetMemberName: "架构师", deliveryMode: "steered", deliveredAt: NOW - 100_000 }, createdAt: NOW - 100_000 },
-  { seq: 4, runId: 50, issueId: 12, projectId: 1, nodeId: "arch", eventType: "node_succeeded", attempt: 1, reworkCount: 0, payload: {}, createdAt: NOW - 70_000 },
-  { seq: 5, runId: 50, issueId: 12, projectId: 1, nodeId: "clarify", eventType: "node_started", attempt: 1, reworkCount: 0, payload: {}, createdAt: NOW - 65_000 },
+  { seq: 1, runId: 50, issueId: 12, projectId: 1, nodeId: "prep", eventType: "node_skipped", attempt: 1, reworkCount: 0, payload: { skipReason: "skipped_at_launch" }, createdAt: NOW - 125_000 },
+  { seq: 2, runId: 50, issueId: 12, projectId: 1, nodeId: "hidden-test", eventType: "node_skipped", attempt: 0, reworkCount: 0, payload: { skipReason: "disabled_in_template" }, createdAt: NOW - 124_000 },
+  { seq: 3, runId: 50, issueId: 12, projectId: 1, nodeId: "arch", eventType: "node_started", attempt: 1, reworkCount: 0, payload: {}, createdAt: NOW - 122_000 },
+  { seq: 4, runId: 50, issueId: 12, projectId: 1, nodeId: "arch", eventType: "user_steer", attempt: 1, reworkCount: 0, payload: { message: "请补充产物链接格式", targetMemberName: "架构师", deliveryMode: "steered", deliveredAt: NOW - 100_000 }, createdAt: NOW - 100_000 },
+  { seq: 5, runId: 50, issueId: 12, projectId: 1, nodeId: "arch", eventType: "node_succeeded", attempt: 1, reworkCount: 0, payload: {}, createdAt: NOW - 70_000 },
+  { seq: 6, runId: 50, issueId: 12, projectId: 1, nodeId: "clarify", eventType: "node_started", attempt: 1, reworkCount: 0, payload: {}, createdAt: NOW - 65_000 },
 ];
 
 const timeline202Items = [
@@ -328,11 +332,11 @@ window.__invoke = async (command, args) => {
         }),
       ];
       const evtDone = {
-        seq: 6, runId: 50, issueId: 12, projectId: 1, nodeId: "clarify",
+        seq: 7, runId: 50, issueId: 12, projectId: 1, nodeId: "clarify",
         eventType: "node_succeeded", attempt: 1, reworkCount: 0, payload: {}, createdAt: finishedAt,
       };
       const evtStart = {
-        seq: 7, runId: 50, issueId: 12, projectId: 1, nodeId: "impl",
+        seq: 8, runId: 50, issueId: 12, projectId: 1, nodeId: "impl",
         eventType: "node_started", attempt: 1, reworkCount: 0, payload: {}, createdAt: finishedAt + 5,
       };
       currentEvents = [...currentEvents, evtDone, evtStart];
@@ -377,7 +381,7 @@ window.__invoke = async (command, args) => {
             event: { type: "timeline", seq: 10, timestamp: ts, turnId: "t-impl", item: userItem },
           });
           const evt = {
-            seq: 10, runId: 50, issueId: 12, projectId: 1, nodeId: "impl",
+            seq: 11, runId: 50, issueId: 12, projectId: 1, nodeId: "impl",
             eventType: "user_steer", attempt: 1, reworkCount: 0,
             payload: { message: msg, targetMemberName: "开发者", deliveryMode: "steered", deliveredAt: ts },
             createdAt: ts,
@@ -486,6 +490,13 @@ async function runScenario(root) {
   const clarifySlot = await waitFor(() => document.querySelector('section.tf-live-slot[data-node-id="clarify"][data-slot-phase="streaming"]'), "clarify live slot");
   const engineRow = await waitFor(() => document.querySelector(".tf-engine-row"), "1-line engine handoff row");
   if (!engineRow.textContent.includes("已跳过")) failures.push("expected engine row skipped summary");
+  await waitFor(() => document.querySelector('.stepper-strip [data-node-id="arch"]'), "stepper arch button");
+  if (document.querySelector('.stepper-strip [data-node-id="hidden-test"]') !== null) {
+    failures.push("hidden-test should be hidden from .stepper-strip");
+  }
+  if (document.querySelectorAll(".tf-engine-row").length !== 1 || !engineRow.textContent.includes("prep") || !engineRow.textContent.includes("启动时已跳过")) {
+    failures.push("expected single .tf-engine-row belonging to prep skipped_at_launch: " + engineRow.textContent);
+  }
 
   const archAvatar = archSlot.querySelector(".tf-avatar");
   if (!archAvatar || archAvatar.querySelector("span")?.textContent.trim() !== "AR") failures.push("arch avatar abbr mismatch");
@@ -732,7 +743,7 @@ async function runScenario(root) {
       return node;
     }),
   };
-  currentEvents = [...currentEvents, { seq: 11, runId: 50, issueId: 12, projectId: 1, nodeId: "review", eventType: "node_failed", attempt: 1, reworkCount: 0, payload: {}, createdAt: NOW + 400 }];
+  currentEvents = [...currentEvents, { seq: 12, runId: 50, issueId: 12, projectId: 1, nodeId: "review", eventType: "node_failed", attempt: 1, reworkCount: 0, payload: {}, createdAt: NOW + 400 }];
   emitEvent("workflow-node-updated", { projectId: 1, issueId: 12, runId: 50, nodeId: "review", status: "failed", attempt: 1, sessionId: 203 });
   emitEvent("workflow-run-updated", { projectId: 1, issueId: 12, runId: 50, status: "failed", activeNodeId: "review", anchorSessionId: 201 });
 

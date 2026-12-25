@@ -63,6 +63,20 @@ export const WORKFLOW_REASON_I18N_KEY: Record<string, string> = {
   subworkflow_cancelled: "agentsFeature.workflowRun.waitSubworkflowCancelled",
 };
 
+const WORKFLOW_SKIP_REASON_DISABLED_IN_TEMPLATE = "disabled_in_template";
+
+export function isTemplateDisabledReason(
+  skipReason: string | null | undefined,
+): boolean {
+  return skipReason === WORKFLOW_SKIP_REASON_DISABLED_IN_TEMPLATE;
+}
+
+export function isTemplateDisabledNode(
+  node: Pick<WorkflowRunNodeRecord, "status" | "skipReason">,
+): boolean {
+  return node.status === "skipped" && isTemplateDisabledReason(node.skipReason);
+}
+
 export function getWorkflowStatusBadgeVariant(
   status: WorkflowRunNodeStatus | WorkflowRunStatus,
 ): "default" | "secondary" | "destructive" | "outline" {

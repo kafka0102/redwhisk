@@ -230,7 +230,7 @@ describe("TeamCollabOverviewPanel", () => {
           eventType: "node_skipped",
           attempt: 1,
           reworkCount: 0,
-          payload: { skipReason: "disabled_in_template" },
+          payload: { skipReason: "skipped_at_launch" },
           createdAt: 1_700_000_000_000,
         },
         {
@@ -251,7 +251,7 @@ describe("TeamCollabOverviewPanel", () => {
     const detail = mkRun(
       [
         n("n-skip", 0, "构建检查", "script", "skipped", {
-          skipReason: "disabled_in_template",
+          skipReason: "skipped_at_launch",
           attempt: 0,
         }),
         n("n-agent", 1, "编码实施", "agent", "running", {
@@ -294,7 +294,7 @@ describe("TeamCollabOverviewPanel", () => {
 
     await waitFor(() =>
       expect(container.querySelector(".tf-engine-row")).toHaveTextContent(
-        /构建检查.*模板中已禁用/,
+        /构建检查.*启动时已跳过/,
       ),
     );
     const activeSlot = container.querySelector<HTMLElement>(

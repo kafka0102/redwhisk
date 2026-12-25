@@ -671,7 +671,7 @@ describe("resolveTeamCollabComposerState", () => {
         seq: 3,
         eventType: "node_skipped",
         nodeId: "n-unknown",
-        payload: { skipReason: "disabled_in_template" },
+        payload: { skipReason: "skipped_by_plan_revision" },
         createdAt: 150,
       }),
       makeEvent({
@@ -778,7 +778,7 @@ describe("resolveTeamCollabComposerState", () => {
     expect(skipped[0]).toMatchObject({ reason: "skipped_at_launch" });
     expect(skipped[1]).toMatchObject({
       nodeName: "n-unknown",
-      reason: "disabled_in_template",
+      reason: "skipped_by_plan_revision",
     });
 
     const histAttempt1 = feed.find(
