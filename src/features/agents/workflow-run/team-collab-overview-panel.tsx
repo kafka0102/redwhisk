@@ -278,6 +278,7 @@ export function TeamCollabOverviewPanel(
   const runEval = useWorkflowRunEval({
     runId: detail.run.id,
     status: detail.run.status,
+    onManualRetroLaunched: onOpenRetroDeepDiveSession,
   });
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const contentVersion = `${detail.run.id}:${detail.run.status}:${eventsInitialized}:${events.length}:${events[events.length - 1]?.seq ?? 0}:${feed.length}:${feed[feed.length - 1]?.id ?? ""}:${pendingSteers.length}:${runEval.isLoading}`;
@@ -292,38 +293,20 @@ export function TeamCollabOverviewPanel(
     contentVersion,
   });
 
-  const handleOpenRetro = useCallback(() => {
-    setRetroOpen(true);
-  }, []);
-
+  const handleOpenRetro = useCallback(() => setRetroOpen(true), []);
   const handleApproveRevision = useCallback(
-    (revId: number) => {
-      void approvePlanRevision(revId);
-    },
+    (revId: number) => void approvePlanRevision(revId),
     [approvePlanRevision],
   );
-
   const handleRejectRevision = useCallback(
-    (revId: number) => {
-      void rejectPlanRevision(revId);
-    },
+    (revId: number) => void rejectPlanRevision(revId),
     [rejectPlanRevision],
   );
-
-  const {
-    applyRecommendation: applyEvalRecommendation,
-    recalculate: recalculateEval,
-  } = runEval;
-  const handleApplyRecommendation = useCallback(
-    (id: string) => {
-      void applyEvalRecommendation(id);
-    },
-    [applyEvalRecommendation],
+  const { recalculate } = runEval;
+  const handleRecalculateEval = useCallback(
+    () => void recalculate(),
+    [recalculate],
   );
-  const handleRecalculateEval = useCallback(() => {
-    void recalculateEval();
-  }, [recalculateEval]);
-
   const handleDirectiveDispatched = useCallback(
     (res: DispatchWorkflowDirectiveResponse) => {
       mergeConfirmedEvent(res.event);
@@ -343,7 +326,6 @@ export function TeamCollabOverviewPanel(
         detail={detail}
         pendingNodeId={pendingNodeId}
         onCompleteInteractiveNode={onCompleteInteractiveNode}
-        onOpenRetro={handleOpenRetro}
       />
       {stickyTarget ? (
         <TeamCollabStickyStatus
@@ -439,6 +421,7 @@ export function TeamCollabOverviewPanel(
           {isTerminalRun ? (
             <TeamCollabRunEvalCard
               evalRecord={runEval.evalRecord}
+              workflowName={detail.run.workflowNameSnapshot}
               telemetry={runEval.telemetry}
               isLoading={runEval.isLoading}
               errorMessage={runEval.errorMessage}
@@ -446,9 +429,14 @@ export function TeamCollabOverviewPanel(
               applyErrorById={runEval.applyErrorById}
               isRecalculating={runEval.isRecalculating}
               recalculateErrorMessage={runEval.recalculateErrorMessage}
-              onApplyRecommendation={handleApplyRecommendation}
+              isLaunchingManualRetro={runEval.isLaunchingManualRetro}
+              manualRetroErrorMessage={runEval.manualRetroErrorMessage}
+              onApplyRecommendation={runEval.applyRecommendation}
+              onPreviewRecommendation={runEval.previewRecommendation}
               onRecalculate={handleRecalculateEval}
               onRetryLoad={runEval.reload}
+              onOpenRetro={handleOpenRetro}
+              onLaunchManualRetro={runEval.launchManualRetro}
             />
           ) : null}
         </div>

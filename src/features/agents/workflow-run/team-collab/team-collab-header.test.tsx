@@ -110,10 +110,8 @@ function renderHeader(props: TeamCollabHeaderProps, locale: Locale = "zh") {
 
 describe("TeamCollabHeader", () => {
   it("按「标题 → 状态 Badge → 小队名 → [revision > 1]」顺序渲染，并保留顶栏状态 badge 选择器", () => {
-    const onOpenRetro = vi.fn();
     const { container, rerender, unmount } = renderHeader({
       detail: makeDetail([], { revision: 1, status: "running" }),
-      onOpenRetro,
     });
 
     const header = container.querySelector(".wf-overview__header")!;
@@ -137,7 +135,6 @@ describe("TeamCollabHeader", () => {
       <I18nProvider fixedLocale="zh">
         <TeamCollabHeader
           detail={makeDetail([], { revision: 2, status: "failed" })}
-          onOpenRetro={onOpenRetro}
         />
       </I18nProvider>,
     );
@@ -153,7 +150,6 @@ describe("TeamCollabHeader", () => {
     const { container: enContainer } = renderHeader(
       {
         detail: makeDetail([], { revision: 3, status: "completed" }),
-        onOpenRetro,
       },
       "en",
     );
@@ -166,12 +162,11 @@ describe("TeamCollabHeader", () => {
     ).toBe("secondary");
   });
 
-  it("右侧放置 Retro 按钮；「完成本阶段」仅在 running && interactive 时渲染在最右并按 pendingNodeId 禁用", async () => {
+  it("顶栏不再常驻 Retro 复盘按钮；「完成本阶段」仅在 running && interactive 时渲染在右侧并按 pendingNodeId 禁用", async () => {
     const user = userEvent.setup();
-    const onOpenRetro = vi.fn();
     const onCompleteInteractiveNode = vi.fn();
 
-    // 1. 反例：running 但非 interactive（agent）-> 不渲染完成本阶段
+    // 1. 反例：running 但非 interactive（agent）-> 不渲染完成本阶段，也不再渲染 Retro 按钮
     const runningAgent = makeNode({
       nodeId: "n-agent",
       nodeType: "agent",
@@ -179,12 +174,10 @@ describe("TeamCollabHeader", () => {
     });
     const { container, rerender, unmount } = renderHeader({
       detail: makeDetail([runningAgent]),
-      onOpenRetro,
       onCompleteInteractiveNode,
     });
     expect(screen.queryByRole("button", { name: "完成本阶段" })).toBeNull();
-    await user.click(screen.getByRole("button", { name: "Retro 复盘" }));
-    expect(onOpenRetro).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("button", { name: /Retro 复盘/ })).toBeNull();
 
     // 2. 反例：interactive 但非 running（succeeded）-> 不渲染完成本阶段
     const doneInteractive = makeNode({
@@ -196,14 +189,13 @@ describe("TeamCollabHeader", () => {
       <I18nProvider fixedLocale="zh">
         <TeamCollabHeader
           detail={makeDetail([doneInteractive])}
-          onOpenRetro={onOpenRetro}
           onCompleteInteractiveNode={onCompleteInteractiveNode}
         />
       </I18nProvider>,
     );
     expect(screen.queryByRole("button", { name: "完成本阶段" })).toBeNull();
 
-    // 3. 正例：running && interactive，省略 pendingNodeId 默认可用，且排在 Retro 右侧
+    // 3. 正例：running && interactive，省略 pendingNodeId 默认可用，且为右侧唯一按钮
     const runningInteractive = makeNode({
       nodeId: "n-int-run",
       nodeType: "interactive",
@@ -213,20 +205,16 @@ describe("TeamCollabHeader", () => {
       <I18nProvider fixedLocale="zh">
         <TeamCollabHeader
           detail={makeDetail([runningInteractive])}
-          onOpenRetro={onOpenRetro}
           onCompleteInteractiveNode={onCompleteInteractiveNode}
         />
       </I18nProvider>,
     );
     const actionsEl = container.querySelector(".wf-overview__actions")!;
     const buttons = within(actionsEl as HTMLElement).getAllByRole("button");
-    expect(buttons.map((b) => b.textContent?.trim())).toEqual([
-      "Retro 复盘",
-      "完成本阶段",
-    ]);
-    expect(buttons[1]).toBeEnabled();
+    expect(buttons.map((b) => b.textContent?.trim())).toEqual(["完成本阶段"]);
+    expect(buttons[0]).toBeEnabled();
 
-    await user.click(buttons[1]);
+    await user.click(buttons[0]);
     expect(onCompleteInteractiveNode).toHaveBeenCalledWith(runningInteractive);
 
     // 4. pendingNodeId 匹配其它节点时仍可用；匹配当前节点时禁用
@@ -235,7 +223,6 @@ describe("TeamCollabHeader", () => {
         <TeamCollabHeader
           detail={makeDetail([runningInteractive])}
           pendingNodeId="other-node"
-          onOpenRetro={onOpenRetro}
           onCompleteInteractiveNode={onCompleteInteractiveNode}
         />
       </I18nProvider>,
@@ -247,7 +234,6 @@ describe("TeamCollabHeader", () => {
         <TeamCollabHeader
           detail={makeDetail([runningInteractive])}
           pendingNodeId="n-int-run"
-          onOpenRetro={onOpenRetro}
           onCompleteInteractiveNode={onCompleteInteractiveNode}
         />
       </I18nProvider>,
@@ -259,7 +245,6 @@ describe("TeamCollabHeader", () => {
     renderHeader(
       {
         detail: makeDetail([runningInteractive]),
-        onOpenRetro,
       },
       "en",
     );

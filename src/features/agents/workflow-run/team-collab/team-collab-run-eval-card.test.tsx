@@ -12,6 +12,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   applyRunEvalRecommendation,
   getWorkflowRunTelemetryAndEval,
+  previewRunEvalRecommendation,
+  type RunEvalRecommendationPreview,
   type WorkflowRunEvalRecord,
   type WorkflowRunNodeTelemetryRecord,
 } from "../../../../shared/commands/workflow-eval-commands";
@@ -48,7 +50,9 @@ vi.mock("../../../../shared/commands/workflow-eval-commands", async (orig) => {
   return {
     ...actual,
     getWorkflowRunTelemetryAndEval: vi.fn(),
+    previewRunEvalRecommendation: vi.fn(),
     applyRunEvalRecommendation: vi.fn(),
+    launchRunManualRetro: vi.fn(),
   };
 });
 
@@ -61,7 +65,38 @@ vi.mock("../../../../shared/commands/workflow-directive-commands", () => ({
 
 const listWorkflowRunEventsMock = vi.mocked(listWorkflowRunEvents);
 const getTelemetryAndEvalMock = vi.mocked(getWorkflowRunTelemetryAndEval);
+const previewRecommendationMock = vi.mocked(previewRunEvalRecommendation);
 const applyRecommendationMock = vi.mocked(applyRunEvalRecommendation);
+
+function makeRecPreview(
+  overrides: Partial<RunEvalRecommendationPreview> = {},
+): RunEvalRecommendationPreview {
+  return {
+    evalId: 71,
+    recommendationId: "rec-1",
+    kind: "increase_max_reworks",
+    workflowName: "标准交付流",
+    targetNodeId: "nd-dev",
+    targetNodeName: "代码实现",
+    targetTeamId: null,
+    targetTeamName: null,
+    fieldKey: "max_reworks",
+    fieldLabel: "Max reworks (maxReworks)",
+    triggerReason: "rework=1",
+    positionKey: "field_update",
+    positionReason: "Updates maxReworks directly",
+    impactKey: "workflow_template",
+    impactNote: "Updates global workflow template only",
+    beforeValue: "1",
+    afterValue: "2",
+    selectedAnchorId: null,
+    anchorOptions: [],
+    defaultSnippet: null,
+    alreadySatisfied: false,
+    applied: false,
+    ...overrides,
+  };
+}
 
 function makeEvalRecord(
   overrides: Partial<WorkflowRunEvalRecord> = {},
@@ -241,6 +276,7 @@ beforeEach(() => {
     eval: null,
   });
   applyRecommendationMock.mockReset();
+  previewRecommendationMock.mockReset().mockResolvedValue(makeRecPreview());
 });
 
 afterEach(() => {
@@ -331,32 +367,63 @@ describe("TeamCollabRunEvalCard", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
-  it("未采纳建议可点击一键采纳并传参，已采纳建议禁用按钮且展示冻结快照提示", async () => {
+  it("未采纳建议可点击「查看 Diff 并采纳」弹窗确认写入，已采纳建议展示「已写入全局模板」与「查看已采纳 Diff」", async () => {
     const user = userEvent.setup();
-    const onApply = vi.fn();
+    const onApply = vi.fn().mockResolvedValue(true);
 
-    wrapI18n(
+    const { rerender } = wrapI18n(
       <TeamCollabRunEvalCard
         evalRecord={makeEvalRecord()}
+        workflowName="标准交付流"
         onApplyRecommendation={onApply}
       />,
     );
 
-    const rec1 = screen
-      .getByText("将代码实现节点最大返工次数提升至 2")
-      .closest("[data-recommendation-id='rec-1']") as HTMLElement;
-    const applyBtn = within(rec1).getByRole("button", {
-      name: "一键采纳更新模板",
+    const rec1 = document.querySelector(
+      "[data-recommendation-id='rec-1']",
+    ) as HTMLElement;
+    expect(rec1).toHaveTextContent("标准交付流 → nd-dev");
+    const inspectBtn = within(rec1).getByRole("button", {
+      name: "查看 Diff 并采纳",
     });
-    expect(applyBtn).toBeEnabled();
-    await user.click(applyBtn);
-    expect(onApply).toHaveBeenCalledWith("rec-1");
+    expect(inspectBtn).toBeEnabled();
+    await user.click(inspectBtn);
 
-    const rec2 = screen
-      .getByText("在测试节点补充失败日志提取说明")
-      .closest("[data-recommendation-id='rec-2']") as HTMLElement;
-    const appliedBtn = within(rec2).getByRole("button", { name: "已采纳" });
-    expect(appliedBtn).toBeDisabled();
+    const dialog = await screen.findByRole("dialog");
+    await user.click(
+      await within(dialog).findByRole("button", { name: "确认写入模板" }),
+    );
+    expect(onApply).toHaveBeenCalledWith({ recommendationId: "rec-1" });
+
+    // 重新打开弹窗后 evalRecord 刷新移除了该建议，弹窗自动安全收起
+    await user.click(inspectBtn);
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+    rerender(
+      <I18nProvider fixedLocale="zh">
+        <TeamCollabRunEvalCard
+          evalRecord={makeEvalRecord({
+            recommendations: [
+              {
+                ...makeEvalRecord().recommendations[1],
+                payload: { nodeName: "测试节点", appendText: "附带失败栈" },
+              },
+            ],
+          })}
+          onApplyRecommendation={onApply}
+        />
+      </I18nProvider>,
+    );
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    const rec2 = document.querySelector(
+      "[data-recommendation-id='rec-2']",
+    ) as HTMLElement;
+    expect(rec2).toHaveTextContent("测试节点 (nd-test)");
+    expect(rec2).toHaveTextContent("在「测试节点」补充提交前检查指令");
+    expect(within(rec2).getByText("已写入全局模板")).toBeInTheDocument();
+    expect(
+      within(rec2).getByRole("button", { name: "查看已采纳 Diff" }),
+    ).toBeEnabled();
     expect(rec2).toHaveTextContent("不影响历史冻结快照");
   });
 
@@ -369,9 +436,9 @@ describe("TeamCollabRunEvalCard", () => {
       />,
     );
 
-    const rec1 = screen
-      .getByText("将代码实现节点最大返工次数提升至 2")
-      .closest("[data-recommendation-id='rec-1']") as HTMLElement;
+    const rec1 = document.querySelector(
+      "[data-recommendation-id='rec-1']",
+    ) as HTMLElement;
     const busyBtn = within(rec1).getByRole("button", { name: "更新模板中..." });
     expect(busyBtn).toBeDisabled();
     expect(within(rec1).getByRole("alert")).toHaveTextContent("模板已被删除");
@@ -487,7 +554,11 @@ describe("TeamCollabRunEvalCard", () => {
     expect(screen.getByText("调整小队调度轮次")).toBeInTheDocument();
 
     await user.click(
-      screen.getAllByRole("button", { name: "一键采纳更新模板" })[0],
+      screen.getAllByRole("button", { name: "查看 Diff 并采纳" })[0],
+    );
+    const dialog = await screen.findByRole("dialog");
+    await user.click(
+      await within(dialog).findByRole("button", { name: "确认写入模板" }),
     );
     expect(screen.getByTestId("run-eval-total-score")).toHaveTextContent("84");
   });
@@ -538,13 +609,21 @@ describe("TeamCollabOverviewPanel — RunEval 终态集成", () => {
     );
 
     applyRecommendationMock.mockRejectedValueOnce(new Error("apply failed"));
-    await user.click(screen.getByRole("button", { name: "一键采纳更新模板" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("apply failed");
+    await user.click(screen.getByRole("button", { name: "查看 Diff 并采纳" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(
+      await within(dialog).findByRole("button", { name: "确认写入模板" }),
+    );
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "apply failed",
+    );
 
     applyRecommendationMock.mockResolvedValueOnce(updatedEval);
-    await user.click(screen.getByRole("button", { name: "一键采纳更新模板" }));
+    await user.click(
+      within(dialog).getByRole("button", { name: "确认写入模板" }),
+    );
     await waitFor(() => {
-      expect(screen.getAllByRole("button", { name: "已采纳" })).toHaveLength(2);
+      expect(screen.getAllByText("已写入全局模板")).toHaveLength(2);
     });
 
     getTelemetryAndEvalMock.mockResolvedValueOnce({
@@ -587,13 +666,17 @@ describe("TeamCollabOverviewPanel — RunEval 终态集成", () => {
 
     const scoreEl = await screen.findByTestId("run-eval-total-score");
     expect(scoreEl).toHaveTextContent("84");
+    expect(screen.getByText("标准交付流 → nd-dev")).toBeInTheDocument();
     expect(getTelemetryAndEvalMock).toHaveBeenCalledWith({ runId: 12 });
 
-    const applyBtn = screen.getByRole("button", { name: "一键采纳更新模板" });
-    await user.click(applyBtn);
+    await user.click(screen.getByRole("button", { name: "查看 Diff 并采纳" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(
+      await within(dialog).findByRole("button", { name: "确认写入模板" }),
+    );
 
     await waitFor(() => {
-      expect(screen.getAllByRole("button", { name: "已采纳" })).toHaveLength(2);
+      expect(screen.getAllByText("已写入全局模板")).toHaveLength(2);
     });
     expect(applyRecommendationMock).toHaveBeenCalledWith({
       evalId: 71,
@@ -657,7 +740,11 @@ describe("TeamCollabOverviewPanel — RunEval 终态集成", () => {
     expect(await screen.findByTestId("run-eval-total-score")).toHaveTextContent(
       "84",
     );
-    await user.click(screen.getByRole("button", { name: "一键采纳更新模板" }));
+    await user.click(screen.getByRole("button", { name: "查看 Diff 并采纳" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(
+      await within(dialog).findByRole("button", { name: "确认写入模板" }),
+    );
     unmountApply();
     deferredApply.resolve?.(makeEvalRecord());
   });
@@ -708,7 +795,7 @@ describe("TeamCollabOverviewPanel — RunEval 终态集成", () => {
     });
     expect(applyRecommendationMock).not.toHaveBeenCalled();
 
-    let firstPromise: Promise<void> | undefined;
+    let firstPromise: Promise<boolean> | undefined;
     act(() => {
       firstPromise = result.current.applyRecommendation("rec-1");
     });
@@ -754,7 +841,7 @@ describe("TeamCollabOverviewPanel — RunEval 终态集成", () => {
         }),
     );
 
-    let firstReq: Promise<void> | undefined;
+    let firstReq: Promise<boolean> | undefined;
     act(() => {
       firstReq = result.current.applyRecommendation("rec-1");
     });
@@ -788,7 +875,7 @@ describe("TeamCollabOverviewPanel — RunEval 终态集成", () => {
         }),
     );
 
-    let secondReq: Promise<void> | undefined;
+    let secondReq: Promise<boolean> | undefined;
     act(() => {
       secondReq = result.current.applyRecommendation("rec-1");
     });
@@ -812,7 +899,7 @@ describe("TeamCollabOverviewPanel — RunEval 终态集成", () => {
           newRunPending.resolve = resolve;
         }),
     );
-    let thirdReq: Promise<void> | undefined;
+    let thirdReq: Promise<boolean> | undefined;
     act(() => {
       thirdReq = result.current.applyRecommendation("rec-1");
     });

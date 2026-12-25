@@ -1,20 +1,31 @@
-import { Award, CheckCircle2, RefreshCw, Sparkles } from "lucide-react";
-import type { ReactElement } from "react";
+import { Award, RefreshCw, Sparkles } from "lucide-react";
+import { useCallback, useMemo, useState, type ReactElement } from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import type {
+  LaunchRunManualRetroInput,
+  LaunchRunManualRetroResponse,
+  PreviewRunEvalRecommendationInput,
   RunEvalDimensionKey,
-  RunEvalRecommendationKind,
+  RunEvalRecommendation,
+  RunEvalRecommendationPreview,
   WorkflowRunEvalRecord,
   WorkflowRunNodeTelemetryRecord,
 } from "../../../../shared/commands/workflow-eval-commands";
 import { useI18n } from "../../../../shared/i18n/i18n";
 import { parseBlockingCategoryCounts } from "./team-collab-artifacts";
 import { TeamCollabBlockingCategoryBadges } from "./team-collab-blocking-list";
+import {
+  TeamCollabRunEvalDiffDialog,
+  type ConfirmApplyRecommendationParams,
+} from "./team-collab-run-eval-diff-dialog";
+import { TeamCollabRunEvalRecItem } from "./team-collab-run-eval-rec-item";
+import { TeamCollabRunEvalRetroSection } from "./team-collab-run-eval-retro-section";
 
 export interface TeamCollabRunEvalCardProps {
   evalRecord: WorkflowRunEvalRecord | null;
+  workflowName?: string;
   telemetry?: readonly WorkflowRunNodeTelemetryRecord[];
   isLoading?: boolean;
   errorMessage?: string | null;
@@ -22,9 +33,20 @@ export interface TeamCollabRunEvalCardProps {
   applyErrorById?: Readonly<Record<string, string>>;
   isRecalculating?: boolean;
   recalculateErrorMessage?: string | null;
-  onApplyRecommendation?: (recommendationId: string) => void;
+  isLaunchingManualRetro?: boolean;
+  manualRetroErrorMessage?: string | null;
+  onApplyRecommendation?: (
+    params: ConfirmApplyRecommendationParams,
+  ) => Promise<boolean> | boolean | void;
+  onPreviewRecommendation?: (
+    input: PreviewRunEvalRecommendationInput,
+  ) => Promise<RunEvalRecommendationPreview>;
   onRecalculate?: () => void;
   onRetryLoad?: () => void;
+  onOpenRetro?: () => void;
+  onLaunchManualRetro?: (
+    params: Omit<LaunchRunManualRetroInput, "runId">,
+  ) => Promise<LaunchRunManualRetroResponse | null>;
 }
 
 const DIMENSION_LABEL_KEY: Record<RunEvalDimensionKey, string> = {
@@ -36,16 +58,6 @@ const DIMENSION_LABEL_KEY: Record<RunEvalDimensionKey, string> = {
   error_recovery: "agentsFeature.workflowRun.runEvalDimErrorRecovery",
   delivery_completeness:
     "agentsFeature.workflowRun.runEvalDimDeliveryCompleteness",
-};
-
-const RECOMMENDATION_KIND_KEY: Record<RunEvalRecommendationKind, string> = {
-  increase_max_reworks: "agentsFeature.workflowRun.runEvalRecKindMaxReworks",
-  enable_require_confirm_after:
-    "agentsFeature.workflowRun.runEvalRecKindConfirmAfter",
-  append_node_instruction:
-    "agentsFeature.workflowRun.runEvalRecKindAppendInstruction",
-  adjust_team_max_dispatch_rounds:
-    "agentsFeature.workflowRun.runEvalRecKindMaxDispatchRounds",
 };
 
 function formatDurationMs(ms: number): string {
@@ -91,10 +103,11 @@ function summarizeTelemetry(rows: readonly WorkflowRunNodeTelemetryRecord[]): {
 }
 
 /**
- * 流程级 RunEval 终态评分卡：展示 5 维/历史 6 维评分、准入线徽标、Telemetry 汇总、阻塞分布与一键重算。
+ * 流程级 RunEval 终态评分卡：展示 5 维/历史 6 维评分、准入线徽标、Telemetry 汇总、模板 Diff 建议与定向 Retro 区。
  */
 export function TeamCollabRunEvalCard({
   evalRecord,
+  workflowName,
   telemetry = [],
   isLoading = false,
   errorMessage = null,
@@ -102,11 +115,38 @@ export function TeamCollabRunEvalCard({
   applyErrorById = {},
   isRecalculating = false,
   recalculateErrorMessage = null,
+  isLaunchingManualRetro = false,
+  manualRetroErrorMessage = null,
   onApplyRecommendation,
+  onPreviewRecommendation,
   onRecalculate,
   onRetryLoad,
+  onOpenRetro,
+  onLaunchManualRetro,
 }: TeamCollabRunEvalCardProps): ReactElement | null {
   const { t } = useI18n();
+  const [activeDiffRecId, setActiveDiffRecId] = useState<string | null>(null);
+
+  const activeDiffRec: RunEvalRecommendation | null = useMemo(() => {
+    if (!evalRecord || !activeDiffRecId) return null;
+    return (
+      evalRecord.recommendations.find((rec) => rec.id === activeDiffRecId) ??
+      null
+    );
+  }, [activeDiffRecId, evalRecord]);
+
+  const handleInspect = useCallback((rec: RunEvalRecommendation) => {
+    setActiveDiffRecId(rec.id);
+  }, []);
+
+  const handleConfirmApply = useCallback(
+    async (params: ConfirmApplyRecommendationParams): Promise<boolean> => {
+      if (!onApplyRecommendation) return true;
+      const result = await onApplyRecommendation(params);
+      return result !== false;
+    },
+    [onApplyRecommendation],
+  );
 
   if (isLoading && !evalRecord) {
     return (
@@ -294,77 +334,45 @@ export function TeamCollabRunEvalCard({
           </p>
         ) : (
           <ul className="tf-eval-recs__list">
-            {evalRecord.recommendations.map((rec) => {
-              const isApplyingThis = applyingRecommendationId === rec.id;
-              const recError = applyErrorById[rec.id];
-              return (
-                <li
-                  key={rec.id}
-                  className="tf-eval-rec"
-                  data-recommendation-id={rec.id}
-                >
-                  <div className="tf-eval-rec__main">
-                    <div className="tf-eval-rec__meta">
-                      <Badge variant="outline">
-                        {t(RECOMMENDATION_KIND_KEY[rec.kind])}
-                      </Badge>
-                      {rec.targetNodeId ? (
-                        <span className="tf-eval-rec__target">
-                          {t("agentsFeature.workflowRun.runEvalRecTargetNode", {
-                            nodeId: rec.targetNodeId,
-                          })}
-                        </span>
-                      ) : null}
-                    </div>
-                    <strong className="tf-eval-rec__title">{rec.title}</strong>
-                    {rec.description ? (
-                      <p className="tf-eval-rec__desc">{rec.description}</p>
-                    ) : null}
-                    {rec.applied ? (
-                      <p className="tf-eval-rec__applied-note">
-                        {t(
-                          "agentsFeature.workflowRun.runEvalAppliedSnapshotNote",
-                        )}
-                      </p>
-                    ) : null}
-                    {recError ? (
-                      <p className="tf-directive-card__alert" role="alert">
-                        {recError}
-                      </p>
-                    ) : null}
-                  </div>
-                  <div className="tf-eval-rec__action">
-                    {rec.applied ? (
-                      <Button
-                        type="button"
-                        size="xs"
-                        variant="secondary"
-                        data-applied="true"
-                        disabled
-                      >
-                        <CheckCircle2 aria-hidden="true" className="size-3.5" />
-                        {t("agentsFeature.workflowRun.runEvalAppliedButton")}
-                      </Button>
-                    ) : (
-                      <Button
-                        type="button"
-                        size="xs"
-                        variant="outline"
-                        disabled={isApplyingAny}
-                        onClick={() => onApplyRecommendation?.(rec.id)}
-                      >
-                        {isApplyingThis
-                          ? t("agentsFeature.workflowRun.runEvalApplyingButton")
-                          : t("agentsFeature.workflowRun.runEvalApplyButton")}
-                      </Button>
-                    )}
-                  </div>
-                </li>
-              );
-            })}
+            {evalRecord.recommendations.map((rec) => (
+              <TeamCollabRunEvalRecItem
+                key={rec.id}
+                applyError={applyErrorById[rec.id] ?? null}
+                isBusy={isApplyingAny}
+                recommendation={rec}
+                workflowName={workflowName}
+                onInspect={handleInspect}
+              />
+            ))}
           </ul>
         )}
       </div>
+
+      <TeamCollabRunEvalRetroSection
+        errorMessage={manualRetroErrorMessage}
+        isLaunching={isLaunchingManualRetro}
+        retroAdvice={evalRecord.retroAdvice ?? null}
+        onLaunchManualRetro={onLaunchManualRetro}
+        onOpenRetro={onOpenRetro}
+      />
+
+      <TeamCollabRunEvalDiffDialog
+        applyError={
+          activeDiffRec ? (applyErrorById[activeDiffRec.id] ?? null) : null
+        }
+        evalId={evalRecord.id}
+        isApplying={
+          activeDiffRec !== null &&
+          applyingRecommendationId === activeDiffRec.id
+        }
+        open={activeDiffRec !== null}
+        recommendation={activeDiffRec}
+        onConfirmApply={handleConfirmApply}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) setActiveDiffRecId(null);
+        }}
+        onPreview={onPreviewRecommendation}
+      />
     </section>
   );
 }

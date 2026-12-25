@@ -26,7 +26,6 @@ type OpenMemberTabHandler = (
 export interface TeamCollabHeaderProps {
   detail: WorkflowRunDetail;
   pendingNodeId?: string | null;
-  onOpenRetro: () => void;
   onCompleteInteractiveNode?: (node: WorkflowRunNodeRecord) => void;
 }
 
@@ -34,7 +33,6 @@ export interface TeamCollabHeaderProps {
 export function TeamCollabHeader({
   detail,
   pendingNodeId = null,
-  onOpenRetro,
   onCompleteInteractiveNode,
 }: TeamCollabHeaderProps): ReactElement {
   const { t } = useI18n();
@@ -61,9 +59,6 @@ export function TeamCollabHeader({
         ) : null}
       </div>
       <div className="wf-overview__actions flex items-center gap-1.5">
-        <Button size="xs" type="button" variant="outline" onClick={onOpenRetro}>
-          {t("agentsFeature.workflowRun.retroOpenButton")}
-        </Button>
         {interactiveNode ? (
           <Button
             disabled={pendingNodeId === interactiveNode.nodeId}

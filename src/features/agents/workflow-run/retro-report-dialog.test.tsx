@@ -13,7 +13,9 @@ import { copyTextToClipboard } from "../../../shared/commands/copy-text-to-clipb
 import { listProjects } from "../../../shared/commands/project-management-commands";
 import {
   generateRetroReport,
+  getWorkflowRunTelemetryAndEval,
   launchRetroDeepDiveSession,
+  launchRunManualRetro,
   listRetroReports,
   type RetroReportRecord,
 } from "../../../shared/commands/workflow-eval-commands";
@@ -61,6 +63,7 @@ vi.mock("../../../shared/commands/workflow-eval-commands", async (orig) => {
       eval: null,
     }),
     applyRunEvalRecommendation: vi.fn(),
+    launchRunManualRetro: vi.fn(),
     listRetroReports: vi.fn(),
     generateRetroReport: vi.fn(),
     launchRetroDeepDiveSession: vi.fn(),
@@ -86,9 +89,11 @@ vi.mock("../../../shared/commands/copy-text-to-clipboard", () => ({
 }));
 
 const listWorkflowRunEventsMock = vi.mocked(listWorkflowRunEvents);
+const getTelemetryAndEvalMock = vi.mocked(getWorkflowRunTelemetryAndEval);
 const listRetroReportsMock = vi.mocked(listRetroReports);
 const generateRetroReportMock = vi.mocked(generateRetroReport);
 const launchDeepDiveMock = vi.mocked(launchRetroDeepDiveSession);
+const launchManualRetroMock = vi.mocked(launchRunManualRetro);
 const listProjectsMock = vi.mocked(listProjects);
 const copyTextMock = vi.mocked(copyTextToClipboard);
 
@@ -134,7 +139,9 @@ function makeReport(
   };
 }
 
-function makeRunDetail(): WorkflowRunDetail {
+function makeRunDetail(
+  status: WorkflowRunDetail["run"]["status"] = "completed",
+): WorkflowRunDetail {
   return {
     run: {
       id: 12,
@@ -149,7 +156,7 @@ function makeRunDetail(): WorkflowRunDetail {
           members: [],
         },
       },
-      status: "running",
+      status,
       revision: 1,
       activeNodeId: null,
       sourceSessionId: null,
@@ -164,8 +171,8 @@ function makeRunDetail(): WorkflowRunDetail {
       parentNodeId: null,
       nestingDepth: 0,
       startedAt: 1_700_000_000_000,
-      finishedAt: null,
-      updatedAt: 1_700_000_000_000,
+      finishedAt: status === "running" ? null : 1_700_000_010_000,
+      updatedAt: 1_700_000_010_000,
     },
     nodes: [],
   } as unknown as WorkflowRunDetail;
@@ -821,19 +828,45 @@ describe("RetroReportDialog", () => {
 });
 
 describe("Retro 单 Run 入口触发与口径", () => {
-  it("TeamCollabOverviewPanel 顶栏保留状态 badge 选择器并可点开单 Run Retro 弹窗", async () => {
+  it("TeamCollabOverviewPanel 顶栏不再常驻 Retro 按钮，通过 RunEval 卡片「查看 7 维取证证据」打开单 Run Retro 弹窗", async () => {
     const user = userEvent.setup();
+    getTelemetryAndEvalMock.mockResolvedValueOnce({
+      runId: 12,
+      telemetry: [],
+      eval: {
+        id: 71,
+        runId: 12,
+        workflowDefinitionId: 5,
+        projectId: 1,
+        totalScore: 80,
+        passedThreshold: true,
+        dimensions: [],
+        recommendations: [],
+        summary: "",
+        createdAt: 1_700_000_000_000,
+        autoReworkCount: 0,
+        humanRejectCount: 0,
+        blockingByCategory: {},
+        retroAdvice: null,
+      },
+    });
     const { container } = wrapI18n(
-      <TeamCollabOverviewPanel detail={makeRunDetail()} />,
+      <TeamCollabOverviewPanel detail={makeRunDetail("completed")} />,
     );
 
     expect(
       container
         .querySelector(".wf-overview__header [data-slot='badge']:last-child")
         ?.getAttribute("data-variant"),
-    ).toBe("default");
+    ).toBe("secondary");
+    expect(
+      screen.queryByRole("button", { name: /Retro 复盘/ }),
+    ).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Retro 复盘" }));
+    const evidenceBtn = await screen.findByRole("button", {
+      name: "查看 7 维取证证据",
+    });
+    await user.click(evidenceBtn);
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText(/Run #12/)).toBeInTheDocument();
     expect(listRetroReportsMock).toHaveBeenCalledWith(
@@ -844,9 +877,52 @@ describe("Retro 单 Run 入口触发与口径", () => {
     );
   });
 
-  it("TeamCollabOverviewPanel 显式传入 onOpenRetroDeepDiveSession 时将深潜 sessionId 真实透传给回调", async () => {
+  it("TeamCollabOverviewPanel 显式传入 onOpenRetroDeepDiveSession 时将深潜及定向手动 Retro sessionId 真实透传给回调", async () => {
     const user = userEvent.setup();
     const onOpenRetroDeepDiveSession = vi.fn();
+    getTelemetryAndEvalMock.mockResolvedValueOnce({
+      runId: 12,
+      telemetry: [],
+      eval: {
+        id: 71,
+        runId: 12,
+        workflowDefinitionId: 5,
+        projectId: 1,
+        totalScore: 80,
+        passedThreshold: true,
+        dimensions: [],
+        recommendations: [],
+        summary: "",
+        createdAt: 1_700_000_000_000,
+        autoReworkCount: 1,
+        humanRejectCount: 0,
+        blockingByCategory: {},
+        retroAdvice: {
+          shouldRecommend: true,
+          reasonCode: "rework_triggered",
+          reason: "Rework occurred",
+          highFrictionSessionCount: 1,
+          evidenceSummaryByDim: [],
+          recommendedTargetId: "resume:nd-dev:1:101",
+          candidates: [
+            {
+              targetId: "resume:nd-dev:1:101",
+              nodeId: "nd-dev",
+              nodeName: "代码实现",
+              memberId: 11,
+              memberName: "全栈开发",
+              attempt: 1,
+              sessionId: 101,
+              providerSessionId: "p-1",
+              mode: "resume",
+              canResume: true,
+              cannotResumeReason: null,
+              isRecommended: true,
+            },
+          ],
+        },
+      },
+    });
     listRetroReportsMock.mockResolvedValue({
       reports: [makeReport({ id: 301, deepDiveSessionId: null })],
     });
@@ -854,15 +930,40 @@ describe("Retro 单 Run 入口触发与口径", () => {
       reportId: 301,
       sessionId: 9527,
     });
+    launchManualRetroMock.mockResolvedValueOnce({
+      runId: 12,
+      sessionId: 9601,
+      targetNodeId: "nd-dev",
+      targetMemberName: "全栈开发",
+      mode: "resumed_dev_session",
+      fallbackReason: null,
+    });
 
     wrapI18n(
       <TeamCollabOverviewPanel
-        detail={makeRunDetail()}
+        detail={makeRunDetail("completed")}
         onOpenRetroDeepDiveSession={onOpenRetroDeepDiveSession}
       />,
     );
 
-    await user.click(screen.getByRole("button", { name: "Retro 复盘" }));
+    await user.click(
+      await screen.findByRole("button", { name: "发起开发会话 Retro" }),
+    );
+    const confirmDialog = await screen.findByRole("dialog");
+    await user.click(
+      within(confirmDialog).getByRole("button", { name: "确认发起" }),
+    );
+    await waitFor(() => {
+      expect(onOpenRetroDeepDiveSession).toHaveBeenCalledWith(9601);
+    });
+    expect(launchManualRetroMock).toHaveBeenCalledWith({
+      runId: 12,
+      targetNodeId: "nd-dev",
+      targetSessionId: 101,
+      forceNewSession: false,
+    });
+
+    await user.click(screen.getByRole("button", { name: "查看 7 维取证证据" }));
     const dialog = await screen.findByRole("dialog");
     const launchBtn = await within(dialog).findByRole("button", {
       name: "交给 Agent 深度复盘",

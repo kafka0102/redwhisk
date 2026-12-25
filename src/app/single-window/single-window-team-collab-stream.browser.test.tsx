@@ -447,16 +447,15 @@ async function runScenario(root) {
   const headerActionBtns = [...headerEl.querySelectorAll(".wf-overview__actions button")];
   const retroBtn = headerActionBtns.find((b) => b.textContent.includes("Retro 复盘"));
   const completeStageBtn = headerActionBtns[headerActionBtns.length - 1];
-  if (!retroBtn) {
-    failures.push("expected Retro 复盘 button in header actions");
+  if (retroBtn) {
+    failures.push("unexpected Retro 复盘 button in header actions");
   }
   if (!completeStageBtn || !completeStageBtn.textContent.includes("完成本阶段")) {
     failures.push("expected rightmost 完成本阶段 button in header actions");
   }
-  if (titleEl && statusBadgeEl && retroBtn && completeStageBtn) {
+  if (titleEl && statusBadgeEl && completeStageBtn) {
     const titleRect = titleEl.getBoundingClientRect();
     const badgeRect = statusBadgeEl.getBoundingClientRect();
-    const retroRect = retroBtn.getBoundingClientRect();
     const btnRect = completeStageBtn.getBoundingClientRect();
     if (Math.abs(badgeRect.top - titleRect.top) >= 20 || badgeRect.left < titleRect.right) {
       failures.push("status badge not aligned immediately right of title");
@@ -465,10 +464,9 @@ async function runScenario(root) {
       btnRect.right <= titleRect.right ||
       btnRect.bottom <= titleRect.top ||
       btnRect.top >= titleRect.bottom ||
-      Math.abs(btnRect.top - titleRect.top) >= 20 ||
-      btnRect.left < retroRect.right
+      Math.abs(btnRect.top - titleRect.top) >= 20
     ) {
-      failures.push("完成本阶段 button not on same row rightmost of title and Retro 复盘");
+      failures.push("完成本阶段 button not on same row rightmost of title");
     }
   }
   if ([...document.querySelectorAll(".team-feed button")].some((b) => b.textContent.includes("完成本阶段"))) {
