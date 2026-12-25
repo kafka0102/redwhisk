@@ -1,7 +1,13 @@
 // @vitest-environment node
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { readDocumentHasFocus } from "./use-document-focus";
+import { readDocumentHasFocus, useDocumentFocus } from "./use-document-focus";
+
+function FocusProbe(): string {
+  return String(useDocumentFocus());
+}
 
 describe("use-document-focus (node 环境)", () => {
   afterEach(() => {
@@ -16,25 +22,41 @@ describe("use-document-focus (node 环境)", () => {
 
   it("window 不可用时 useDocumentFocus 跳过注册监听", async () => {
     expect(typeof window).toBe("undefined");
-    let capturedEffect: (() => void | (() => void)) | undefined;
+    expect(renderToStaticMarkup(createElement(FocusProbe))).toBe("true");
+
+    type SubscribeFn = (listener: () => void) => () => void;
+    type SnapshotFn = () => boolean;
+    let capturedSubscribe: SubscribeFn | undefined;
+    let capturedGetSnapshot: SnapshotFn | undefined;
+    let capturedGetServerSnapshot: SnapshotFn | undefined;
+
     vi.resetModules();
     vi.doMock("react", async () => {
       const actual = await vi.importActual<typeof import("react")>("react");
       return {
         ...actual,
-        useState: (init: boolean | (() => boolean)) => [
-          typeof init === "function" ? init() : init,
-          vi.fn(),
-        ],
-        useEffect: (cb: () => void | (() => void)) => {
-          capturedEffect = cb;
+        useSyncExternalStore: (
+          subscribe: SubscribeFn,
+          getSnapshot: SnapshotFn,
+          getServerSnapshot: SnapshotFn,
+        ) => {
+          capturedSubscribe = subscribe;
+          capturedGetSnapshot = getSnapshot;
+          capturedGetServerSnapshot = getServerSnapshot;
+          return getServerSnapshot();
         },
       };
     });
 
     const mod = await import("./use-document-focus");
     expect(mod.useDocumentFocus()).toBe(true);
-    expect(capturedEffect).toBeTypeOf("function");
-    expect(capturedEffect?.()).toBeUndefined();
+    expect(capturedSubscribe).toBeTypeOf("function");
+    expect(capturedGetSnapshot).toBeTypeOf("function");
+    expect(capturedGetServerSnapshot).toBeTypeOf("function");
+    expect(capturedGetServerSnapshot?.()).toBe(true);
+
+    const unsub = capturedSubscribe?.(vi.fn());
+    expect(capturedGetSnapshot?.()).toBe(true);
+    unsub?.();
   });
 });

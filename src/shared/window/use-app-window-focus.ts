@@ -7,7 +7,7 @@ import { useWindowFocusState } from "./use-window-focus";
  * - 原生 API 不可用时（浏览器预览 / 测试环境 / 调用失败），回退到 `useDocumentFocus()`。
  */
 export function useAppWindowFocus(): boolean {
-  const documentFocused = useDocumentFocus();
   const { isFocused, isNativeSupported } = useWindowFocusState();
+  const documentFocused = useDocumentFocus(!isNativeSupported);
   return isNativeSupported ? isFocused : documentFocused;
 }

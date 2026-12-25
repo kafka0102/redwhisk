@@ -36,6 +36,13 @@ async function settle() {
   });
 }
 
+function countWindowListenerCalls(
+  spy: { mock: { calls: ReadonlyArray<ReadonlyArray<unknown>> } },
+  eventType: "focus" | "blur",
+): number {
+  return spy.mock.calls.filter(([type]) => type === eventType).length;
+}
+
 describe("useAppWindowFocus", () => {
   const originalHasFocusDescriptor = Object.getOwnPropertyDescriptor(
     document,
@@ -60,6 +67,7 @@ describe("useAppWindowFocus", () => {
   });
 
   afterEach(() => {
+    vi.restoreAllMocks();
     mocks.onFocusChangedPromise = null;
     mocks.shouldThrow = false;
     if (originalHasFocusDescriptor) {
@@ -123,5 +131,94 @@ describe("useAppWindowFocus", () => {
 
     expect(result.current).toBe(false);
     unmount();
+  });
+
+  it("clears window focus/blur listeners across multiple instances when native focus is supported", async () => {
+    const addSpy = vi.spyOn(window, "addEventListener");
+    const removeSpy = vi.spyOn(window, "removeEventListener");
+    mockDocumentHasFocus(false);
+    mocks.isFocused.mockResolvedValue(true);
+
+    let firstRenders = 0;
+    let secondRenders = 0;
+
+    const first = renderHook(() => {
+      firstRenders += 1;
+      return useAppWindowFocus();
+    });
+    const second = renderHook(() => {
+      secondRenders += 1;
+      return useAppWindowFocus();
+    });
+
+    await settle();
+
+    expect(first.result.current).toBe(true);
+    expect(second.result.current).toBe(true);
+    expect(countWindowListenerCalls(addSpy, "focus")).toBe(1);
+    expect(countWindowListenerCalls(addSpy, "blur")).toBe(1);
+    expect(countWindowListenerCalls(removeSpy, "focus")).toBe(1);
+    expect(countWindowListenerCalls(removeSpy, "blur")).toBe(1);
+
+    const firstBeforeEvents = firstRenders;
+    const secondBeforeEvents = secondRenders;
+
+    act(() => {
+      window.dispatchEvent(new Event("blur"));
+      window.dispatchEvent(new Event("focus"));
+    });
+
+    expect(firstRenders).toBe(firstBeforeEvents);
+    expect(secondRenders).toBe(secondBeforeEvents);
+    expect(first.result.current).toBe(true);
+    expect(second.result.current).toBe(true);
+
+    act(() => {
+      mocks.focusListener?.({ payload: false });
+    });
+    expect(first.result.current).toBe(false);
+    expect(second.result.current).toBe(false);
+
+    first.unmount();
+    second.unmount();
+    expect(countWindowListenerCalls(removeSpy, "focus")).toBe(1);
+    expect(countWindowListenerCalls(removeSpy, "blur")).toBe(1);
+  });
+
+  it("shares a single window focus/blur listener across multiple instances when native focus is unavailable", async () => {
+    const addSpy = vi.spyOn(window, "addEventListener");
+    const removeSpy = vi.spyOn(window, "removeEventListener");
+    mocks.shouldThrow = true;
+    mockDocumentHasFocus(false);
+
+    const first = renderHook(() => useAppWindowFocus());
+    const second = renderHook(() => useAppWindowFocus());
+    await settle();
+
+    expect(first.result.current).toBe(false);
+    expect(second.result.current).toBe(false);
+    expect(countWindowListenerCalls(addSpy, "focus")).toBe(1);
+    expect(countWindowListenerCalls(addSpy, "blur")).toBe(1);
+    expect(countWindowListenerCalls(removeSpy, "focus")).toBe(0);
+    expect(countWindowListenerCalls(removeSpy, "blur")).toBe(0);
+
+    act(() => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    expect(first.result.current).toBe(true);
+    expect(second.result.current).toBe(true);
+
+    first.unmount();
+    expect(countWindowListenerCalls(removeSpy, "focus")).toBe(0);
+    expect(countWindowListenerCalls(removeSpy, "blur")).toBe(0);
+
+    act(() => {
+      window.dispatchEvent(new Event("blur"));
+    });
+    expect(second.result.current).toBe(false);
+
+    second.unmount();
+    expect(countWindowListenerCalls(removeSpy, "focus")).toBe(1);
+    expect(countWindowListenerCalls(removeSpy, "blur")).toBe(1);
   });
 });
