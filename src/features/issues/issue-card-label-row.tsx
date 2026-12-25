@@ -11,6 +11,7 @@ import {
   computeCardLabelLayout,
   type CardLabelLayoutResult,
 } from "./issue-card-label-layout";
+import { observeCardLabelResize } from "./issue-card-label-resize-observer";
 import type { IssueRecord } from "./issue-commands";
 import { partitionIssueLabels } from "./issue-label-partition";
 
@@ -58,6 +59,13 @@ export function IssueCardLabelRow({
   }, [projectLabels, remoteLabels]);
 
   const itemCount = items.length;
+  const overflowMeasureDigits =
+    itemCount > 1
+      ? Array.from(
+          { length: String(itemCount - 1).length },
+          (_, index) => index + 1,
+        )
+      : [];
   const labelSignature = items.map((item) => item.key).join("\0");
   const [layout, setLayout] = useState<CardLabelLayoutResult>(() => ({
     visibleCount: itemCount,
@@ -66,17 +74,13 @@ export function IssueCardLabelRow({
   }));
 
   useLayoutEffect(() => {
-    if (typeof ResizeObserver === "undefined") {
-      return;
-    }
     const container = containerRef.current;
     if (!container) {
       return;
     }
 
-    const measure = () => {
-      const availableWidth = container.clientWidth;
-      if (availableWidth === 0) {
+    const measure = (availableWidth: number) => {
+      if (availableWidth <= 0) {
         return;
       }
       const chipNodes = container.querySelectorAll<HTMLElement>(
@@ -89,26 +93,25 @@ export function IssueCardLabelRow({
       const overflowNodes = container.querySelectorAll<HTMLElement>(
         ".issue-card__label-overflow--measure",
       );
+      const overflowWidths = Array.from(
+        overflowNodes,
+        (node) => node.getBoundingClientRect().width,
+      );
       const next = computeCardLabelLayout(
         availableWidth,
         chipWidths,
-        (hiddenCount) => {
-          let width = 0;
-          overflowNodes.forEach((overflowEl) => {
-            overflowEl.setAttribute("data-label-text", `+${hiddenCount}`);
-            width = overflowEl.getBoundingClientRect().width;
-          });
-          return width;
-        },
+        (hiddenCount) => overflowWidths[String(hiddenCount).length - 1],
         LABEL_ROW_GAP_PX,
       );
       setLayout((prev) => (sameLayout(prev, next) ? prev : next));
     };
 
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(container);
-    return () => observer.disconnect();
+    const unobserve = observeCardLabelResize(container, measure);
+    if (!unobserve) {
+      return;
+    }
+    measure(container.clientWidth);
+    return unobserve;
   }, [itemCount, labelSignature]);
 
   if (itemCount === 0) {
@@ -143,10 +146,14 @@ export function IssueCardLabelRow({
             key={item.key}
           />
         ))}
-        <span
-          className="issue-card__label-overflow--measure"
-          data-label-text={`+${itemCount}`}
-        />
+        {overflowMeasureDigits.map((digits) => (
+          <span
+            className="issue-card__label-overflow--measure"
+            data-digit-count={digits}
+            data-label-text={`+${"9".repeat(digits)}`}
+            key={digits}
+          />
+        ))}
       </span>
       {visibleItems.map((item, index) => {
         const isTruncated = index === 0 && effectiveLayout.truncateFirst;

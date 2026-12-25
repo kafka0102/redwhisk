@@ -139,24 +139,26 @@ function mockLabelMetrics(
       makeRect(width),
     );
   });
-  const overflowNode = row.querySelector<HTMLElement>(
+  const overflowNodes = row.querySelectorAll<HTMLElement>(
     ".issue-card__label-overflow--measure",
   );
-  if (overflowNode) {
+  overflowNodes.forEach((overflowNode) => {
+    const initialHidden = Number(
+      (overflowNode.getAttribute("data-label-text") ?? "").replace("+", "") ||
+        "1",
+    );
     vi.spyOn(overflowNode, "getBoundingClientRect").mockImplementation(() => {
-      const hidden = Number(
-        (overflowNode.getAttribute("data-label-text") ?? "").replace("+", "") ||
-          "1",
-      );
       const width =
         typeof options.overflowWidth === "function"
-          ? options.overflowWidth(hidden)
+          ? options.overflowWidth(initialHidden)
           : (options.overflowWidth ?? 28);
       return makeRect(width);
     });
-  }
+  });
   return {
     row,
+    chipNodes,
+    overflowNodes,
     setClientWidth(width: number) {
       currentClientWidth = width;
     },
@@ -277,20 +279,43 @@ describe("computeCardLabelLayout", () => {
 });
 
 describe("IssueCardLabelRow", () => {
-  let resizeCallbacks: ResizeObserverCallback[] = [];
+  interface MockObserverRecord {
+    callback: ResizeObserverCallback;
+    observedTargets: Set<Element>;
+    unobserveCalls: Element[];
+    disconnectCalls: number;
+  }
+
+  let observers: MockObserverRecord[] = [];
 
   beforeEach(() => {
-    resizeCallbacks = [];
+    observers = [];
     class MockResizeObserver {
+      private record: MockObserverRecord;
+
       constructor(callback: ResizeObserverCallback) {
-        resizeCallbacks.push(callback);
+        this.record = {
+          callback,
+          observedTargets: new Set<Element>(),
+          unobserveCalls: [],
+          disconnectCalls: 0,
+        };
+        observers.push(this.record);
       }
 
-      observe() {}
+      observe(target: Element) {
+        this.record.observedTargets.add(target);
+      }
 
-      unobserve() {}
+      unobserve(target: Element) {
+        this.record.unobserveCalls.push(target);
+        this.record.observedTargets.delete(target);
+      }
 
-      disconnect() {}
+      disconnect() {
+        this.record.disconnectCalls += 1;
+        this.record.observedTargets.clear();
+      }
     }
     vi.stubGlobal("ResizeObserver", MockResizeObserver);
   });
@@ -300,21 +325,41 @@ describe("IssueCardLabelRow", () => {
     vi.restoreAllMocks();
   });
 
-  function notifyResize() {
+  function makeResizeEntry(target: Element): ResizeObserverEntry {
+    return {
+      target,
+      contentRect: {
+        width: (target as HTMLElement).clientWidth,
+      },
+    } as ResizeObserverEntry;
+  }
+
+  function notifyResize(targets?: Element[]) {
     act(() => {
-      for (const callback of resizeCallbacks) {
-        callback([], {} as ResizeObserver);
+      for (const observer of observers) {
+        const entryTargets = targets ?? Array.from(observer.observedTargets);
+        if (entryTargets.length === 0) {
+          continue;
+        }
+        observer.callback(
+          entryTargets.map((target) => makeResizeEntry(target)),
+          {} as ResizeObserver,
+        );
       }
     });
   }
 
   function notifyLatestResize() {
-    const latest = resizeCallbacks[resizeCallbacks.length - 1];
+    const latest = observers[observers.length - 1];
     if (!latest) {
       throw new Error("missing ResizeObserver callback");
     }
     act(() => {
-      latest([], {} as ResizeObserver);
+      const entryTargets = Array.from(latest.observedTargets);
+      latest.callback(
+        entryTargets.map((target) => makeResizeEntry(target)),
+        {} as ResizeObserver,
+      );
     });
   }
 
@@ -330,26 +375,32 @@ describe("IssueCardLabelRow", () => {
     expect(container.firstChild).toBeNull();
   });
 
-  it("clientWidth === 0 时跳过重算不误折叠", () => {
+  it("clientWidth <= 0 时跳过重算不读取芯片尺寸也不误折叠", () => {
     const issue = makeLabeledIssue();
     const { container } = render(
       <I18nProvider fixedLocale="zh">
         <IssueCardLabelRow id="labels-zero" issue={issue} />
       </I18nProvider>,
     );
-    mockLabelMetrics(container, {
+    const metrics = mockLabelMetrics(container, {
       clientWidth: 0,
       chipWidths: [60, 60, 60, 60],
       overflowWidth: 28,
     });
     notifyResize();
 
+    expect(metrics.chipNodes[0].getBoundingClientRect).not.toHaveBeenCalled();
     expect(container.querySelector(".issue-card__label-overflow")).toBeNull();
     expect(
       container.querySelectorAll(
         ".issue-card__labels > .issue-card__label-chip:not(.issue-card__label-overflow)",
       ),
     ).toHaveLength(4);
+
+    metrics.setClientWidth(-5);
+    notifyResize();
+    expect(metrics.chipNodes[0].getBoundingClientRect).not.toHaveBeenCalled();
+    expect(container.querySelector(".issue-card__label-overflow")).toBeNull();
   });
 
   it("ResizeObserver 未定义时安全降级展示全部标签且不抛错", () => {
@@ -614,6 +665,211 @@ describe("IssueCardLabelRow", () => {
       container.querySelector(".issue-card__label-overflow"),
     ).toHaveTextContent("+4");
   });
+
+  it("测量过程溢出探针 setAttribute 调用次数为 0", () => {
+    const { container } = render(
+      <I18nProvider fixedLocale="zh">
+        <IssueCardLabelRow id="labels-no-write" issue={makeLabeledIssue()} />
+      </I18nProvider>,
+    );
+    const metrics = mockLabelMetrics(container, {
+      clientWidth: 120,
+      chipWidths: [50, 50, 40, 40],
+      overflowWidth: 28,
+    });
+    const setAttributeSpies = Array.from(metrics.overflowNodes, (node) =>
+      vi.spyOn(node, "setAttribute"),
+    );
+
+    notifyResize();
+
+    expect(setAttributeSpies.length).toBeGreaterThan(0);
+    for (const spy of setAttributeSpies) {
+      expect(spy).not.toHaveBeenCalled();
+    }
+    expect(
+      container.querySelector(".issue-card__label-overflow"),
+    ).toHaveTextContent("+3");
+  });
+
+  it("12 标签静态渲染 +9 与 +99 并按隐藏位数索引选择宽度", () => {
+    const twelveLabelIssue = makeIssueBoardRecord({
+      id: 505,
+      source: "remote",
+      provider: "github",
+      externalNumber: 505,
+      labels: [],
+      remoteLabels: Array.from({ length: 12 }, (_, index) => `L${index + 1}`),
+    });
+    const { container } = render(
+      <I18nProvider fixedLocale="zh">
+        <IssueCardLabelRow id="labels-twelve" issue={twelveLabelIssue} />
+      </I18nProvider>,
+    );
+    const probes = container.querySelectorAll<HTMLElement>(
+      ".issue-card__label-overflow--measure",
+    );
+    expect(
+      Array.from(probes, (node) => [
+        node.getAttribute("data-digit-count"),
+        node.getAttribute("data-label-text"),
+      ]),
+    ).toEqual([
+      ["1", "+9"],
+      ["2", "+99"],
+    ]);
+
+    const metrics = mockLabelMetrics(container, {
+      clientWidth: 96,
+      chipWidths: Array.from({ length: 12 }, () => 20),
+      overflowWidth: (hidden) => (hidden >= 10 ? 40 : 24),
+    });
+
+    // 3 * 20 + 3 * 4 + 24 = 96 -> hiddenCount = 9 必须选用 +9 宽度(24)
+    notifyResize();
+    expect(
+      container.querySelector(".issue-card__label-overflow"),
+    ).toHaveTextContent("+9");
+    expect(
+      container.querySelector(".issue-card__label-chip--truncate"),
+    ).toBeNull();
+
+    // 2 * 20 + 2 * 4 + 40 = 88 > 80，而 1 * 20 + 1 * 4 + 40 = 64 <= 80 -> hiddenCount = 10 必须选用 +99 宽度(40) 而退到 +11 且不截断首项
+    metrics.setClientWidth(80);
+    notifyResize();
+    expect(
+      container.querySelector(".issue-card__label-overflow"),
+    ).toHaveTextContent("+11");
+    expect(
+      container.querySelector(".issue-card__label-chip--truncate"),
+    ).toBeNull();
+  });
+
+  it("10 标签仅静态渲染一位数 +9 溢出探针（最大隐藏数为 9）", () => {
+    const tenLabelIssue = makeIssueBoardRecord({
+      id: 506,
+      source: "remote",
+      provider: "github",
+      externalNumber: 506,
+      labels: [],
+      remoteLabels: Array.from({ length: 10 }, (_, index) => `T${index + 1}`),
+    });
+    const { container } = render(
+      <I18nProvider fixedLocale="zh">
+        <IssueCardLabelRow id="labels-ten" issue={tenLabelIssue} />
+      </I18nProvider>,
+    );
+    const probes = container.querySelectorAll<HTMLElement>(
+      ".issue-card__label-overflow--measure",
+    );
+    expect(
+      Array.from(probes, (node) => node.getAttribute("data-label-text")),
+    ).toEqual(["+9"]);
+  });
+
+  it("单标签卡片不渲染 .issue-card__label-overflow--measure", () => {
+    const singleLabelIssue = makeIssueBoardRecord({
+      id: 507,
+      source: "local",
+      labels: [
+        {
+          id: 1,
+          projectId: 1,
+          name: "solo",
+          scope: "project",
+          color: "#16a34a",
+          workflowSkill: null,
+          workflowIds: [],
+          skillIds: [],
+        },
+      ],
+      remoteLabels: [],
+    });
+    const { container } = render(
+      <I18nProvider fixedLocale="zh">
+        <IssueCardLabelRow id="labels-single" issue={singleLabelIssue} />
+      </I18nProvider>,
+    );
+    expect(
+      container.querySelectorAll(".issue-card__label-overflow--measure"),
+    ).toHaveLength(0);
+  });
+
+  it("多卡共享单一 ResizeObserver，按 target 分发并按引用计数卸载重置", () => {
+    const firstIssue = makeLabeledIssue({ id: 508 });
+    const secondIssue = makeLabeledIssue({ id: 509 });
+    const firstView = render(
+      <I18nProvider fixedLocale="zh">
+        <IssueCardLabelRow id="labels-shared-1" issue={firstIssue} />
+      </I18nProvider>,
+    );
+    const secondView = render(
+      <I18nProvider fixedLocale="zh">
+        <IssueCardLabelRow id="labels-shared-2" issue={secondIssue} />
+      </I18nProvider>,
+    );
+
+    expect(observers).toHaveLength(1);
+    const shared = observers[0];
+    expect(shared.observedTargets.size).toBe(2);
+
+    const firstMetrics = mockLabelMetrics(firstView.container, {
+      clientWidth: 100,
+      chipWidths: [50, 50, 40, 40],
+      overflowWidth: 28,
+    });
+    const secondMetrics = mockLabelMetrics(secondView.container, {
+      clientWidth: 300,
+      chipWidths: [50, 50, 40, 40],
+      overflowWidth: 28,
+    });
+
+    // 仅通知第一张卡片及一个未登记节点，不得波及第二张卡片
+    const unknownTarget = document.createElement("span");
+    notifyResize([firstMetrics.row, unknownTarget]);
+    expect(
+      firstView.container.querySelector(".issue-card__label-overflow"),
+    ).toHaveTextContent("+3");
+    expect(
+      secondMetrics.chipNodes[0].getBoundingClientRect,
+    ).not.toHaveBeenCalled();
+    expect(
+      secondView.container.querySelector(".issue-card__label-overflow"),
+    ).toBeNull();
+
+    // 卸载第一张卡片只 unobserve，不 disconnect
+    firstView.unmount();
+    expect(shared.unobserveCalls).toEqual([firstMetrics.row]);
+    expect(shared.disconnectCalls).toBe(0);
+    expect(shared.observedTargets.size).toBe(1);
+
+    // 卸载最后一张卡片触发 disconnect 并重置模块级实例
+    secondView.unmount();
+    expect(shared.unobserveCalls).toEqual([
+      firstMetrics.row,
+      secondMetrics.row,
+    ]);
+    expect(shared.disconnectCalls).toBe(1);
+
+    // 再次挂载必须创建新的 ResizeObserver 实例
+    const thirdView = render(
+      <I18nProvider fixedLocale="zh">
+        <IssueCardLabelRow id="labels-shared-3" issue={firstIssue} />
+      </I18nProvider>,
+    );
+    expect(observers).toHaveLength(2);
+    const thirdMetrics = mockLabelMetrics(thirdView.container, {
+      clientWidth: 100,
+      chipWidths: [50, 50, 40, 40],
+      overflowWidth: 28,
+    });
+    notifyResize([thirdMetrics.row]);
+    expect(
+      thirdView.container.querySelector(".issue-card__label-overflow"),
+    ).toHaveTextContent("+3");
+    thirdView.unmount();
+    expect(observers[1].disconnectCalls).toBe(1);
+  });
 });
 
 describe("IssuesKanban 底栏 hasFoot 隔离与结构顺序", () => {
@@ -743,14 +999,25 @@ describe("IssuesKanban 底栏 hasFoot 隔离与结构顺序", () => {
     const onOpenIssue = vi.fn();
     const issue = makeLabeledIssue({ id: 606 });
     const { view } = renderKanban([issue], { onOpenIssue });
-    const resizeCallbacks: ResizeObserverCallback[] = [];
+    const resizeObservers: Array<{
+      cb: ResizeObserverCallback;
+      targets: Set<Element>;
+    }> = [];
     class LocalRO {
+      private entry: { cb: ResizeObserverCallback; targets: Set<Element> };
       constructor(cb: ResizeObserverCallback) {
-        resizeCallbacks.push(cb);
+        this.entry = { cb, targets: new Set<Element>() };
+        resizeObservers.push(this.entry);
       }
-      observe() {}
-      unobserve() {}
-      disconnect() {}
+      observe(target: Element) {
+        this.entry.targets.add(target);
+      }
+      unobserve(target: Element) {
+        this.entry.targets.delete(target);
+      }
+      disconnect() {
+        this.entry.targets.clear();
+      }
     }
     vi.stubGlobal("ResizeObserver", LocalRO);
     view.unmount();
@@ -762,8 +1029,16 @@ describe("IssuesKanban 底栏 hasFoot 隔离与结构顺序", () => {
       overflowWidth: 28,
     });
     act(() => {
-      for (const cb of resizeCallbacks) {
-        cb([], {} as ResizeObserver);
+      for (const observer of resizeObservers) {
+        const entries = Array.from(
+          observer.targets,
+          (target) =>
+            ({
+              target,
+              contentRect: { width: (target as HTMLElement).clientWidth },
+            }) as ResizeObserverEntry,
+        );
+        observer.cb(entries, {} as ResizeObserver);
       }
     });
     const overflowBtn = mounted.view.container.querySelector<HTMLButtonElement>(

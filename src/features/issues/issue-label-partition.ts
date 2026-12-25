@@ -1,13 +1,24 @@
 import type { IssueLabelRecord, IssueRecord } from "./issue-commands";
 import { readIssueMirror, toBoardRecord } from "./issue-mirror-fields";
 
+const EMPTY_PROJECT_LABELS: IssueLabelRecord[] = [];
+const EMPTY_REMOTE_LABELS: string[] = [];
+const partitionCache = new WeakMap<
+  IssueRecord,
+  { projectLabels: IssueLabelRecord[]; remoteLabels: string[] }
+>();
+
 export function partitionIssueLabels(issue: IssueRecord): {
   projectLabels: IssueLabelRecord[];
   remoteLabels: string[];
 } {
+  const cached = partitionCache.get(issue);
+  if (cached) {
+    return cached;
+  }
   const mirror = readIssueMirror(toBoardRecord(issue));
-  const projectLabels = issue.labels ?? [];
-  return {
+  const projectLabels = issue.labels ?? EMPTY_PROJECT_LABELS;
+  const result = {
     projectLabels,
     remoteLabels: visibleHostLabels(
       mirror.source,
@@ -15,6 +26,8 @@ export function partitionIssueLabels(issue: IssueRecord): {
       projectLabels,
     ),
   };
+  partitionCache.set(issue, result);
+  return result;
 }
 
 export function issueHasVisibleLabels(issue: IssueRecord): boolean {
@@ -31,13 +44,19 @@ function visibleHostLabels(
   remoteLabels: readonly string[],
   projectLabels: readonly { name: string }[],
 ): string[] {
-  if (source !== "remote") {
-    return [];
+  if (source !== "remote" || remoteLabels.length === 0) {
+    return EMPTY_REMOTE_LABELS;
   }
-  return remoteLabels.filter(
+  const filtered = remoteLabels.filter(
     (hostLabel) =>
       !projectLabels.some((projectLabel) =>
         sameLabelName(projectLabel.name, hostLabel),
       ),
   );
+  if (filtered.length === 0) {
+    return EMPTY_REMOTE_LABELS;
+  }
+  return filtered.length === remoteLabels.length
+    ? (remoteLabels as string[])
+    : filtered;
 }
