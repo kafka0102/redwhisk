@@ -444,3 +444,54 @@ fn reap_child_on_eof_reaps_exited_child_without_waiting_full_grace() {
         "exited child reap took {elapsed:?}"
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn configure_process_group_allows_interactive_shell_without_tty_stop() {
+    let zsh = Path::new("/bin/zsh");
+    if !zsh.exists() {
+        return;
+    }
+    let dir = tempfile::tempdir().expect("tempdir failed");
+    let mut cmd = Command::new(zsh);
+    cmd.args(["-lic", "echo ok"])
+        .env("HOME", dir.path())
+        .env("ZDOTDIR", dir.path())
+        .env("PATH", "/usr/bin:/bin:/usr/sbin:/sbin")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    configure_process_group(&mut cmd);
+    let mut child = cmd.spawn().expect("spawn zsh failed");
+    let started = Instant::now();
+    let deadline = started + Duration::from_millis(1500);
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(10)),
+            Ok(None) => {
+                force_kill_and_wait_child_group(&mut child);
+                panic!(
+                    "interactive zsh stopped or timed out after {:?}",
+                    started.elapsed()
+                );
+            }
+            Err(err) => {
+                force_kill_and_wait_child_group(&mut child);
+                panic!("try_wait failed: {err}");
+            }
+        }
+    };
+    let elapsed = started.elapsed();
+    let mut stdout = String::new();
+    if let Some(mut pipe) = child.stdout.take() {
+        use std::io::Read;
+        pipe.read_to_string(&mut stdout).expect("read stdout");
+    }
+    assert!(status.success(), "zsh exited with {status}");
+    assert!(
+        elapsed < Duration::from_millis(1500),
+        "zsh took {elapsed:?}"
+    );
+    assert!(stdout.contains("ok"), "unexpected stdout: {stdout:?}");
+}

@@ -9,12 +9,22 @@ const REAP_POLL_INTERVAL: Duration = Duration::from_millis(5);
 const SHUTDOWN_GRACE_TIMEOUT: Duration = Duration::from_millis(150);
 const EOF_REAP_GRACE_TIMEOUT: Duration = Duration::from_millis(500);
 
-/// 配置子进程为独立进程组组长（Unix 下 `pgid == pid`），非 Unix 为 no-op。
+/// 配置子进程建立独立会话与进程组（Unix 下 `setsid()` 使 `pgid == pid` 并脱离控制终端），非 Unix 为 no-op。
 pub(crate) fn configure_process_group(command: &mut Command) {
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
-        command.process_group(0);
+        // SAFETY: setsid is async-signal-safe (POSIX), creates a new session and process group
+        // (pgid == pid), and detaches from the controlling tty so interactive shells do not stop
+        // on SIGTTIN/SIGTTOU.
+        unsafe {
+            command.pre_exec(|| {
+                if libc::setsid() == -1 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                Ok(())
+            });
+        }
     }
     #[cfg(not(unix))]
     {
