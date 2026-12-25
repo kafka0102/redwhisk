@@ -143,17 +143,31 @@ pub fn current_branch(repo_path: impl AsRef<Path>) -> Result<String, GitWorktree
 }
 
 pub fn is_additional_worktree(repo_path: impl AsRef<Path>) -> Result<bool, GitWorktreeError> {
-    let repo_path = ensure_repo_dir(repo_path.as_ref())?;
-    let git_dir = run_git(
-        &repo_path,
-        &["rev-parse", "--path-format=absolute", "--git-dir"],
-    )?;
-    let git_common_dir = run_git(
-        &repo_path,
-        &["rev-parse", "--path-format=absolute", "--git-common-dir"],
-    )?;
+    is_additional_worktree_with(repo_path.as_ref(), run_git)
+}
 
-    Ok(git_dir != git_common_dir)
+pub(super) fn is_additional_worktree_with(
+    repo_path: &Path,
+    run: impl FnOnce(&Path, &[&str]) -> Result<String, GitWorktreeError>,
+) -> Result<bool, GitWorktreeError> {
+    let repo_path = ensure_repo_dir(repo_path)?;
+    let cmd = [
+        "rev-parse",
+        "--path-format=absolute",
+        "--git-dir",
+        "--git-common-dir",
+    ];
+    let output = run(&repo_path, &cmd)?;
+    let lines: Vec<&str> = output.lines().map(str::trim).collect();
+    match lines.as_slice() {
+        [git_dir, common_dir] if !git_dir.is_empty() && !common_dir.is_empty() => {
+            Ok(git_dir != common_dir)
+        }
+        _ => Err(GitWorktreeError::GitCommandFailed {
+            command: format!("git {}", cmd.join(" ")),
+            message: format!("expected 2 non-empty lines, got {}", lines.len()),
+        }),
+    }
 }
 
 pub fn is_branch_merged(

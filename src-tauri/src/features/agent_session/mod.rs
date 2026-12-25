@@ -116,6 +116,7 @@ mod workspace_path_transfer;
 mod workspace_preview;
 mod workspace_remote_ops;
 mod workspace_remote_progress;
+mod workspace_status;
 pub(crate) mod worktree_cleanup_gate;
 mod worktree_setup;
 
@@ -321,6 +322,8 @@ mod workspace_commit_avatars_tests;
 mod workspace_remote_progress_service_tests;
 #[cfg(test)]
 mod workspace_remote_progress_tests;
+#[cfg(test)]
+mod workspace_status_v2_tests;
 #[cfg(test)]
 mod workspace_worktree_cache_tests;
 #[cfg(test)]

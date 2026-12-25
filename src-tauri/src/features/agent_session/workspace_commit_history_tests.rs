@@ -10,15 +10,17 @@ use super::{read_workspace_commit_history_with, CommitHistoryGit};
 use crate::types::errors::{CommandError, CommandErrorCode};
 use crate::types::session_workspace::ProjectWorktreeCommitHistoryResponse;
 
-const REMOTE_PROBE_ARGS: &[&str] = &[
-    "for-each-ref",
-    "--count=1",
-    "--format=%(refname)",
-    "refs/remotes",
+const HEAD_AND_WORKTREE_ARGS: &[&str] = &[
+    "rev-parse",
+    "--path-format=absolute",
+    "--git-dir",
+    "--git-common-dir",
+    "--symbolic-full-name",
+    "HEAD",
 ];
-const CANDIDATE_REFS_ARGS: &[&str] = &[
+const REFS_PROBE_ARGS: &[&str] = &[
     "for-each-ref",
-    "--format=%(refname:short)",
+    "--format=%(HEAD)%09%(refname)%09%(refname:short)%09%(upstream:short)%09%(upstream:track)",
     "refs/heads",
     "refs/remotes",
 ];
@@ -26,6 +28,7 @@ const CANDIDATE_REFS_ARGS: &[&str] = &[
 struct RecordingGit {
     commands: RefCell<Vec<Vec<String>>>,
     fail_on: RefCell<Vec<Vec<String>>>,
+    stubs: RefCell<Vec<(Vec<String>, String)>>,
 }
 
 impl RecordingGit {
@@ -33,7 +36,17 @@ impl RecordingGit {
         Self {
             commands: RefCell::new(Vec::new()),
             fail_on: RefCell::new(Vec::new()),
+            stubs: RefCell::new(Vec::new()),
         }
+    }
+
+    fn with_stub(expected: &[&str], output: &str) -> Self {
+        let recorder = Self::new();
+        recorder.stubs.borrow_mut().push((
+            expected.iter().map(|s| (*s).to_string()).collect(),
+            output.to_string(),
+        ));
+        recorder
     }
 
     fn with_failure(expected: &[&str]) -> Self {
@@ -98,6 +111,10 @@ impl RecordingGit {
 impl CommitHistoryGit for RecordingGit {
     fn run_git(&self, root: &Path, args: &[&str]) -> Result<String, CommandError> {
         self.record_command(args)?;
+        let recorded: Vec<String> = args.iter().map(|s| (*s).to_string()).collect();
+        if let Some((_, output)) = self.stubs.borrow().iter().find(|(cmd, _)| *cmd == recorded) {
+            return Ok(output.clone());
+        }
         run_git(root, args)
     }
 
@@ -214,7 +231,13 @@ fn ac1_2_no_upstream_main_with_remote_ref_checks_remote_then_not_remotes() {
     assert!(!history.commits[0].is_pushed && history.commits[0].pushed_to.is_none());
     assert!(history.commits[1].is_pushed && history.commits[1].pushed_to.is_none());
 
-    let probe_pos = rec.position_of(REMOTE_PROBE_ARGS).expect("remote probe");
+    assert_eq!(rec.count_exact(HEAD_AND_WORKTREE_ARGS), 1);
+    assert_eq!(rec.count_exact(REFS_PROBE_ARGS), 1);
+    assert_eq!(
+        rec.count_exact(&["rev-parse", "--abbrev-ref", "@{upstream}"]),
+        0
+    );
+    let probe_pos = rec.position_of(REFS_PROBE_ARGS).expect("refs probe");
     let rev_pos = rec
         .position_of(&["rev-list", "HEAD", "--not", "--remotes"])
         .expect("rev-list HEAD --not --remotes");
@@ -228,7 +251,8 @@ fn ac1_2_no_upstream_main_without_remote_refs_skips_rev_list() {
     let rec = RecordingGit::new();
     let history = read_history(&rec, dir.path(), None);
     assert_all_unpushed(&history);
-    assert!(rec.has_exact(REMOTE_PROBE_ARGS));
+    assert_eq!(rec.count_exact(HEAD_AND_WORKTREE_ARGS), 1);
+    assert_eq!(rec.count_exact(REFS_PROBE_ARGS), 1);
     assert!(!rec.has_prefix(&["rev-list"]));
 }
 
@@ -242,7 +266,9 @@ fn ac1_3_linked_worktree_without_upstream_skips_remote_probes() {
     let history = read_history(&rec, &wt_path, Some("main"));
     assert!(history.is_worktree);
     assert_all_unpushed(&history);
-    assert!(!rec.has_exact(REMOTE_PROBE_ARGS));
+    assert_eq!(rec.count_exact(HEAD_AND_WORKTREE_ARGS), 1);
+    assert_eq!(rec.count_exact(REFS_PROBE_ARGS), 1);
+    assert!(!rec.has_prefix(&["rev-parse", "--verify"]));
     assert!(!rec.has_exact(&["rev-list", "HEAD", "--not", "--remotes"]));
     assert!(!rec.has_exact(&["rev-list", "--remotes"]));
 }
@@ -258,7 +284,8 @@ fn ac1_3_detached_head_without_upstream_skips_remote_probes() {
     let history = read_history(&rec, root, None);
     assert!(!history.is_worktree);
     assert_all_unpushed(&history);
-    assert!(!rec.has_exact(REMOTE_PROBE_ARGS));
+    assert_eq!(rec.count_exact(HEAD_AND_WORKTREE_ARGS), 1);
+    assert_eq!(rec.count_exact(REFS_PROBE_ARGS), 0);
     assert!(!rec.has_prefix(&["rev-list"]));
 }
 
@@ -274,7 +301,7 @@ fn ac1_4_unpushed_command_failures_degrade_to_all_unpushed() {
     let (dir2, head2) = init_main_repo("tracked");
     add_origin_ref(dir2.path(), "refs/remotes/origin/master", &head2);
 
-    let rec2 = RecordingGit::with_failure(REMOTE_PROBE_ARGS);
+    let rec2 = RecordingGit::with_failure(REFS_PROBE_ARGS);
     assert_all_unpushed(&read_history(&rec2, dir2.path(), None));
     assert!(!rec2.has_exact(&["rev-list", "HEAD", "--not", "--remotes"]));
 
@@ -295,10 +322,13 @@ fn ac1_5_current_upstream_called_once_in_non_primary_worktree() {
     let history = read_history(&rec, &wt_path, None);
     assert!(history.is_worktree);
     assert_eq!(history.base_branch.as_deref(), Some("origin/feat"));
+    assert_eq!(rec.count_exact(HEAD_AND_WORKTREE_ARGS), 1);
+    assert_eq!(rec.count_exact(REFS_PROBE_ARGS), 1);
     assert_eq!(
         rec.count_exact(&["rev-parse", "--abbrev-ref", "@{upstream}"]),
-        1
+        0
     );
+    assert!(!rec.has_prefix(&["rev-parse", "--verify"]));
 }
 
 #[test]
@@ -346,14 +376,72 @@ fn ac1_6_candidate_fallback_single_for_each_ref_skips_current_missing_and_orphan
     let rec = RecordingGit::new();
     let history = read_history(&rec, &wt_path, None);
     assert_eq!(history.base_branch.as_deref(), Some("main"));
+    assert_eq!(rec.count_exact(HEAD_AND_WORKTREE_ARGS), 1);
+    assert_eq!(rec.count_exact(REFS_PROBE_ARGS), 1);
     assert_eq!(
         rec.count_exact(&["rev-parse", "--abbrev-ref", "@{upstream}"]),
-        1
+        0
     );
-    assert_eq!(rec.count_exact(CANDIDATE_REFS_ARGS), 1);
     assert!(!rec.has_prefix(&["rev-parse", "--verify"]));
     assert_eq!(
         rec.arg_at_for("merge-base", 2),
         vec!["origin/devlop", "main"]
+    );
+}
+
+#[test]
+fn gone_upstream_is_ignored_and_local_branch_upstream_is_recognized() {
+    let (dir, head) = init_main_repo("base");
+    let root = dir.path();
+    add_origin_ref(root, "refs/remotes/origin/main", &head);
+    set_branch_upstream(root, "origin/main");
+    git(root, &["update-ref", "-d", "refs/remotes/origin/main"]);
+
+    let gone_rec = RecordingGit::new();
+    let gone_history = read_history(&gone_rec, root, None);
+    assert_all_unpushed(&gone_history);
+    assert!(!gone_rec.has_prefix(&["rev-list"]));
+
+    git(root, &["branch", "local-base"]);
+    set_branch_upstream(root, "local-base");
+    commit_file(root, "local.txt", "2\n", "ahead of local-base");
+
+    let local_rec = RecordingGit::new();
+    let local_history = read_history(&local_rec, root, None);
+    assert!(!local_history.commits[0].is_pushed);
+    assert_eq!(
+        local_history.commits[1].pushed_to.as_deref(),
+        Some("local-base")
+    );
+    assert!(local_history.commits[1].is_pushed);
+    assert!(local_rec.has_exact(&["rev-list", "local-base..HEAD"]));
+    assert!(!local_rec.has_prefix(&["rev-parse", "--verify"]));
+}
+
+#[test]
+fn probe_helpers_validate_empty_dirs_short_ref_rows_and_gone_flag() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let root = dir.path();
+    for bad in [
+        "\n/common\nrefs/heads/main",
+        "/git\n\nrefs/heads/main",
+        "/git\n/common",
+    ] {
+        let rec = RecordingGit::with_stub(HEAD_AND_WORKTREE_ARGS, bad);
+        assert!(super::probe_head_and_worktree(&rec, root).is_err());
+    }
+    let refs = |out| super::probe_refs(&RecordingGit::with_stub(REFS_PROBE_ARGS, out), root);
+    let gone = refs(" \trefs/heads/o\to\torigin/o\t\n*\trefs/heads/m\tm\torigin/m\t[gone]\n \trefs/remotes/origin/m\torigin/m\t\t");
+    assert_eq!((gone.upstream, gone.has_remote), (None, true));
+    assert_eq!(
+        refs(" \trefs/heads/o\to\torigin/o\t\n \trefs/remotes/origin/o\torigin/o\t\t").upstream,
+        None
+    );
+    assert_eq!(refs("*\trefs/heads/main\tmain").upstream, None);
+    assert_eq!(
+        refs("*\trefs/heads/m\tm\torigin/m\n \trefs/remotes/origin/m\torigin/m\t\t")
+            .upstream
+            .as_deref(),
+        Some("origin/m")
     );
 }

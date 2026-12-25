@@ -8,7 +8,7 @@ use std::time::UNIX_EPOCH;
 
 use crate::db::agent_session_repository::AgentSessionRepository;
 use crate::db::project_repository::ProjectRepository;
-use crate::git::branch_sync::read_branch_sync_status;
+use crate::git::branch_sync::count_local_unpushed_commits;
 use crate::git::command::{self, GitCommandError};
 use crate::git::worktree::list_code_workspaces;
 use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
@@ -23,6 +23,10 @@ use crate::types::session_workspace::{
 
 use super::workspace_commit_history::read_workspace_commit_history;
 use super::workspace_diff::{read_workspace_commit_diff, read_workspace_diff};
+use super::workspace_status::{
+    has_tracked_changes, parse_porcelain_v2_status, resolve_branch_sync_from_v2_with,
+    STATUS_V2_ARGS,
+};
 
 pub(super) const MAX_TEXT_FILE_BYTES: u64 = 1_000_000;
 
@@ -346,9 +350,16 @@ pub(super) fn canonical_workspace_root(path: &str) -> Result<PathBuf, CommandErr
 pub(super) fn read_workspace_changes(
     root: &Path,
 ) -> Result<ProjectWorktreeChangesResponse, CommandError> {
+    read_workspace_changes_with(root, run_git_bytes, count_local_unpushed_commits)
+}
+
+pub(super) fn read_workspace_changes_with(
+    root: &Path,
+    mut run_bytes: impl FnMut(&Path, &[&str]) -> Result<Vec<u8>, CommandError>,
+    count_unpushed: impl FnOnce(&Path) -> Option<usize>,
+) -> Result<ProjectWorktreeChangesResponse, CommandError> {
     if crate::git::worktree_cleanup_state::is_worktree_cleaning(root) {
-        let files = Vec::new();
-        let branch_sync = None;
+        let (files, branch_sync) = (Vec::new(), None);
         let signature = hash_string(&format!("{files:?}:{branch_sync:?}"));
         return Ok(ProjectWorktreeChangesResponse {
             files,
@@ -356,23 +367,18 @@ pub(super) fn read_workspace_changes(
             branch_sync,
         });
     }
-    // `--untracked-files=all` 让 git 递归展开未跟踪目录，逐个列出叶子文件，
-    // 而不是把整个新增目录折叠成单条 `?? newdir/`。这样未提交变更面板才能
-    // 展示新增目录下的全部文件（含多层级叶子文件），且点击单文件 diff 时
-    // 能在变更列表中按 file_path 命中。
-    let status_output = run_git_bytes(
-        root,
-        &["status", "--porcelain=v1", "-z", "--untracked-files=all"],
-    )?;
-    let entries = parse_status_entries(&status_output)?;
-    // 增删行数用一次 `git diff --numstat` 批量取回：逐文件为每个改动文件起一次
-    // git 子进程在 macOS 上实测每次约 100–160ms，改动文件多时单次调用即数秒
-    // （见 docs/standards/performance.md「批量取数，禁止 N+1 子进程」），而本命令在
-    // 代码 / 变更页按秒轮询。
-    let numstat_by_path = read_numstat_map(root);
-    let mut files = Vec::new();
-
-    for entry in entries {
+    let status_output = run_bytes(root, STATUS_V2_ARGS)?;
+    let status = parse_porcelain_v2_status(&status_output)?;
+    let numstat_by_path = if has_tracked_changes(&status.entries, &status.branch) {
+        parse_numstat_records(
+            &run_bytes(root, &["diff", "--numstat", "-z", "--no-renames", "HEAD"])
+                .unwrap_or_default(),
+        )
+    } else {
+        HashMap::new()
+    };
+    let mut files = Vec::with_capacity(status.entries.len());
+    for entry in status.entries {
         let (additions, deletions, is_binary) = numstat_by_path
             .get(&entry.path)
             .copied()
@@ -382,7 +388,6 @@ pub(super) fn read_workspace_changes(
             "{}:{}:{}:{}:{}",
             entry.status, entry.path, additions, deletions, metadata_signature
         ));
-
         files.push(WorkspaceChangedFile {
             file_name: file_name_from_path(&entry.path),
             file_path: entry.path,
@@ -396,12 +401,9 @@ pub(super) fn read_workspace_changes(
             metadata_signature,
         });
     }
-
     files.sort_by(|left, right| left.file_path.cmp(&right.file_path));
-    let branch_sync = read_branch_sync_status(root);
-    // signature 纳入 branch_sync，ahead/behind 变化能驱动前端 signature 去重刷新。
+    let branch_sync = resolve_branch_sync_from_v2_with(&status.branch, || count_unpushed(root));
     let signature = hash_string(&format!("{files:?}:{branch_sync:?}"));
-
     Ok(ProjectWorktreeChangesResponse {
         files,
         signature,
@@ -417,6 +419,14 @@ pub(super) fn change_kind_from_commit_status(status: &str) -> WorkspaceChangeKin
         "C" => WorkspaceChangeKind::Copied,
         _ => WorkspaceChangeKind::Modified,
     }
+}
+
+pub(super) fn unparseable_status_error() -> CommandError {
+    CommandError::new(
+        CommandErrorCode::AgentSessionValidationFailed,
+        "Git status output could not be parsed.",
+    )
+    .with_reason("gitStatusUnparseable")
 }
 
 #[derive(Debug, Clone)]
@@ -435,11 +445,7 @@ pub(super) fn parse_status_entries(output: &[u8]) -> Result<Vec<StatusEntry>, Co
 
     while let Some(record) = records.next() {
         if record.len() < 4 || record[2] != b' ' {
-            return Err(CommandError::new(
-                CommandErrorCode::AgentSessionValidationFailed,
-                "Git status 输出无法解析。",
-            )
-            .with_reason("gitStatusUnparseable"));
+            return Err(unparseable_status_error());
         }
 
         let status = String::from_utf8_lossy(&record[..2]).to_string();
@@ -479,18 +485,6 @@ pub(super) fn change_kind_from_status(status: &str) -> WorkspaceChangeKind {
     } else {
         WorkspaceChangeKind::Modified
     }
-}
-
-/// 单次 `git diff --numstat` 取回全部改动文件的增删行数：工作区相对路径 →
-/// (新增行, 删除行, 是否二进制)。
-///
-/// `--no-renames` 保留逐文件查询时的既有语义：重命名按新路径整体计为新增，而不是
-/// 把增删摊到旧路径。`-z` 让含空格 / 制表符 / 非 ASCII 的路径无需解析 git 的引号转义。
-fn read_numstat_map(root: &Path) -> HashMap<String, (i64, i64, bool)> {
-    let output = run_git_bytes(root, &["diff", "--numstat", "-z", "--no-renames", "HEAD"])
-        .unwrap_or_default();
-
-    parse_numstat_records(&output)
 }
 
 /// 解析 `--numstat -z` 输出。每条记录形如 `added\tdeleted\tpath`，记录之间以 NUL 分隔。

@@ -3,16 +3,42 @@
 use std::collections::HashSet;
 use std::path::Path;
 
-use crate::git::worktree::is_additional_worktree;
+use crate::git::command::GitCommandError;
 use crate::types::errors::CommandError;
 use crate::types::session_workspace::{
     ProjectWorktreeCommitHistoryResponse, WorkspaceCommitChangedFile, WorkspaceCommitRecord,
 };
 
-use super::workspace::{hash_string, run_git, run_git_bytes};
+use super::workspace::{hash_string, map_git_command_error, run_git, run_git_bytes};
 use super::workspace_diff_commit::parse_name_status_z_entry;
 
 const COMMIT_RECORD_SENTINEL: &[u8] = b"\x1e";
+const HEAD_AND_WORKTREE_ARGS: &[&str] = &[
+    "rev-parse",
+    "--path-format=absolute",
+    "--git-dir",
+    "--git-common-dir",
+    "--symbolic-full-name",
+    "HEAD",
+];
+const REFS_PROBE_ARGS: &[&str] = &[
+    "for-each-ref",
+    "--format=%(HEAD)%09%(refname)%09%(refname:short)%09%(upstream:short)%09%(upstream:track)",
+    "refs/heads",
+    "refs/remotes",
+];
+
+struct HeadAndWorktree {
+    branch_name: Option<String>,
+    is_worktree: bool,
+}
+
+#[derive(Default)]
+struct RefsSnapshot {
+    upstream: Option<String>,
+    has_remote: bool,
+    candidate_refs: HashSet<String>,
+}
 
 const PRIMARY_BRANCHES: &[&str] = &["main", "master"];
 pub(super) const DEFAULT_COMMIT_HISTORY_LIMIT: usize = 50;
@@ -81,9 +107,15 @@ fn read_workspace_commit_history_with(
         _ => DEFAULT_COMMIT_HISTORY_LIMIT,
     };
     let offset = offset.unwrap_or(0);
-    let branch_name = current_branch_name(git, root)?;
-    let is_worktree = is_additional_worktree(root).unwrap_or(false);
-    let upstream = current_upstream(git, root);
+    let head = probe_head_and_worktree(git, root)?;
+    let branch_name = head.branch_name;
+    let is_worktree = head.is_worktree;
+    let refs = if branch_name.is_some() {
+        probe_refs(git, root)
+    } else {
+        RefsSnapshot::default()
+    };
+    let upstream = refs.upstream;
 
     // worktree 与非 worktree 都展示该分支最近 50 条全历史，不再用 base..HEAD 过滤。
     // worktree 场景下，落在分叉基 base..HEAD 范围内的提交属于“当前 worktree 创建”，
@@ -103,8 +135,14 @@ fn read_workspace_commit_history_with(
     ) = if is_worktree {
         match branch_name.as_deref() {
             Some(branch) if !PRIMARY_BRANCHES.contains(&branch) => {
-                let resolved =
-                    find_branch_base(git, root, branch, base_branch, upstream.as_deref());
+                let resolved = find_branch_base(
+                    git,
+                    root,
+                    branch,
+                    base_branch,
+                    upstream.as_deref(),
+                    &refs.candidate_refs,
+                );
                 let own = resolved.as_ref().and_then(|(base_hash, _)| {
                     rev_list_range(git, root, &format!("{base_hash}..HEAD"))
                 });
@@ -145,6 +183,7 @@ fn read_workspace_commit_history_with(
         upstream.as_deref(),
         is_worktree,
         branch_name.as_deref(),
+        refs.has_remote,
     );
 
     let entries = parse_commit_log_z(&log_output);
@@ -254,27 +293,13 @@ fn unpushed_commit_hashes(
     upstream: Option<&str>,
     is_worktree: bool,
     branch_name: Option<&str>,
+    has_remote: bool,
 ) -> Option<HashSet<String>> {
     if let Some(upstream_ref) = upstream {
         let range = format!("{upstream_ref}..HEAD");
         return rev_list_hashes(git, root, &["rev-list", &range]);
     }
-    if !is_worktree && branch_name.is_some() {
-        let has_remote = git
-            .run_git(
-                root,
-                &[
-                    "for-each-ref",
-                    "--count=1",
-                    "--format=%(refname)",
-                    "refs/remotes",
-                ],
-            )
-            .ok()
-            .is_some_and(|output| !output.trim().is_empty());
-        if !has_remote {
-            return None;
-        }
+    if !is_worktree && branch_name.is_some() && has_remote {
         return rev_list_hashes(git, root, &["rev-list", "HEAD", "--not", "--remotes"]);
     }
     None
@@ -298,33 +323,64 @@ fn rev_list_hashes(
     Some(parse_non_empty_lines(&output))
 }
 
-fn current_branch_name(
+fn probe_head_and_worktree(
     git: &dyn CommitHistoryGit,
     root: &Path,
-) -> Result<Option<String>, CommandError> {
-    let branch = git.run_git(root, &["branch", "--show-current"])?;
-    let branch = branch.trim();
-    if branch.is_empty() {
-        Ok(None)
-    } else {
-        Ok(Some(branch.to_string()))
+) -> Result<HeadAndWorktree, CommandError> {
+    let output = git.run_git(root, HEAD_AND_WORKTREE_ARGS)?;
+    let lines: Vec<&str> = output.lines().map(str::trim).collect();
+    match lines.as_slice() {
+        [git_dir, common_dir, head_ref] if !git_dir.is_empty() && !common_dir.is_empty() => {
+            Ok(HeadAndWorktree {
+                branch_name: head_ref
+                    .strip_prefix("refs/heads/")
+                    .filter(|name| !name.is_empty())
+                    .map(ToOwned::to_owned),
+                is_worktree: git_dir != common_dir,
+            })
+        }
+        _ => Err(map_git_command_error(GitCommandError::Failed {
+            command: "git rev-parse".to_string(),
+            message: "Failed to parse git rev-parse HEAD and worktree output.".to_string(),
+        })),
     }
 }
 
-// 取当前分支的 upstream 缩写名（如 `origin/dev`）。
-//
-// 没有 upstream（分支未设置跟踪、游离 HEAD 或仓库无远端）时 git 会以非零退出，
-// 这属于合法状态而非错误：返回 None，不向上抛出，避免阻塞整个 commit history 读取。
-// `--abbrev-ref` 让结果以 `origin/dev` 而非完整 ref 路径呈现，直接作为远端 tag 文案。
-fn current_upstream(git: &dyn CommitHistoryGit, root: &Path) -> Option<String> {
-    let upstream = git
-        .run_git(root, &["rev-parse", "--abbrev-ref", "@{upstream}"])
-        .ok()?;
-    let upstream = upstream.trim();
-    if upstream.is_empty() || upstream == "@{upstream}" || upstream.starts_with("HEAD") {
-        return None;
+fn probe_refs(git: &dyn CommitHistoryGit, root: &Path) -> RefsSnapshot {
+    let Ok(output) = git.run_git(root, REFS_PROBE_ARGS) else {
+        return RefsSnapshot::default();
+    };
+    let mut has_remote = false;
+    let mut candidate_refs = HashSet::new();
+    let mut current_upstream = None;
+    for line in output.lines().filter(|line| !line.is_empty()) {
+        let mut fields = line.splitn(5, '\t');
+        let (Some(head_marker), Some(refname), Some(short_name)) =
+            (fields.next(), fields.next(), fields.next())
+        else {
+            continue;
+        };
+        let upstream_short = fields.next().unwrap_or("").trim();
+        let upstream_track = fields.next().unwrap_or("").trim();
+        if refname.trim().starts_with("refs/remotes/") {
+            has_remote = true;
+        }
+        let short_name = short_name.trim();
+        if !short_name.is_empty() {
+            candidate_refs.insert(short_name.to_string());
+        }
+        if head_marker.trim() == "*"
+            && !upstream_short.is_empty()
+            && !upstream_track.contains("[gone]")
+        {
+            current_upstream = Some(upstream_short.to_string());
+        }
     }
-    Some(upstream.to_string())
+    RefsSnapshot {
+        upstream: current_upstream.filter(|name| candidate_refs.contains(name)),
+        has_remote,
+        candidate_refs,
+    }
 }
 
 // 列出某个 revision 范围（如 `base..HEAD`）内的全部 commit hash，用于标记 worktree
@@ -339,51 +395,13 @@ fn compute_merge_base(git: &dyn CommitHistoryGit, root: &Path, ref_name: &str) -
     (!base.is_empty()).then(|| base.to_string())
 }
 
-// 计算当前 HEAD 相对某个 ref 的 merge-base。
-//
-// ref 不存在（`rev-parse --verify` 失败）或与 HEAD 没有共同历史（`merge-base` 失败）
-// 时返回 None，不阻断调用方：base 解析是尽力而为，任一候选失败都应继续尝试下一个，
-// 而不是让整条 commit history 读取失败。
-fn merge_base_against(git: &dyn CommitHistoryGit, root: &Path, ref_name: &str) -> Option<String> {
-    if git
-        .run_git(
-            root,
-            &[
-                "rev-parse",
-                "--verify",
-                "--quiet",
-                &format!("{ref_name}^{{commit}}"),
-            ],
-        )
-        .is_err()
-    {
-        return None;
-    }
-
-    compute_merge_base(git, root, ref_name)
-}
-
-fn list_candidate_refs(git: &dyn CommitHistoryGit, root: &Path) -> HashSet<String> {
-    let Ok(output) = git.run_git(
-        root,
-        &[
-            "for-each-ref",
-            "--format=%(refname:short)",
-            "refs/heads",
-            "refs/remotes",
-        ],
-    ) else {
-        return HashSet::new();
-    };
-    parse_non_empty_lines(&output)
-}
-
 fn find_branch_base(
     git: &dyn CommitHistoryGit,
     root: &Path,
     current_branch: &str,
     preferred_base: Option<&str>,
     upstream: Option<&str>,
+    available_refs: &HashSet<String>,
 ) -> Option<(String, String)> {
     // 优先使用调用方指定的 base（worktree 创建时记录的 target_branch）。它是该 worktree
     // 分支真正的分叉点，避免落到固定候选列表里更旧的分支——例如仓库里存在落后于 main
@@ -391,19 +409,18 @@ fn find_branch_base(
     // 提交全部计入 worktree 自身历史。
     if let Some(preferred) = preferred_base {
         if preferred != current_branch {
-            if let Some(base) = merge_base_against(git, root, preferred) {
+            if let Some(base) = compute_merge_base(git, root, preferred) {
                 return Some((base, preferred.to_string()));
             }
         }
     }
 
     if let Some(upstream_ref) = upstream {
-        if let Some(base) = merge_base_against(git, root, upstream_ref) {
+        if let Some(base) = compute_merge_base(git, root, upstream_ref) {
             return Some((base, upstream_ref.to_string()));
         }
     }
 
-    let available_refs = list_candidate_refs(git, root);
     for candidate in BASE_BRANCH_CANDIDATES {
         if *candidate == current_branch {
             continue;

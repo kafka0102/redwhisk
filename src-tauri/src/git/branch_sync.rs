@@ -4,7 +4,20 @@
 use std::path::Path;
 
 use crate::git::command;
+#[cfg(test)]
 use crate::types::session_workspace::BranchSyncStatus;
+
+/// 统计当前 HEAD 不在任何本地远端跟踪分支上的提交数。
+pub fn count_local_unpushed_commits(repo_root: &Path) -> Option<usize> {
+    command::run_git(
+        repo_root,
+        &["rev-list", "--count", "HEAD", "--not", "--remotes"],
+    )
+    .ok()?
+    .trim()
+    .parse::<usize>()
+    .ok()
+}
 
 /// 读取本地同步状态。
 ///
@@ -14,6 +27,7 @@ use crate::types::session_workspace::BranchSyncStatus;
 /// - 游离 HEAD / 解析失败 → None
 ///
 /// 不执行 fetch；有 upstream 时 behind 只相对本地已有的 upstream ref。
+#[cfg(test)]
 pub fn read_branch_sync_status(repo_path: impl AsRef<Path>) -> Option<BranchSyncStatus> {
     let repo_path = repo_path.as_ref();
     if let Some(upstream) = configured_upstream_name(repo_path) {
@@ -22,6 +36,7 @@ pub fn read_branch_sync_status(repo_path: impl AsRef<Path>) -> Option<BranchSync
     sync_status_without_upstream(repo_path)
 }
 
+#[cfg(test)]
 fn configured_upstream_name(repo_path: &Path) -> Option<String> {
     let value = command::run_git(repo_path, &["rev-parse", "--abbrev-ref", "@{upstream}"]).ok()?;
     let value = value.trim();
@@ -31,6 +46,7 @@ fn configured_upstream_name(repo_path: &Path) -> Option<String> {
     Some(value.to_string())
 }
 
+#[cfg(test)]
 fn sync_status_against_upstream(repo_path: &Path, upstream: String) -> Option<BranchSyncStatus> {
     let counts = command::run_git(
         repo_path,
@@ -50,6 +66,7 @@ fn sync_status_against_upstream(repo_path: &Path, upstream: String) -> Option<Br
     })
 }
 
+#[cfg(test)]
 fn sync_status_without_upstream(repo_path: &Path) -> Option<BranchSyncStatus> {
     let branch = command::run_git(repo_path, &["rev-parse", "--abbrev-ref", "HEAD"]).ok()?;
     let branch = branch.trim();
@@ -57,14 +74,7 @@ fn sync_status_without_upstream(repo_path: &Path) -> Option<BranchSyncStatus> {
         return None;
     }
 
-    let ahead = command::run_git(
-        repo_path,
-        &["rev-list", "--count", "HEAD", "--not", "--remotes"],
-    )
-    .ok()?
-    .trim()
-    .parse::<u64>()
-    .ok()?;
+    let ahead = count_local_unpushed_commits(repo_path)? as u64;
     if ahead == 0 {
         return None;
     }
