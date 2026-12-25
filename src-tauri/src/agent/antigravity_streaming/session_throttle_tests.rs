@@ -92,7 +92,7 @@ fn detached_active_refreshes_last_activity_at_when_chunk_is_throttled() {
     );
     let watcher = SubagentWatcher::start(
         "parent-1".into(),
-        transport.clone(),
+        transport.client(),
         Arc::clone(&state),
         emitter.clone(),
         cfg,

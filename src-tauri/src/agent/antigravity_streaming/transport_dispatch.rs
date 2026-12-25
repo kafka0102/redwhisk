@@ -1,13 +1,95 @@
 //! JSON-RPC 2.0 帧分发与 stdin 行写回（`transport` 私有子模块）。
 
 use std::io::Write;
+use std::sync::atomic::Ordering;
+use std::sync::{mpsc, Arc};
 
 use serde_json::{json, Value};
 
 use super::{
-    AntigravityStreamingError, ServerRequestHandler, TransportState, JSONRPC_INTERNAL_ERROR,
-    JSONRPC_METHOD_NOT_FOUND,
+    AntigravityStreamingError, PendingRequest, PendingRpcResponse, ServerRequestHandler,
+    TransportState, JSONRPC_INTERNAL_ERROR, JSONRPC_METHOD_NOT_FOUND,
 };
+
+pub(super) fn closed_reason(state: &TransportState) -> Option<String> {
+    state.closed.lock().ok().and_then(|guard| guard.clone())
+}
+
+pub(super) fn remove_pending_entry(state: &TransportState, id: i64) {
+    if let Ok(mut pending) = state.pending.lock() {
+        pending.remove(&id);
+    }
+}
+
+pub(super) fn fail_all_pending(state: &TransportState, reason: &str) {
+    if let Ok(mut pending) = state.pending.lock() {
+        for (_, mut entry) in pending.drain() {
+            if let Some(sender) = entry.sender.take() {
+                let _ = sender.send(Err(AntigravityStreamingError::Closed(reason.to_string())));
+            }
+        }
+    }
+}
+
+pub(super) fn clear_handlers(state: &TransportState) {
+    let notif = state
+        .notification_handler
+        .lock()
+        .ok()
+        .and_then(|mut g| g.take());
+    let req = state.request_handler.lock().ok().and_then(|mut g| g.take());
+    let exit = state
+        .exit_state
+        .lock()
+        .ok()
+        .and_then(|mut g| g.handler.take());
+    drop((notif, req, exit));
+}
+
+pub(super) fn start_state_request(
+    state: &Arc<TransportState>,
+    method: &str,
+    params: Value,
+) -> Result<PendingRpcResponse, AntigravityStreamingError> {
+    if let Some(message) = closed_reason(state) {
+        return Err(AntigravityStreamingError::Closed(format!(
+            "agy acp exited: {message}"
+        )));
+    }
+
+    let id = state.next_id.fetch_add(1, Ordering::SeqCst);
+    let payload = json!({
+        "jsonrpc": "2.0",
+        "id": id,
+        "method": method,
+        "params": params
+    });
+    let (tx, rx) = mpsc::channel::<Result<Value, AntigravityStreamingError>>();
+    {
+        let mut pending = state
+            .pending
+            .lock()
+            .map_err(|_| AntigravityStreamingError::Protocol("pending lock poisoned".into()))?;
+        if let Some(message) = closed_reason(state) {
+            return Err(AntigravityStreamingError::Closed(format!(
+                "agy acp exited: {message}"
+            )));
+        }
+        pending.insert(id, PendingRequest { sender: Some(tx) });
+    }
+
+    if let Err(error) = write_state_line(state, &payload) {
+        remove_pending_entry(state, id);
+        return Err(error);
+    }
+
+    Ok(PendingRpcResponse {
+        state: Arc::clone(state),
+        id,
+        method: method.to_string(),
+        receiver: rx,
+    })
+}
 
 pub(super) fn dispatch_message(state: &TransportState, value: Value) {
     if let (Some(rpc_id), Some(method)) = (

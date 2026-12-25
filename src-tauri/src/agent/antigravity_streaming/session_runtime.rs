@@ -46,21 +46,15 @@ pub(super) fn attach_transport_handlers(
     watcher: &Arc<SubagentWatcher>,
     retry: &Arc<RetryCoordinator>,
 ) {
-    let notif_emitter = emitter.clone();
-    let notif_watcher = Arc::clone(watcher);
-    let notif_retry = Arc::clone(retry);
+    let (notif_emitter, notif_watcher, notif_retry) =
+        (emitter.clone(), Arc::downgrade(watcher), Arc::clone(retry));
     transport.set_notification_handler(Arc::new(move |method, params| {
-        handle_notification_with_lifecycle(
-            &notif_emitter,
-            Some((&notif_watcher, &notif_retry)),
-            method,
-            params,
-        );
+        let watcher = notif_watcher.upgrade();
+        let lifecycle = watcher.as_deref().map(|w| (w, notif_retry.as_ref()));
+        handle_notification_with_lifecycle(&notif_emitter, lifecycle, method, params);
     }));
 
-    let req_state = Arc::clone(state);
-    let req_emitter = emitter.clone();
-    let req_config = config.clone();
+    let (req_state, req_emitter, req_config) = (Arc::clone(state), emitter.clone(), config.clone());
     transport.set_request_handler(Arc::new(move |rpc_id, method, params| {
         handle_server_request(
             &req_state,
@@ -72,19 +66,23 @@ pub(super) fn attach_transport_handlers(
         )
     }));
 
-    let exit_emitter = emitter.clone();
-    let exit_transport = transport.clone();
-    let exit_watcher = Arc::clone(watcher);
-    let exit_retry = Arc::clone(retry);
+    let (exit_emitter, exit_client, exit_watcher, exit_retry) = (
+        emitter.clone(),
+        transport.client(),
+        Arc::downgrade(watcher),
+        Arc::clone(retry),
+    );
     transport.set_exit_handler(Arc::new(move |reason| {
         if reason == CLIENT_INITIATED_CLOSE_REASON {
             return;
         }
         exit_retry.notify_shutdown();
-        exit_watcher.stop();
+        if let Some(watcher) = exit_watcher.upgrade() {
+            watcher.stop();
+        }
         let error = append_stderr_tail(
             format!("antigravity process exited: {reason}"),
-            &exit_transport.stderr_tail(),
+            &exit_client.stderr_tail(),
         );
         exit_emitter.run_and_emit(|guard| {
             let now = Instant::now();

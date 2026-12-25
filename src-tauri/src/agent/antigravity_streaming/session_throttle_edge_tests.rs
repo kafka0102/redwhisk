@@ -152,7 +152,7 @@ fn observe_parent_notification_activates_detached_from_running_tool_call_and_ign
     );
     let watcher = SubagentWatcher::start(
         "parent-1".into(),
-        transport.clone(),
+        transport.client(),
         Arc::clone(&state),
         emitter.clone(),
         cfg,

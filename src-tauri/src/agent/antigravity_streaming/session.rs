@@ -179,7 +179,7 @@ impl AntigravitySessionHandle {
         let retry = Arc::new(RetryCoordinator::default());
         let watcher = Arc::new(SubagentWatcher::start(
             session_id.clone(),
-            transport.clone(),
+            transport.client(),
             Arc::clone(&state),
             emitter.clone(),
             config.clone(),

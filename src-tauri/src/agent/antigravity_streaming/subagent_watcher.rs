@@ -23,7 +23,7 @@ use super::subagent_discovery::{
 };
 use super::summaries_db_cache::SummariesDbCache;
 use super::transcript_usage::AntigravityTreeUsageTracker;
-use super::transport::{AntigravityStreamingError, AntigravityStreamingTransport};
+use super::transport::{AntigravityStreamingError, AntigravityTransportClient};
 use super::usage::usage_from_tree_snapshot;
 use crate::agent::acp_session_flush::AcpSessionEmitter;
 use crate::agent::session_token_usage::SessionTokenUsage;
@@ -59,7 +59,7 @@ pub(super) struct SubagentWatcher {
 impl SubagentWatcher {
     pub(super) fn start(
         root_session_id: String,
-        transport: AntigravityStreamingTransport,
+        transport: AntigravityTransportClient,
         state: Arc<Mutex<SessionState>>,
         emitter: AcpSessionEmitter<SessionState>,
         config: AntigravitySessionConfig,
@@ -236,7 +236,7 @@ fn run_watcher_loop(
     control: &(Mutex<WatcherControl>, Condvar),
     poll_interval: Duration,
     root_session_id: &str,
-    transport: &AntigravityStreamingTransport,
+    transport: &AntigravityTransportClient,
     state: &Arc<Mutex<SessionState>>,
     emitter: &AcpSessionEmitter<SessionState>,
     config: &AntigravitySessionConfig,
@@ -319,7 +319,7 @@ pub(super) fn run_watcher_loop_with(
 pub(super) fn scan_once(
     control: &(Mutex<WatcherControl>, Condvar),
     root_session_id: &str,
-    transport: &AntigravityStreamingTransport,
+    transport: &AntigravityTransportClient,
     state: &Arc<Mutex<SessionState>>,
     emitter: &AcpSessionEmitter<SessionState>,
     config: &AntigravitySessionConfig,
@@ -453,11 +453,7 @@ fn collect_candidate_parents(
     parents
 }
 
-fn subscribe_child(
-    transport: &AntigravityStreamingTransport,
-    cwd: &str,
-    sub: &PendingSubscription,
-) {
+fn subscribe_child(transport: &AntigravityTransportClient, cwd: &str, sub: &PendingSubscription) {
     let params = json!({
         "sessionId": sub.subagent_id,
         "cwd": cwd,

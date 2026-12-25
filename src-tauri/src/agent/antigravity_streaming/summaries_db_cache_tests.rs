@@ -397,10 +397,11 @@ fn subagent_watcher_scan_once_shares_tree_snapshot_with_detached_settle() {
     let tree_cache: Arc<Mutex<SummariesDbCache<ConversationTreeSnapshot>>> =
         Arc::new(Mutex::new(SummariesDbCache::default()));
 
+    let client = transport.client();
     let changed1 = scan_once(
         &control,
         "root-1",
-        &transport,
+        &client,
         &state,
         &emitter,
         &config,
@@ -410,7 +411,7 @@ fn subagent_watcher_scan_once_shares_tree_snapshot_with_detached_settle() {
     let changed2 = scan_once(
         &control,
         "root-1",
-        &transport,
+        &client,
         &state,
         &emitter,
         &config,
@@ -423,7 +424,7 @@ fn subagent_watcher_scan_once_shares_tree_snapshot_with_detached_settle() {
     assert!(!scan_once(
         &control,
         "root-1",
-        &transport,
+        &client,
         &state,
         &emitter,
         &config,

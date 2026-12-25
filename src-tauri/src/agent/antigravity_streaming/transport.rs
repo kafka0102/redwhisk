@@ -7,7 +7,7 @@
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader};
 use std::process::{Child, ChildStderr, ChildStdin, ChildStdout, Stdio};
-use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::atomic::AtomicI64;
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -15,6 +15,7 @@ use std::thread;
 use serde_json::{json, Value};
 
 use crate::agent::acp_permission::AcpPermissionError;
+use crate::agent::child_process_reaper;
 use crate::agent::provider_spawn::{apply_extra_env, build_provider_command, split_command_line};
 
 const DEFAULT_REQUEST_TIMEOUT_MS: u64 = 14 * 24 * 60 * 60 * 1000;
@@ -95,6 +96,41 @@ struct TransportState {
 pub struct AntigravityStreamingTransport {
     state: Arc<TransportState>,
     child: Arc<Mutex<Option<Child>>>,
+    /// 仅统计拥有者引用数，避免读线程持有 `child` 阻止最后一个实例 drop 时收尾。
+    owner: Arc<()>,
+}
+
+/// 非 `owner` 视图句柄，仅持有共享 `TransportState`，供后台线程与回调复用而不阻塞 `Drop`。
+#[derive(Clone)]
+pub(super) struct AntigravityTransportClient {
+    state: Arc<TransportState>,
+}
+
+impl AntigravityTransportClient {
+    pub(super) fn stderr_tail(&self) -> String {
+        self.state
+            .stderr_buffer
+            .lock()
+            .map(|buffer| buffer.clone())
+            .unwrap_or_default()
+    }
+
+    pub(super) fn is_closed(&self) -> bool {
+        self.state
+            .closed
+            .lock()
+            .map(|guard| guard.is_some())
+            .unwrap_or(true)
+    }
+
+    pub(super) fn request_with_timeout(
+        &self,
+        method: &str,
+        params: Value,
+        timeout_ms: u64,
+    ) -> Result<Value, AntigravityStreamingError> {
+        start_state_request(&self.state, method, params)?.wait_timeout(timeout_ms)
+    }
 }
 
 /// 已写入 stdin 的在途 JSON-RPC 请求凭证，将写入校验与等待解耦以支持并发 `session/prompt`。
@@ -160,6 +196,7 @@ impl AntigravityStreamingTransport {
         all_args.extend(args.iter().cloned());
 
         let mut command = build_provider_command(program, &all_args);
+        child_process_reaper::configure_process_group(&mut command);
         apply_extra_env(&mut command, extra_env);
         command
             .stdin(Stdio::piped())
@@ -177,15 +214,8 @@ impl AntigravityStreamingTransport {
             }
         })?;
 
-        let stdin = child.stdin.take().ok_or_else(|| {
-            AntigravityStreamingError::SpawnFailed("child process missing stdin".into())
-        })?;
-        let stdout = child.stdout.take().ok_or_else(|| {
-            AntigravityStreamingError::SpawnFailed("child process missing stdout".into())
-        })?;
-        let stderr = child.stderr.take().ok_or_else(|| {
-            AntigravityStreamingError::SpawnFailed("child process missing stderr".into())
-        })?;
+        let (stdin, stdout, stderr) = child_process_reaper::take_piped_stdio(&mut child)
+            .map_err(|error| AntigravityStreamingError::SpawnFailed(error.into()))?;
 
         let state = Arc::new(TransportState {
             pending: Mutex::new(HashMap::new()),
@@ -202,7 +232,11 @@ impl AntigravityStreamingTransport {
         spawn_stdout_reader(stdout, Arc::clone(&state), Arc::clone(&child));
         spawn_stderr_reader(stderr, Arc::clone(&state));
 
-        Ok(Self { state, child })
+        Ok(Self {
+            state,
+            child,
+            owner: Arc::new(()),
+        })
     }
 
     /// 注册 notification 回调（覆盖式）。
@@ -243,20 +277,18 @@ impl AntigravityStreamingTransport {
         }
     }
 
+    pub(super) fn client(&self) -> AntigravityTransportClient {
+        AntigravityTransportClient {
+            state: Arc::clone(&self.state),
+        }
+    }
+
     pub fn stderr_tail(&self) -> String {
-        self.state
-            .stderr_buffer
-            .lock()
-            .map(|buffer| buffer.clone())
-            .unwrap_or_default()
+        self.client().stderr_tail()
     }
 
     pub fn is_closed(&self) -> bool {
-        self.state
-            .closed
-            .lock()
-            .map(|guard| guard.is_some())
-            .unwrap_or(true)
+        self.client().is_closed()
     }
 
     /// 同步校验通道并发送 JSON-RPC 请求，返回在途响应凭证而不阻塞等待响应。
@@ -265,44 +297,7 @@ impl AntigravityStreamingTransport {
         method: &str,
         params: Value,
     ) -> Result<PendingRpcResponse, AntigravityStreamingError> {
-        if let Some(message) = closed_reason(&self.state) {
-            return Err(AntigravityStreamingError::Closed(format!(
-                "agy acp exited: {message}"
-            )));
-        }
-
-        let id = self.state.next_id.fetch_add(1, Ordering::SeqCst);
-        let payload = json!({
-            "jsonrpc": "2.0",
-            "id": id,
-            "method": method,
-            "params": params
-        });
-        let (tx, rx) = mpsc::channel::<Result<Value, AntigravityStreamingError>>();
-        {
-            let mut pending =
-                self.state.pending.lock().map_err(|_| {
-                    AntigravityStreamingError::Protocol("pending lock poisoned".into())
-                })?;
-            if let Some(message) = closed_reason(&self.state) {
-                return Err(AntigravityStreamingError::Closed(format!(
-                    "agy acp exited: {message}"
-                )));
-            }
-            pending.insert(id, PendingRequest { sender: Some(tx) });
-        }
-
-        if let Err(error) = self.write_line(&payload) {
-            remove_pending_entry(&self.state, id);
-            return Err(error);
-        }
-
-        Ok(PendingRpcResponse {
-            state: Arc::clone(&self.state),
-            id,
-            method: method.to_string(),
-            receiver: rx,
-        })
+        start_state_request(&self.state, method, params)
     }
 
     /// 发送 JSON-RPC 请求并等待响应（默认超时 14 天）。
@@ -344,12 +339,8 @@ impl AntigravityStreamingTransport {
             stdin_guard.take();
         }
         fail_all_pending(&self.state, "agy acp shutdown");
-        if let Ok(mut child_guard) = self.child.lock() {
-            if let Some(mut child) = child_guard.take() {
-                let _ = child.kill();
-                let _ = child.wait();
-            }
-        }
+        clear_handlers(&self.state);
+        child_process_reaper::shutdown_child_group(&self.child);
     }
 
     fn write_line(&self, value: &Value) -> Result<(), AntigravityStreamingError> {
@@ -357,19 +348,9 @@ impl AntigravityStreamingTransport {
     }
 }
 
-fn closed_reason(state: &TransportState) -> Option<String> {
-    state.closed.lock().ok().and_then(|guard| guard.clone())
-}
-
-fn remove_pending_entry(state: &TransportState, id: i64) {
-    if let Ok(mut pending) = state.pending.lock() {
-        pending.remove(&id);
-    }
-}
-
 impl Drop for AntigravityStreamingTransport {
     fn drop(&mut self) {
-        if Arc::strong_count(&self.child) == 1 {
+        if Arc::strong_count(&self.owner) == 1 {
             self.shutdown();
         }
     }
@@ -382,8 +363,15 @@ fn spawn_stdout_reader(
 ) {
     thread::spawn(move || {
         let reader = BufReader::new(stdout);
+        let mut kill_before_wait = false;
         for line in reader.lines() {
-            let Ok(line) = line else { break };
+            let line = match line {
+                Ok(line) => line,
+                Err(_) => {
+                    kill_before_wait = true;
+                    break;
+                }
+            };
             if line.trim().is_empty() {
                 continue;
             }
@@ -393,11 +381,7 @@ fn spawn_stdout_reader(
             dispatch_message(&state, value);
         }
         mark_closed(&state);
-        if let Ok(mut guard) = child.lock() {
-            if let Some(mut child) = guard.take() {
-                let _ = child.wait();
-            }
-        }
+        child_process_reaper::reap_child_on_eof(&child, kill_before_wait);
     });
 }
 
@@ -434,16 +418,6 @@ fn mark_closed(state: &TransportState) {
     }
 }
 
-fn fail_all_pending(state: &TransportState, reason: &str) {
-    if let Ok(mut pending) = state.pending.lock() {
-        for (_, mut entry) in pending.drain() {
-            if let Some(sender) = entry.sender.take() {
-                let _ = sender.send(Err(AntigravityStreamingError::Closed(reason.to_string())));
-            }
-        }
-    }
-}
-
 fn spawn_stderr_reader(stderr: ChildStderr, state: Arc<TransportState>) {
     thread::spawn(move || {
         let reader = BufReader::new(stderr);
@@ -464,8 +438,15 @@ fn spawn_stderr_reader(stderr: ChildStderr, state: Arc<TransportState>) {
 #[path = "transport_dispatch.rs"]
 mod dispatch;
 
-use dispatch::{dispatch_message, write_state_line};
+use dispatch::{
+    clear_handlers, dispatch_message, fail_all_pending, remove_pending_entry, start_state_request,
+    write_state_line,
+};
 
 #[cfg(test)]
 #[path = "transport_tests.rs"]
 mod transport_tests;
+
+#[cfg(test)]
+#[path = "transport_lifecycle_tests.rs"]
+mod transport_lifecycle_tests;
