@@ -3,7 +3,7 @@ use std::path::Path;
 
 use serde_json::json;
 
-use super::tui_antigravity_question::detect_pending_ask_question;
+use super::tui_antigravity_question::{detect_pending_ask_question, read_tail_text_bounded};
 
 fn write_transcript(cli_root: &Path, session_id: &str, file_name: &str, content: &str) {
     let dir = cli_root
@@ -237,4 +237,83 @@ fn isolates_every_ask_question_field_predicate_and_answered_history() {
         &answered_planner,
     );
     assert_eq!(detect_pending_ask_question(root, "answered-planner"), None);
+}
+
+#[test]
+fn bounded_tail_read_handles_giant_line_with_trailing_newline_cross_block_blanks_and_cap() {
+    let dir = tempfile::tempdir().expect("temp");
+    let root = dir.path();
+
+    // 1. 超过 64 KiB 单行且末尾带 `\n  \n\n`：旧实现切空误判为 None，新实现应正确命中 ask_question。
+    let giant_with_nl = format!(
+        "{}\n  \n\n",
+        json!({
+            "step_index": 21,
+            "source": "MODEL",
+            "type": "PLANNER_RESPONSE",
+            "status": "DONE",
+            "created_at": "2026-12-16T06:00:00Z",
+            "content": "y".repeat(70_000),
+            "tool_calls": [{"name": "ask_question"}]
+        })
+    );
+    write_transcript(root, "s-giant-nl", "transcript.jsonl", &giant_with_nl);
+    assert_eq!(
+        detect_pending_ask_question(root, "s-giant-nl").and_then(|k| k.step_index),
+        Some(21)
+    );
+
+    // 2. 跨块尾随空白/换行（超过 64 KiB）仍能倍增回溯到之前的 ask_question。
+    let blank_tail = format!(
+        "{}{}",
+        ask_line(22, "2026-12-16T06:01:00Z"),
+        "\n \t\r\n".repeat(18_000)
+    );
+    write_transcript(root, "s-blank-tail", "transcript.jsonl", &blank_tail);
+    assert_eq!(
+        detect_pending_ask_question(root, "s-blank-tail").and_then(|k| k.step_index),
+        Some(22)
+    );
+
+    // 3. 超过 max_bytes 硬上限且无换行（包含前导历史行）-> 直接返回 None，绝不整文件读盘。
+    let over_cap_path = root.join("over-cap.jsonl");
+    let over_cap = format!("prefix\n{}", "z".repeat(4096));
+    fs::write(&over_cap_path, &over_cap).expect("write over cap");
+    assert_eq!(read_tail_text_bounded(&over_cap_path, 256, 1024), None);
+
+    // 4. 超过 max_bytes 且末尾带尾随换行（无更早换行）同样返回 None。
+    let over_cap_nl_path = root.join("over-cap-nl.jsonl");
+    fs::write(
+        &over_cap_nl_path,
+        format!("prefix\n{}\n  \n", "z".repeat(4096)),
+    )
+    .expect("write over cap nl");
+    assert_eq!(read_tail_text_bounded(&over_cap_nl_path, 256, 1024), None);
+
+    // 5. 末尾纯空白且超过 max_bytes 返回 None。
+    let all_blank_over_cap = root.join("all-blank-over-cap.jsonl");
+    fs::write(
+        &all_blank_over_cap,
+        format!("{}{}", "ok", " \n".repeat(2048)),
+    )
+    .expect("write blank over cap");
+    assert_eq!(read_tail_text_bounded(&all_blank_over_cap, 256, 1024), None);
+
+    // 6. 损坏半行带尾随换行绝不向前回溯旧的 ask_question。
+    let corrupt_with_nl = format!(
+        "{}\n{{\"type\":\"PLANNER_RESPONSE\"\n  \n",
+        ask_line(23, "2026-12-16T06:02:00Z")
+    );
+    write_transcript(root, "s-corrupt-nl", "transcript.jsonl", &corrupt_with_nl);
+    assert_eq!(detect_pending_ask_question(root, "s-corrupt-nl"), None);
+
+    // 7. max_bytes 恰好容纳单行无换行 -> 命中返回；max_bytes == 0 -> 返回 None。
+    let exact_path = root.join("exact.jsonl");
+    let exact_line = ask_line(24, "2026-12-16T06:03:00Z");
+    fs::write(&exact_path, &exact_line).expect("write exact");
+    assert_eq!(read_tail_text_bounded(&exact_path, 64, 0), None);
+    let (text, len) =
+        read_tail_text_bounded(&exact_path, 64, exact_line.len() as u64).expect("exact");
+    assert_eq!(text, exact_line);
+    assert_eq!(len, exact_line.len() as u64);
 }

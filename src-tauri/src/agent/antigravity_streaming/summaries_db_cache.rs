@@ -185,6 +185,14 @@ impl<T> Default for SummariesDbCache<T> {
     }
 }
 
+/// 单次缓存查询结果，区分是否重查数据库与目标值是否发生逻辑变化。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct CachedQueryResult<T> {
+    pub(crate) value: Option<T>,
+    pub(crate) queried: bool,
+    pub(crate) value_changed: bool,
+}
+
 impl<T: Clone> SummariesDbCache<T> {
     /// 按主库与 `-wal` 文件签名查询缓存快照；返回 `(value, refreshed)`。
     pub(crate) fn query_by_db_path<F>(
@@ -196,35 +204,67 @@ impl<T: Clone> SummariesDbCache<T> {
     where
         F: FnOnce(&Connection) -> Option<T>,
     {
+        let result = self.query_by_db_path_inner(db_path, key, query_fn, |_, _| false);
+        (result.value, result.queried)
+    }
+
+    fn query_by_db_path_inner<F>(
+        &mut self,
+        db_path: &Path,
+        key: &str,
+        query_fn: F,
+        changed_fn: impl FnOnce(Option<&Option<T>>, &Option<T>) -> bool,
+    ) -> CachedQueryResult<T>
+    where
+        F: FnOnce(&Connection) -> Option<T>,
+    {
         let next_sig = SummariesDbSignature::from_db_path(db_path);
+        let same_path = self.db_path.as_deref() == Some(db_path);
         if !next_sig.main_db.exists {
+            let had_value = same_path && self.snapshots.get(key).is_some_and(Option::is_some);
             self.clear();
-            return (None, false);
+            return CachedQueryResult {
+                value: None,
+                queried: false,
+                value_changed: had_value,
+            };
         }
 
-        let same_path = self.db_path.as_deref() == Some(db_path);
         if same_path && self.signature == Some(next_sig) {
             if let Some(cached) = self.snapshots.get(key) {
                 #[cfg(test)]
                 {
                     self.stats.cache_hit_count = self.stats.cache_hit_count.saturating_add(1);
                 }
-                return (cached.clone(), false);
+                return CachedQueryResult {
+                    value: cached.clone(),
+                    queried: false,
+                    value_changed: false,
+                };
             }
             let Some(conn) = self.conn.as_ref() else {
                 #[cfg(test)]
                 {
                     self.stats.cache_hit_count = self.stats.cache_hit_count.saturating_add(1);
                 }
-                return (None, false);
+                return CachedQueryResult {
+                    value: None,
+                    queried: false,
+                    value_changed: false,
+                };
             };
             #[cfg(test)]
             {
                 self.stats.query_count = self.stats.query_count.saturating_add(1);
             }
             let value = query_fn(conn);
+            let value_changed = changed_fn(None, &value);
             self.snapshots.insert(key.to_string(), value.clone());
-            return (value, true);
+            return CachedQueryResult {
+                value,
+                queried: true,
+                value_changed,
+            };
         }
 
         let can_reuse_conn = same_path
@@ -232,6 +272,11 @@ impl<T: Clone> SummariesDbCache<T> {
             && self
                 .signature
                 .is_some_and(|prev| prev.same_main_identity(&next_sig));
+        let prev = if same_path {
+            self.snapshots.remove(key)
+        } else {
+            None
+        };
         self.snapshots.clear();
         self.db_path = Some(db_path.to_path_buf());
         self.signature = Some(next_sig);
@@ -244,15 +289,24 @@ impl<T: Clone> SummariesDbCache<T> {
             self.conn = open_summaries_db_connection(db_path);
         }
         let Some(conn) = self.conn.as_ref() else {
-            return (None, false);
+            return CachedQueryResult {
+                value: None,
+                queried: false,
+                value_changed: false,
+            };
         };
         #[cfg(test)]
         {
             self.stats.query_count = self.stats.query_count.saturating_add(1);
         }
         let value = query_fn(conn);
+        let value_changed = changed_fn(prev.as_ref(), &value);
         self.snapshots.insert(key.to_string(), value.clone());
-        (value, true)
+        CachedQueryResult {
+            value,
+            queried: true,
+            value_changed,
+        }
     }
 
     pub(crate) fn retain_keys(&mut self, mut keep: impl FnMut(&str) -> bool) {
@@ -274,6 +328,24 @@ impl<T: Clone> SummariesDbCache<T> {
     #[cfg(test)]
     pub(crate) fn snapshot_count(&self) -> usize {
         self.snapshots.len()
+    }
+}
+
+impl<T: Clone + PartialEq> SummariesDbCache<T> {
+    /// 按主库与 `-wal` 签名查询，同时返回目标键的值是否真实变化。
+    pub(crate) fn query_by_db_path_with_change<F>(
+        &mut self,
+        db_path: &Path,
+        key: &str,
+        query_fn: F,
+    ) -> CachedQueryResult<T>
+    where
+        F: FnOnce(&Connection) -> Option<T>,
+    {
+        self.query_by_db_path_inner(db_path, key, query_fn, |prev, value| match prev {
+            Some(old) => old != value,
+            None => value.is_some(),
+        })
     }
 }
 

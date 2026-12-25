@@ -5,7 +5,7 @@ mod poll_backoff;
 #[path = "subagent_tracker.rs"]
 mod tracker;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::{self, JoinHandle};
@@ -17,11 +17,15 @@ use super::detached_continuation::maybe_settle_detached_continuation;
 use super::session::AntigravitySessionConfig;
 use super::session_control::{SESSION_LOAD_METHOD, SESSION_RESUME_METHOD};
 use super::session_runtime::{canonical_cwd, SessionState};
+#[cfg(test)]
+use super::subagent_discovery::ConversationTreeSnapshot;
 use super::subagent_discovery::{
-    parse_transcript_subagent_roles, query_cached_tree_snapshot, resolve_antigravity_cli_dir,
-    ConversationTreeSnapshot, DiscoveredSubagent,
+    query_cached_tree_snapshot, resolve_antigravity_cli_dir, DiscoveredSubagent,
 };
+use super::subagent_role_cache::WatcherCaches;
+#[cfg(test)]
 use super::summaries_db_cache::SummariesDbCache;
+#[cfg(test)]
 use super::transcript_usage::AntigravityTreeUsageTracker;
 use super::transport::{AntigravityStreamingError, AntigravityTransportClient};
 use super::usage::usage_from_tree_snapshot;
@@ -52,8 +56,7 @@ pub(super) struct SubagentWatcher {
     handle: Mutex<Option<JoinHandle<()>>>,
     root_session_id: String,
     config_home: Option<PathBuf>,
-    tree_usage: Arc<Mutex<AntigravityTreeUsageTracker>>,
-    tree_cache: Arc<Mutex<SummariesDbCache<ConversationTreeSnapshot>>>,
+    caches: WatcherCaches,
 }
 
 impl SubagentWatcher {
@@ -72,25 +75,28 @@ impl SubagentWatcher {
             }),
             Condvar::new(),
         ));
-        let tree_usage = Arc::new(Mutex::new(AntigravityTreeUsageTracker::default()));
-        let tree_cache = Arc::new(Mutex::new(SummariesDbCache::default()));
+        let caches = WatcherCaches::default();
         let poll_interval = Duration::from_millis(resolve_poll_interval_ms(&config));
         let worker_control = Arc::clone(&control);
         let worker_root_id = root_session_id.clone();
-        let worker_tree_usage = Arc::clone(&tree_usage);
-        let worker_tree_cache = Arc::clone(&tree_cache);
+        let worker_caches = caches.clone();
         let config_home = config.config_home.clone();
         let handle = thread::spawn(move || {
-            run_watcher_loop(
+            run_watcher_loop_with(
                 &worker_control,
                 poll_interval,
-                &worker_root_id,
-                &transport,
-                &state,
-                &emitter,
-                &config,
-                &worker_tree_usage,
-                &worker_tree_cache,
+                |_| {},
+                || {
+                    scan_once_with_caches(
+                        &worker_control,
+                        &worker_root_id,
+                        &transport,
+                        &state,
+                        &emitter,
+                        &config,
+                        &worker_caches,
+                    )
+                },
             );
         });
         Self {
@@ -98,26 +104,25 @@ impl SubagentWatcher {
             handle: Mutex::new(Some(handle)),
             root_session_id,
             config_home,
-            tree_usage,
-            tree_cache,
+            caches,
         }
     }
 
     pub(super) fn poll_tree_usage_snapshot(&self) -> Option<SessionTokenUsage> {
         let cli_dir = resolve_antigravity_cli_dir(self.config_home.as_deref())?;
-        let (snapshot, _) = self.tree_cache.lock().ok().map(|mut cache| {
+        let (snapshot, _) = self.caches.tree_cache.lock().ok().map(|mut cache| {
             query_cached_tree_snapshot(&mut cache, &cli_dir, &self.root_session_id)
         })?;
         let descendants = snapshot
             .as_ref()
             .map(|snap| snap.descendants.as_slice())
             .unwrap_or(&[]);
-        let mut tracker = self.tree_usage.lock().ok()?;
+        let mut tracker = self.caches.tree_usage.lock().ok()?;
         tracker.poll_snapshot(&cli_dir, &self.root_session_id, descendants)
     }
 
     pub(super) fn note_tree_usage_emitted(&self, snapshot: SessionTokenUsage) {
-        if let Ok(mut tracker) = self.tree_usage.lock() {
+        if let Ok(mut tracker) = self.caches.tree_usage.lock() {
             tracker.note_emitted(snapshot);
         }
     }
@@ -231,37 +236,6 @@ fn is_stopped(control: &(Mutex<WatcherControl>, Condvar)) -> bool {
     control.0.lock().map(|ctrl| ctrl.stopped).unwrap_or(true)
 }
 
-#[allow(clippy::too_many_arguments)]
-fn run_watcher_loop(
-    control: &(Mutex<WatcherControl>, Condvar),
-    poll_interval: Duration,
-    root_session_id: &str,
-    transport: &AntigravityTransportClient,
-    state: &Arc<Mutex<SessionState>>,
-    emitter: &AcpSessionEmitter<SessionState>,
-    config: &AntigravitySessionConfig,
-    tree_usage: &Arc<Mutex<AntigravityTreeUsageTracker>>,
-    tree_cache: &Arc<Mutex<SummariesDbCache<ConversationTreeSnapshot>>>,
-) {
-    run_watcher_loop_with(
-        control,
-        poll_interval,
-        |_| {},
-        || {
-            scan_once(
-                control,
-                root_session_id,
-                transport,
-                state,
-                emitter,
-                config,
-                tree_usage,
-                tree_cache,
-            )
-        },
-    );
-}
-
 pub(super) fn run_watcher_loop_with(
     control: &(Mutex<WatcherControl>, Condvar),
     poll_interval: Duration,
@@ -315,6 +289,7 @@ pub(super) fn run_watcher_loop_with(
     }
 }
 
+#[cfg(test)]
 #[allow(clippy::too_many_arguments)]
 pub(super) fn scan_once(
     control: &(Mutex<WatcherControl>, Condvar),
@@ -326,34 +301,46 @@ pub(super) fn scan_once(
     tree_usage: &Arc<Mutex<AntigravityTreeUsageTracker>>,
     tree_cache: &Arc<Mutex<SummariesDbCache<ConversationTreeSnapshot>>>,
 ) -> bool {
+    let caches = WatcherCaches::from_parts(Arc::clone(tree_usage), Arc::clone(tree_cache));
+    scan_once_with_caches(
+        control,
+        root_session_id,
+        transport,
+        state,
+        emitter,
+        config,
+        &caches,
+    )
+}
+
+pub(super) fn scan_once_with_caches(
+    control: &(Mutex<WatcherControl>, Condvar),
+    root_session_id: &str,
+    transport: &AntigravityTransportClient,
+    state: &Arc<Mutex<SessionState>>,
+    emitter: &AcpSessionEmitter<SessionState>,
+    config: &AntigravitySessionConfig,
+    caches: &WatcherCaches,
+) -> bool {
     if is_stopped(control) || transport.is_closed() {
         return false;
     }
     let Some(cli_dir) = resolve_antigravity_cli_dir(config.config_home.as_deref()) else {
         return false;
     };
-    let (tree_snapshot, snapshot_refreshed) = tree_cache
-        .lock()
-        .ok()
-        .map(|mut c| query_cached_tree_snapshot(&mut c, &cli_dir, root_session_id))
-        .unwrap_or((None, false));
+    let (tree_snapshot, value_changed) =
+        caches.query_tree_snapshot_changed(&cli_dir, root_session_id);
     let descendants = tree_snapshot.as_ref().map_or(&[][..], |s| &s.descendants);
-    let usage_event = tree_usage
+    let usage_event = caches
+        .tree_usage
         .lock()
         .ok()
         .and_then(|mut tracker| tracker.poll_if_changed(&cli_dir, root_session_id, descendants))
         .map(|snapshot| AgentStreamEvent::UsageUpdated {
             usage: usage_from_tree_snapshot(snapshot),
         });
-    let parent_ids = collect_candidate_parents(state, descendants);
-
-    let mut roles_by_parent = HashMap::new();
-    for parent_id in parent_ids {
-        roles_by_parent.insert(
-            parent_id.clone(),
-            parse_transcript_subagent_roles(&cli_dir, &parent_id),
-        );
-    }
+    let roles_by_parent =
+        caches.resolve_roles_by_parent(&cli_dir, collect_candidate_parents(state, descendants));
 
     let Some((subscriptions, had_events)) = emitter.run_and_emit_with(|guard| {
         if is_stopped(control) {
@@ -387,7 +374,7 @@ pub(super) fn scan_once(
         return false;
     }
     let changed = is_scan_changed(
-        snapshot_refreshed,
+        value_changed,
         usage_event.is_some(),
         had_events,
         !subscriptions.is_empty(),
@@ -428,7 +415,7 @@ pub(super) fn scan_once(
             state,
             emitter,
             config,
-            tree_usage,
+            &caches.tree_usage,
         );
     }
     changed

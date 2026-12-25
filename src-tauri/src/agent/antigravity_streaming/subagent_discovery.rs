@@ -4,8 +4,6 @@
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::ffi::OsStr;
-use std::fs::File;
-use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 
 use rusqlite::{params, Connection};
@@ -14,14 +12,17 @@ use serde_json::{Deserializer, Value};
 use super::idle_turn_reconcile::{
     has_running_spawned_descendant_on_conn, query_root_summary_status_on_conn, RootSummaryStatus,
 };
+use super::subagent_role_cache::parse_transcript_roles_prefiltered;
 use super::summaries_db_cache::{
     evaluate_summary_is_running, open_summaries_db_readonly_path, value_ref_to_bool,
-    value_ref_to_string, value_ref_to_trimmed_string, SummariesDbCache, CONVERSATION_SUMMARIES_DB,
+    value_ref_to_string, value_ref_to_trimmed_string, CachedQueryResult, SummariesDbCache,
+    CONVERSATION_SUMMARIES_DB,
 };
+use super::transcript_usage::resolve_transcript_path;
 
 const ANTIGRAVITY_GEMINI_DIR: &str = ".gemini";
 const ANTIGRAVITY_CLI_DIR: &str = "antigravity-cli";
-const SUBAGENT_CREATED_MARKER: &str = "Created the following subagent:";
+pub(super) const SUBAGENT_CREATED_MARKER: &str = "Created the following subagent:";
 const MAX_DESCENDANT_DEPTH: i64 = 16;
 
 const DESCENDANTS_QUERY: &str = "\
@@ -185,6 +186,26 @@ pub(super) fn query_cached_tree_snapshot(
     })
 }
 
+/// 经只读连接复用缓存查询会话树快照，同时返回目标根快照是否真实变化。
+pub(super) fn query_cached_tree_snapshot_with_change(
+    cache: &mut SummariesDbCache<ConversationTreeSnapshot>,
+    cli_dir: &Path,
+    root_session_id: &str,
+) -> CachedQueryResult<ConversationTreeSnapshot> {
+    let root_id = root_session_id.trim();
+    if root_id.is_empty() {
+        return CachedQueryResult {
+            value: None,
+            queried: false,
+            value_changed: false,
+        };
+    }
+    let db_path = cli_dir.join(CONVERSATION_SUMMARIES_DB);
+    cache.query_by_db_path_with_change(&db_path, root_id, |conn| {
+        query_tree_snapshot_on_conn(conn, root_id)
+    })
+}
+
 fn query_descendants_on_conn(conn: &Connection, root_id: &str) -> Option<Vec<DiscoveredSubagent>> {
     let mut stmt = conn.prepare(DESCENDANTS_QUERY).ok()?;
     let rows = stmt
@@ -267,69 +288,34 @@ pub fn parse_transcript_subagent_roles(
     cli_dir: &Path,
     parent_id: &str,
 ) -> HashMap<String, TranscriptSubagentMeta> {
-    let trimmed_parent = parent_id.trim();
-    if trimmed_parent.is_empty() {
-        return HashMap::new();
-    }
-    let transcript_path = cli_dir
-        .join("brain")
-        .join(trimmed_parent)
-        .join(".system_generated")
-        .join("logs")
-        .join("transcript.jsonl");
-    let Ok(file) = File::open(&transcript_path) else {
+    let Some(transcript_path) = resolve_transcript_path(cli_dir, parent_id) else {
         return HashMap::new();
     };
-
-    let reader = BufReader::new(file);
-    let mut pending = VecDeque::new();
-    let mut roles = HashMap::new();
-
-    for line in reader.lines() {
-        let Ok(raw_line) = line else {
-            continue;
-        };
-        let trimmed = raw_line.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
-        let Ok(value) = serde_json::from_str::<Value>(trimmed) else {
-            continue;
-        };
-        process_transcript_entry(&value, &mut pending, &mut roles);
-    }
-
-    roles
+    parse_transcript_roles_prefiltered(&transcript_path)
 }
 
-fn process_transcript_entry(
+pub(super) fn process_transcript_entry(
     entry: &Value,
     pending: &mut VecDeque<TranscriptSubagentMeta>,
     roles: &mut HashMap<String, TranscriptSubagentMeta>,
 ) {
-    let Some(step_type) = entry
-        .get("type")
-        .or_else(|| entry.get("stepType"))
-        .or_else(|| entry.get("step_type"))
-        .and_then(Value::as_str)
-        .map(str::trim)
+    let Some(step_type) = ["type", "stepType", "step_type"]
+        .into_iter()
+        .find_map(|k| entry.get(k).and_then(Value::as_str).map(str::trim))
     else {
         return;
     };
-
     if step_type == "PLANNER_RESPONSE" || step_type.ends_with("_PLANNER_RESPONSE") {
         collect_invoke_subagent_calls(entry, pending);
     } else if step_type == "GENERIC" || step_type.ends_with("_GENERIC") {
-        let Some(text) = extract_generic_text(entry) else {
-            return;
-        };
-        if !text.contains(SUBAGENT_CREATED_MARKER) {
-            return;
-        }
-        let meta = pending.pop_front();
-        if let (Some(conversation_id), Some(meta)) = (extract_created_conversation_id(&text), meta)
+        if let Some(text) =
+            extract_generic_text(entry).filter(|t| t.contains(SUBAGENT_CREATED_MARKER))
         {
-            roles.insert(conversation_id, meta);
+            if let (Some(id), Some(meta)) =
+                (extract_created_conversation_id(&text), pending.pop_front())
+            {
+                roles.insert(id, meta);
+            }
         }
     }
 }
@@ -339,107 +325,77 @@ fn collect_invoke_subagent_calls(entry: &Value, pending: &mut VecDeque<Transcrip
         .get("tool_calls")
         .or_else(|| entry.get("toolCalls"))
         .or_else(|| {
-            entry.get("plannerResponse").and_then(|planner| {
-                planner
-                    .get("toolCalls")
-                    .or_else(|| planner.get("tool_calls"))
-            })
+            entry
+                .get("plannerResponse")
+                .and_then(|p| p.get("toolCalls").or_else(|| p.get("tool_calls")))
         })
         .and_then(Value::as_array)
     else {
         return;
     };
-
     for call in calls {
-        let is_invoke_subagent = call
+        if !call
             .get("name")
             .and_then(Value::as_str)
             .map(str::trim)
-            .is_some_and(|name| name.eq_ignore_ascii_case("invoke_subagent"));
-        if !is_invoke_subagent {
+            .is_some_and(|n| n.eq_ignore_ascii_case("invoke_subagent"))
+        {
             continue;
         }
-        let parsed_args = extract_call_args_object(call);
-        let role = extract_unquoted_arg(parsed_args.as_ref(), &["Role", "role"]);
-        let type_name =
-            extract_unquoted_arg(parsed_args.as_ref(), &["TypeName", "type_name", "typeName"]);
-        pending.push_back(TranscriptSubagentMeta { role, type_name });
-    }
-}
-
-fn extract_call_args_object(call: &Value) -> Option<Value> {
-    let raw = call.get("args").or_else(|| call.get("arguments"))?;
-    match raw {
-        Value::Object(_) => Some(raw.clone()),
-        Value::String(encoded) => serde_json::from_str::<Value>(encoded).ok(),
-        _ => None,
+        let args = call
+            .get("args")
+            .or_else(|| call.get("arguments"))
+            .and_then(|raw| match raw {
+                Value::Object(_) => Some(raw.clone()),
+                Value::String(encoded) => serde_json::from_str::<Value>(encoded).ok(),
+                _ => None,
+            });
+        pending.push_back(TranscriptSubagentMeta {
+            role: extract_unquoted_arg(args.as_ref(), &["Role", "role"]),
+            type_name: extract_unquoted_arg(args.as_ref(), &["TypeName", "type_name", "typeName"]),
+        });
     }
 }
 
 fn extract_unquoted_arg(args: Option<&Value>, keys: &[&str]) -> Option<String> {
     let map = args?.as_object()?;
-    for key in keys {
-        if let Some(raw_val) = map.get(*key) {
-            if let Some(raw_str) = raw_val.as_str() {
-                if let Some(unquoted) = unquote_transcript_arg(raw_str) {
-                    return Some(unquoted);
-                }
-            }
-        }
-    }
-    None
-}
-
-fn unquote_transcript_arg(raw: &str) -> Option<String> {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() {
-        return None;
-    }
-    let decoded = if trimmed.starts_with('"') && trimmed.ends_with('"') && trimmed.len() >= 2 {
-        serde_json::from_str::<String>(trimmed).unwrap_or_else(|_| trimmed.to_string())
-    } else {
-        trimmed.to_string()
-    };
-    let final_trimmed = decoded.trim();
-    (!final_trimmed.is_empty()).then(|| final_trimmed.to_string())
+    keys.iter().find_map(|key| {
+        let trimmed = map.get(*key)?.as_str()?.trim();
+        let decoded = if trimmed.starts_with('"') && trimmed.ends_with('"') && trimmed.len() >= 2 {
+            serde_json::from_str::<String>(trimmed).unwrap_or_else(|_| trimmed.to_string())
+        } else {
+            trimmed.to_string()
+        };
+        let value = decoded.trim();
+        (!value.is_empty()).then(|| value.to_string())
+    })
 }
 
 fn extract_generic_text(entry: &Value) -> Option<String> {
-    for key in ["text", "content", "message"] {
-        if let Some(text) = value_to_plain_text(entry.get(key)) {
-            return Some(text);
-        }
-    }
-    let generic = entry.get("generic")?;
-    for key in ["text", "content", "message"] {
-        if let Some(text) = value_to_plain_text(generic.get(key)) {
-            return Some(text);
-        }
-    }
-    None
-}
-
-fn value_to_plain_text(value: Option<&Value>) -> Option<String> {
-    match value? {
-        Value::String(text) => Some(text.clone()),
-        Value::Array(items) => {
-            let joined = items
-                .iter()
-                .filter_map(|item| item.get("text").and_then(Value::as_str))
-                .collect::<Vec<_>>()
-                .join("\n");
-            (!joined.is_empty()).then_some(joined)
-        }
-        _ => None,
-    }
+    [Some(entry), entry.get("generic")]
+        .into_iter()
+        .flatten()
+        .find_map(|obj| {
+            ["text", "content", "message"]
+                .into_iter()
+                .find_map(|k| match obj.get(k)? {
+                    Value::String(text) => Some(text.clone()),
+                    Value::Array(items) => {
+                        let joined = items
+                            .iter()
+                            .filter_map(|i| i.get("text").and_then(Value::as_str))
+                            .collect::<Vec<_>>()
+                            .join("\n");
+                        (!joined.is_empty()).then_some(joined)
+                    }
+                    _ => None,
+                })
+        })
 }
 
 fn extract_created_conversation_id(text: &str) -> Option<String> {
-    let marker_idx = text.find(SUBAGENT_CREATED_MARKER)?;
-    let after = &text[marker_idx + SUBAGENT_CREATED_MARKER.len()..];
-    let brace_idx = after.find('{')?;
-    let json_slice = &after[brace_idx..];
-    let payload = Deserializer::from_str(json_slice)
+    let after = &text[text.find(SUBAGENT_CREATED_MARKER)? + SUBAGENT_CREATED_MARKER.len()..];
+    let payload = Deserializer::from_str(&after[after.find('{')?..])
         .into_iter::<Value>()
         .next()?
         .ok()?;

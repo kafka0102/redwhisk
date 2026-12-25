@@ -79,11 +79,19 @@ pub(crate) struct TranscriptUsageTail {
     offset: u64,
     usage: SessionTokenUsage,
     has_usage: bool,
+    terminal_settled: bool,
+    settled_last_modified_time: Option<String>,
+    #[cfg(test)]
+    poll_attempts: usize,
 }
 
 impl TranscriptUsageTail {
     /// 增量读取新增完整行；IO 或 JSON 异常静默跳过且不回退已有累计值。
     pub(crate) fn poll(&mut self, cli_dir: &Path, conversation_id: &str) {
+        #[cfg(test)]
+        {
+            self.poll_attempts = self.poll_attempts.saturating_add(1);
+        }
         if self.path.is_none() {
             self.path = resolve_transcript_path(cli_dir, conversation_id);
         }
@@ -177,28 +185,60 @@ impl AntigravityTreeUsageTracker {
         root_session_id: &str,
         descendants: &[DiscoveredSubagent],
     ) -> Option<SessionTokenUsage> {
-        for raw_id in std::iter::once(root_session_id).chain(
-            descendants
-                .iter()
-                .map(|child| child.conversation_id.as_str()),
-        ) {
-            let id = raw_id.trim();
-            if is_safe_conversation_id(id) && !self.tails.contains_key(id) {
-                self.tails
-                    .insert(id.to_string(), TranscriptUsageTail::default());
+        let root_id = root_session_id.trim();
+        if is_safe_conversation_id(root_id) && !self.tails.contains_key(root_id) {
+            self.tails
+                .insert(root_id.to_string(), TranscriptUsageTail::default());
+        }
+        let mut active_descendants: HashMap<&str, (bool, &str)> = HashMap::new();
+        for child in descendants {
+            let id = child.conversation_id.trim();
+            if is_safe_conversation_id(id) {
+                if !self.tails.contains_key(id) {
+                    self.tails
+                        .insert(id.to_string(), TranscriptUsageTail::default());
+                }
+                active_descendants
+                    .insert(id, (child.is_running, child.last_modified_time.as_str()));
             }
         }
 
         let mut total = SessionTokenUsage::default();
         let mut any_usage = false;
         for (id, tail) in &mut self.tails {
-            tail.poll(cli_dir, id);
+            if id == root_id {
+                tail.poll(cli_dir, id);
+            } else if let Some(&(is_running, last_modified_time)) =
+                active_descendants.get(id.as_str())
+            {
+                if is_running {
+                    tail.terminal_settled = false;
+                    tail.settled_last_modified_time = None;
+                    tail.poll(cli_dir, id);
+                } else if !tail.terminal_settled
+                    || tail.settled_last_modified_time.as_deref() != Some(last_modified_time)
+                {
+                    tail.poll(cli_dir, id);
+                    tail.terminal_settled = true;
+                    tail.settled_last_modified_time = Some(last_modified_time.to_string());
+                }
+            } else if !tail.terminal_settled {
+                tail.poll(cli_dir, id);
+                tail.terminal_settled = true;
+            }
             if tail.has_usage {
                 any_usage = true;
                 total = add_usage(total, tail.usage);
             }
         }
         any_usage.then_some(total)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn poll_attempts(&self, id: &str) -> usize {
+        self.tails
+            .get(id.trim())
+            .map_or(0, |tail| tail.poll_attempts)
     }
 
     /// 轮询并返回自上次发出以来发生变化的新快照；无变化或尚无用量时返回 `None`。

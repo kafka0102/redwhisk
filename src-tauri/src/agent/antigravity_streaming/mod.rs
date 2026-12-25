@@ -30,6 +30,7 @@ mod session_emitter;
 mod session_permission;
 mod session_runtime;
 pub mod subagent_discovery;
+mod subagent_role_cache;
 mod subagent_watcher;
 pub(crate) mod summaries_db_cache;
 pub mod tool_detail;
@@ -125,3 +126,12 @@ mod session_idle_reconcile_tests;
 
 #[cfg(test)]
 mod session_idle_reconcile_guards_tests;
+
+#[cfg(test)]
+mod subagent_watcher_backoff_tests;
+
+#[cfg(test)]
+mod subagent_role_cache_tests;
+
+#[cfg(test)]
+mod transcript_usage_terminal_tests;
