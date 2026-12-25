@@ -54,3 +54,11 @@ button:focus-visible {
   outline: none;
   box-shadow: var(--shadow-focus);
 }
+
+/* 排除 Base UI 浮层的进出场一次性动画，避免失焦关闭时 animation.finished 挂起卸载。 */
+:root[data-window-animations-paused="true"]
+  *:not([data-open]):not([data-closed]):not([data-state="delayed-open"]),
+:root[data-window-animations-paused="true"] *::before,
+:root[data-window-animations-paused="true"] *::after {
+  animation-play-state: paused !important;
+}

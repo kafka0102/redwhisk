@@ -2,9 +2,15 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 use super::super::service::inactive_terminal_error;
-use super::{run_agent_session_terminal_write_blocking, write_agent_session_terminal_blocking};
+use super::{
+    resize_agent_session_terminal_blocking, run_agent_session_terminal_write_blocking,
+    subscribe_agent_session_terminal_output_blocking, write_agent_session_terminal_blocking,
+};
 use crate::agent::pty_session_manager::PtySessionManager;
-use crate::types::agent_session_terminal::WriteAgentSessionTerminalInput;
+use crate::types::agent_session_terminal::{
+    ResizeAgentSessionTerminalInput, SubscribeAgentSessionTerminalOutputInput,
+    WriteAgentSessionTerminalInput,
+};
 use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
 
 fn assert_non_empty_cause(error: &CommandError) {
@@ -169,4 +175,90 @@ fn write_agent_session_terminal_blocking_maps_missing_failing_and_panic_errors()
     assert_eq!(join_err.reason.as_deref(), Some("noActiveTerminal"));
     assert_eq!(join_err.message, expected_message);
     assert_non_empty_cause(&join_err);
+}
+
+#[test]
+fn resize_and_subscribe_agent_session_terminal_blocking_handle_success_missing_and_concurrency() {
+    let pty_sessions = PtySessionManager::new();
+    let sid = 401;
+    let _buf = pty_sessions.insert_capturing_session_for_test(sid);
+    let expected_message = inactive_terminal_error(String::new()).message;
+
+    let (entered_tx, entered_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel();
+
+    let (resize_res, subscribe_res, stalled_res) = tauri::async_runtime::block_on(async {
+        let stalled_handle =
+            tauri::async_runtime::spawn(run_agent_session_terminal_write_blocking(move || {
+                entered_tx.send(()).expect("signal entered");
+                release_rx
+                    .recv_timeout(Duration::from_secs(5))
+                    .expect("wait for release");
+                Ok(())
+            }));
+
+        entered_rx
+            .recv_timeout(Duration::from_secs(2))
+            .expect("stalled task should enter blocking pool");
+
+        let resize_res = resize_agent_session_terminal_blocking(
+            ResizeAgentSessionTerminalInput {
+                project_id: 1,
+                session_id: sid,
+                rows: 40,
+                cols: 120,
+            },
+            pty_sessions.clone(),
+        )
+        .await;
+
+        let subscribe_res = subscribe_agent_session_terminal_output_blocking(
+            SubscribeAgentSessionTerminalOutputInput {
+                project_id: 1,
+                session_id: sid,
+            },
+            pty_sessions.clone(),
+        )
+        .await;
+
+        release_tx.send(()).expect("release stalled task");
+        let stalled_res = stalled_handle.await.expect("join stalled task");
+        (resize_res, subscribe_res, stalled_res)
+    });
+
+    stalled_res.expect("stalled task should finish");
+    resize_res.expect("resize should succeed on active capturing session");
+    subscribe_res.expect("subscribe should succeed on active session");
+    let _ = pty_sessions.kill(sid);
+
+    let missing_resize_err =
+        tauri::async_runtime::block_on(resize_agent_session_terminal_blocking(
+            ResizeAgentSessionTerminalInput {
+                project_id: 1,
+                session_id: -999,
+                rows: 24,
+                cols: 80,
+            },
+            pty_sessions.clone(),
+        ))
+        .expect_err("resize on missing session should fail");
+    assert_eq!(
+        missing_resize_err.code,
+        CommandErrorCode::AgentSessionValidationFailed
+    );
+    assert_eq!(
+        missing_resize_err.reason.as_deref(),
+        Some("noActiveTerminal")
+    );
+    assert_eq!(missing_resize_err.message, expected_message);
+
+    // 缺失会话订阅保持既有幂等语义（返回 Ok(())）。
+    tauri::async_runtime::block_on(subscribe_agent_session_terminal_output_blocking(
+        SubscribeAgentSessionTerminalOutputInput {
+            project_id: 1,
+            session_id: -999,
+        },
+        pty_sessions,
+    ))
+    .expect("subscribe on missing session should remain no-op ok");
 }

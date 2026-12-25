@@ -50,12 +50,33 @@ pub async fn write_agent_session_terminal(
     write_agent_session_terminal_blocking(input, state.pty_sessions.clone()).await
 }
 
+pub(super) async fn resize_agent_session_terminal_blocking(
+    input: ResizeAgentSessionTerminalInput,
+    pty_sessions: PtySessionManager,
+) -> Result<(), CommandError> {
+    run_agent_session_terminal_write_blocking(move || {
+        AgentSessionService::resize_agent_session_terminal(input, &pty_sessions)
+    })
+    .await
+}
+
+pub(super) async fn subscribe_agent_session_terminal_output_blocking(
+    input: SubscribeAgentSessionTerminalOutputInput,
+    pty_sessions: PtySessionManager,
+) -> Result<(), CommandError> {
+    run_agent_session_terminal_write_blocking(move || {
+        AgentSessionService::subscribe_agent_session_terminal_output(input, &pty_sessions)
+    })
+    .await
+}
+
 #[tauri::command]
-pub fn resize_agent_session_terminal(
+pub async fn resize_agent_session_terminal(
     state: State<'_, AppState>,
     input: ResizeAgentSessionTerminalInput,
 ) -> Result<(), CommandError> {
-    AgentSessionService::resize_agent_session_terminal(input, &state.pty_sessions)
+    // 派发到阻塞线程池避免 PTY ioctl 在高负载下卡住主线程。
+    resize_agent_session_terminal_blocking(input, state.pty_sessions.clone()).await
 }
 
 #[tauri::command]
@@ -67,11 +88,12 @@ pub fn restore_agent_session_terminal(
 }
 
 #[tauri::command]
-pub fn subscribe_agent_session_terminal_output(
+pub async fn subscribe_agent_session_terminal_output(
     state: State<'_, AppState>,
     input: SubscribeAgentSessionTerminalOutputInput,
 ) -> Result<(), CommandError> {
-    AgentSessionService::subscribe_agent_session_terminal_output(input, &state.pty_sessions)
+    // subscribe 内部触发 flush_log 写盘，必须移出主线程。
+    subscribe_agent_session_terminal_output_blocking(input, state.pty_sessions.clone()).await
 }
 
 #[tauri::command]

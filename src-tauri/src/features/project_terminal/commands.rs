@@ -180,15 +180,17 @@ pub fn restore_project_terminal(
 }
 
 #[tauri::command]
-pub fn subscribe_project_terminal_output(
+pub async fn subscribe_project_terminal_output(
     state: State<'_, AppState>,
     input: SubscribeProjectTerminalOutputInput,
 ) -> Result<(), CommandError> {
-    ProjectTerminalService::subscribe_terminal_output(
+    // subscribe 内部触发 flush_log 写盘，必须移出主线程。
+    subscribe_project_terminal_output_blocking(
         input,
-        &state.project_terminals,
-        &state.pty_sessions,
+        state.project_terminals.clone(),
+        state.pty_sessions.clone(),
     )
+    .await
 }
 
 #[tauri::command]
@@ -204,12 +206,17 @@ pub fn unsubscribe_project_terminal_output(
 }
 
 #[tauri::command]
-pub fn resize_project_terminal(
+pub async fn resize_project_terminal(
     state: State<'_, AppState>,
     input: ResizeProjectTerminalInput,
 ) -> Result<(), CommandError> {
-    // 热路径：FitAddon 频繁触发，禁止 open SQLite。
-    ProjectTerminalService::resize_terminal(input, &state.project_terminals, &state.pty_sessions)
+    // 热路径：FitAddon 频繁触发，禁止 open SQLite，并派发到阻塞线程池避免 ioctl 阻塞主线程。
+    resize_project_terminal_blocking(
+        input,
+        state.project_terminals.clone(),
+        state.pty_sessions.clone(),
+    )
+    .await
 }
 
 #[tauri::command]
@@ -473,6 +480,32 @@ pub(super) async fn write_project_terminal_blocking(
     .await
 }
 
+pub(super) async fn subscribe_project_terminal_output_blocking(
+    input: SubscribeProjectTerminalOutputInput,
+    project_terminals: ProjectTerminalRegistry,
+    pty_sessions: PtySessionManager,
+) -> Result<(), CommandError> {
+    run_project_terminal_write_blocking(move || {
+        ProjectTerminalService::subscribe_terminal_output(input, &project_terminals, &pty_sessions)
+    })
+    .await
+}
+
+pub(super) async fn resize_project_terminal_blocking(
+    input: ResizeProjectTerminalInput,
+    project_terminals: ProjectTerminalRegistry,
+    pty_sessions: PtySessionManager,
+) -> Result<(), CommandError> {
+    run_project_terminal_write_blocking(move || {
+        ProjectTerminalService::resize_terminal(input, &project_terminals, &pty_sessions)
+    })
+    .await
+}
+
 #[cfg(test)]
 #[path = "commands_async_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "commands_terminal_io_tests.rs"]
+mod io_tests;

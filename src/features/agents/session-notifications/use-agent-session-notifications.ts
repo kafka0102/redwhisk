@@ -77,6 +77,31 @@ interface UseAgentSessionNotificationsArgs {
   transport?: AgentSessionNotificationTransport;
 }
 
+export const MAX_NOTIFIED_KEYS = 500;
+
+/**
+ * 将已通知键记入有界 FIFO 集合；若键已存在返回 `false`，否则写入并按上限淘汰最旧键。
+ */
+export function recordNotifiedKey(
+  set: Set<string>,
+  key: string,
+  maxSize: number = MAX_NOTIFIED_KEYS,
+): boolean {
+  if (set.has(key)) {
+    return false;
+  }
+  set.add(key);
+  if (set.size > maxSize) {
+    for (const oldest of set) {
+      set.delete(oldest);
+      if (set.size <= maxSize) {
+        break;
+      }
+    }
+  }
+  return true;
+}
+
 export function useAgentSessionNotifications({
   projects,
   sessions,
@@ -178,18 +203,9 @@ export function useAgentSessionNotifications({
       if (!intent) {
         return;
       }
-      // [notify] 诊断：流式通知事件（turn_completed/turn_failed/permission_requested）。
-      if (notifiedKeysRef.current.has(intent.key)) {
-        console.info(
-          `[notify] stream 重复跳过 type=${envelope.event.type} key=${intent.key}`,
-        );
+      if (!recordNotifiedKey(notifiedKeysRef.current, intent.key)) {
         return;
       }
-
-      notifiedKeysRef.current.add(intent.key);
-      console.info(
-        `[notify] stream 命中 type=${envelope.event.type} key=${intent.key}`,
-      );
       // 每轮 turn 完成播放一次提示音：声音针对 session，不受窗口聚焦门控，
       // 即使用户盯着窗口也能听到；偏好关闭时静默。
       if (
@@ -253,16 +269,6 @@ export function useAgentSessionNotifications({
         sessionKind: session.sessionKind,
       });
 
-      // [notify] 诊断：打印所有 running 切出转换；若落到 stopped 等未覆盖状态，
-      // 命中门控=false 会被静默跳过（当前只认 closed/crashed）。
-      if (previousStatus === "running" && session.status !== "running") {
-        const matched =
-          session.status === "closed" || session.status === "crashed";
-        console.info(
-          `[notify] status 转换 session=${session.sessionId} running->${session.status} 命中门控=${matched}`,
-        );
-      }
-
       const isSuppressedWorkflowClose =
         session.sessionKind === "workflow_node" && session.status === "closed";
       if (
@@ -305,12 +311,7 @@ async function deliverNotification(
   let windowFocused: boolean;
   try {
     windowFocused = await transport.isWindowFocused();
-    // [notify] 诊断：窗口聚焦时只走应用内 toast，不发系统通知（无声）；离开窗口才发系统通知+声音。
-    console.info(
-      `[notify] deliver key=${intent.key} level=${intent.level} windowFocused=${windowFocused}`,
-    );
-  } catch (error) {
-    console.info("[notify] deliver 异常，回落 in-app toast", error);
+  } catch {
     windowFocused = true;
   }
 
@@ -372,20 +373,12 @@ async function deliverSessionStatusNotification({
   );
 
   if (!intent) {
-    // [notify] 诊断：状态规则未生成通知意图。
-    console.info(
-      `[notify] status intent 为空 session=${session.sessionId} status=${session.status}`,
-    );
     return;
   }
 
   const closedAndFocused =
     session.status === "closed" && (await transport.isWindowFocused());
   if (closedAndFocused) {
-    // [notify] 诊断：closed 且窗口聚焦，按设计跳过通知。
-    console.info(
-      `[notify] status closed 且窗口聚焦，跳过 session=${session.sessionId}`,
-    );
     return;
   }
 
