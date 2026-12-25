@@ -2223,6 +2223,7 @@
     },
     "ReadAgentTimelineInput": {
       "fields": {
+        "beforeLogOffset": "optional",
         "projectId": "required",
         "sessionId": "required",
         "sinceLogOffset": "optional"
@@ -2231,11 +2232,13 @@
     "ReadAgentTimelineResult": {
       "fields": {
         "effort": "required",
+        "hasEarlier": "optional",
         "items": "required",
         "model": "required",
         "pendingPermissions": "optional",
         "resetRequired": "optional",
-        "windowEndOffset": "optional"
+        "windowEndOffset": "optional",
+        "windowStartOffset": "optional"
       }
     },
     "ReadProjectTerminalCwdInput": {

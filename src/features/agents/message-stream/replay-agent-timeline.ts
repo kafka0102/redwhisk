@@ -29,7 +29,7 @@ function toReplayedEvents(
   }));
 }
 
-export async function replayAgentTimelineIncremental({
+async function replayAgentTimelineIncremental({
   projectId,
   sessionId,
   sinceLogOffset,
@@ -100,12 +100,134 @@ export async function replayAgentTimelineIncremental({
     effort: full.effort,
     model: full.model,
     pendingPermissions: full.pendingPermissions ?? [],
+    hasEarlier: full.hasEarlier,
+    windowStartOffset: full.windowStartOffset,
   });
   rememberLogOffset(
     projectId,
     sessionId,
     full.windowEndOffset ?? getFallbackOffset(),
   );
+}
+
+async function hydrateInitialAgentTimeline({
+  projectId,
+  sessionId,
+  isStale,
+  dispatch,
+  advanceLogOffset,
+  formatError,
+}: {
+  projectId: number;
+  sessionId: number;
+  isStale: () => boolean;
+  dispatch: Dispatch<MessageStreamAction>;
+  advanceLogOffset: (offset: number | null | undefined) => void;
+  formatError: (error: unknown) => string;
+}): Promise<void> {
+  try {
+    const {
+      items,
+      effort,
+      model,
+      windowEndOffset,
+      windowStartOffset,
+      hasEarlier,
+      pendingPermissions,
+    } = await readAgentTimeline({ projectId, sessionId });
+    if (isStale()) {
+      return;
+    }
+    advanceLogOffset(windowEndOffset);
+    dispatch({
+      type: "HYDRATE",
+      items,
+      effort,
+      model,
+      pendingPermissions: pendingPermissions ?? [],
+      hasEarlier,
+      windowStartOffset,
+    });
+    rememberLogOffset(projectId, sessionId, windowEndOffset ?? undefined);
+  } catch (error) {
+    if (isStale()) {
+      return;
+    }
+    dispatch({
+      type: "HYDRATE_FAILED",
+      error: formatError(error),
+    });
+  }
+}
+
+export async function catchupOrReplaySession({
+  projectId,
+  sessionId,
+  cachedState,
+  readOnly,
+  isStale,
+  dispatch,
+  advanceLogOffset,
+  getFallbackOffset,
+  setReplaying,
+  formatError,
+}: {
+  projectId: number;
+  sessionId: number;
+  cachedState:
+    | {
+        lastAccessTime: number;
+        readOnly?: boolean;
+        logOffset?: number;
+      }
+    | undefined;
+  readOnly: boolean;
+  isStale: () => boolean;
+  dispatch: Dispatch<MessageStreamAction>;
+  advanceLogOffset: (offset: number | null | undefined) => void;
+  getFallbackOffset: () => number | undefined;
+  setReplaying: (value: boolean) => void;
+  formatError: (error: unknown) => string;
+}): Promise<boolean> {
+  if (cachedState) {
+    cachedState.lastAccessTime = Date.now();
+    cachedState.readOnly = readOnly;
+    if (readOnly) {
+      return false;
+    }
+    const sinceLogOffset = cachedState.logOffset;
+    if (sinceLogOffset != null) {
+      setReplaying(true);
+      try {
+        await replayAgentTimelineIncremental({
+          projectId,
+          sessionId,
+          sinceLogOffset,
+          isStale,
+          dispatch,
+          advanceLogOffset,
+          getFallbackOffset,
+        });
+      } catch {
+        markSubscriptionStale(projectId, sessionId);
+      } finally {
+        if (!isStale()) {
+          setReplaying(false);
+        }
+      }
+    }
+    return !isStale();
+  }
+
+  await hydrateInitialAgentTimeline({
+    projectId,
+    sessionId,
+    isStale,
+    dispatch,
+    advanceLogOffset,
+    formatError,
+  });
+  return !readOnly && !isStale();
 }
 
 export async function runOverflowCatchup({

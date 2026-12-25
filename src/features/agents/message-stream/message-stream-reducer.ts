@@ -20,7 +20,6 @@ import type {
   AgentStreamEvent,
   AgentTimelineItem,
   AgentUsage,
-  TimelineHistoryItem,
 } from "../agent-stream-types";
 import {
   foldColdCollapsibleEntries,
@@ -39,6 +38,12 @@ import {
   nextUnclaimedUserEchoId,
   normalizeMessageText,
 } from "./user-echo-claim";
+import {
+  appendTurnBoundary,
+  asHistoryItem,
+  prependEarlierHistory,
+  scopedTimelineId,
+} from "./message-stream-prepend";
 import type {
   MessageStreamAction,
   MessageStreamEntry,
@@ -67,6 +72,10 @@ export function createInitialState(): MessageStreamState {
     expandedEntryIds: [],
     entryLoadErrors: {},
     unclaimedUserEchoId: null,
+    hasEarlierHistory: false,
+    earliestLogOffset: null,
+    isLoadingEarlier: false,
+    loadEarlierError: null,
   };
 }
 
@@ -143,7 +152,12 @@ export function messageStreamReducer(
       // 推断」——离开期间这一轮可能已经结束。沿用它会造成会话卡片已因 grace
       // 结束变蓝点、消息流却永远停在「正在思考」。从 idle 起步，running 由后续
       // 实时事件与 grace 感知的 isTurnRunning 重新推出。
-      return { ...action.state, turnStatus: "idle" };
+      return {
+        ...action.state,
+        turnStatus: "idle",
+        isLoadingEarlier: false,
+        loadEarlierError: null,
+      };
 
     case "SYNC_PENDING_PERMISSIONS":
       // 用日志快照覆盖待审批列表。重入会话时审批事件不会重放（只有时间轴条目
@@ -191,11 +205,30 @@ export function messageStreamReducer(
         pendingPermissions: action.pendingPermissions ?? [],
         expandedEntryIds: state.expandedEntryIds,
         isInitialized: true,
+        hasEarlierHistory:
+          action.hasEarlier === true && action.windowStartOffset != null,
+        earliestLogOffset:
+          action.hasEarlier === true
+            ? (action.windowStartOffset ?? null)
+            : null,
       });
     }
 
     case "HYDRATE_FAILED":
       return { ...state, isInitialized: true, lastError: action.error };
+
+    case "LOAD_EARLIER_START":
+      return { ...state, isLoadingEarlier: true, loadEarlierError: null };
+
+    case "PREPEND_HISTORY":
+      return foldState(prependEarlierHistory(state, action));
+
+    case "LOAD_EARLIER_FAILED":
+      return {
+        ...state,
+        isLoadingEarlier: false,
+        loadEarlierError: action.error,
+      };
 
     case "EVENT":
       return applyEvent(state, action.event, action.logOffset);
@@ -845,10 +878,6 @@ function deriveEntryId(item: AgentTimelineItem, localId: number): string {
   }
 }
 
-function scopedTimelineId(id: string, subagentId: string | undefined): string {
-  return subagentId ? `${subagentId}:${id}` : id;
-}
-
 function preserveTerminalToolStatus(
   previous: Extract<AgentTimelineItem, { type: "tool_call" }>["status"],
   incoming: Extract<AgentTimelineItem, { type: "tool_call" }>["status"],
@@ -897,37 +926,6 @@ function mergeUsage(
     contextWindowUsedTokens:
       next.contextWindowUsedTokens ?? current.contextWindowUsedTokens,
   };
-}
-
-function asHistoryItem(
-  value: AgentTimelineItem | TimelineHistoryItem,
-): TimelineHistoryItem {
-  if ("type" in value) {
-    return { item: value };
-  }
-  return value;
-}
-
-function appendTurnBoundary(
-  entries: MessageStreamEntry[],
-  turnId: string | null,
-): MessageStreamEntry[] {
-  const last = entries[entries.length - 1];
-  if (last?.kind === "turn_boundary" && last.id === turnBoundaryId(turnId)) {
-    return entries;
-  }
-  return [
-    ...entries,
-    {
-      id: turnBoundaryId(turnId),
-      kind: "turn_boundary",
-      item: { type: "compaction", status: "completed" },
-    },
-  ];
-}
-
-function turnBoundaryId(turnId: string | null): string {
-  return `turn:${turnId ?? "unknown"}`;
 }
 
 function entryWithOffset(

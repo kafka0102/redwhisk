@@ -895,11 +895,12 @@ pub async fn read_agent_timeline(
     tauri::async_runtime::spawn_blocking(move || {
         let database = open_agent_session_database(&app)?;
         let service = build_agent_session_service(&database.connection);
-        service.read_agent_timeline(
+        service.read_agent_timeline_with_bounds(
             input.project_id,
             input.session_id,
             agent_sessions.get(input.session_id),
             input.since_log_offset,
+            input.before_log_offset,
         )
     })
     .await

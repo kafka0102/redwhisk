@@ -357,6 +357,8 @@ export interface ReadAgentTimelineInput {
   sessionId: number;
   /** 已覆盖到的会话日志字节。不传则回放整个打开窗口。 */
   sinceLogOffset?: number;
+  /** 向上分页的独占字节上界。传入时读取该偏移之前的最近 50 次主智能体工具调用窗口。 */
+  beforeLogOffset?: number;
 }
 
 export interface SwitchAgentSessionDisplayModeInput {

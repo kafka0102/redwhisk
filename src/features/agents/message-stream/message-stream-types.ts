@@ -84,6 +84,14 @@ export interface MessageStreamState {
   entryLoadErrors: Record<string, string>;
   /** 先于乐观插入到达、尚未被认领的实时 user_message 回显 id。 */
   unclaimedUserEchoId: string | null;
+  /** 当前消息流起点之前是否还有可加载的历史记录。 */
+  hasEarlierHistory?: boolean;
+  /** 下一次向上分页请求使用的独占字节上界。 */
+  earliestLogOffset?: number | null;
+  /** 是否正在向上加载更早历史。 */
+  isLoadingEarlier?: boolean;
+  /** 向上加载更早历史失败时的错误文案。 */
+  loadEarlierError?: string | null;
 }
 
 /** hook 内部 dispatch 的动作。 */
@@ -97,8 +105,20 @@ export type MessageStreamAction =
       model?: string | null;
       /** 日志快照里仍待审批的请求，用于重建审批卡片。 */
       pendingPermissions?: AgentPermissionRequest[];
+      /** 本次返回窗口之前是否仍有可渲染的历史记录。 */
+      hasEarlier?: boolean;
+      /** 本次返回窗口的起始字节偏移。 */
+      windowStartOffset?: number | null;
     }
   | { type: "HYDRATE_FAILED"; error: string }
+  | { type: "LOAD_EARLIER_START" }
+  | {
+      type: "PREPEND_HISTORY";
+      items: Array<AgentTimelineItem | TimelineHistoryItem>;
+      hasEarlier?: boolean;
+      windowStartOffset?: number | null;
+    }
+  | { type: "LOAD_EARLIER_FAILED"; error: string }
   | { type: "EVENT"; event: AgentStreamEvent; logOffset?: number }
   | {
       type: "EVENT_BATCH";

@@ -13,8 +13,8 @@ export interface CachedSessionState {
   readOnly?: boolean;
 }
 
-// 最大缓存的 session 数量（LRU 策略）
-const MAX_CACHED_SESSIONS = 5;
+// 最大缓存的 session 数量（LRU 策略），与实例保活池硬上限 MAX_HARD_CACHED_SESSION_VIEWS 对齐。
+const MAX_CACHED_SESSIONS = 8;
 
 // 全局的 session 状态缓存。键含 projectId，避免不同项目的同号会话串缓存。
 const sessionStateCache = new Map<string, CachedSessionState>();

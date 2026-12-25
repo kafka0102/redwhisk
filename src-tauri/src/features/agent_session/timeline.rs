@@ -35,6 +35,10 @@ pub(crate) struct StructuredTimelineHistory {
     pub(crate) model: Option<String>,
     /// 窗口内仍待用户审批的请求，按到达顺序。已被解决的不在这里。
     pub(crate) pending_permissions: Vec<AgentPermissionRequest>,
+    /// 本次返回窗口的起始字节（仅当此前仍有可渲染历史时填写）。
+    pub(crate) window_start_offset: Option<u64>,
+    /// 窗口之前是否仍有可渲染的历史条目。
+    pub(crate) has_earlier: bool,
 }
 
 fn cursor_needs_full_replace(path: &Path, since_log_offset: Option<u64>) -> bool {
@@ -102,9 +106,26 @@ pub(crate) fn read_timeline_from_log_path_since(
             effort: None,
             model: None,
             pending_permissions: Vec::new(),
+            window_start_offset: None,
+            has_earlier: false,
         },
         false,
     ))
+}
+
+pub(crate) fn read_timeline_from_log_path_before(
+    log_path: &str,
+    before_log_offset: u64,
+) -> Result<(StructuredTimelineHistory, bool), CommandError> {
+    if log_path.trim().is_empty() || before_log_offset == 0 {
+        return Ok((StructuredTimelineHistory::default(), false));
+    }
+    let path = Path::new(log_path);
+    if cursor_needs_full_replace(path, Some(before_log_offset)) {
+        return Ok((StructuredTimelineHistory::default(), true));
+    }
+    let history = timeline_replay::read_structured_timeline_log_before(path, before_log_offset)?;
+    Ok((history, false))
 }
 
 pub(super) fn structured_events_from_log_line(line: &str) -> Option<Vec<AgentStreamEvent>> {

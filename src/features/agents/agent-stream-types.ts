@@ -256,6 +256,10 @@ export interface ReadAgentTimelineResult {
   model: string | null;
   /** 打开窗口内最后一条快照的起始字节。没有条目时缺省。 */
   windowEndOffset?: number | null;
+  /** 本次返回窗口的起始字节。仅当该偏移之前仍有可渲染时间轴条目时返回。 */
+  windowStartOffset?: number | null;
+  /** 本次窗口之前是否仍有可渲染的历史时间轴条目。 */
+  hasEarlier?: boolean;
   /** 游标对不上当前日志时，调用方应整份替换。 */
   resetRequired?: boolean;
   /** 打开窗口内仍待用户审批的请求（已被解决的不会出现）。 */

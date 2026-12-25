@@ -101,16 +101,30 @@ pub(super) fn for_each_session_log_line_full(
 
 /// 逐行访问打开回放窗口：从文件末尾凑满 `tool_call_limit` 次主智能体的独立工具调用。
 /// 子智能体的工具调用不计入配额。窗口起点是这第 N 次调用的最新一帧；更早的快照帧不会被读入。
+#[cfg(test)]
 pub(super) fn for_each_session_log_line_in_tool_call_window(
     path: &Path,
     tool_call_limit: usize,
-    mut visit: impl FnMut(u64, &[u8]) -> io::Result<()>,
+    visit: impl FnMut(u64, &[u8]) -> io::Result<()>,
 ) -> io::Result<()> {
+    let _ =
+        for_each_session_log_line_in_tool_call_window_until(path, tool_call_limit, None, visit)?;
+    Ok(())
+}
+
+/// 逐行访问 `[window_start, end_offset)` 区间内的打开回放窗口，返回实际 `window_start` 偏移。
+/// `end_offset` 为独占上界（`None` 表示文件末尾），绝不越界读取 `>= end_offset` 的字节。
+pub(super) fn for_each_session_log_line_in_tool_call_window_until(
+    path: &Path,
+    tool_call_limit: usize,
+    end_offset: Option<u64>,
+    mut visit: impl FnMut(u64, &[u8]) -> io::Result<()>,
+) -> io::Result<u64> {
     if tool_call_limit == 0 {
-        return Ok(());
+        return Ok(0);
     }
     let mut seen = HashSet::<Vec<u8>>::new();
-    for_each_from_rewind(path, TAIL_CHUNK_START, &mut visit, |line| {
+    for_each_from_rewind_until(path, end_offset, TAIL_CHUNK_START, &mut visit, |line| {
         let Some(call_id) = main_tool_call_id(line) else {
             return false;
         };
@@ -119,6 +133,31 @@ pub(super) fn for_each_session_log_line_in_tool_call_window(
         }
         seen.len() == tool_call_limit
     })
+}
+
+/// 从 `end_offset`（独占）倒序扫描，是否存在至少一条满足 `predicate` 的非空行。
+pub(super) fn has_matching_line_before(
+    path: &Path,
+    end_offset: u64,
+    mut predicate: impl FnMut(&[u8]) -> bool,
+) -> io::Result<bool> {
+    if end_offset == 0 {
+        return Ok(false);
+    }
+    let mut file = File::open(path)?;
+    let len = file.metadata()?.len().min(end_offset);
+    if len == 0 {
+        return Ok(false);
+    }
+    let mut matched = false;
+    let _ = find_rewind_start(&mut file, len, TAIL_CHUNK_START, &mut |line| {
+        if !line.iter().all(u8::is_ascii_whitespace) && predicate(line) {
+            matched = true;
+            return true;
+        }
+        false
+    })?;
+    Ok(matched)
 }
 
 #[cfg(test)]
@@ -158,30 +197,34 @@ fn for_each_session_log_line_in_turn_window_chunked(
         return Ok(());
     }
     let mut seen = 0usize;
-    for_each_from_rewind(path, chunk_start, &mut visit, |line| {
+    let _ = for_each_from_rewind_until(path, None, chunk_start, &mut visit, |line| {
         if !line_is_turn_started(line) {
             return false;
         }
         seen += 1;
         seen == turn_limit
-    })
+    })?;
+    Ok(())
 }
 
-/// 从文件末尾按块倒序找窗口起点。`is_window_start` 为真的那一行就是起点；
-/// 一路到文件头都没有，则从 0 开始。完整行数完即丢，内存只留下一块和至多一行的跨块残余。
-fn for_each_from_rewind(
+/// 从 `end_offset`（独占，`None` 表示 EOF）按块倒序找窗口起点。`is_window_start` 为真的那一行就是起点；
+/// 一路到文件头都没有，则从 0 开始。返回实际 `window_start` 起始字节偏移。
+fn for_each_from_rewind_until(
     path: &Path,
+    end_offset: Option<u64>,
     chunk_start: u64,
     visit: &mut impl FnMut(u64, &[u8]) -> io::Result<()>,
     mut is_window_start: impl FnMut(&[u8]) -> bool,
-) -> io::Result<()> {
+) -> io::Result<u64> {
     let mut file = File::open(path)?;
-    let len = file.metadata()?.len();
-    if len == 0 {
-        return Ok(());
+    let file_len = file.metadata()?.len();
+    let end = end_offset.map_or(file_len, |limit| limit.min(file_len));
+    if end == 0 {
+        return Ok(0);
     }
-    let start = find_rewind_start(&mut file, len, chunk_start.max(1), &mut is_window_start)?;
-    read_lines_forward(&mut file, start, visit)
+    let start = find_rewind_start(&mut file, end, chunk_start.max(1), &mut is_window_start)?;
+    read_lines_forward_until(&mut file, start, Some(end), visit)?;
+    Ok(start)
 }
 
 fn find_rewind_start(
@@ -290,6 +333,11 @@ fn line_has_subagent_id(line: &[u8]) -> bool {
     false
 }
 
+/// 行内是否包含非空结构化工具调用 `callId`。
+pub(super) fn has_tool_call_id(line: &[u8]) -> bool {
+    tool_call_id(line).is_some()
+}
+
 /// 结构化工具调用行的 `callId`。正文里的转义引号不会被当成字段。
 fn tool_call_id(line: &[u8]) -> Option<&[u8]> {
     const TYPE_MARK: &[u8] = b"\"type\":\"tool_call\"";
@@ -317,13 +365,40 @@ fn read_lines_forward(
     start: u64,
     visit: &mut impl FnMut(u64, &[u8]) -> io::Result<()>,
 ) -> io::Result<()> {
+    read_lines_forward_until(file, start, None, visit)
+}
+
+fn read_lines_forward_until(
+    file: &mut File,
+    start: u64,
+    end_offset: Option<u64>,
+    visit: &mut impl FnMut(u64, &[u8]) -> io::Result<()>,
+) -> io::Result<()> {
     file.seek(SeekFrom::Start(start))?;
-    let mut reader = BufReader::new(file);
     let mut line = Vec::new();
     let mut offset = start;
+    if let Some(end) = end_offset {
+        let limit = end.saturating_sub(start);
+        if limit == 0 {
+            return Ok(());
+        }
+        let mut reader = BufReader::new(file.by_ref().take(limit));
+        read_lines_from_buf_reader(&mut reader, &mut line, &mut offset, visit)
+    } else {
+        let mut reader = BufReader::new(file);
+        read_lines_from_buf_reader(&mut reader, &mut line, &mut offset, visit)
+    }
+}
+
+fn read_lines_from_buf_reader(
+    reader: &mut impl BufRead,
+    line: &mut Vec<u8>,
+    offset: &mut u64,
+    visit: &mut impl FnMut(u64, &[u8]) -> io::Result<()>,
+) -> io::Result<()> {
     loop {
         line.clear();
-        let read = reader.read_until(b'\n', &mut line)?;
+        let read = reader.read_until(b'\n', line)?;
         if read == 0 {
             break;
         }
@@ -338,9 +413,9 @@ fn read_lines_forward(
         }
         note_tail_peak(line.len());
         if !line.is_empty() {
-            visit(offset, &line)?;
+            visit(*offset, line)?;
         }
-        offset += read as u64;
+        *offset += read as u64;
     }
     Ok(())
 }
@@ -376,110 +451,5 @@ fn trim_ascii(bytes: &[u8]) -> &[u8] {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use std::fs;
-
-    fn write_log(lines: &[String], trailing_newline: bool) -> tempfile::TempDir {
-        let dir = tempfile::tempdir().expect("temp dir");
-        let mut body = lines.join("\n");
-        if trailing_newline {
-            body.push('\n');
-        }
-        fs::write(dir.path().join("session.jsonl"), body).expect("write log");
-        dir
-    }
-
-    fn turn_line(index: usize) -> String {
-        format!(r#"{{"event":{{"type":"turn_started","turnId":"t{index}"}}}}"#)
-    }
-
-    fn message_line(index: usize) -> String {
-        format!(r#"{{"event":{{"type":"timeline","item":{{"text":"正文{index}-汉"}}}}}}"#)
-    }
-
-    #[test]
-    fn turn_window_starts_at_the_50th_turn_from_the_end() {
-        let mut lines = Vec::new();
-        for index in 0..60 {
-            lines.push(turn_line(index));
-            lines.push(message_line(index));
-        }
-        for trailing_newline in [true, false] {
-            for chunk in [1u64, 7, 64, 65_536] {
-                let dir = write_log(&lines, trailing_newline);
-                let path = dir.path().join("session.jsonl");
-                let got = read_session_log_turn_window_chunked(&path, 50, chunk).expect("window");
-                assert_eq!(got.len(), 100, "chunk={chunk} trailing={trailing_newline}");
-                assert_eq!(got[0].text, turn_line(10));
-                assert!(got[0].offset > 0 || !trailing_newline);
-                assert_eq!(
-                    got.last().map(|line| line.text.as_str()),
-                    Some(message_line(59).as_str())
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn turn_window_reads_the_whole_file_when_fewer_than_limit() {
-        let lines = vec![message_line(0), turn_line(1), message_line(1)];
-        let dir = write_log(&lines, true);
-        let path = dir.path().join("session.jsonl");
-        let got = read_session_log_turn_window(&path, 50).expect("window");
-        assert_eq!(got, lines);
-    }
-
-    #[test]
-    fn turn_window_counts_an_unfinished_turn() {
-        let lines = vec![turn_line(0), message_line(0), turn_line(1), message_line(1)];
-        let dir = write_log(&lines, false);
-        let path = dir.path().join("session.jsonl");
-        let got = read_session_log_turn_window(&path, 2).expect("window");
-        assert_eq!(got, lines);
-        let one = read_session_log_turn_window(&path, 1).expect("window");
-        assert_eq!(one, vec![turn_line(1), message_line(1)]);
-    }
-
-    #[test]
-    fn tool_call_window_ignores_subagent_tool_calls() {
-        let mut lines = Vec::new();
-        for index in 0..2 {
-            lines.push(format!(
-                r#"{{"event":{{"type":"timeline","item":{{"type":"tool_call","callId":"main-{index}","name":"shell","detail":{{"type":"shell","command":"echo {index}"}},"status":"completed"}}}}}}"#
-            ));
-        }
-        for index in 0..60 {
-            lines.push(format!(
-                r#"{{"event":{{"type":"timeline","item":{{"type":"tool_call","callId":"sub-{index}","name":"shell","detail":{{"type":"shell","command":"echo {index}"}},"status":"completed","subagentId":"sub-1"}}}}}}"#
-            ));
-        }
-        let dir = write_log(&lines, true);
-        let path = dir.path().join("session.jsonl");
-        let mut visited = Vec::new();
-        for_each_session_log_line_in_tool_call_window(&path, 50, |_, line| {
-            visited.push(std::str::from_utf8(line).unwrap().to_string());
-            Ok(())
-        })
-        .expect("window");
-        assert_eq!(visited.len(), 62);
-        assert!(visited[0].contains("\"main-0\""));
-        assert!(visited[1].contains("\"main-1\""));
-    }
-
-    #[test]
-    fn main_tool_call_id_handles_escaped_payload_and_blank_subagent_id() {
-        let main_escaped = br#"{"event":{"type":"timeline","item":{"type":"tool_call","callId":"c-main","name":"read","detail":{"type":"read","path":"a.json","content":"{\"subagentId\":\"fake\"}"},"status":"completed"}}}"#;
-        assert_eq!(main_tool_call_id(main_escaped), Some(b"c-main".as_slice()));
-
-        let sub_escaped = br#"{"event":{"type":"timeline","item":{"type":"tool_call","callId":"c-sub","name":"read","detail":{"type":"read","path":"a.json","content":"{\"subagentId\":\"fake\"}"},"status":"completed","subagentId":"sub-1"}}}"#;
-        assert_eq!(main_tool_call_id(sub_escaped), None);
-
-        let empty_sub = br#"{"event":{"type":"timeline","item":{"type":"tool_call","callId":"c-empty","name":"shell","detail":{"type":"shell","command":"ls"},"status":"completed","subagentId":""}}}"#;
-        let blank_sub = br#"{"event":{"type":"timeline","item":{"type":"tool_call","callId":"c-blank","name":"shell","detail":{"type":"shell","command":"ls"},"status":"completed","subagentId":"  "}}}"#;
-        let null_sub = br#"{"event":{"type":"timeline","item":{"type":"tool_call","callId":"c-null","name":"shell","detail":{"type":"shell","command":"ls"},"status":"completed","subagentId":null}}}"#;
-        assert_eq!(main_tool_call_id(empty_sub), Some(b"c-empty".as_slice()));
-        assert_eq!(main_tool_call_id(blank_sub), Some(b"c-blank".as_slice()));
-        assert_eq!(main_tool_call_id(null_sub), Some(b"c-null".as_slice()));
-    }
-}
+#[path = "session_log_tail_tests.rs"]
+mod tests;

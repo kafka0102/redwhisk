@@ -1044,6 +1044,8 @@
     "htmlPreviewUnavailable": "该 HTML 文件过大或为二进制文件，暂不支持内联预览",
     "thinking": "正在思考…",
     "parentOutputStalled": "已超过 5 分钟没有新输出",
+    "loadEarlierMessages": "加载更早消息",
+    "loadingEarlierMessages": "正在加载更早消息…",
     "scrollToBottom": "回到底部",
     "scrollToTop": "回到顶部",
     "turnInterrupted": "本轮可能未正常完成（异常中断）。可重新发送消息继续。",

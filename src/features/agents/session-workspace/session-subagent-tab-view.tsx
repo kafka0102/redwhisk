@@ -24,6 +24,7 @@ interface SessionSubagentTabViewProps {
   agentLabel?: string | null;
   isActive: boolean;
   onEntryExpandedChange?: (entryId: string, expanded: boolean) => void;
+  onLoadEarlier?: () => void;
   sessionFileLinks: SessionFileLinks | undefined;
   onBackToMain: () => void;
 }
@@ -40,6 +41,7 @@ export function SessionSubagentTabView({
   agentLabel = null,
   isActive,
   onEntryExpandedChange,
+  onLoadEarlier,
   sessionFileLinks,
   onBackToMain,
 }: SessionSubagentTabViewProps) {
@@ -129,6 +131,7 @@ export function SessionSubagentTabView({
           isActive={isActive}
           isTurnRunning={isRunning}
           onEntryExpandedChange={onEntryExpandedChange}
+          onLoadEarlier={onLoadEarlier}
           sessionFileLinks={sessionFileLinks}
           sessionId={undefined}
           sourceEntries={streamState.entries}

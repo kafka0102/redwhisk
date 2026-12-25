@@ -1044,6 +1044,8 @@
     "htmlPreviewUnavailable": "HTML file is too large or binary to preview inline",
     "thinking": "Thinking...",
     "parentOutputStalled": "No new output for 5 minutes",
+    "loadEarlierMessages": "Load earlier messages",
+    "loadingEarlierMessages": "Loading earlier messages...",
     "scrollToBottom": "Scroll to bottom",
     "scrollToTop": "Scroll to top",
     "turnInterrupted": "This turn may not have finished normally (interrupted). Send a message to continue.",

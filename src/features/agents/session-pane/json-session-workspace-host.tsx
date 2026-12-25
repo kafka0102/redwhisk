@@ -238,6 +238,7 @@ export function JsonSessionWorkspaceHost({
             isActive={isCurrent && workspace.activeWorkspaceTab === tabId}
             onBackToMain={handleBackToMain}
             onEntryExpandedChange={onEntryExpandedChange}
+            onLoadEarlier={stream.loadEarlier}
             sessionFileLinks={sessionFileLinks}
             streamState={stream.state}
             subagent={subagent}
@@ -253,6 +254,7 @@ export function JsonSessionWorkspaceHost({
     onEntryExpandedChange,
     openSubagentIds,
     sessionFileLinks,
+    stream.loadEarlier,
     stream.state,
     subagentsById,
     workspace.activeWorkspaceTab,

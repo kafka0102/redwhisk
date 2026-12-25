@@ -20,7 +20,6 @@ import {
 import type { Dispatch } from "react";
 
 import type { AgentStreamEvent } from "../agent-stream-types";
-import { readAgentTimeline } from "../agent-session-commands";
 import { subscribeAgentSessionStream } from "./agent-stream-events";
 import {
   createHiddenStreamBuffer,
@@ -31,17 +30,17 @@ import {
   type HiddenStreamBuffer,
 } from "./hidden-stream-buffer";
 import {
-  replayAgentTimelineIncremental,
+  catchupOrReplaySession,
   runOverflowCatchup,
 } from "./replay-agent-timeline";
 import { createStreamEventFlusher } from "./stream-event-flusher";
+import { useLoadEarlierTimeline } from "./use-load-earlier-timeline";
 import {
   clearSubscriptionStale,
   coveredLogOffset,
   deleteCachedSessionState,
   getCachedSessionState,
   markSubscriptionStale,
-  rememberLogOffset,
   updateCachedSessionState,
 } from "./message-stream-cache";
 import {
@@ -87,6 +86,7 @@ export function useAgentMessageStream({
   isSyncing: boolean;
   hasPendingHiddenSync: () => boolean;
   syncVersion: number;
+  loadEarlier: () => void;
 } {
   const { t } = useI18n();
   const windowFocused = useAppWindowFocus();
@@ -314,73 +314,22 @@ export function useAgentMessageStream({
 
     async function initialize() {
       syncIsSyncing();
-      // 同一次运行里再次进入：沿用内存中的消息流；只读归档不再补读也不订阅实时流。
-      if (hasCachedInitialized && cachedState) {
-        cachedState.lastAccessTime = Date.now();
-        cachedState.readOnly = readOnly;
-        if (readOnly) {
-          return;
-        }
-        const sinceLogOffset = cachedState.logOffset;
-        if (sinceLogOffset != null) {
-          replayingRef.current = true;
+      const shouldSubscribe = await catchupOrReplaySession({
+        projectId,
+        sessionId,
+        cachedState: hasCachedInitialized ? cachedState : undefined,
+        readOnly,
+        isStale: () => isDisposed,
+        dispatch,
+        advanceLogOffset,
+        getFallbackOffset: () => lastKnownLogOffsetRef.current,
+        setReplaying: (value) => {
+          replayingRef.current = value;
           syncIsSyncing();
-          try {
-            await replayAgentTimelineIncremental({
-              projectId,
-              sessionId,
-              sinceLogOffset,
-              isStale: () => isDisposed,
-              dispatch,
-              advanceLogOffset,
-              getFallbackOffset: () => lastKnownLogOffsetRef.current,
-            });
-          } catch {
-            markSubscriptionStale(projectId, sessionId);
-          } finally {
-            if (!isDisposed) {
-              replayingRef.current = false;
-              syncIsSyncing();
-            }
-          }
-        }
-        if (isDisposed) {
-          return;
-        }
-        await subscribe();
-        return;
-      }
-
-      // 没有缓存的情况下，正常初始化
-      try {
-        const { items, effort, model, windowEndOffset, pendingPermissions } =
-          await readAgentTimeline({
-            projectId,
-            sessionId,
-          });
-        if (isDisposed) {
-          return;
-        }
-        advanceLogOffset(windowEndOffset);
-        dispatch({
-          type: "HYDRATE",
-          items,
-          effort,
-          model,
-          pendingPermissions: pendingPermissions ?? [],
-        });
-        rememberLogOffset(projectId, sessionId, windowEndOffset ?? undefined);
-      } catch (error) {
-        if (isDisposed) {
-          return;
-        }
-        dispatch({
-          type: "HYDRATE_FAILED",
-          error: getCommandErrorMessage(error, t),
-        });
-      }
-
-      if (readOnly || isDisposed) {
+        },
+        formatError: (error) => getCommandErrorMessage(error, t),
+      });
+      if (!shouldSubscribe) {
         return;
       }
       await subscribe();
@@ -410,6 +359,19 @@ export function useAgentMessageStream({
     syncIsSyncing,
     t,
   ]);
+
+  const getFallbackOffset = useCallback(
+    () => lastKnownLogOffsetRef.current,
+    [],
+  );
+  const loadEarlier = useLoadEarlierTimeline({
+    projectId,
+    sessionId,
+    stateRef,
+    dispatch,
+    advanceLogOffset,
+    getFallbackOffset,
+  });
 
   useEffect(() => {
     const wasActive = prevIsActiveRef.current;
@@ -491,7 +453,21 @@ export function useAgentMessageStream({
   ]);
 
   return useMemo(
-    () => ({ state, dispatch, isSyncing, hasPendingHiddenSync, syncVersion }),
-    [state, dispatch, isSyncing, hasPendingHiddenSync, syncVersion],
+    () => ({
+      state,
+      dispatch,
+      isSyncing,
+      hasPendingHiddenSync,
+      syncVersion,
+      loadEarlier,
+    }),
+    [
+      state,
+      dispatch,
+      isSyncing,
+      hasPendingHiddenSync,
+      syncVersion,
+      loadEarlier,
+    ],
   );
 }

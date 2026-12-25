@@ -22,6 +22,8 @@ import { useAgentMessageStream } from "./use-agent-message-stream";
 import { useExpandTimelineEntry } from "./use-expand-timeline-entry";
 import { AgentMessageCards } from "./agent-message-cards";
 import { MessageStreamActiveContext } from "./message-stream-active-context";
+import { LoadEarlierHistoryBar } from "./load-earlier-history-bar";
+import { usePrependScrollAnchor } from "./use-prepend-scroll-anchor";
 import { installSelectionDragClamp } from "./selection-drag-clamp";
 import { hasTrailingActiveReasoning } from "./reasoning-state";
 import { useParentOutputStalled } from "./parent-output-stall";
@@ -52,7 +54,7 @@ export function AgentMessageStream({
   sessionId,
   sessionFileLinks,
 }: AgentMessageStreamProps) {
-  const { state, dispatch, isSyncing } = useAgentMessageStream({
+  const { state, dispatch, isSyncing, loadEarlier } = useAgentMessageStream({
     projectId,
     sessionId,
   });
@@ -73,6 +75,7 @@ export function AgentMessageStream({
       isSyncing={isSyncing}
       autoScrollOnActivate={autoScrollOnActivate}
       onEntryExpandedChange={onEntryExpandedChange}
+      onLoadEarlier={loadEarlier}
       sessionFileLinks={sessionFileLinks}
     />
   );
@@ -109,6 +112,8 @@ interface AgentMessageStreamViewProps {
   /** 当前 session id：用于按 session 记录并恢复滚动位置。缺省（未提供）时不恢复。 */
   sessionId?: number;
   onEntryExpandedChange?: (entryId: string, expanded: boolean) => void;
+  /** 向上分页加载更早历史回调。缺省时不渲染顶部加载按钮。 */
+  onLoadEarlier?: () => void;
   /**
    * 本地文件链接能力（由 `AgentSessionView` 组装后透传）。
    * 必填但可为 `undefined`：调用方必须显式声明本流是否接侧栏，
@@ -143,6 +148,7 @@ export const AgentMessageStreamView = memo(function AgentMessageStreamView({
   autoScrollOnActivate = false,
   sessionId,
   onEntryExpandedChange,
+  onLoadEarlier,
   sessionFileLinks,
   subagents,
   agentLabel,
@@ -217,6 +223,15 @@ export const AgentMessageStreamView = memo(function AgentMessageStreamView({
       windowFocused,
       contentVersion,
     });
+  const handleLoadEarlier = usePrependScrollAnchor({
+    scrollRef,
+    isPinnedRef,
+    entries,
+    isLoadingEarlier: state.isLoadingEarlier === true,
+    onLoadEarlier,
+    rememberScrollPosition,
+    measureNav,
+  });
   // 拖拽选择修正：指针落到命中不到文本的位置（滚动容器 padding、容器外相邻区域）时，
   // 内核会把选区端点夹到容器内容起点（长会话表现为整段被选中），这里把端点贴回内容盒
   // 边缘的可见文本。详见 selection-drag-clamp.ts。
@@ -316,6 +331,15 @@ export const AgentMessageStreamView = memo(function AgentMessageStreamView({
           <p className="agents-message-stream__error" role="status">
             {lastError}
           </p>
+        ) : null}
+        {isInitialized &&
+        state.hasEarlierHistory === true &&
+        handleLoadEarlier ? (
+          <LoadEarlierHistoryBar
+            isLoading={state.isLoadingEarlier === true}
+            error={state.loadEarlierError}
+            onLoadEarlier={handleLoadEarlier}
+          />
         ) : null}
         <MessageStreamActiveContext.Provider value={isActive}>
           <AgentMessageCards

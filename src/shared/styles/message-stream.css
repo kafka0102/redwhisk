@@ -60,6 +60,46 @@
   color: var(--color-danger);
 }
 
+.agents-message-stream__load-earlier {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+  gap: 6px;
+  padding: 0 0 6px;
+}
+
+.agents-message-stream__load-earlier-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  background: var(--color-surface);
+  color: var(--color-text-muted);
+  font-size: 12px;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.agents-message-stream__load-earlier-btn:hover:not(:disabled) {
+  color: var(--color-text);
+  border-color: var(--color-text-muted);
+}
+
+.agents-message-stream__load-earlier-btn:disabled {
+  cursor: wait;
+  opacity: 0.72;
+}
+
+.agents-message-stream__load-earlier-error {
+  margin: 0;
+  color: var(--color-danger);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
 .agents-message-stream__loading {
   display: flex;
   align-items: center;

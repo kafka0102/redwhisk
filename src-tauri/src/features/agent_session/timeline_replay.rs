@@ -15,8 +15,8 @@ use super::super::service::agent_session_start_error;
 use super::super::session_log_assistant::assistant_snapshot_meta;
 use super::super::session_log_line::read_session_log_line_at;
 use super::super::session_log_tail::{
-    for_each_session_log_line_full, for_each_session_log_line_in_tool_call_window,
-    OPEN_REPLAY_TOOL_CALL_LIMIT,
+    for_each_session_log_line_full, for_each_session_log_line_in_tool_call_window_until,
+    has_matching_line_before, has_tool_call_id, OPEN_REPLAY_TOOL_CALL_LIMIT,
 };
 use super::{
     finalize_pending_reasoning_duration, push_compacted_timeline_item,
@@ -29,33 +29,24 @@ pub(super) fn read_structured_timeline_log(
     is_archive_log: bool,
 ) -> Result<Option<StructuredTimelineHistory>, CommandError> {
     let mut replay = OpenReplay::default();
-    let mut window_start = None;
-    let scan_result = if is_archive_log && since_log_offset.is_none() {
-        for_each_session_log_line_full(path, |offset, line| {
-            if window_start.is_none() {
-                window_start = Some(offset);
-            }
-            replay.apply_line(offset, line)
-        })
+    let window_start = if is_archive_log && since_log_offset.is_none() {
+        for_each_session_log_line_full(path, |offset, line| replay.apply_line(offset, line))
+            .map(|()| 0u64)
     } else {
-        for_each_session_log_line_in_tool_call_window(
+        for_each_session_log_line_in_tool_call_window_until(
             path,
             OPEN_REPLAY_TOOL_CALL_LIMIT,
-            |offset, line| {
-                if window_start.is_none() {
-                    window_start = Some(offset);
-                }
-                replay.apply_line(offset, line)
-            },
+            None,
+            |offset, line| replay.apply_line(offset, line),
         )
     };
-    match scan_result {
-        Ok(()) => {}
+    let window_start = match window_start {
+        Ok(start) => start,
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
             return Ok(Some(StructuredTimelineHistory::default()));
         }
         Err(error) => return Err(agent_session_start_error(error)),
-    }
+    };
     if !replay.saw_structured_line {
         return Ok(None);
     }
@@ -63,8 +54,8 @@ pub(super) fn read_structured_timeline_log(
         .map_err(agent_session_start_error)?;
     // 打开窗口只留最近的工具调用。更早结束的子智能体不在窗口里；
     // 切回时游标也已经越过那条 ended。两条都丢的话，缓存里的 running 会一直按住提交按钮。
-    let mut latest_roster = latest_roster_before_window(path, window_start.unwrap_or(0))
-        .map_err(agent_session_start_error)?;
+    let mut latest_roster =
+        latest_roster_before_window(path, window_start).map_err(agent_session_start_error)?;
     for entry in &replay.history.items {
         if roster_id(&entry.item).is_some() {
             upsert_latest_roster(&mut latest_roster, entry.item.clone());
@@ -75,9 +66,83 @@ pub(super) fn read_structured_timeline_log(
             .history
             .items
             .retain(|entry| entry.log_offset.is_none_or(|offset| offset > cursor));
+    } else if !is_archive_log && window_start > 0 {
+        let has_earlier = has_renderable_timeline_before(path, window_start)
+            .map_err(agent_session_start_error)?;
+        if has_earlier {
+            replay.history.has_earlier = true;
+            replay.history.window_start_offset = Some(window_start);
+        }
     }
     prepend_missing_roster(&mut replay.history.items, latest_roster);
     Ok(Some(replay.history))
+}
+
+/// 向上分页读取 `[prev_start, before_log_offset)` 区间内的最近 50 次主智能体工具调用窗口。
+/// 历史页剥离全部工具调用正文并忽略花名册与待审批，避免覆盖当前实时态。
+pub(super) fn read_structured_timeline_log_before(
+    path: &Path,
+    before_log_offset: u64,
+) -> Result<StructuredTimelineHistory, CommandError> {
+    let mut replay = OpenReplay {
+        strip_all_tool_bodies: true,
+        ignore_subagent_roster: true,
+        ..OpenReplay::default()
+    };
+    let window_start = match for_each_session_log_line_in_tool_call_window_until(
+        path,
+        OPEN_REPLAY_TOOL_CALL_LIMIT,
+        Some(before_log_offset),
+        |offset, line| replay.apply_line(offset, line),
+    ) {
+        Ok(start) => start,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            return Ok(StructuredTimelineHistory::default());
+        }
+        Err(error) => return Err(agent_session_start_error(error)),
+    };
+    if !replay.saw_structured_line {
+        return Ok(StructuredTimelineHistory::default());
+    }
+    hydrate_assistant_snapshots(path, &mut replay.history.items)
+        .map_err(agent_session_start_error)?;
+    replay.history.pending_permissions.clear();
+    if window_start > 0 {
+        let has_earlier = has_renderable_timeline_before(path, window_start)
+            .map_err(agent_session_start_error)?;
+        if has_earlier {
+            replay.history.has_earlier = true;
+            replay.history.window_start_offset = Some(window_start);
+        }
+    }
+    Ok(replay.history)
+}
+
+fn has_renderable_timeline_before(path: &Path, end_offset: u64) -> io::Result<bool> {
+    has_matching_line_before(path, end_offset, line_is_renderable_timeline)
+}
+
+fn line_is_renderable_timeline(line: &[u8]) -> bool {
+    const TIMELINE_MARK: &[u8] = b"\"type\":\"timeline\"";
+    if !line
+        .windows(TIMELINE_MARK.len())
+        .any(|window| window == TIMELINE_MARK)
+    {
+        return false;
+    }
+    if assistant_snapshot_meta(line).is_some() || has_tool_call_id(line) {
+        return true;
+    }
+    let Ok(text) = std::str::from_utf8(line) else {
+        return false;
+    };
+    let Some(events) = structured_events_from_log_line(text.trim()) else {
+        return false;
+    };
+    events.into_iter().any(|event| {
+        matches!(event, AgentStreamEvent::Timeline { ref item, .. }
+            if !matches!(item, AgentTimelineItem::SubagentRoster { .. }))
+    })
 }
 
 const SUBAGENT_ROSTER_MARK: &[u8] = b"\"type\":\"subagent_roster\"";
@@ -181,6 +246,8 @@ struct OpenReplay {
     history: StructuredTimelineHistory,
     pending_reasoning_started_at: Option<i64>,
     current_turn_id: Option<String>,
+    strip_all_tool_bodies: bool,
+    ignore_subagent_roster: bool,
 }
 
 impl OpenReplay {
@@ -229,6 +296,11 @@ impl OpenReplay {
                 timestamp,
                 ..
             } => {
+                if self.ignore_subagent_roster
+                    && matches!(item, AgentTimelineItem::SubagentRoster { .. })
+                {
+                    return;
+                }
                 if turn_id.is_some() {
                     self.current_turn_id = turn_id;
                 }
@@ -261,7 +333,11 @@ impl OpenReplay {
                         turn_id: self.current_turn_id.clone(),
                     },
                 );
-                strip_subagent_tool_call_body(&mut stored.item);
+                if self.strip_all_tool_bodies {
+                    strip_all_tool_call_body(&mut stored.item);
+                } else {
+                    strip_subagent_tool_call_body(&mut stored.item);
+                }
                 if has_explicit_reasoning_duration {
                     self.pending_reasoning_started_at = None;
                 } else if starts_reasoning_without_duration
@@ -354,6 +430,17 @@ fn strip_subagent_tool_call_body(item: &mut AgentTimelineItem) {
     {
         return;
     }
+    strip_tool_call_detail_body(detail);
+}
+
+fn strip_all_tool_call_body(item: &mut AgentTimelineItem) {
+    let AgentTimelineItem::ToolCall { detail, .. } = item else {
+        return;
+    };
+    strip_tool_call_detail_body(detail);
+}
+
+fn strip_tool_call_detail_body(detail: &mut ToolCallDetail) {
     match detail {
         ToolCallDetail::Shell {
             command,

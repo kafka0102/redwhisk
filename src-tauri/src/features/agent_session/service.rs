@@ -1400,6 +1400,7 @@ impl<'connection> AgentSessionService<'connection> {
         })
     }
 
+    #[cfg(test)]
     pub fn read_agent_timeline(
         &self,
         project_id: i64,
@@ -1407,8 +1408,24 @@ impl<'connection> AgentSessionService<'connection> {
         handle: Option<Arc<dyn AgentSessionHandle>>,
         since_log_offset: Option<u64>,
     ) -> Result<ReadAgentTimelineResult, CommandError> {
+        self.read_agent_timeline_with_bounds(project_id, session_id, handle, since_log_offset, None)
+    }
+
+    pub fn read_agent_timeline_with_bounds(
+        &self,
+        project_id: i64,
+        session_id: i64,
+        handle: Option<Arc<dyn AgentSessionHandle>>,
+        since_log_offset: Option<u64>,
+        before_log_offset: Option<u64>,
+    ) -> Result<ReadAgentTimelineResult, CommandError> {
         let session = self.find_project_session(project_id, session_id)?;
-        super::lifecycle::read_timeline_for_session(&session, handle, since_log_offset)
+        super::lifecycle::read_timeline_for_session_with_bounds(
+            &session,
+            handle,
+            since_log_offset,
+            before_log_offset,
+        )
     }
 
     pub fn read_timeline_item_at_offset(
