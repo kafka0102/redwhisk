@@ -19,12 +19,22 @@ pub(crate) use timeline_orphan_subagents::{
 };
 
 use super::service::{agent_session_start_error, strip_terminal_control_sequences};
+#[path = "timeline_incremental.rs"]
+mod timeline_incremental;
 #[path = "timeline_replay.rs"]
 mod timeline_replay;
 #[path = "timeline_tool_merge.rs"]
 mod timeline_tool_merge;
 
+use timeline_incremental::{cursor_needs_full_replace, preflight_cursor, CursorPreflight};
+#[cfg(test)]
+pub(super) use timeline_incremental::{
+    discard_line_until_newline, read_bounded_line, take_last_incremental_read_stats,
+    test_file_identity, IncrementalReadStats, StateCache, TimelineState,
+};
 use timeline_replay::read_structured_timeline_log;
+#[cfg(test)]
+pub(super) use timeline_replay::read_structured_timeline_log_with_archive_threshold;
 
 use timeline_tool_merge::merge_tool_call_timeline_item;
 
@@ -53,31 +63,6 @@ pub(crate) struct StructuredTimelineHistory {
     pub(crate) has_earlier: bool,
 }
 
-fn cursor_needs_full_replace(path: &Path, since_log_offset: Option<u64>) -> bool {
-    let Some(cursor) = since_log_offset else {
-        return false;
-    };
-    let Ok(len) = std::fs::metadata(path).map(|meta| meta.len()) else {
-        return true;
-    };
-    if cursor > len {
-        return true;
-    }
-    if cursor == 0 || cursor == len {
-        return false;
-    }
-    let Ok(line) = super::session_log_line::read_session_log_line_at(path, cursor) else {
-        return true;
-    };
-    let start = line
-        .bytes()
-        .position(|byte| !byte.is_ascii_whitespace())
-        .unwrap_or(line.len());
-    line.as_bytes()
-        .get(start)
-        .is_none_or(|byte| *byte != b'{' && *byte != b'[')
-}
-
 #[cfg(test)]
 pub(crate) fn read_timeline_from_log_path(
     log_path: &str,
@@ -94,16 +79,25 @@ pub(crate) fn read_timeline_from_log_path_since(
     }
 
     let path = Path::new(log_path);
-    let is_archive_log = super::log_path::is_archive_session_log_path_segment(log_path);
-    if let Some(mut history) = read_structured_timeline_log(path, since_log_offset, is_archive_log)?
-    {
-        let reset_required = cursor_needs_full_replace(path, since_log_offset);
-        if reset_required {
-            history.items.clear();
+    if let Some(cursor) = since_log_offset {
+        match preflight_cursor(path, cursor) {
+            CursorPreflight::Proceed => {}
+            CursorPreflight::ResetRequired => {
+                return Ok((StructuredTimelineHistory::default(), true));
+            }
+            CursorPreflight::UnstructuredFallback => {
+                return read_terminal_history(path);
+            }
         }
-        return Ok((history, reset_required));
     }
+    let is_archive_log = super::log_path::is_archive_session_log_path_segment(log_path);
+    if let Some(history) = read_structured_timeline_log(path, since_log_offset, is_archive_log)? {
+        return Ok((history, false));
+    }
+    read_terminal_history(path)
+}
 
+fn read_terminal_history(path: &Path) -> Result<(StructuredTimelineHistory, bool), CommandError> {
     let items = read_terminal_timeline_log(path)?
         .into_iter()
         .map(|item| TimelineHistoryItem {
