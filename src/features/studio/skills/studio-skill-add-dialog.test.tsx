@@ -160,7 +160,7 @@ describe("StudioSkillsPanel 添加弹窗与删除确认弹窗", () => {
     });
 
     renderSkillsPanel();
-    await screen.findByRole("button", { name: /existing-skill/ });
+    await screen.findByRole("button", { name: "查看技能 existing-skill" });
 
     // 打开弹窗：空 URL 提交校验
     await user.click(screen.getByRole("button", { name: "添加技能" }));
@@ -196,10 +196,11 @@ describe("StudioSkillsPanel 添加弹窗与删除确认弹窗", () => {
       });
     });
     expect(
-      await screen.findByRole("button", { name: /git-new/ }),
+      await screen.findByRole("heading", { name: "git-new" }),
     ).toBeInTheDocument();
 
-    // 重新打开弹窗，切到 ZIP Tab：未选文件直接提交校验
+    // 返回列表重新打开弹窗，切到 ZIP Tab：未选文件直接提交校验
+    await user.click(screen.getByRole("button", { name: "返回" }));
     await user.click(screen.getByRole("button", { name: "添加技能" }));
     const zipDialog = await screen.findByRole("dialog", { name: "添加技能" });
     await user.click(
@@ -348,7 +349,7 @@ describe("StudioSkillsPanel 添加弹窗与删除确认弹窗", () => {
     });
 
     renderSkillsPanel();
-    await screen.findByRole("button", { name: /existing-skill/ });
+    await screen.findByRole("button", { name: "查看技能 existing-skill" });
 
     await user.click(screen.getByRole("button", { name: "添加技能" }));
     const dialog = await screen.findByRole("dialog", { name: "添加技能" });
@@ -430,7 +431,7 @@ describe("StudioSkillsPanel 添加弹窗与删除确认弹窗", () => {
       });
     });
     expect(
-      await screen.findByRole("button", { name: /code-reviewer/ }),
+      await screen.findByRole("heading", { name: "code-reviewer" }),
     ).toBeInTheDocument();
   });
 
@@ -497,10 +498,10 @@ describe("StudioSkillsPanel 添加弹窗与删除确认弹窗", () => {
     });
 
     renderSkillsPanel();
-    await screen.findByRole("button", { name: /managed-one/ });
+    await screen.findByRole("button", { name: "查看技能 managed-one" });
 
     // 删除托管技能：提示删除托管目录副本及引用标签
-    await user.click(screen.getByRole("button", { name: "删除" }));
+    await user.click(screen.getByRole("button", { name: "删除 managed-one" }));
     const managedDialog = await screen.findByRole("dialog", {
       name: "删除技能",
     });
@@ -523,11 +524,13 @@ describe("StudioSkillsPanel 添加弹窗与删除确认弹窗", () => {
       );
     });
     await waitFor(() => {
-      expect(screen.queryByRole("button", { name: /managed-one/ })).toBeNull();
+      expect(
+        screen.queryByRole("button", { name: "查看技能 managed-one" }),
+      ).toBeNull();
     });
 
     // 删除本机技能：明确说明不删除本机磁盘原文件
-    await user.click(screen.getByRole("button", { name: "删除" }));
+    await user.click(screen.getByRole("button", { name: "删除 local-one" }));
     const localDialog = await screen.findByRole("dialog", { name: "删除技能" });
     expect(
       await within(localDialog).findByText(
@@ -639,17 +642,17 @@ describe("StudioSkillsPanel 添加弹窗与删除确认弹窗", () => {
           return skills[1];
         case "get_saved_agent_skill_delete_impact":
           impactCallCount += 1;
-          if (impactCallCount === 2) {
+          if (impactCallCount === 1) {
             return new Promise((resolve) => {
               resolveImpactPending = resolve;
             });
           }
-          if (impactCallCount === 3) {
+          if (impactCallCount === 2) {
             return new Promise((_resolve, reject) => {
               rejectImpactPending = reject;
             });
           }
-          if (impactCallCount === 4) {
+          if (impactCallCount === 3) {
             throw new Error("impact query error");
           }
           return Number(input.id) === 1
@@ -693,7 +696,7 @@ describe("StudioSkillsPanel 添加弹窗与删除确认弹窗", () => {
     });
 
     renderSkillsPanel();
-    await screen.findByRole("button", { name: /managed-no-path/ });
+    await screen.findByRole("button", { name: "查看技能 managed-no-path" });
 
     // 添加弹窗：Git 提交报错、ZIP 返回数组路径与提交报错、Local 加载中关闭竞态
     await user.click(screen.getByRole("button", { name: "添加技能" }));
@@ -789,7 +792,9 @@ describe("StudioSkillsPanel 添加弹窗与删除确认弹窗", () => {
     await user.click(within(dialog2).getByRole("button", { name: "取消" }));
 
     // 删除弹窗：impact 挂起时 Escape 关闭两次（分别 resolve / reject）
-    await user.click(screen.getByRole("button", { name: "删除" }));
+    await user.click(
+      screen.getByRole("button", { name: "删除 managed-no-path" }),
+    );
     await screen.findByRole("dialog", { name: "删除技能" });
     await user.keyboard("{Escape}");
     await act(async () => {
@@ -802,7 +807,9 @@ describe("StudioSkillsPanel 添加弹窗与删除确认弹窗", () => {
       });
     });
 
-    await user.click(screen.getByRole("button", { name: "删除" }));
+    await user.click(
+      screen.getByRole("button", { name: "删除 managed-no-path" }),
+    );
     await screen.findByRole("dialog", { name: "删除技能" });
     await user.keyboard("{Escape}");
     await act(async () => {
@@ -810,14 +817,18 @@ describe("StudioSkillsPanel 添加弹窗与删除确认弹窗", () => {
     });
 
     // 删除弹窗：影响查询失败 -> 取消 -> 成功（空路径托管 + teamMemberRefs + 删除报错 -> 删除中按 Escape 被拦截 -> 完成）
-    await user.click(screen.getByRole("button", { name: "删除" }));
+    await user.click(
+      screen.getByRole("button", { name: "删除 managed-no-path" }),
+    );
     const delFailDlg = await screen.findByRole("dialog", { name: "删除技能" });
     expect(await within(delFailDlg).findByRole("alert")).toHaveTextContent(
       "impact query error",
     );
     await user.click(within(delFailDlg).getByRole("button", { name: "取消" }));
 
-    await user.click(screen.getByRole("button", { name: "删除" }));
+    await user.click(
+      screen.getByRole("button", { name: "删除 managed-no-path" }),
+    );
     const delManagedDlg = await screen.findByRole("dialog", {
       name: "删除技能",
     });
@@ -849,10 +860,12 @@ describe("StudioSkillsPanel 添加弹窗与删除确认弹窗", () => {
     // 剩余第 2 个本机无路径技能，验证无路径本机提示并确认删除至空态
     await waitFor(() => {
       expect(
-        screen.queryByRole("button", { name: /managed-no-path/ }),
+        screen.queryByRole("button", { name: "查看技能 managed-no-path" }),
       ).toBeNull();
     });
-    await user.click(screen.getByRole("button", { name: "删除" }));
+    await user.click(
+      screen.getByRole("button", { name: "删除 local-no-path" }),
+    );
     const delLocalDlg = await screen.findByRole("dialog", { name: "删除技能" });
     expect(
       await within(delLocalDlg).findByText(

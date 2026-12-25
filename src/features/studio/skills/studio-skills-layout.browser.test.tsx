@@ -102,11 +102,16 @@ function detailProps(kind) {
     onSaveContent: async () => undefined,
     onCheckUpdate: async () => undefined,
     onRequestDelete: () => undefined,
+    onBack: () => undefined,
   };
 }
 
 function measureDetail(name, host, failures) {
-  const detailRoot = host.children[1];
+  const detailRoot = host.querySelector(".studio-section__body");
+  if (!detailRoot) {
+    failures.push(name + ": detail body missing");
+    return;
+  }
   const rootRect = detailRoot.getBoundingClientRect();
   const previews = [...detailRoot.querySelectorAll(".studio-md-preview")];
   const cards = [...detailRoot.querySelectorAll(".studio-card")];
@@ -151,14 +156,12 @@ async function runDetail(root) {
   root.render(
     <I18nProvider fixedLocale="zh">
       <div style={{ width: 800, padding: 8 }}>
-        <div id="host-managed" className="studio-master-detail">
-          <div />
+        <section id="host-managed" className="studio-section">
           <StudioSkillDetail {...detailProps("managed")} />
-        </div>
-        <div id="host-local" className="studio-master-detail" style={{ marginTop: 16 }}>
-          <div />
+        </section>
+        <section id="host-local" className="studio-section" style={{ marginTop: 16 }}>
           <StudioSkillDetail {...detailProps("local")} />
-        </div>
+        </section>
       </div>
     </I18nProvider>,
   );

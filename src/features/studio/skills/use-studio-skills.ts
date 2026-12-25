@@ -23,6 +23,13 @@ import { toast } from "../../../shared/toast";
 import { useStudioSkillDetail } from "./use-studio-skill-detail";
 
 export type SkillOriginFilter = "all" | "managed" | "local";
+export type SkillViewMode = "list" | "detail";
+
+export interface SkillOriginCounts {
+  all: number;
+  managed: number;
+  local: number;
+}
 
 function resolveNextSelectedId(
   current: number | null,
@@ -31,7 +38,7 @@ function resolveNextSelectedId(
   if (current !== null && list.some((item) => item.id === current)) {
     return current;
   }
-  return list[0]?.id ?? null;
+  return null;
 }
 
 function mergeSkillRecord(
@@ -51,10 +58,15 @@ export function useStudioSkills() {
   const [loadErrorMessage, setLoadErrorMessage] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [originFilter, setOriginFilter] = useState<SkillOriginFilter>("all");
+  const [viewMode, setViewMode] = useState<SkillViewMode>("list");
   const [selectedSkillId, setSelectedSkillId] = useState<number | null>(null);
 
   const listGenerationRef = useRef(0);
-  const reconcileInFlightRef = useRef(false);
+  const selectedSkillIdRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    selectedSkillIdRef.current = selectedSkillId;
+  }, [selectedSkillId]);
 
   const applyLoadedList = useCallback((nextSkills: SavedAgentSkillRecord[]) => {
     setSkills(nextSkills);
@@ -84,7 +96,6 @@ export function useStudioSkills() {
         setLoadState("error");
       });
 
-    reconcileInFlightRef.current = true;
     const beforeGen = listGenerationRef.current;
     void reconcileSavedAgentSkills({ scope: "global", projectId: null })
       .then(async () => {
@@ -100,15 +111,29 @@ export function useStudioSkills() {
       })
       .catch(() => {
         // 静默对账失败不阻断页面显示
-      })
-      .finally(() => {
-        reconcileInFlightRef.current = false;
       });
 
     return () => {
       cancelled = true;
     };
   }, [applyLoadedList, t]);
+
+  const originCounts = useMemo<SkillOriginCounts>(() => {
+    let managed = 0;
+    let local = 0;
+    for (const skill of skills) {
+      if (skill.sourceKind === "managed") {
+        managed += 1;
+      } else {
+        local += 1;
+      }
+    }
+    return {
+      all: skills.length,
+      managed,
+      local,
+    };
+  }, [skills]);
 
   const visibleSkills = useMemo(() => {
     const keyword = searchQuery.trim().toLowerCase();
@@ -127,22 +152,26 @@ export function useStudioSkills() {
   }, [originFilter, searchQuery, skills]);
 
   const selectedSkill = useMemo(() => {
-    if (selectedSkillId !== null) {
-      const matched = visibleSkills.find((item) => item.id === selectedSkillId);
-      if (matched) {
-        return matched;
-      }
-      const inAll = skills.find((item) => item.id === selectedSkillId);
-      if (inAll && visibleSkills.length === 0) {
-        return null;
-      }
+    if (selectedSkillId === null) {
+      return null;
     }
-    return visibleSkills[0] ?? null;
-  }, [selectedSkillId, skills, visibleSkills]);
+    return skills.find((item) => item.id === selectedSkillId) ?? null;
+  }, [selectedSkillId, skills]);
 
-  const activeSkillId = selectedSkill?.id ?? null;
+  const activeSkillId =
+    viewMode === "detail" ? (selectedSkill?.id ?? null) : null;
   const { activeContentState, activeRefsState, commitContent, refreshContent } =
     useStudioSkillDetail(activeSkillId);
+
+  const openSkillDetail = useCallback((skillId: number) => {
+    setSelectedSkillId(skillId);
+    setViewMode("detail");
+  }, []);
+
+  const backToList = useCallback(() => {
+    setViewMode("list");
+    setSelectedSkillId(null);
+  }, []);
 
   const saveSkillContent = useCallback(
     async (skillId: number, content: string) => {
@@ -191,6 +220,7 @@ export function useStudioSkills() {
         const installedSkill = result.skill;
         setSkills((current) => mergeSkillRecord(current, installedSkill));
         setSelectedSkillId(installedSkill.id);
+        setViewMode("detail");
         if (result.outcome === "overwritten") {
           // 覆盖当前选中技能时选中 id 不变，详情不会自动重拉，需主动刷新 SKILL.md 正文
           void refreshContent(installedSkill.id);
@@ -231,6 +261,7 @@ export function useStudioSkills() {
       listGenerationRef.current += 1;
       setSkills((current) => mergeSkillRecord(current, saved));
       setSelectedSkillId(saved.id);
+      setViewMode("detail");
       return saved;
     },
     [],
@@ -254,13 +285,11 @@ export function useStudioSkills() {
     async (skillId: number) => {
       await deleteSavedAgentSkill({ id: skillId });
       listGenerationRef.current += 1;
-      setSkills((current) => {
-        const next = current.filter((item) => item.id !== skillId);
-        setSelectedSkillId((currSelected) =>
-          resolveNextSelectedId(currSelected, next),
-        );
-        return next;
-      });
+      setSkills((current) => current.filter((item) => item.id !== skillId));
+      if (selectedSkillIdRef.current === skillId) {
+        setSelectedSkillId(null);
+        setViewMode("list");
+      }
       toast.success(t("toast.deleteSuccess"));
     },
     [t],
@@ -268,10 +297,13 @@ export function useStudioSkills() {
 
   return {
     skills,
+    originCounts,
     visibleSkills,
+    viewMode,
     selectedSkill,
     selectedSkillId: activeSkillId,
-    setSelectedSkillId,
+    openSkillDetail,
+    backToList,
     loadState,
     loadErrorMessage,
     searchQuery,

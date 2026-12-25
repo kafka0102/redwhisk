@@ -175,12 +175,16 @@ describe("Studio 跨子区深链与技能小队引用跳转", () => {
   });
 
   it("未传 onOpenTeamMember 时，技能详情小队引用保持静态 Badge", async () => {
+    const user = userEvent.setup();
     render(
       <I18nProvider fixedLocale="zh">
         <StudioSkillsPanel />
       </I18nProvider>,
     );
 
+    await user.click(
+      await screen.findByRole("button", { name: "查看技能 git-release" }),
+    );
     const badgeText = await screen.findByText("交付小队 · 发布工程师");
     expect(badgeText.tagName).toBe("SPAN");
     expect(
@@ -198,6 +202,9 @@ describe("Studio 跨子区深链与技能小队引用跳转", () => {
       </I18nProvider>,
     );
 
+    await user.click(
+      await screen.findByRole("button", { name: "查看技能 git-release" }),
+    );
     const refButton = await screen.findByRole("button", {
       name: "交付小队 · 发布工程师",
     });
@@ -215,6 +222,9 @@ describe("Studio 跨子区深链与技能小队引用跳转", () => {
       </I18nProvider>,
     );
 
+    await user.click(
+      await screen.findByRole("button", { name: "查看技能 git-release" }),
+    );
     const refButton = await screen.findByRole("button", {
       name: "交付小队 · 发布工程师",
     });
@@ -264,6 +274,9 @@ describe("Studio 跨子区深链与技能小队引用跳转", () => {
 
     render(<ControlledStudio />);
 
+    await user.click(
+      await screen.findByRole("button", { name: "查看技能 git-release" }),
+    );
     const refButton = await screen.findByRole("button", {
       name: "交付小队 · 发布工程师",
     });

@@ -255,7 +255,7 @@ describe("StudioSkillsPanel", () => {
     renderPanel();
 
     const heading = await screen.findByRole("heading", { name: "技能" });
-    const header = heading.parentElement as HTMLElement;
+    const header = heading.closest(".studio-section__header") as HTMLElement;
     const searchInput =
       within(header).getByPlaceholderText("筛选技能名称或说明…");
     const addButton = within(header).getByRole("button", { name: "添加技能" });
@@ -267,42 +267,55 @@ describe("StudioSkillsPanel", () => {
     // 列表加载 & 托管/本机徽章与类型区分
     await waitFor(() => {
       expect(
-        screen.getByRole("button", { name: /git-release/ }),
+        screen.getByRole("button", { name: "查看技能 git-release" }),
       ).toBeInTheDocument();
     });
-    const managedRow = screen.getByRole("button", { name: /git-release/ });
+    const managedRow = screen.getByRole("button", {
+      name: "查看技能 git-release",
+    });
     expect(within(managedRow).getByText("托管")).toBeInTheDocument();
     expect(within(managedRow).getByText("全部类型")).toBeInTheDocument();
 
-    const localRow = screen.getByRole("button", { name: /local-helper/ });
+    const localRow = screen.getByRole("button", {
+      name: "查看技能 local-helper",
+    });
     expect(within(localRow).getByText("本机")).toBeInTheDocument();
-    expect(within(localRow).getByText("Codex · Claude")).toBeInTheDocument();
+    expect(within(localRow).getByText("Codex")).toBeInTheDocument();
+    expect(within(localRow).getByText("Claude")).toBeInTheDocument();
 
     // 来源分段筛选：托管
-    await user.click(screen.getByRole("button", { name: "托管" }));
+    await user.click(screen.getByRole("button", { name: "托管 (2)" }));
     expect(
-      screen.getByRole("button", { name: /git-release/ }),
+      screen.getByRole("button", { name: "查看技能 git-release" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: /zip-audit/ }),
+      screen.getByRole("button", { name: "查看技能 zip-audit" }),
     ).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /local-helper/ })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "查看技能 local-helper" }),
+    ).toBeNull();
 
     // 来源分段筛选：本机
-    await user.click(screen.getByRole("button", { name: "本机" }));
+    await user.click(screen.getByRole("button", { name: "本机 (1)" }));
     expect(
-      screen.getByRole("button", { name: /local-helper/ }),
+      screen.getByRole("button", { name: "查看技能 local-helper" }),
     ).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /git-release/ })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "查看技能 git-release" }),
+    ).toBeNull();
 
     // 切回全部，按摘要关键词（大写）过滤
-    await user.click(screen.getByRole("button", { name: "全部" }));
+    await user.click(screen.getByRole("button", { name: "全部 (3)" }));
     await user.type(searchInput, "ARCHIVE");
     expect(
-      screen.getByRole("button", { name: /zip-audit/ }),
+      screen.getByRole("button", { name: "查看技能 zip-audit" }),
     ).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /git-release/ })).toBeNull();
-    expect(screen.queryByRole("button", { name: /local-helper/ })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "查看技能 git-release" }),
+    ).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "查看技能 local-helper" }),
+    ).toBeNull();
 
     // 无匹配提示
     await user.clear(searchInput);
@@ -317,7 +330,10 @@ describe("StudioSkillsPanel", () => {
 
     renderPanel();
 
-    // 默认选中托管 Git 技能：展示路径、SHA-256、检查更新按钮、引用统计与可编辑 SKILL.md
+    // 进入托管 Git 技能二级详情：展示路径、SHA-256、检查更新按钮、引用统计与可编辑 SKILL.md
+    await user.click(
+      await screen.findByRole("button", { name: "查看技能 git-release" }),
+    );
     expect(await screen.findByText("sha256-git-111")).toBeInTheDocument();
     expect(screen.getByText("/data/skills/git-release")).toBeInTheDocument();
     expect(
@@ -367,14 +383,20 @@ describe("StudioSkillsPanel", () => {
     });
     expect(await screen.findByText("sha256-git-updated")).toBeInTheDocument();
 
-    // 切换到托管 ZIP 技能：不渲染「检查更新」按钮
-    await user.click(screen.getByRole("button", { name: /zip-audit/ }));
+    // 返回列表切换到托管 ZIP 技能：不渲染「检查更新」按钮
+    await user.click(screen.getByRole("button", { name: "返回" }));
+    await user.click(
+      await screen.findByRole("button", { name: "查看技能 zip-audit" }),
+    );
     expect(await screen.findByText("sha256-zip-222")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "检查更新" })).toBeNull();
     expect(screen.getByText("暂未被标签或小队成员引用。")).toBeInTheDocument();
 
-    // 切换到本机技能：无 SHA-256、无检查更新、只读预览、无编辑工具栏与保存按钮
-    await user.click(screen.getByRole("button", { name: /local-helper/ }));
+    // 返回列表切换到本机技能：无 SHA-256、无检查更新、只读预览、无编辑工具栏与保存按钮
+    await user.click(screen.getByRole("button", { name: "返回" }));
+    await user.click(
+      await screen.findByRole("button", { name: "查看技能 local-helper" }),
+    );
     expect(await screen.findByText("本机文件只读预览")).toBeInTheDocument();
     expect(await screen.findByText(/Read-only/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "检查更新" })).toBeNull();
@@ -466,13 +488,14 @@ describe("StudioSkillsPanel", () => {
 
     renderPanel();
 
-    // A 首次读取挂起中，先切换到 B，再由迟到的 A 首次响应 resolve/reject，不能覆盖 B
-    await waitFor(() => {
-      expect(
-        screen.getByRole("button", { name: /zip-audit/ }),
-      ).toBeInTheDocument();
-    });
-    await user.click(screen.getByRole("button", { name: /zip-audit/ }));
+    // A 首次读取挂起中，先返回再切换到 B，再由迟到的 A 首次响应 resolve/reject，不能覆盖 B
+    await user.click(
+      await screen.findByRole("button", { name: "查看技能 git-release" }),
+    );
+    await user.click(screen.getByRole("button", { name: "返回" }));
+    await user.click(
+      await screen.findByRole("button", { name: "查看技能 zip-audit" }),
+    );
 
     await act(async () => {
       resolveReadAFirst({
@@ -494,9 +517,15 @@ describe("StudioSkillsPanel", () => {
     });
     expect(editorB).toHaveValue("# Zip Audit\n\nInitial zip instructions.");
 
-    // 切到 A 触发第 2 次读取挂起并立刻切回 B，再由迟到的 rejectReadASecond / resolveImpactASecond 触发
-    await user.click(screen.getByRole("button", { name: /git-release/ }));
-    await user.click(screen.getByRole("button", { name: /zip-audit/ }));
+    // 切到 A 触发第 2 次读取挂起并立刻返回切回 B，再由迟到的 rejectReadASecond / resolveImpactASecond 触发
+    await user.click(screen.getByRole("button", { name: "返回" }));
+    await user.click(
+      await screen.findByRole("button", { name: "查看技能 git-release" }),
+    );
+    await user.click(screen.getByRole("button", { name: "返回" }));
+    await user.click(
+      await screen.findByRole("button", { name: "查看技能 zip-audit" }),
+    );
     await act(async () => {
       rejectReadASecond(new Error("stale read error"));
       resolveImpactASecond(state.impactsById[1]);
@@ -511,17 +540,23 @@ describe("StudioSkillsPanel", () => {
       "# Zip Audit\n\nInitial zip instructions.\nUnsaved draft B",
     );
 
-    await user.click(screen.getByRole("button", { name: /git-release/ }));
+    await user.click(screen.getByRole("button", { name: "返回" }));
+    await user.click(
+      await screen.findByRole("button", { name: "查看技能 git-release" }),
+    );
     const editorA = await screen.findByRole("textbox", {
       name: "SKILL.md 指令内容",
     });
     expect(editorA).toHaveValue("# Git Release\n\nInitial git instructions.");
 
-    // 在 A 上触发异步保存和检查更新并挂起，期间切回 B：迟到的 reject 不得影响 B 的表单
+    // 在 A 上触发异步保存和检查更新并挂起，期间返回切回 B：迟到的 reject 不得影响 B 的表单
     await user.type(editorA, "\nPending A");
     await user.click(screen.getByRole("button", { name: "保存" }));
     await user.click(screen.getByRole("button", { name: "检查更新" }));
-    await user.click(screen.getByRole("button", { name: /zip-audit/ }));
+    await user.click(screen.getByRole("button", { name: "返回" }));
+    await user.click(
+      await screen.findByRole("button", { name: "查看技能 zip-audit" }),
+    );
 
     await act(async () => {
       rejectSaveA(new Error("late save error"));
@@ -718,6 +753,9 @@ describe("StudioSkillsPanel", () => {
 
     renderPanel();
 
+    await user.click(
+      await screen.findByRole("button", { name: "查看技能 git-no-meta" }),
+    );
     expect(await screen.findByText("暂无摘要")).toBeInTheDocument();
     const editor = await screen.findByRole("textbox", {
       name: "SKILL.md 指令内容",
@@ -771,13 +809,19 @@ describe("StudioSkillsPanel", () => {
     await user.click(checkBtn);
     expect(await screen.findByText("git fetch failed")).toBeInTheDocument();
 
-    // 切到 manual-local：读取内容与引用均失败
-    await user.click(screen.getByRole("button", { name: /manual-local/ }));
+    // 返回列表切到 manual-local：读取内容与引用均失败
+    await user.click(screen.getByRole("button", { name: "返回" }));
+    await user.click(
+      await screen.findByRole("button", { name: "查看技能 manual-local" }),
+    );
     expect(await screen.findByText("本机 · 手动添加")).toBeInTheDocument();
     expect(await screen.findByText("read local failed")).toBeInTheDocument();
 
-    // 切到 custom-origin：未知 sourceOrigin 回退与 Markdown 链接/列表预览渲染
-    await user.click(screen.getByRole("button", { name: /custom-origin/ }));
+    // 返回列表切到 custom-origin：未知 sourceOrigin 回退与 Markdown 链接/列表预览渲染
+    await user.click(screen.getByRole("button", { name: "返回" }));
+    await user.click(
+      await screen.findByRole("button", { name: "查看技能 custom-origin" }),
+    );
     expect(await screen.findByText("本机 · custom_src")).toBeInTheDocument();
     expect(await screen.findByRole("link", { name: "docs" })).toHaveAttribute(
       "href",

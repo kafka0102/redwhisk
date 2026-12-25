@@ -160,11 +160,15 @@ describe("StudioSkillsPanel 详情同步", () => {
     });
 
     renderPanel();
+    await user.click(
+      await screen.findByRole("button", { name: "查看技能 alpha-skill" }),
+    );
     expect(
       await screen.findByRole("textbox", { name: EDITOR_NAME }),
     ).toHaveValue("# Alpha\n\nOLD body");
     expect(readCount(1)).toBe(1);
 
+    await user.click(screen.getByRole("button", { name: "返回" }));
     await user.click(screen.getByRole("button", { name: "添加技能" }));
     const dialog = await screen.findByRole("dialog", { name: "添加技能" });
     await user.type(
@@ -196,7 +200,11 @@ describe("StudioSkillsPanel 详情同步", () => {
     });
 
     renderPanel();
+    await user.click(
+      await screen.findByRole("button", { name: "查看技能 alpha-skill" }),
+    );
     await screen.findByRole("textbox", { name: EDITOR_NAME });
+    await user.click(screen.getByRole("button", { name: "返回" }));
     await user.click(screen.getByRole("button", { name: "添加技能" }));
     const dialog = await screen.findByRole("dialog", { name: "添加技能" });
     await user.type(
@@ -207,7 +215,7 @@ describe("StudioSkillsPanel 详情同步", () => {
       within(dialog).getByRole("button", { name: "安装并保存" }),
     );
 
-    // 安装结果会选中被覆盖的 B，此时 B 走常规选中拉取（1 次），A 不应被重拉
+    // 安装结果会进入被覆盖的 B 详情，此时 B 走常规选中拉取（1 次），A 不应被重拉
     await waitFor(() => {
       expect(screen.getByRole("textbox", { name: EDITOR_NAME })).toHaveValue(
         "# body 2",
@@ -233,10 +241,19 @@ describe("StudioSkillsPanel 详情同步", () => {
     });
 
     renderPanel();
+    await user.click(
+      await screen.findByRole("button", { name: "查看技能 alpha-skill" }),
+    );
     expect(await screen.findByText("first A read error")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: /beta-skill/ }));
-    await user.click(screen.getByRole("button", { name: /alpha-skill/ }));
+    await user.click(screen.getByRole("button", { name: "返回" }));
+    await user.click(
+      await screen.findByRole("button", { name: "查看技能 beta-skill" }),
+    );
+    await user.click(screen.getByRole("button", { name: "返回" }));
+    await user.click(
+      await screen.findByRole("button", { name: "查看技能 alpha-skill" }),
+    );
 
     expect(screen.queryByText("first A read error")).not.toBeInTheDocument();
     expect(screen.getByText(LOADING_TEXT)).toBeInTheDocument();
@@ -266,12 +283,21 @@ describe("StudioSkillsPanel 详情同步", () => {
     });
 
     renderPanel();
+    await user.click(
+      await screen.findByRole("button", { name: "查看技能 alpha-skill" }),
+    );
     expect(
       await screen.findByRole("textbox", { name: EDITOR_NAME }),
     ).toHaveValue("# Alpha\n\nstale A v1");
 
-    await user.click(screen.getByRole("button", { name: /beta-skill/ }));
-    await user.click(screen.getByRole("button", { name: /alpha-skill/ }));
+    await user.click(screen.getByRole("button", { name: "返回" }));
+    await user.click(
+      await screen.findByRole("button", { name: "查看技能 beta-skill" }),
+    );
+    await user.click(screen.getByRole("button", { name: "返回" }));
+    await user.click(
+      await screen.findByRole("button", { name: "查看技能 alpha-skill" }),
+    );
 
     expect(
       screen.queryByRole("textbox", { name: EDITOR_NAME }),
@@ -301,14 +327,23 @@ describe("StudioSkillsPanel 详情同步", () => {
     });
 
     renderPanel();
+    await user.click(
+      await screen.findByRole("button", { name: "查看技能 alpha-skill" }),
+    );
     await screen.findByRole("textbox", { name: EDITOR_NAME });
 
-    await user.click(screen.getByRole("button", { name: /beta-skill/ }));
+    await user.click(screen.getByRole("button", { name: "返回" }));
+    await user.click(
+      await screen.findByRole("button", { name: "查看技能 beta-skill" }),
+    );
     expect(
       await screen.findByRole("textbox", { name: EDITOR_NAME }),
     ).toHaveValue("# Beta\n\nB body");
 
-    await user.click(screen.getByRole("button", { name: /alpha-skill/ }));
+    await user.click(screen.getByRole("button", { name: "返回" }));
+    await user.click(
+      await screen.findByRole("button", { name: "查看技能 alpha-skill" }),
+    );
     expect(
       screen.queryByRole("textbox", { name: EDITOR_NAME }),
     ).not.toBeInTheDocument();
@@ -332,10 +367,16 @@ describe("StudioSkillsPanel 详情同步", () => {
     });
 
     renderPanel();
+    await user.click(
+      await screen.findByRole("button", { name: "查看技能 alpha-skill" }),
+    );
     const editorA = await screen.findByRole("textbox", { name: EDITOR_NAME });
     await user.type(editorA, " edited");
     await user.click(screen.getByRole("button", { name: "保存" }));
-    await user.click(screen.getByRole("button", { name: /beta-skill/ }));
+    await user.click(screen.getByRole("button", { name: "返回" }));
+    await user.click(
+      await screen.findByRole("button", { name: "查看技能 beta-skill" }),
+    );
     expect(
       await screen.findByRole("textbox", { name: EDITOR_NAME }),
     ).toHaveValue("# B body");
@@ -368,11 +409,20 @@ describe("StudioSkillsPanel 详情同步", () => {
     });
 
     renderPanel();
+    await user.click(
+      await screen.findByRole("button", { name: "查看技能 alpha-skill" }),
+    );
     const editorA = await screen.findByRole("textbox", { name: EDITOR_NAME });
     await user.type(editorA, " edited");
     await user.click(screen.getByRole("button", { name: "保存" }));
-    await user.click(screen.getByRole("button", { name: /beta-skill/ }));
-    await user.click(screen.getByRole("button", { name: /alpha-skill/ }));
+    await user.click(screen.getByRole("button", { name: "返回" }));
+    await user.click(
+      await screen.findByRole("button", { name: "查看技能 beta-skill" }),
+    );
+    await user.click(screen.getByRole("button", { name: "返回" }));
+    await user.click(
+      await screen.findByRole("button", { name: "查看技能 alpha-skill" }),
+    );
     expect(screen.getByText(LOADING_TEXT)).toBeInTheDocument();
 
     await act(async () => {
@@ -411,7 +461,11 @@ describe("StudioSkillsPanel 详情同步", () => {
     });
 
     renderPanel();
+    await user.click(
+      await screen.findByRole("button", { name: "查看技能 alpha-skill" }),
+    );
     await screen.findByRole("textbox", { name: EDITOR_NAME });
+    await user.click(screen.getByRole("button", { name: "返回" }));
     await user.click(screen.getByRole("button", { name: "添加技能" }));
     const dialog = await screen.findByRole("dialog", { name: "添加技能" });
     await user.type(
@@ -425,7 +479,10 @@ describe("StudioSkillsPanel 详情同步", () => {
       expect(screen.queryByRole("dialog", { name: "添加技能" })).toBeNull();
     });
 
-    await user.click(screen.getByRole("button", { name: /beta-skill/ }));
+    await user.click(screen.getByRole("button", { name: "返回" }));
+    await user.click(
+      await screen.findByRole("button", { name: "查看技能 beta-skill" }),
+    );
     expect(
       await screen.findByRole("textbox", { name: EDITOR_NAME }),
     ).toHaveValue("# B body");

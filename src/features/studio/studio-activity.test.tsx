@@ -516,7 +516,7 @@ describe("StudioActivity", () => {
     );
     expect(screen.getByRole("heading", { name: "技能" })).toBeInTheDocument();
     expect(
-      await screen.findByRole("button", { name: /label-skill-b/ }),
+      await screen.findByRole("button", { name: "查看技能 label-skill-b" }),
     ).toBeInTheDocument();
   });
 
