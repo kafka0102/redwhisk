@@ -4,8 +4,8 @@ use std::path::{Path, PathBuf};
 
 use tempfile::TempDir;
 
-use super::super::workspace::run_git;
 use super::super::workspace::tests::{git, init_git_repo};
+use super::super::workspace::{run_git, run_git_bytes};
 use super::{read_workspace_commit_history_with, CommitHistoryGit};
 use crate::types::errors::{CommandError, CommandErrorCode};
 use crate::types::session_workspace::ProjectWorktreeCommitHistoryResponse;
@@ -82,10 +82,7 @@ impl RecordingGit {
             .map(|c| c[idx].clone())
             .collect()
     }
-}
-
-impl CommitHistoryGit for RecordingGit {
-    fn run_git(&self, root: &Path, args: &[&str]) -> Result<String, CommandError> {
+    fn record_command(&self, args: &[&str]) -> Result<(), CommandError> {
         let recorded: Vec<String> = args.iter().map(|s| (*s).to_string()).collect();
         self.commands.borrow_mut().push(recorded.clone());
         if self.fail_on.borrow().contains(&recorded) {
@@ -94,7 +91,19 @@ impl CommitHistoryGit for RecordingGit {
                 format!("injected failure for {:?}", recorded),
             ));
         }
+        Ok(())
+    }
+}
+
+impl CommitHistoryGit for RecordingGit {
+    fn run_git(&self, root: &Path, args: &[&str]) -> Result<String, CommandError> {
+        self.record_command(args)?;
         run_git(root, args)
+    }
+
+    fn run_git_bytes(&self, root: &Path, args: &[&str]) -> Result<Vec<u8>, CommandError> {
+        self.record_command(args)?;
+        run_git_bytes(root, args)
     }
 }
 

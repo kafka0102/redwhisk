@@ -16,9 +16,9 @@ use crate::types::session_workspace::{
     CodeWorkspaceRootsResponse, ProjectWorkspaceInput, ProjectWorkspacePathInput,
     ProjectWorkspaceWriteFileInput, ProjectWorktreeChangesResponse,
     ProjectWorktreeCommitHistoryResponse, ProjectWorktreeFileTreeResponse, WorkspaceChangeKind,
-    WorkspaceChangedFile, WorkspaceCommitChangedFile, WorkspaceContentSearchInput,
-    WorkspaceContentSearchResponse, WorkspaceDiffContent, WorkspaceFileContent, WorkspaceFileStat,
-    WorkspaceFileTreeNode, WorkspaceFileTreeNodeKind,
+    WorkspaceChangedFile, WorkspaceContentSearchInput, WorkspaceContentSearchResponse,
+    WorkspaceDiffContent, WorkspaceFileContent, WorkspaceFileStat, WorkspaceFileTreeNode,
+    WorkspaceFileTreeNodeKind,
 };
 
 use super::workspace_commit_history::read_workspace_commit_history;
@@ -343,7 +343,9 @@ pub(super) fn canonical_workspace_root(path: &str) -> Result<PathBuf, CommandErr
     Ok(root)
 }
 
-fn read_workspace_changes(root: &Path) -> Result<ProjectWorktreeChangesResponse, CommandError> {
+pub(super) fn read_workspace_changes(
+    root: &Path,
+) -> Result<ProjectWorktreeChangesResponse, CommandError> {
     if crate::git::worktree_cleanup_state::is_worktree_cleaning(root) {
         let files = Vec::new();
         let branch_sync = None;
@@ -407,29 +409,7 @@ fn read_workspace_changes(root: &Path) -> Result<ProjectWorktreeChangesResponse,
     })
 }
 
-/// 单次 `git log --name-status` 解析出的一条提交：表头字段 + 该提交的变更文件。
-pub(super) fn parse_commit_changed_file(line: &str) -> Option<WorkspaceCommitChangedFile> {
-    let mut parts = line.split('\t');
-    let raw_status = parts.next()?;
-    let status = raw_status.chars().next()?.to_string();
-    let (old_path, file_path) = if matches!(status.as_str(), "R" | "C") {
-        let old_path = parts.next()?.to_string();
-        let file_path = parts.next()?.to_string();
-        (Some(old_path), file_path)
-    } else {
-        (None, parts.next()?.to_string())
-    };
-
-    Some(WorkspaceCommitChangedFile {
-        file_name: file_name_from_path(&file_path),
-        file_path,
-        old_path,
-        kind: change_kind_from_commit_status(&status),
-        status,
-    })
-}
-
-fn change_kind_from_commit_status(status: &str) -> WorkspaceChangeKind {
+pub(super) fn change_kind_from_commit_status(status: &str) -> WorkspaceChangeKind {
     match status {
         "A" => WorkspaceChangeKind::Added,
         "D" => WorkspaceChangeKind::Deleted,
@@ -908,11 +888,6 @@ pub(super) fn run_git(root: &Path, args: &[&str]) -> Result<String, CommandError
     command::run_git(root, args).map_err(map_git_command_error)
 }
 
-pub(super) fn run_git_owned(root: &Path, args: &[String]) -> Result<String, CommandError> {
-    let args = args.iter().map(String::as_str).collect::<Vec<_>>();
-    run_git(root, &args)
-}
-
 pub(super) fn run_git_bytes(root: &Path, args: &[&str]) -> Result<Vec<u8>, CommandError> {
     command::run_git_bytes(root, args).map_err(map_git_command_error)
 }
@@ -964,7 +939,7 @@ pub(super) fn workspace_validation_error(message: &str, file_path: &str) -> Comm
     )
 }
 
-fn file_name_from_path(path: &str) -> String {
+pub(super) fn file_name_from_path(path: &str) -> String {
     Path::new(path)
         .file_name()
         .map(|name| name.to_string_lossy().to_string())

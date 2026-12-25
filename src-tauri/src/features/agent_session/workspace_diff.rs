@@ -273,3 +273,7 @@ mod worktree_tests;
 #[cfg(test)]
 #[path = "workspace_diff_commit_test.rs"]
 mod commit_tests;
+
+#[cfg(test)]
+#[path = "workspace_diff_utf8_test.rs"]
+mod utf8_tests;

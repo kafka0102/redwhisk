@@ -9,7 +9,10 @@ use crate::types::session_workspace::{
     ProjectWorktreeCommitHistoryResponse, WorkspaceCommitChangedFile, WorkspaceCommitRecord,
 };
 
-use super::workspace::{hash_string, parse_commit_changed_file, run_git, run_git_owned};
+use super::workspace::{hash_string, run_git, run_git_bytes};
+use super::workspace_diff_commit::parse_name_status_z_entry;
+
+const COMMIT_RECORD_SENTINEL: &[u8] = b"\x1e";
 
 const PRIMARY_BRANCHES: &[&str] = &["main", "master"];
 pub(super) const DEFAULT_COMMIT_HISTORY_LIMIT: usize = 50;
@@ -37,9 +40,11 @@ struct CommitLogEntry {
 trait CommitHistoryGit {
     fn run_git(&self, root: &Path, args: &[&str]) -> Result<String, CommandError>;
 
-    fn run_git_owned(&self, root: &Path, args: &[String]) -> Result<String, CommandError> {
+    fn run_git_bytes(&self, root: &Path, args: &[&str]) -> Result<Vec<u8>, CommandError>;
+
+    fn run_git_bytes_owned(&self, root: &Path, args: &[String]) -> Result<Vec<u8>, CommandError> {
         let refs: Vec<&str> = args.iter().map(String::as_str).collect();
-        self.run_git(root, &refs)
+        self.run_git_bytes(root, &refs)
     }
 }
 
@@ -50,8 +55,8 @@ impl CommitHistoryGit for WorkspaceGit {
         run_git(root, args)
     }
 
-    fn run_git_owned(&self, root: &Path, args: &[String]) -> Result<String, CommandError> {
-        run_git_owned(root, args)
+    fn run_git_bytes(&self, root: &Path, args: &[&str]) -> Result<Vec<u8>, CommandError> {
+        run_git_bytes(root, args)
     }
 }
 
@@ -112,10 +117,10 @@ fn read_workspace_commit_history_with(
     };
     let base_branch_name = base_resolution.as_ref().map(|(_, name)| name.clone());
 
-    // 单次 git log --name-status 按 limit/offset 分页取提交与其变更文件，替代旧实现「每条提交
-    // 一次 diff-tree」。--root 让初始提交也按新增展示，与旧 diff-tree --root 行为一致；
-    // -M -C 保留重命名/复制检测。
-    let log_output = git.run_git_owned(
+    // 单次 git log --name-status -z 按 limit/offset 分页取提交与其变更文件，替代旧实现
+    // 「每条提交一次 diff-tree」。--root 让初始提交也按新增展示，与旧 diff-tree --root
+    // 行为一致；-M -C 保留重命名/复制检测；-z 避免 core.quotePath 转义中文与特殊字符。
+    let log_output = git.run_git_bytes_owned(
         root,
         &[
             "log".to_string(),
@@ -126,7 +131,8 @@ fn read_workspace_commit_history_with(
             "--name-status".to_string(),
             "-M".to_string(),
             "-C".to_string(),
-            "--format=%H%x00%h%x00%an%x00%ae%x00%ct%x00%s".to_string(),
+            "-z".to_string(),
+            "--format=tformat:%x1e%x00%H%x00%h%x00%an%x00%ae%x00%ct%x00%s".to_string(),
         ],
     )?;
 
@@ -141,37 +147,7 @@ fn read_workspace_commit_history_with(
         branch_name.as_deref(),
     );
 
-    // 解析：含 NUL 的行是提交头（hash\0shorthash\0author\0email\0ct\0message），其后到下一
-    // 个头之间的非空行是该提交的 name-status 变更文件，累加到最近一条提交上。
-    let mut entries: Vec<CommitLogEntry> = Vec::new();
-    for line in log_output.lines() {
-        if line.contains('\0') {
-            let mut parts = line.split('\0');
-            let hash = parts.next().unwrap_or_default().to_string();
-            if hash.is_empty() {
-                continue;
-            }
-            let short_hash = parts.next().unwrap_or_default().to_string();
-            let author_name = parts.next().unwrap_or_default().to_string();
-            let trimmed_email = parts.next().unwrap_or_default().trim();
-            let author_email = (!trimmed_email.is_empty()).then(|| trimmed_email.to_string());
-            let committed_at_seconds = parts.next().unwrap_or_default().parse::<i64>().unwrap_or(0);
-            let message = parts.next().unwrap_or_default().to_string();
-            entries.push(CommitLogEntry {
-                hash,
-                short_hash,
-                author_name,
-                author_email,
-                committed_at_seconds,
-                message,
-                files: Vec::new(),
-            });
-        } else if let Some(entry) = entries.last_mut() {
-            if let Some(file) = parse_commit_changed_file(line) {
-                entry.files.push(file);
-            }
-        }
-    }
+    let entries = parse_commit_log_z(&log_output);
 
     let mut commits = Vec::new();
     for entry in entries {
@@ -207,6 +183,69 @@ fn read_workspace_commit_history_with(
         base_branch: base_branch_name,
         has_more,
     })
+}
+
+fn take_commit_header<'a, I>(tokens: &mut I) -> Option<CommitLogEntry>
+where
+    I: Iterator<Item = &'a [u8]>,
+{
+    // 禁止提前过滤空 NUL token：空 %ae 或空 %s 均会产生合法的空字段。
+    // 必须按位置消耗全部 6 个 header token 后再校验 hash，避免后续字段错位。
+    let hash_bytes = tokens.next()?;
+    let short_hash_bytes = tokens.next()?;
+    let author_name_bytes = tokens.next()?;
+    let author_email_bytes = tokens.next()?;
+    let committed_at_bytes = tokens.next()?;
+    let message_bytes = tokens.next()?;
+
+    if hash_bytes.is_empty() {
+        return None;
+    }
+    let hash = String::from_utf8_lossy(hash_bytes).to_string();
+    let short_hash = String::from_utf8_lossy(short_hash_bytes).to_string();
+    let author_name = String::from_utf8_lossy(author_name_bytes).to_string();
+    let trimmed_email = String::from_utf8_lossy(author_email_bytes)
+        .trim()
+        .to_string();
+    let author_email = (!trimmed_email.is_empty()).then_some(trimmed_email);
+    let committed_at_seconds = String::from_utf8_lossy(committed_at_bytes)
+        .parse::<i64>()
+        .unwrap_or(0);
+    let message = String::from_utf8_lossy(message_bytes).to_string();
+
+    Some(CommitLogEntry {
+        hash,
+        short_hash,
+        author_name,
+        author_email,
+        committed_at_seconds,
+        message,
+        files: Vec::new(),
+    })
+}
+
+fn parse_commit_log_z(output: &[u8]) -> Vec<CommitLogEntry> {
+    let mut tokens = output.split(|byte| *byte == b'\0');
+    let mut entries = Vec::new();
+    let mut current: Option<CommitLogEntry> = None;
+    while let Some(token) = tokens.next() {
+        if token == COMMIT_RECORD_SENTINEL {
+            if let Some(entry) = current.take() {
+                entries.push(entry);
+            }
+            current = take_commit_header(&mut tokens);
+            continue;
+        }
+        if let Some(entry) = current.as_mut() {
+            if let Some(file) = parse_name_status_z_entry(token, &mut tokens) {
+                entry.files.push(file);
+            }
+        }
+    }
+    if let Some(entry) = current.take() {
+        entries.push(entry);
+    }
+    entries
 }
 
 fn unpushed_commit_hashes(
@@ -383,3 +422,7 @@ fn find_branch_base(
 #[cfg(test)]
 #[path = "workspace_commit_history_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "workspace_commit_history_utf8_tests.rs"]
+mod utf8_tests;
