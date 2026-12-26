@@ -85,9 +85,12 @@ fn prepare_ctx(
         )
         .with_detail(ErrorDetail::new("Cause").with_value("message", error.to_string()))
     })?;
-    if let Ok(mut local_data) = state.local_data.lock() {
-        let _ = local_data.initialize(&data_dir);
-    }
+    crate::local_data_service::initialize_shared_local_data(&state.local_data, &data_dir, || {
+        CommandError::new(
+            CommandErrorCode::SettingsPersistenceFailed,
+            "Failed to acquire local data lock.",
+        )
+    })?;
     Ok(DirectiveCommandContext {
         data_dir,
         pty_sessions: state.pty_sessions.clone(),

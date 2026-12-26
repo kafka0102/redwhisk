@@ -1,4 +1,4 @@
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, RwLock};
 
 use super::super::agent_skill_commands::{
     reconcile_global_saved_skills_blocking, reconcile_project_saved_skills_blocking,
@@ -13,11 +13,11 @@ use crate::types::agent_skill::{AgentSkillRefreshStatus, AgentSkillScope};
 use crate::types::errors::CommandErrorCode;
 use crate::types::user_profile::UpdateUserProfileInput;
 
-fn poisoned_local_data() -> Arc<Mutex<LocalDataService>> {
-    let shared = Arc::new(Mutex::new(LocalDataService::new()));
+fn poisoned_local_data() -> Arc<RwLock<LocalDataService>> {
+    let shared = Arc::new(RwLock::new(LocalDataService::new()));
     let cloned = Arc::clone(&shared);
     let _ = std::thread::spawn(move || {
-        let _guard = cloned.lock().expect("lock to poison");
+        let _guard = cloned.write().expect("lock to poison");
         panic!("intentional poison");
     })
     .join();
@@ -27,7 +27,7 @@ fn poisoned_local_data() -> Arc<Mutex<LocalDataService>> {
 #[test]
 fn run_settings_blocking_initializes_shared_local_data_and_reuses_cache() {
     let temp_dir = tempfile::tempdir().expect("temp dir");
-    let local_data = Arc::new(Mutex::new(LocalDataService::new()));
+    let local_data = Arc::new(RwLock::new(LocalDataService::new()));
 
     let profiles = tauri::async_runtime::block_on(run_settings_blocking_in_data_dir(
         Arc::clone(&local_data),
@@ -48,7 +48,7 @@ fn run_settings_blocking_initializes_shared_local_data_and_reuses_cache() {
     .expect("list_agent_profiles should succeed");
     assert!(profiles.profiles.is_empty());
     assert!(local_data
-        .lock()
+        .read()
         .expect("lock")
         .is_initialized(temp_dir.path()));
 
@@ -89,7 +89,7 @@ fn run_settings_blocking_maps_poisoned_lock_and_join_panic() {
     assert_eq!(lock_err.code, CommandErrorCode::SettingsPersistenceFailed);
     assert_eq!(lock_err.message, "Settings persistence failed.");
 
-    let local_data = Arc::new(Mutex::new(LocalDataService::new()));
+    let local_data = Arc::new(RwLock::new(LocalDataService::new()));
     let join_err = tauri::async_runtime::block_on(run_settings_blocking_in_data_dir(
         local_data,
         temp_dir.path().to_path_buf(),
@@ -108,7 +108,7 @@ fn run_settings_blocking_maps_poisoned_lock_and_join_panic() {
 fn agent_skill_blocking_initializes_local_data_and_rejects_missing_project() {
     let temp_dir = tempfile::tempdir().expect("temp dir");
     let home_dir = tempfile::tempdir().expect("home dir");
-    let local_data = Arc::new(Mutex::new(LocalDataService::new()));
+    let local_data = Arc::new(RwLock::new(LocalDataService::new()));
     let index = AgentSkillIndex::default();
 
     let missing_refresh = refresh_agent_skills_blocking(
@@ -122,7 +122,7 @@ fn agent_skill_blocking_initializes_local_data_and_rejects_missing_project() {
     .expect_err("missing project_id must fail");
     assert_eq!(missing_refresh.code, CommandErrorCode::ProjectNotFound);
     assert!(local_data
-        .lock()
+        .read()
         .expect("lock")
         .is_initialized(temp_dir.path()));
 
@@ -196,7 +196,7 @@ fn agent_skill_blocking_initializes_local_data_and_rejects_missing_project() {
 #[test]
 fn reconcile_global_saved_skills_blocking_initializes_local_data_and_rejects_poisoned_lock() {
     let temp_dir = tempfile::tempdir().expect("temp dir");
-    let local_data = Arc::new(Mutex::new(LocalDataService::new()));
+    let local_data = Arc::new(RwLock::new(LocalDataService::new()));
     let index = AgentSkillIndex::default();
     index.replace_global(vec![]);
 
@@ -204,7 +204,7 @@ fn reconcile_global_saved_skills_blocking_initializes_local_data_and_rejects_poi
         .expect("global reconcile should initialize local data and succeed");
     assert_eq!(changed, 0);
     assert!(local_data
-        .lock()
+        .read()
         .expect("lock")
         .is_initialized(temp_dir.path()));
 
@@ -230,9 +230,9 @@ fn refresh_agent_skills_blocking_without_project_ignores_workspace_path() {
     std::fs::write(unused_ws_skill_dir.join("SKILL.md"), "unused ws skill")
         .expect("write unused ws skill");
 
-    let local_data = Arc::new(Mutex::new(LocalDataService::new()));
+    let local_data = Arc::new(RwLock::new(LocalDataService::new()));
     local_data
-        .lock()
+        .write()
         .expect("lock")
         .initialize(temp_dir.path())
         .expect("initialize local data");

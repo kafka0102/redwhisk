@@ -737,15 +737,13 @@ pub(crate) fn prepare_issue_data_dir(
             .with_detail(ErrorDetail::new("Cause").with_value("message", error.to_string()))
     })?;
 
-    {
-        let mut local_data = state.local_data.lock().map_err(|_| {
-            CommandError::new(CommandErrorCode::IssuePersistenceFailed, "Issue 保存失败。")
-                .with_reason("saveFailed")
-        })?;
-        local_data
-            .initialize(&data_dir)
-            .map_err(CommandError::from)?;
-    }
+    crate::local_data_service::initialize_shared_local_data(&state.local_data, &data_dir, || {
+        CommandError::new(
+            CommandErrorCode::IssuePersistenceFailed,
+            "Failed to acquire local data lock.",
+        )
+        .with_reason("saveFailed")
+    })?;
 
     Ok(data_dir)
 }

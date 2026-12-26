@@ -1,4 +1,4 @@
-use std::sync::{mpsc, Arc, Mutex};
+use std::sync::{mpsc, Arc, RwLock};
 use std::time::Duration;
 
 use super::super::registry::ProjectTerminalRegistry;
@@ -20,11 +20,11 @@ use crate::types::project_terminal_shortcut_command::{
     SaveProjectTerminalShortcutCommandInput,
 };
 
-fn poisoned_local_data() -> Arc<Mutex<LocalDataService>> {
-    let shared = Arc::new(Mutex::new(LocalDataService::new()));
+fn poisoned_local_data() -> Arc<RwLock<LocalDataService>> {
+    let shared = Arc::new(RwLock::new(LocalDataService::new()));
     let cloned = Arc::clone(&shared);
     let _ = std::thread::spawn(move || {
-        let _guard = cloned.lock().expect("lock to poison");
+        let _guard = cloned.write().expect("lock to poison");
         panic!("intentional poison");
     })
     .join();
@@ -97,7 +97,7 @@ fn apply_set_app_theme_pushes_osc_to_live_sessions_best_effort() {
 #[test]
 fn run_project_terminal_blocking_in_data_dir_initializes_shared_local_data_and_executes_task() {
     let temp_dir = tempfile::tempdir().expect("temp dir");
-    let local_data = Arc::new(Mutex::new(LocalDataService::new()));
+    let local_data = Arc::new(RwLock::new(LocalDataService::new()));
     let registry = ProjectTerminalRegistry::new();
     let pty_sessions = PtySessionManager::new();
 
@@ -118,7 +118,7 @@ fn run_project_terminal_blocking_in_data_dir_initializes_shared_local_data_and_e
 
     assert_eq!(result.code, CommandErrorCode::ProjectNotFound);
     assert!(local_data
-        .lock()
+        .read()
         .expect("local_data lock")
         .is_initialized(temp_dir.path()));
 
@@ -189,7 +189,7 @@ fn run_project_terminal_blocking_in_data_dir_maps_poisoned_lock_and_join_panic()
     assert_eq!(lock_err.message, "Project terminal persistence failed.");
     assert_eq!(lock_err.reason.as_deref(), Some("saveFailed"));
 
-    let local_data = Arc::new(Mutex::new(LocalDataService::new()));
+    let local_data = Arc::new(RwLock::new(LocalDataService::new()));
     let join_err = tauri::async_runtime::block_on(run_project_terminal_blocking_in_data_dir(
         local_data,
         temp_dir.path().to_path_buf(),

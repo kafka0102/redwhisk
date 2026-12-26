@@ -1,5 +1,5 @@
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, RwLock};
 
 use tauri::State;
 
@@ -276,7 +276,7 @@ fn tui_hook_blocking_error(cause: impl Into<String>) -> CommandError {
 }
 
 pub(crate) async fn run_tui_hook_blocking_in_data_dir<F>(
-    local_data: Arc<Mutex<LocalDataService>>,
+    local_data: Arc<RwLock<LocalDataService>>,
     data_dir: PathBuf,
     task: F,
 ) -> Result<TuiHookRegistrationStatus, CommandError>

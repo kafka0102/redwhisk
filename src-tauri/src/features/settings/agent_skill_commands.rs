@@ -1,5 +1,5 @@
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::RwLock;
 use std::time::{Duration, Instant};
 
 use tauri::State;
@@ -287,7 +287,7 @@ fn agent_skill_local_data_lock_error() -> CommandError {
 }
 
 pub(crate) fn refresh_agent_skills_blocking(
-    local_data: &Mutex<LocalDataService>,
+    local_data: &RwLock<LocalDataService>,
     index: &AgentSkillIndex,
     data_dir: &Path,
     project_id: Option<i64>,
@@ -321,7 +321,7 @@ pub(crate) fn refresh_agent_skills_blocking(
 }
 
 pub(crate) fn reconcile_global_saved_skills_blocking(
-    local_data: &Mutex<LocalDataService>,
+    local_data: &RwLock<LocalDataService>,
     index: &AgentSkillIndex,
     data_dir: &Path,
 ) -> Result<u32, CommandError> {
@@ -337,7 +337,7 @@ pub(crate) fn reconcile_global_saved_skills_blocking(
 }
 
 pub(crate) fn reconcile_project_saved_skills_blocking(
-    local_data: &Mutex<LocalDataService>,
+    local_data: &RwLock<LocalDataService>,
     index: &AgentSkillIndex,
     data_dir: &Path,
     project_id: i64,

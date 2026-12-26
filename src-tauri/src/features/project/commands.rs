@@ -1,5 +1,5 @@
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, RwLock};
 
 use tauri::{Emitter, State};
 
@@ -289,7 +289,7 @@ pub(crate) fn prepare_project_data_dir(
 }
 
 pub(crate) async fn run_project_blocking_in_data_dir<T, F>(
-    local_data: Arc<Mutex<LocalDataService>>,
+    local_data: Arc<RwLock<LocalDataService>>,
     data_dir: PathBuf,
     task: F,
 ) -> Result<T, CommandError>

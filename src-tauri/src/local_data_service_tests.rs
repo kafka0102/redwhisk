@@ -1,12 +1,16 @@
 use std::fs;
 use std::path::Path;
-use std::sync::{Arc, Mutex};
+use std::sync::{mpsc, Arc, Barrier, RwLock};
+use std::time::Duration;
 
 use rusqlite::params;
 
 use crate::agent::pty_session_manager::PtySessionManager;
 use crate::agent::session_registry::AgentSessionRegistry;
-use crate::db::connection::{DatabaseConfig, DATABASE_FILE_NAME};
+use crate::db::connection::{
+    invalidate_data_dir_pool, open_initialized, pool_invalidation_epoch, pool_stats_for_dir,
+    reset_pool_stats_for_dir, DatabaseConfig, DATABASE_FILE_NAME,
+};
 use crate::features::agent_session::commands::open_initialized_agent_session_database;
 use crate::features::agent_session::workspace_commands::open_workspace_database;
 use crate::features::agent_session::AgentSessionService;
@@ -182,7 +186,7 @@ fn reclaim_incremental_pages_in_data_dir_skips_missing_database_without_creating
 #[test]
 fn initialize_shared_local_data_uses_cache_and_maps_poisoned_lock() {
     let temp_dir = tempfile::tempdir().expect("temp dir");
-    let shared = Arc::new(Mutex::new(LocalDataService::new()));
+    let shared = Arc::new(RwLock::new(LocalDataService::new()));
     let lock_error = || {
         CommandError::new(
             CommandErrorCode::LocalDataInitializationFailed,
@@ -198,10 +202,23 @@ fn initialize_shared_local_data_uses_cache_and_maps_poisoned_lock() {
         .expect("second shared initialize should hit cache");
     assert_eq!(second, first);
 
-    let poisoned = Arc::new(Mutex::new(LocalDataService::new()));
+    // 读锁内 panic 不应毒化 RwLock。
+    let read_panic = Arc::new(RwLock::new(LocalDataService::new()));
+    let read_panic_clone = Arc::clone(&read_panic);
+    let _ = std::thread::spawn(move || {
+        let _guard = read_panic_clone.read().expect("read lock before panic");
+        panic!("intentional read panic");
+    })
+    .join();
+    assert!(
+        initialize_shared_local_data(&read_panic, temp_dir.path(), lock_error).is_ok(),
+        "panic while holding read lock must not poison RwLock"
+    );
+
+    let poisoned = Arc::new(RwLock::new(LocalDataService::new()));
     let poisoned_clone = Arc::clone(&poisoned);
     let _ = std::thread::spawn(move || {
-        let _guard = poisoned_clone.lock().expect("lock to poison");
+        let _guard = poisoned_clone.write().expect("write lock to poison");
         panic!("intentional poison");
     })
     .join();
@@ -210,6 +227,170 @@ fn initialize_shared_local_data_uses_cache_and_maps_poisoned_lock() {
         .expect_err("poisoned lock should return lock_error");
     assert_eq!(err.code, CommandErrorCode::LocalDataInitializationFailed);
     assert_eq!(err.message, "Local data initialization failed.");
+    assert!(
+        initialize_shared_local_data(&shared, temp_dir.path(), lock_error).is_ok(),
+        "healthy instance must remain isolated from poisoned RwLock"
+    );
+}
+
+#[test]
+fn initialize_shared_local_data_fast_path_skips_exists_and_rebuilds_on_epoch_change() {
+    let lock_error = || {
+        CommandError::new(
+            CommandErrorCode::LocalDataInitializationFailed,
+            "Local data initialization failed.",
+        )
+    };
+    let mut observed_clean_window = false;
+    for _ in 0..16 {
+        let temp_dir = tempfile::tempdir().expect("temp dir");
+        let shared = Arc::new(RwLock::new(LocalDataService::new()));
+        let first = initialize_shared_local_data(&shared, temp_dir.path(), lock_error)
+            .expect("first initialize");
+        let epoch_after_init = pool_invalidation_epoch();
+
+        let db_path = temp_dir.path().join(DATABASE_FILE_NAME);
+        fs::remove_file(&db_path).expect("remove sqlite database");
+        for suffix in ["-wal", "-shm"] {
+            let sidecar = temp_dir
+                .path()
+                .join(format!("{DATABASE_FILE_NAME}{suffix}"));
+            if sidecar.exists() {
+                let _ = fs::remove_file(sidecar);
+            }
+        }
+        assert!(!db_path.exists());
+
+        let held_read = shared.read().expect("hold external read lock");
+        let (tx, rx) = mpsc::channel();
+        let shared_clone = Arc::clone(&shared);
+        let dir = temp_dir.path().to_path_buf();
+        let handle = std::thread::spawn(move || {
+            let _ = tx.send(initialize_shared_local_data(
+                &shared_clone,
+                &dir,
+                lock_error,
+            ));
+        });
+        let fast_res = rx.recv_timeout(Duration::from_millis(500));
+        let epoch_unchanged = pool_invalidation_epoch() == epoch_after_init;
+        drop(held_read);
+        handle.join().expect("fast-path thread should finish");
+        if !epoch_unchanged {
+            continue;
+        }
+        observed_clean_window = true;
+        let hit = fast_res
+            .expect("fast path must complete under read lock without write lock")
+            .expect("fast path initialize");
+        assert_eq!(hit, first);
+        assert!(
+            !db_path.exists(),
+            "steady-state fast path must not stat Path::exists() or rebuild while epoch is unchanged"
+        );
+
+        invalidate_data_dir_pool(temp_dir.path());
+        assert!(pool_invalidation_epoch() > epoch_after_init);
+        let rebuilt = initialize_shared_local_data(&shared, temp_dir.path(), lock_error)
+            .expect("initialize after epoch invalidation must rebuild");
+        assert!(rebuilt.database_exists);
+        assert_eq!(rebuilt.current_version, first.current_version);
+        assert!(db_path.exists());
+        let reopened = DatabaseConfig::new(temp_dir.path())
+            .open()
+            .expect("reopen rebuilt db");
+        let count: i64 = reopened
+            .connection
+            .query_row("SELECT COUNT(*) FROM projects", [], |row| row.get(0))
+            .expect("projects table must exist after rebuild");
+        assert_eq!(count, 0);
+        break;
+    }
+    assert!(
+        observed_clean_window,
+        "expected an uncontended epoch window to verify fast path"
+    );
+}
+
+#[test]
+fn initialize_shared_local_data_allows_concurrent_readers_without_blocking() {
+    let lock_error = || {
+        CommandError::new(
+            CommandErrorCode::LocalDataInitializationFailed,
+            "Local data initialization failed.",
+        )
+    };
+    let mut observed_clean_window = false;
+    for _ in 0..16 {
+        let temp_dir = tempfile::tempdir().expect("temp dir");
+        let shared = Arc::new(RwLock::new(LocalDataService::new()));
+        let first = initialize_shared_local_data(&shared, temp_dir.path(), lock_error)
+            .expect("first initialize");
+        let epoch_after_init = pool_invalidation_epoch();
+
+        let held_read = shared.read().expect("hold external read lock");
+        let barrier = Arc::new(Barrier::new(2));
+        let (tx, rx) = mpsc::channel();
+        let mut handles = Vec::new();
+        for _ in 0..2 {
+            let shared_clone = Arc::clone(&shared);
+            let barrier_clone = Arc::clone(&barrier);
+            let dir = temp_dir.path().to_path_buf();
+            let tx_clone = tx.clone();
+            handles.push(std::thread::spawn(move || {
+                barrier_clone.wait();
+                let res = initialize_shared_local_data(&shared_clone, &dir, lock_error);
+                let _ = tx_clone.send(res);
+            }));
+        }
+        drop(tx);
+
+        let r1 = rx.recv_timeout(Duration::from_millis(500));
+        let r2 = rx.recv_timeout(Duration::from_millis(500));
+        let epoch_unchanged = pool_invalidation_epoch() == epoch_after_init;
+        drop(held_read);
+        for handle in handles {
+            handle.join().expect("reader thread should finish cleanly");
+        }
+        if !epoch_unchanged {
+            continue;
+        }
+        observed_clean_window = true;
+        let s1 = r1
+            .expect("reader 1 must not block on write lock")
+            .expect("reader 1 ok");
+        let s2 = r2
+            .expect("reader 2 must not block on write lock")
+            .expect("reader 2 ok");
+        assert_eq!(s1, first);
+        assert_eq!(s2, first);
+        break;
+    }
+    assert!(
+        observed_clean_window,
+        "expected an uncontended epoch window for concurrent readers"
+    );
+}
+
+#[test]
+fn reclaim_incremental_pages_in_data_dir_uses_connection_pool() {
+    let temp_dir = tempfile::tempdir().expect("temp dir");
+    let mut service = LocalDataService::new();
+    service
+        .initialize(temp_dir.path())
+        .expect("initialize data dir");
+    let config = DatabaseConfig::new(temp_dir.path());
+    drop(open_initialized(&config).expect("warm pooled connection"));
+    reset_pool_stats_for_dir(temp_dir.path());
+
+    LocalDataService::reclaim_incremental_pages_in_data_dir(temp_dir.path());
+
+    let stats = pool_stats_for_dir(temp_dir.path());
+    assert_eq!(
+        stats.pool_hits, 1,
+        "reclaim_incremental_pages_in_data_dir must borrow from open_initialized pool"
+    );
+    assert_eq!(stats.cold_opens, 0);
 }
 
 #[test]

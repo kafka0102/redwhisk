@@ -1,5 +1,5 @@
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, RwLock};
 
 use tauri::{Emitter, State};
 
@@ -393,7 +393,7 @@ fn project_terminal_persistence_error(
 }
 
 pub(super) async fn run_project_terminal_blocking_in_data_dir<T, F>(
-    local_data: Arc<Mutex<LocalDataService>>,
+    local_data: Arc<RwLock<LocalDataService>>,
     data_dir: PathBuf,
     reason: &'static str,
     task: F,

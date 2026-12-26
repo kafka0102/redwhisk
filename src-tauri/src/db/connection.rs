@@ -7,7 +7,6 @@ use thiserror::Error;
 #[path = "connection_pool.rs"]
 mod connection_pool;
 
-#[cfg(test)]
 pub(crate) use connection_pool::pool_invalidation_epoch;
 pub use connection_pool::{
     invalidate_data_dir_pool, is_data_dir_initialized, mark_data_dir_initialized, open_initialized,

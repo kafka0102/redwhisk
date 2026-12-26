@@ -419,9 +419,12 @@ fn prepare_eval_data_dir(
         )
         .with_detail(ErrorDetail::new("Cause").with_value("message", error.to_string()))
     })?;
-    if let Ok(mut local_data) = state.local_data.lock() {
-        let _ = local_data.initialize(&data_dir);
-    }
+    crate::local_data_service::initialize_shared_local_data(&state.local_data, &data_dir, || {
+        CommandError::new(
+            CommandErrorCode::SettingsPersistenceFailed,
+            "Failed to acquire local data lock.",
+        )
+    })?;
     let _ = WorkflowRuntimeManager::app_handle;
     Ok(data_dir)
 }

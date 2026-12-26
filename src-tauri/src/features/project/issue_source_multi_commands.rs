@@ -1,5 +1,5 @@
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, RwLock};
 
 use tauri::{Emitter, State};
 
@@ -349,7 +349,7 @@ fn issue_source_persistence_error(
 }
 
 pub(crate) async fn run_issue_source_blocking_in_data_dir<T, F>(
-    local_data: Arc<Mutex<LocalDataService>>,
+    local_data: Arc<RwLock<LocalDataService>>,
     data_dir: PathBuf,
     reason: &'static str,
     message: &'static str,

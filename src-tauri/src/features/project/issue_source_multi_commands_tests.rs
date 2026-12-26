@@ -2,7 +2,7 @@ use std::fs;
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::process::Command;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, RwLock};
 use std::thread;
 
 use rusqlite::params;
@@ -197,11 +197,11 @@ fn multica_multi_source_crud_clears_secrets_and_isolates_projects() {
     assert_eq!(secrets.get_secret(&cred_2).expect("secret"), None);
 }
 
-fn poisoned_local_data() -> Arc<Mutex<LocalDataService>> {
-    let shared = Arc::new(Mutex::new(LocalDataService::new()));
+fn poisoned_local_data() -> Arc<RwLock<LocalDataService>> {
+    let shared = Arc::new(RwLock::new(LocalDataService::new()));
     let cloned = Arc::clone(&shared);
     let _ = std::thread::spawn(move || {
-        let _guard = cloned.lock().expect("lock to poison");
+        let _guard = cloned.write().expect("lock to poison");
         panic!("intentional poison");
     })
     .join();
@@ -212,7 +212,7 @@ fn poisoned_local_data() -> Arc<Mutex<LocalDataService>> {
 fn run_issue_source_blocking_initializes_local_data_and_runs_read_write() {
     let data_dir = TempDir::new().expect("data dir");
     let repos = TempDir::new().expect("repos");
-    let local_data = Arc::new(Mutex::new(LocalDataService::new()));
+    let local_data = Arc::new(RwLock::new(LocalDataService::new()));
     let secrets: Arc<dyn SecretStore> = Arc::new(InMemorySecretStore::new());
 
     let missing_err = tauri::async_runtime::block_on(run_issue_source_blocking_in_data_dir(
@@ -228,7 +228,7 @@ fn run_issue_source_blocking_initializes_local_data_and_runs_read_write() {
     .expect_err("missing project must fail after initializing local data");
     assert_eq!(missing_err.code, CommandErrorCode::ProjectNotFound);
     assert!(local_data
-        .lock()
+        .read()
         .expect("lock")
         .is_initialized(data_dir.path()));
 
@@ -300,7 +300,7 @@ fn run_issue_source_blocking_maps_poisoned_lock_and_join_panic() {
     assert_eq!(lock_err.reason.as_deref(), Some("loadFailed"));
     assert_eq!(lock_err.message, "Failed to handle project issue source.");
 
-    let local_data = Arc::new(Mutex::new(LocalDataService::new()));
+    let local_data = Arc::new(RwLock::new(LocalDataService::new()));
     let join_err = tauri::async_runtime::block_on(run_issue_source_blocking_in_data_dir(
         local_data,
         data_dir.path().to_path_buf(),

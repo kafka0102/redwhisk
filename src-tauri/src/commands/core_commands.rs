@@ -1,5 +1,5 @@
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, RwLock};
 
 use crate::app_state::AppState;
 use crate::local_data_service::{initialize_shared_local_data, LocalDataService};
@@ -27,7 +27,7 @@ fn local_data_lock_error() -> CommandError {
 }
 
 pub(crate) async fn initialize_local_data_with_shared(
-    local_data: Arc<Mutex<LocalDataService>>,
+    local_data: Arc<RwLock<LocalDataService>>,
     data_dir: PathBuf,
 ) -> Result<LocalDataStatus, CommandError> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -176,7 +176,7 @@ pub async fn report_frontend_error(input: ReportFrontendErrorInput) -> Result<()
 
 #[cfg(test)]
 mod tests {
-    use std::sync::{Arc, Mutex};
+    use std::sync::{Arc, RwLock};
 
     use super::{
         clipboard_command_error, initialize_local_data_with_shared, CommandError, CommandErrorCode,
@@ -186,7 +186,7 @@ mod tests {
     #[test]
     fn initialize_local_data_with_shared_reuses_cache_and_rejects_poisoned_lock() {
         let temp_dir = tempfile::tempdir().expect("temp dir");
-        let shared = Arc::new(Mutex::new(LocalDataService::new()));
+        let shared = Arc::new(RwLock::new(LocalDataService::new()));
 
         let first = tauri::async_runtime::block_on(initialize_local_data_with_shared(
             Arc::clone(&shared),
@@ -202,10 +202,10 @@ mod tests {
         .expect("second initialize_local_data_with_shared hits cache");
         assert_eq!(second, first);
 
-        let poisoned = Arc::new(Mutex::new(LocalDataService::new()));
+        let poisoned = Arc::new(RwLock::new(LocalDataService::new()));
         let poisoned_clone = Arc::clone(&poisoned);
         let _ = std::thread::spawn(move || {
-            let _guard = poisoned_clone.lock().expect("lock to poison");
+            let _guard = poisoned_clone.write().expect("lock to poison");
             panic!("intentional poison");
         })
         .join();

@@ -1,5 +1,5 @@
 use std::fs;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, RwLock};
 
 use super::tui_hook_commands::{
     codex_feature_from_list, detect_in_data_dir, detect_with_connection,
@@ -232,7 +232,7 @@ fn detect_with_connection_reads_preference_on_caller_connection() {
 #[test]
 fn run_tui_hook_blocking_initializes_shared_local_data_and_maps_failures() {
     let (data, home) = roots();
-    let local_data = Arc::new(Mutex::new(LocalDataService::new()));
+    let local_data = Arc::new(RwLock::new(LocalDataService::new()));
     let home_path = home.path().to_path_buf();
 
     let status = tauri::async_runtime::block_on(run_tui_hook_blocking_in_data_dir(
@@ -252,12 +252,12 @@ fn run_tui_hook_blocking_initializes_shared_local_data_and_maps_failures() {
     .expect("blocking install");
     assert!(status.codex_registered);
     assert!(status.registration_allowed);
-    assert!(local_data.lock().expect("lock").is_initialized(data.path()));
+    assert!(local_data.read().expect("lock").is_initialized(data.path()));
 
-    let poisoned = Arc::new(Mutex::new(LocalDataService::new()));
+    let poisoned = Arc::new(RwLock::new(LocalDataService::new()));
     let clone = Arc::clone(&poisoned);
     let _ = std::thread::spawn(move || {
-        let _g = clone.lock().expect("lock");
+        let _g = clone.write().expect("lock");
         panic!("poison");
     })
     .join();

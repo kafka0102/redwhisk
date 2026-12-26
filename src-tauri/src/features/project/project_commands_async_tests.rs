@@ -1,6 +1,6 @@
 use std::fs;
 use std::process::Command;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, RwLock};
 
 use tempfile::TempDir;
 
@@ -13,11 +13,11 @@ use crate::types::project::{
     UpdateProjectSettingsInput,
 };
 
-fn poisoned_local_data() -> Arc<Mutex<LocalDataService>> {
-    let shared = Arc::new(Mutex::new(LocalDataService::new()));
+fn poisoned_local_data() -> Arc<RwLock<LocalDataService>> {
+    let shared = Arc::new(RwLock::new(LocalDataService::new()));
     let cloned = Arc::clone(&shared);
     let _ = std::thread::spawn(move || {
-        let _guard = cloned.lock().expect("lock to poison");
+        let _guard = cloned.write().expect("lock to poison");
         panic!("intentional poison");
     })
     .join();
@@ -40,7 +40,7 @@ fn run_project_blocking_in_data_dir_initializes_shared_local_data_and_reuses_cac
     let data_dir = TempDir::new().expect("data dir");
     let repos = TempDir::new().expect("repos");
     let repo_path = create_git_repo(&repos.path().join("demo"));
-    let local_data = Arc::new(Mutex::new(LocalDataService::new()));
+    let local_data = Arc::new(RwLock::new(LocalDataService::new()));
 
     let created = tauri::async_runtime::block_on(run_project_blocking_in_data_dir(
         Arc::clone(&local_data),
@@ -69,7 +69,7 @@ fn run_project_blocking_in_data_dir_initializes_shared_local_data_and_reuses_cac
 
     assert_eq!(created.name, "Demo");
     assert!(local_data
-        .lock()
+        .read()
         .expect("lock")
         .is_initialized(data_dir.path()));
 
@@ -114,7 +114,7 @@ fn run_project_blocking_in_data_dir_maps_poisoned_lock_and_join_panic() {
     assert_eq!(lock_err.message, "Project persistence failed.");
     assert_eq!(lock_err.reason.as_deref(), Some("saveFailed"));
 
-    let local_data = Arc::new(Mutex::new(LocalDataService::new()));
+    let local_data = Arc::new(RwLock::new(LocalDataService::new()));
     let join_err = tauri::async_runtime::block_on(run_project_blocking_in_data_dir(
         local_data,
         data_dir.path().to_path_buf(),

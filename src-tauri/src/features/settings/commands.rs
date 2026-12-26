@@ -1,5 +1,5 @@
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, RwLock};
 
 use serde::Serialize;
 use tauri::{Emitter, State};
@@ -427,7 +427,7 @@ where
 }
 
 pub(super) async fn run_settings_blocking_in_data_dir<T, F>(
-    local_data: Arc<Mutex<LocalDataService>>,
+    local_data: Arc<RwLock<LocalDataService>>,
     data_dir: PathBuf,
     join_code: CommandErrorCode,
     join_reason: Option<&'static str>,

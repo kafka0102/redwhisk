@@ -1,7 +1,7 @@
 //! Agent Session TUI 终端 command 入口。
 
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, RwLock};
 
 use tauri::State;
 
@@ -114,7 +114,7 @@ fn agent_session_terminal_read_error(cause: impl Into<String>) -> CommandError {
 }
 
 pub(crate) async fn read_agent_session_terminal_with_data_dir(
-    local_data: Arc<Mutex<LocalDataService>>,
+    local_data: Arc<RwLock<LocalDataService>>,
     pty_sessions: PtySessionManager,
     data_dir: PathBuf,
     input: ReadAgentSessionTerminalInput,
@@ -150,7 +150,7 @@ pub async fn read_agent_session_terminal(
 
 #[cfg(test)]
 mod tests {
-    use std::sync::{Arc, Mutex};
+    use std::sync::{Arc, RwLock};
 
     use rusqlite::params;
 
@@ -215,7 +215,7 @@ mod tests {
     fn read_agent_session_terminal_with_data_dir_reads_snapshot_and_caches_local_data() {
         let temp_dir = tempfile::tempdir().expect("temp dir");
         let (project_id, session_id) = seed_project_and_session(temp_dir.path());
-        let local_data = Arc::new(Mutex::new(LocalDataService::new()));
+        let local_data = Arc::new(RwLock::new(LocalDataService::new()));
         let pty_sessions = PtySessionManager::new();
 
         let result = tauri::async_runtime::block_on(read_agent_session_terminal_with_data_dir(
@@ -235,7 +235,7 @@ mod tests {
         assert_eq!(result.snapshot, "hello tui terminal");
         assert!(!result.is_active);
         assert!(local_data
-            .lock()
+            .read()
             .expect("local_data lock")
             .is_initialized(temp_dir.path()));
 
@@ -257,7 +257,7 @@ mod tests {
     #[test]
     fn read_agent_session_terminal_with_data_dir_rejects_missing_session_and_poisoned_lock() {
         let temp_dir = tempfile::tempdir().expect("temp dir");
-        let local_data = Arc::new(Mutex::new(LocalDataService::new()));
+        let local_data = Arc::new(RwLock::new(LocalDataService::new()));
         let pty_sessions = PtySessionManager::new();
 
         let missing_project_err =
@@ -295,10 +295,10 @@ mod tests {
             Some("sessionNotFound")
         );
 
-        let poisoned = Arc::new(Mutex::new(LocalDataService::new()));
+        let poisoned = Arc::new(RwLock::new(LocalDataService::new()));
         let poisoned_clone = Arc::clone(&poisoned);
         let _ = std::thread::spawn(move || {
-            let _guard = poisoned_clone.lock().expect("lock to poison");
+            let _guard = poisoned_clone.write().expect("lock to poison");
             panic!("intentional poison");
         })
         .join();

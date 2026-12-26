@@ -130,17 +130,12 @@ fn prepare_agent_team_data_dir(
         .with_detail(ErrorDetail::new("Cause").with_value("message", error.to_string()))
     })?;
 
-    {
-        let mut local_data = state.local_data.lock().map_err(|_| {
-            CommandError::new(
-                CommandErrorCode::SettingsPersistenceFailed,
-                "Failed to acquire local data lock.",
-            )
-        })?;
-        local_data
-            .initialize(&data_dir)
-            .map_err(CommandError::from)?;
-    }
+    crate::local_data_service::initialize_shared_local_data(&state.local_data, &data_dir, || {
+        CommandError::new(
+            CommandErrorCode::SettingsPersistenceFailed,
+            "Failed to acquire local data lock.",
+        )
+    })?;
 
     Ok(data_dir)
 }

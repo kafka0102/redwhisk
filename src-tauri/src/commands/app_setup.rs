@@ -1,5 +1,5 @@
 use std::path::Path;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, RwLock};
 
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use serde::Serialize;
@@ -140,7 +140,7 @@ pub(crate) fn run_startup_database_pipeline(app_handle: &tauri::AppHandle, data_
 }
 
 pub(crate) fn run_startup_database_pipeline_with<FStartOutbox, FRecover, FSeed>(
-    local_data: &Mutex<LocalDataService>,
+    local_data: &RwLock<LocalDataService>,
     data_dir: &Path,
     start_outbox: FStartOutbox,
     recover_workflows: FRecover,
@@ -151,7 +151,7 @@ pub(crate) fn run_startup_database_pipeline_with<FStartOutbox, FRecover, FSeed>(
     FSeed: FnOnce(&Path) -> Result<(), CommandError>,
 {
     let init_result = {
-        let mut guard = match local_data.lock() {
+        let mut guard = match local_data.write() {
             Ok(guard) => guard,
             Err(poisoned) => {
                 eprintln!("[startup] local_data lock poisoned during startup pipeline: {poisoned}");
@@ -175,7 +175,7 @@ pub(crate) fn run_startup_database_pipeline_with<FStartOutbox, FRecover, FSeed>(
 
 #[cfg(test)]
 mod tests {
-    use std::sync::{Arc, Mutex};
+    use std::sync::{Arc, Mutex, RwLock};
 
     use rusqlite::params;
 
@@ -232,7 +232,7 @@ mod tests {
         preload.initialize(temp_dir.path()).expect("preload");
         let (freelist_before, page_count_before) = create_freelist_bloat(temp_dir.path());
 
-        let local_data = Arc::new(Mutex::new(LocalDataService::new()));
+        let local_data = Arc::new(RwLock::new(LocalDataService::new()));
         let steps = Arc::new(Mutex::new(Vec::<&'static str>::new()));
 
         let steps_outbox = Arc::clone(&steps);
@@ -247,12 +247,12 @@ mod tests {
             temp_dir.path(),
             || {
                 assert!(
-                    ld_outbox.try_lock().is_ok(),
+                    ld_outbox.try_write().is_ok(),
                     "local_data lock must be released before outbox worker starts"
                 );
                 assert!(
                     ld_outbox
-                        .lock()
+                        .read()
                         .expect("lock local_data")
                         .is_initialized(&dir_outbox),
                     "database must be initialized before outbox worker starts"
@@ -294,7 +294,7 @@ mod tests {
         let file_instead_of_dir = temp_dir.path().join("not-a-dir");
         std::fs::write(&file_instead_of_dir, b"blocking").expect("write file");
 
-        let local_data = Mutex::new(LocalDataService::new());
+        let local_data = RwLock::new(LocalDataService::new());
         let ran_downstream = std::cell::Cell::new(false);
         run_startup_database_pipeline_with(
             &local_data,
@@ -313,7 +313,7 @@ mod tests {
 
         // 初始化成功但 seed 失败时，不应 panic，且仍执行末尾 freelist 回收。
         let ok_dir = tempfile::tempdir().expect("ok dir");
-        let ok_local_data = Mutex::new(LocalDataService::new());
+        let ok_local_data = RwLock::new(LocalDataService::new());
         let mut seed_called = false;
         run_startup_database_pipeline_with(
             &ok_local_data,
@@ -331,10 +331,10 @@ mod tests {
         assert!(seed_called);
 
         // local_data 锁已 poison 时也应安全降级返回，不触发下游且不 panic。
-        let poisoned = Arc::new(Mutex::new(LocalDataService::new()));
+        let poisoned = Arc::new(RwLock::new(LocalDataService::new()));
         let poisoned_clone = Arc::clone(&poisoned);
         let _ = std::thread::spawn(move || {
-            let _guard = poisoned_clone.lock().expect("lock to poison");
+            let _guard = poisoned_clone.write().expect("lock to poison");
             panic!("intentional poison");
         })
         .join();

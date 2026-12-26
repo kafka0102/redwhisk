@@ -1,5 +1,5 @@
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, RwLock};
 
 use tauri::State;
 
@@ -96,7 +96,7 @@ fn issue_source_settings_persistence_error(
 }
 
 async fn run_issue_source_settings_blocking_in_data_dir<T, F>(
-    local_data: Arc<Mutex<LocalDataService>>,
+    local_data: Arc<RwLock<LocalDataService>>,
     data_dir: PathBuf,
     lock_reason: &'static str,
     join_reason: &'static str,
@@ -151,7 +151,7 @@ where
 mod tests {
     use std::fs;
     use std::process::Command;
-    use std::sync::{Arc, Mutex};
+    use std::sync::{Arc, RwLock};
 
     use serde_json::json;
     use tempfile::TempDir;
@@ -263,11 +263,11 @@ mod tests {
         assert!(emitted.is_empty(), "missing project must not emit event");
     }
 
-    fn poisoned_local_data() -> Arc<Mutex<LocalDataService>> {
-        let shared = Arc::new(Mutex::new(LocalDataService::new()));
+    fn poisoned_local_data() -> Arc<RwLock<LocalDataService>> {
+        let shared = Arc::new(RwLock::new(LocalDataService::new()));
         let cloned = Arc::clone(&shared);
         let _ = std::thread::spawn(move || {
-            let _guard = cloned.lock().expect("lock to poison");
+            let _guard = cloned.write().expect("lock to poison");
             panic!("intentional poison");
         })
         .join();
@@ -278,7 +278,7 @@ mod tests {
     fn run_issue_source_settings_blocking_initializes_local_data_and_handles_missing_project() {
         let data_dir = TempDir::new().expect("data dir");
         let repos = TempDir::new().expect("repos");
-        let local_data = Arc::new(Mutex::new(LocalDataService::new()));
+        let local_data = Arc::new(RwLock::new(LocalDataService::new()));
 
         let missing_err =
             tauri::async_runtime::block_on(run_issue_source_settings_blocking_in_data_dir(
@@ -292,7 +292,7 @@ mod tests {
             .expect_err("missing project must fail after initializing db");
         assert_eq!(missing_err.code, CommandErrorCode::ProjectNotFound);
         assert!(local_data
-            .lock()
+            .read()
             .expect("lock")
             .is_initialized(data_dir.path()));
 
@@ -349,7 +349,7 @@ mod tests {
             "Failed to load project issue source settings."
         );
 
-        let local_data = Arc::new(Mutex::new(LocalDataService::new()));
+        let local_data = Arc::new(RwLock::new(LocalDataService::new()));
         let join_err =
             tauri::async_runtime::block_on(run_issue_source_settings_blocking_in_data_dir(
                 Arc::clone(&local_data),

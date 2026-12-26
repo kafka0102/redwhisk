@@ -1,5 +1,5 @@
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, RwLock};
 
 use crate::agent::acp_commands::AgentSlashCommandCache;
 use crate::agent::agent_event_broadcaster::AgentEventBroadcaster;
@@ -23,7 +23,7 @@ use crate::webview_recovery::MainWindowRecoveryState;
 pub struct AppState {
     pub agent_skills: AgentSkillIndex,
     pub agent_slash_commands: AgentSlashCommandCache,
-    pub local_data: Arc<Mutex<LocalDataService>>,
+    pub local_data: Arc<RwLock<LocalDataService>>,
     pub pty_sessions: PtySessionManager,
     pub project_terminals: ProjectTerminalRegistry,
     pub code_language_hosts: CodeLanguageHostRegistry,
@@ -59,7 +59,7 @@ impl AppState {
         Self {
             agent_skills: AgentSkillIndex::default(),
             agent_slash_commands: AgentSlashCommandCache::new(),
-            local_data: Arc::new(Mutex::new(local_data)),
+            local_data: Arc::new(RwLock::new(local_data)),
             pty_sessions: PtySessionManager::new(),
             project_terminals: ProjectTerminalRegistry::new(),
             code_language_hosts: CodeLanguageHostRegistry::new(),
