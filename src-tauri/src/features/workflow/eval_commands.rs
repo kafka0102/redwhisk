@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use rusqlite::{params, Connection, OptionalExtension};
@@ -23,8 +23,7 @@ use crate::agent::pty_session_manager::PtySessionManager;
 use crate::agent::session_registry::AgentSessionRegistry;
 use crate::agent_skill::index::AgentSkillIndex;
 use crate::app_state::AppState;
-use crate::db::connection::DatabaseConfig;
-use crate::db::migrations::MigrationRunner;
+use crate::db::connection::{open_initialized, DatabaseConfig, PooledDatabase};
 use crate::db::workflow_run_repository::WorkflowRunRepository;
 use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
 use crate::types::workflow_eval::{
@@ -49,14 +48,8 @@ fn persistence_err(message: &str, err: impl std::fmt::Display) -> CommandError {
         .with_detail(ErrorDetail::new("Cause").with_value("message", err.to_string()))
 }
 
-fn open_migrated_db(data_dir: &PathBuf) -> Result<crate::db::connection::Database, CommandError> {
-    let db = DatabaseConfig::new(data_dir)
-        .open()
-        .map_err(CommandError::from)?;
-    MigrationRunner::default()
-        .run(&db.connection)
-        .map_err(|e| persistence_err("Database migration failed.", e))?;
-    Ok(db)
+fn open_eval_db(data_dir: &Path) -> Result<PooledDatabase, CommandError> {
+    open_initialized(&DatabaseConfig::new(data_dir)).map_err(CommandError::from)
 }
 
 pub(crate) fn get_workflow_run_telemetry_and_eval_in_connection(
@@ -247,7 +240,7 @@ pub async fn get_workflow_run_telemetry_and_eval(
 ) -> Result<WorkflowRunTelemetryAndEvalResponse, CommandError> {
     let data_dir = prepare_eval_data_dir(&app, &state)?;
     tauri::async_runtime::spawn_blocking(move || {
-        let db = open_migrated_db(&data_dir)?;
+        let db = open_eval_db(&data_dir)?;
         get_workflow_run_telemetry_and_eval_in_connection(&db.connection, input.run_id)
     })
     .await
@@ -262,7 +255,7 @@ pub async fn preview_run_eval_recommendation(
 ) -> Result<RunEvalRecommendationPreview, CommandError> {
     let data_dir = prepare_eval_data_dir(&app, &state)?;
     tauri::async_runtime::spawn_blocking(move || {
-        let db = open_migrated_db(&data_dir)?;
+        let db = open_eval_db(&data_dir)?;
         preview_run_eval_recommendation_in_connection(&db.connection, input)
     })
     .await
@@ -277,7 +270,7 @@ pub async fn apply_run_eval_recommendation(
 ) -> Result<WorkflowRunEvalRecord, CommandError> {
     let data_dir = prepare_eval_data_dir(&app, &state)?;
     tauri::async_runtime::spawn_blocking(move || {
-        let db = open_migrated_db(&data_dir)?;
+        let db = open_eval_db(&data_dir)?;
         apply_run_eval_recommendation_in_connection(&db.connection, input)
     })
     .await
@@ -292,7 +285,7 @@ pub async fn recalculate_workflow_run_eval(
 ) -> Result<WorkflowRunEvalRecord, CommandError> {
     let data_dir = prepare_eval_data_dir(&app, &state)?;
     tauri::async_runtime::spawn_blocking(move || {
-        let db = open_migrated_db(&data_dir)?;
+        let db = open_eval_db(&data_dir)?;
         recalculate_workflow_run_eval_in_connection(&db.connection, input)
     })
     .await
@@ -307,7 +300,7 @@ pub async fn generate_retro_report(
 ) -> Result<RetroReportRecord, CommandError> {
     let data_dir = prepare_eval_data_dir(&app, &state)?;
     tauri::async_runtime::spawn_blocking(move || {
-        let db = open_migrated_db(&data_dir)?;
+        let db = open_eval_db(&data_dir)?;
         generate_retro_report_in_connection(&db.connection, input)
     })
     .await
@@ -322,7 +315,7 @@ pub async fn list_retro_reports(
 ) -> Result<RetroReportListResponse, CommandError> {
     let data_dir = prepare_eval_data_dir(&app, &state)?;
     tauri::async_runtime::spawn_blocking(move || {
-        let db = open_migrated_db(&data_dir)?;
+        let db = open_eval_db(&data_dir)?;
         list_retro_reports_in_connection(&db.connection, input)
     })
     .await
@@ -343,7 +336,7 @@ pub async fn launch_retro_deep_dive_session(
     let runtime = state.workflow_runtime.clone();
     let app_handle = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let db = open_migrated_db(&data_dir)?;
+        let db = open_eval_db(&data_dir)?;
         let (resp, project_id) = launch_retro_deep_dive_session_in_connection(
             &db.connection,
             &data_dir,
@@ -383,7 +376,7 @@ pub async fn launch_run_manual_retro(
     let runtime = state.workflow_runtime.clone();
     let app_handle = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let db = open_migrated_db(&data_dir)?;
+        let db = open_eval_db(&data_dir)?;
         let (resp, project_id) = launch_run_manual_retro_in_connection(
             &db.connection,
             &data_dir,
@@ -428,3 +421,7 @@ fn prepare_eval_data_dir(
     let _ = WorkflowRuntimeManager::app_handle;
     Ok(data_dir)
 }
+
+#[cfg(test)]
+#[path = "eval_commands_pool_tests.rs"]
+mod pool_tests;

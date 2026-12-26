@@ -10,7 +10,7 @@ use super::{
     SessionOutputState, LATEST_OUTPUT_MAX_CHARS, OUTPUT_BUFFER_MAX_CHARS, RAW_TAIL_MAX_BYTES,
 };
 use crate::agent::pty_session_manager::PtyOutputEvent;
-use crate::db::connection::DatabaseConfig;
+use crate::db::connection::{mark_data_dir_initialized, reset_pool_stats_for_dir, DatabaseConfig};
 use crate::db::migrations::MigrationRunner;
 
 const RAW_TAIL_TEST_UPPER_BOUND: usize = RAW_TAIL_MAX_BYTES + 4_096;
@@ -78,6 +78,9 @@ fn seed_running_session(data_dir: &Path, session_id: i64) {
             params![session_id],
         )
         .expect("seed agent session");
+    drop(db);
+    mark_data_dir_initialized(data_dir);
+    reset_pool_stats_for_dir(data_dir);
 }
 
 fn read_latest_output(data_dir: &Path, session_id: i64) -> Option<String> {

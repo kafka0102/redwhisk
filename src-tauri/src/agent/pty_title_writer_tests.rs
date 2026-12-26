@@ -9,7 +9,7 @@ use crate::db::agent_session_repository::AgentSessionRepository;
 use crate::db::agent_session_standalone_repository::{
     AgentSessionStandaloneRepository, StandaloneSessionInsert,
 };
-use crate::db::connection::DatabaseConfig;
+use crate::db::connection::{mark_data_dir_initialized, reset_pool_stats_for_dir, DatabaseConfig};
 use crate::db::migrations::MigrationRunner;
 use crate::types::agent_session::{SessionTitleSource, WorkspaceMode, WorktreeOwner};
 
@@ -114,6 +114,8 @@ fn seed_db(data_dir: &std::path::Path) -> (Connection, i64, i64, i64) {
     )
     .expect("linked issue session");
     tx.commit().expect("commit");
+    mark_data_dir_initialized(data_dir);
+    reset_pool_stats_for_dir(data_dir);
     (conn, standalone_unlocked.id, standalone_locked.id, 999)
 }
 

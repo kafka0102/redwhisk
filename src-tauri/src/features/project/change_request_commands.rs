@@ -144,9 +144,10 @@ fn create_change_request_blocking(
         draft: input.draft,
     })
     .map_err(forge_error)?;
-    let database = crate::db::connection::DatabaseConfig::new(&data_dir)
-        .open()
-        .map_err(CommandError::from)?;
+    let database = crate::db::connection::open_initialized(
+        &crate::db::connection::DatabaseConfig::new(&data_dir),
+    )
+    .map_err(CommandError::from)?;
     crate::features::issue::completion::publish::record_published_link(
         &database.connection,
         project.id,

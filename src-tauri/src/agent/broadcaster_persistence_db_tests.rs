@@ -1,6 +1,6 @@
 use std::path::Path;
-use std::sync::Mutex;
-use std::time::Instant;
+use std::sync::{Arc, Barrier, Mutex};
+use std::time::{Duration, Instant};
 
 use rusqlite::params;
 
@@ -11,7 +11,9 @@ use crate::agent::broadcaster_lifecycle::TurnRunningDecision;
 use crate::agent::session_token_usage::SessionTokenAccumulator;
 use crate::db::agent_session_repository::AgentSessionRepository;
 use crate::db::agent_session_standalone_repository::AgentSessionStandaloneRepository;
-use crate::db::connection::DatabaseConfig;
+use crate::db::connection::{
+    mark_data_dir_initialized, pool_stats_for_dir, reset_pool_stats_for_dir, DatabaseConfig,
+};
 use crate::db::migrations::MigrationRunner;
 use crate::types::agent_session_stream::AgentStreamEvent;
 
@@ -41,6 +43,8 @@ fn seed_running_session(data_dir: &Path) -> i64 {
              );",
         )
         .expect("seed");
+    drop(db);
+    mark_data_dir_initialized(data_dir);
     1
 }
 
@@ -83,6 +87,11 @@ fn read_turn_state(data_dir: &Path, session_id: i64) -> (bool, Option<i64>, Opti
 fn broadcaster_db_pool_switches_database_when_data_dir_changes() {
     let dir_a = tempfile::tempdir().expect("temp dir a");
     let dir_b = tempfile::tempdir().expect("temp dir b");
+    for dir in [dir_a.path(), dir_b.path()] {
+        drop(DatabaseConfig::new(dir).open().expect("create db"));
+        mark_data_dir_initialized(dir);
+        reset_pool_stats_for_dir(dir);
+    }
     let pool = BroadcasterDbPool::default();
 
     pool.with_connection(dir_a.path(), |conn| {
@@ -117,6 +126,9 @@ fn broadcaster_db_pool_switches_database_when_data_dir_changes() {
 #[test]
 fn broadcaster_db_pool_clears_cached_connection_when_retry_also_fails() {
     let dir = tempfile::tempdir().expect("temp dir");
+    drop(DatabaseConfig::new(dir.path()).open().expect("create db"));
+    mark_data_dir_initialized(dir.path());
+    reset_pool_stats_for_dir(dir.path());
     let pool = BroadcasterDbPool::default();
 
     pool.with_connection(dir.path(), |conn| {
@@ -136,8 +148,11 @@ fn broadcaster_db_pool_clears_cached_connection_when_retry_also_fails() {
     assert!(!err.is_empty());
     assert_eq!(attempts, 2);
     assert_eq!(pool.open_count(), 2);
+    let stats_after_double_fail = pool_stats_for_dir(dir.path());
+    assert_eq!(stats_after_double_fail.cold_opens, 2);
+    assert_eq!(stats_after_double_fail.discarded, 2);
 
-    // 二次重试仍失败时已清空缓存连接，后续恢复调用必须重新打开连接。
+    // 二次重试仍失败时已丢弃全部污染连接，后续恢复调用必须重新打开连接。
     let count: i64 = pool
         .with_connection(dir.path(), |conn| {
             conn.query_row("SELECT COUNT(*) FROM items", [], |row| row.get(0))
@@ -145,6 +160,7 @@ fn broadcaster_db_pool_clears_cached_connection_when_retry_also_fails() {
         .expect("subsequent call reopens db after cleared guard");
     assert_eq!(count, 1);
     assert_eq!(pool.open_count(), 3);
+    assert_eq!(pool_stats_for_dir(dir.path()).cold_opens, 3);
 }
 
 #[test]
@@ -300,4 +316,49 @@ fn persist_stream_event_to_db_writes_running_turn_id_ended_immediately_and_title
             .as_deref(),
         Some("auto")
     );
+}
+
+#[test]
+fn broadcaster_db_pool_allows_concurrent_with_connection_without_serial_lock() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    drop(DatabaseConfig::new(dir.path()).open().expect("create db"));
+    mark_data_dir_initialized(dir.path());
+    reset_pool_stats_for_dir(dir.path());
+
+    let pool = Arc::new(BroadcasterDbPool::default());
+    let barrier = Arc::new(Barrier::new(2));
+    let (tx, rx) = std::sync::mpsc::channel();
+    let handles: Vec<_> = (0..2)
+        .map(|_| {
+            let pool = Arc::clone(&pool);
+            let barrier = Arc::clone(&barrier);
+            let tx = tx.clone();
+            let path = dir.path().to_path_buf();
+            std::thread::spawn(move || {
+                let res = pool.with_connection(&path, |conn| {
+                    barrier.wait();
+                    conn.query_row("SELECT 1", [], |row| row.get::<_, i64>(0))
+                });
+                let _ = tx.send(res);
+            })
+        })
+        .collect();
+    drop(tx);
+
+    for _ in 0..2 {
+        let value = rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("concurrent with_connection must not serialize and deadlock")
+            .expect("concurrent query should succeed");
+        assert_eq!(value, 1);
+    }
+    for handle in handles {
+        handle.join().expect("worker thread panicked");
+    }
+    let stats = pool_stats_for_dir(dir.path());
+    assert!(
+        stats.cold_opens >= 2,
+        "two concurrent calls should borrow two distinct connections"
+    );
+    assert_eq!(stats.returns, stats.cold_opens + stats.pool_hits);
 }

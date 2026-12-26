@@ -109,9 +109,7 @@ pub(super) fn emit_issue_detail_changed(app_handle: &AppHandle, issue_id: i64) {
 }
 
 pub(super) fn requeue_sending_on_startup(data_dir: &Path, now_ms: i64) {
-    if let Ok(db) =
-        DatabaseConfig::new(data_dir).open_or_migrate_with(CommandError::from, issue_database_error)
-    {
+    if let Ok(db) = open_initialized(&DatabaseConfig::new(data_dir)) {
         let _ = IssueOutboxRepository::new(&db.connection).requeue_all_sending_on_startup(now_ms);
     }
 }
@@ -233,8 +231,7 @@ where
     F: Fn(&Connection, &IssueLinkRecord) -> Result<P, ForgeIssueError> + Sync,
     P: TrackerPort,
 {
-    let db = DatabaseConfig::new(data_dir)
-        .open_or_migrate_with(CommandError::from, issue_database_error)?;
+    let db = open_initialized(&DatabaseConfig::new(data_dir)).map_err(CommandError::from)?;
     let _ = recover_stale_sending(&db.connection, now_ms)?;
     let link_ids = list_due_link_ids(&db.connection, now_ms)?;
     drop(db);

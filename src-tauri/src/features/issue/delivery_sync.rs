@@ -3,7 +3,7 @@ use tauri::AppHandle;
 
 use crate::db::agent_profile_repository::AgentProfileRepository;
 use crate::db::agent_session_repository::AgentSessionRepository;
-use crate::db::connection::DatabaseConfig;
+use crate::db::connection::{open_initialized, DatabaseConfig};
 use crate::db::event_repository::EventRepository;
 use crate::db::issue_link_repository::IssueLinkRepository;
 use crate::db::issue_outbox_repository::{IssueOutboxRepository, NewOutboxItem};
@@ -148,7 +148,7 @@ pub(crate) fn handle_turn_completed_for_outbox(
     let Ok(data_dir) = redwhisk_data_dir(app_handle) else {
         return;
     };
-    let Ok(db) = DatabaseConfig::new(&data_dir).open() else {
+    let Ok(db) = open_initialized(&DatabaseConfig::new(&data_dir)) else {
         return;
     };
     let (turn_source, resolved_turn_id) =

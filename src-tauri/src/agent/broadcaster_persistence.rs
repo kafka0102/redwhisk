@@ -1,7 +1,7 @@
 //! Broadcaster 持久化、per-session 日志锁、连接复用与列表刷新收敛。
 
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 #[cfg(test)]
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -15,7 +15,9 @@ use crate::agent::session_token_usage::{
     persist_session_token_usage_with, SessionTokenAccumulator,
 };
 use crate::db::agent_session_repository::AgentSessionRepository;
-use crate::db::connection::{Database, DatabaseConfig};
+use crate::db::connection::{open_initialized, open_initialized_fresh, DatabaseConfig};
+#[cfg(test)]
+use crate::db::connection::{pool_stats_for_dir, Database};
 use crate::types::agent_session_stream::AgentStreamEvent;
 
 /// Usage 更新触发 `agent-session-list-changed` 的最小节流间隔（5 秒）。
@@ -53,54 +55,63 @@ impl SessionLogLocks {
 
 #[derive(Default)]
 pub(crate) struct BroadcasterDbPool {
-    connection: Mutex<Option<(PathBuf, Database)>>,
+    #[cfg(test)]
+    broken_once: Mutex<HashMap<std::path::PathBuf, Database>>,
     #[cfg(test)]
     open_count: AtomicUsize,
 }
 
 impl BroadcasterDbPool {
-    fn open_for_dir(&self, data_dir: &Path) -> Result<(PathBuf, Database), String> {
-        let database = DatabaseConfig::new(data_dir)
-            .open()
-            .map_err(|err| err.to_string())?;
-        #[cfg(test)]
-        self.open_count.fetch_add(1, Ordering::SeqCst);
-        Ok((data_dir.to_path_buf(), database))
-    }
-
     pub(crate) fn with_connection<T, F>(&self, data_dir: &Path, mut op: F) -> Result<T, String>
     where
         F: FnMut(&Connection) -> rusqlite::Result<T>,
     {
-        let mut guard = self.connection.lock().map_err(|err| err.to_string())?;
-        let needs_open = guard
-            .as_ref()
-            .is_none_or(|(cached_dir, _)| cached_dir.as_path() != data_dir);
-        if needs_open {
-            *guard = None;
-            *guard = Some(self.open_for_dir(data_dir)?);
+        let config = DatabaseConfig::new(data_dir);
+        #[cfg(test)]
+        let injected_broken = self
+            .broken_once
+            .lock()
+            .ok()
+            .and_then(|mut map| map.remove(data_dir));
+
+        #[cfg(test)]
+        if let Some(broken) = injected_broken {
+            if let Ok(value) = op(&broken.connection) {
+                return Ok(value);
+            }
+            drop(broken);
+            return self.retry_with_fresh(&config, &mut op);
         }
 
-        let first_attempt = {
-            let (_, db) = guard.as_ref().expect("broadcaster db connection opened");
-            op(&db.connection)
-        };
-        match first_attempt {
+        #[cfg(test)]
+        let cold_before = pool_stats_for_dir(data_dir).cold_opens;
+        let db = open_initialized(&config).map_err(|err| err.to_string())?;
+        #[cfg(test)]
+        if pool_stats_for_dir(data_dir).cold_opens > cold_before {
+            self.open_count.fetch_add(1, Ordering::SeqCst);
+        }
+
+        match op(&db.connection) {
             Ok(value) => Ok(value),
             Err(_) => {
-                *guard = None;
-                *guard = Some(self.open_for_dir(data_dir)?);
-                let retry_attempt = {
-                    let (_, db) = guard.as_ref().expect("broadcaster db connection reopened");
-                    op(&db.connection)
-                };
-                match retry_attempt {
-                    Ok(value) => Ok(value),
-                    Err(err) => {
-                        *guard = None;
-                        Err(err.to_string())
-                    }
-                }
+                db.discard();
+                self.retry_with_fresh(&config, &mut op)
+            }
+        }
+    }
+
+    fn retry_with_fresh<T, F>(&self, config: &DatabaseConfig, op: &mut F) -> Result<T, String>
+    where
+        F: FnMut(&Connection) -> rusqlite::Result<T>,
+    {
+        let retry_db = open_initialized_fresh(config).map_err(|err| err.to_string())?;
+        #[cfg(test)]
+        self.open_count.fetch_add(1, Ordering::SeqCst);
+        match op(&retry_db.connection) {
+            Ok(value) => Ok(value),
+            Err(err) => {
+                retry_db.discard();
+                Err(err.to_string())
             }
         }
     }
@@ -112,15 +123,15 @@ impl BroadcasterDbPool {
 
     #[cfg(test)]
     pub(crate) fn invalidate_connection_for_test(&self, data_dir: &Path) {
-        if let Ok(mut guard) = self.connection.lock() {
+        if let Ok(mut guard) = self.broken_once.lock() {
             if let Ok(broken) = Connection::open_in_memory() {
-                *guard = Some((
+                guard.insert(
                     data_dir.to_path_buf(),
                     Database {
                         path: data_dir.join("broken-in-memory.sqlite3"),
                         connection: broken,
                     },
-                ));
+                );
             }
         }
     }

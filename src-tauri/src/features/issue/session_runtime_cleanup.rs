@@ -6,7 +6,7 @@ use tauri::Emitter;
 use crate::agent::pty_session_manager::PtySessionManager;
 use crate::agent::session_registry::AgentSessionRegistry;
 use crate::db::agent_session_multi_repository::AgentSessionMultiRepository;
-use crate::db::connection::{DatabaseConfig, DATABASE_FILE_NAME};
+use crate::db::connection::{open_initialized, DatabaseConfig, DATABASE_FILE_NAME};
 use crate::db::worktree_refcount_repository::WorktreeRefcountRepository;
 use crate::features::project_terminal::{ProjectTerminalRegistry, ProjectTerminalService};
 use crate::types::agent_session::AgentSessionStatus;
@@ -82,7 +82,7 @@ pub(super) fn list_issue_session_snapshots_in_data_dir(
     if !data_dir.join(DATABASE_FILE_NAME).exists() {
         return Vec::new();
     }
-    let Ok(database) = DatabaseConfig::new(data_dir).open() else {
+    let Ok(database) = open_initialized(&DatabaseConfig::new(data_dir)) else {
         return Vec::new();
     };
     AgentSessionMultiRepository::new(&database.connection)
@@ -334,7 +334,7 @@ pub(super) fn cleanup_deleted_issue_runtime_core(
             worktree_cleaned = true;
             if data_dir.join(DATABASE_FILE_NAME).exists() {
                 if let (Ok(database), Ok(now_ms)) = (
-                    DatabaseConfig::new(data_dir).open(),
+                    open_initialized(&DatabaseConfig::new(data_dir)),
                     current_epoch_millis_for_db(),
                 ) {
                     if let Ok(tx) = database.connection.unchecked_transaction() {

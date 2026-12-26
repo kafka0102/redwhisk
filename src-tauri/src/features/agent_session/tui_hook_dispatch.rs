@@ -81,12 +81,23 @@ pub(super) fn rebind_tui_hook_listener_if_unlinked(
     identity
 }
 
+fn emit_agent_session_list_changed(
+    app: &AppHandle,
+    project_id: i64,
+    session_id: i64,
+    reason: &'static str,
+) {
+    let _ = app.emit(
+        AGENT_SESSION_LIST_CHANGED_EVENT,
+        AgentSessionListChangedPayload {
+            project_id,
+            session_id: Some(session_id),
+            reason,
+        },
+    );
+}
+
 fn serve(listener: TuiHookListener, app: AppHandle, data_dir: PathBuf) {
-    let Ok(database) = DatabaseConfig::new(&data_dir).open() else {
-        eprintln!("[tui_hook] 打开数据库失败，本机状态通道停止");
-        return;
-    };
-    let repository = AgentSessionRepository::new(&database.connection);
     loop {
         let line = match listener.accept_next_line() {
             Ok(line) => line,
@@ -95,35 +106,59 @@ fn serve(listener: TuiHookListener, app: AppHandle, data_dir: PathBuf) {
                 continue;
             }
         };
-        if let Err(error) = handle_hook_line(&repository, &app, &line) {
-            eprintln!("[tui_hook] 处理 hook 事件失败：{error}");
+        if let Err(error) =
+            handle_hook_line_in_data_dir(&data_dir, &line, |project_id, session_id, reason| {
+                emit_agent_session_list_changed(&app, project_id, session_id, reason);
+            })
+        {
+            eprintln!("[tui_hook] failed to handle hook event: {error}");
         }
     }
 }
 
-fn handle_hook_line(
-    repository: &AgentSessionRepository<'_>,
-    app: &AppHandle,
+fn parse_valid_hook_line(line: &str) -> Option<(TuiHookSource, String, TuiHookEnvelope)> {
+    let envelope = parse_hook_line(line)?;
+    let source = source_from_name(&envelope.source)?;
+    let event_name = hook_event_name(&envelope.payload)?;
+    Some((source, event_name, envelope))
+}
+
+fn handle_hook_line_in_data_dir(
+    data_dir: &Path,
     line: &str,
+    emit_changed: impl FnOnce(i64, i64, &'static str),
+) -> Result<(), String> {
+    let Some((source, event_name, envelope)) = parse_valid_hook_line(line) else {
+        return Ok(());
+    };
+    let database =
+        DatabaseConfig::new(data_dir).open_or_migrate_with(|e| e.to_string(), |e| e.to_string())?;
+    let repository = AgentSessionRepository::new(&database.connection);
+    handle_valid_hook_event(&repository, source, &event_name, &envelope, emit_changed)
+        .map_err(|e| e.to_string())
+}
+
+fn handle_valid_hook_event(
+    repository: &AgentSessionRepository<'_>,
+    source: TuiHookSource,
+    event_name: &str,
+    envelope: &TuiHookEnvelope,
+    emit_changed: impl FnOnce(i64, i64, &'static str),
 ) -> rusqlite::Result<()> {
-    let Some(envelope) = parse_hook_line(line) else {
-        return Ok(());
-    };
-    let Some(source) = source_from_name(&envelope.source) else {
-        return Ok(());
-    };
-    let Some(event_name) = hook_event_name(&envelope.payload) else {
-        return Ok(());
-    };
     let correlation = TuiHookCorrelation {
         redwhisk_session_id: parse_session_id(envelope.session_id.as_deref()),
         agent_kind: envelope.agent_kind.as_deref().and_then(source_from_name),
         payload: envelope.payload.clone(),
     };
     match resolve_tui_hook_session(repository, &correlation)? {
-        Ok(session_id) => {
-            apply_resolved(repository, app, session_id, source, &event_name, &envelope)
-        }
+        Ok(session_id) => apply_resolved(
+            repository,
+            session_id,
+            source,
+            event_name,
+            envelope,
+            emit_changed,
+        ),
         Err(TuiHookCorrelationFailure::Unmatched) => {
             UNMATCHED_TUI_HOOK_EVENTS.fetch_add(1, Ordering::Relaxed);
             Ok(())
@@ -133,11 +168,11 @@ fn handle_hook_line(
 
 fn apply_resolved(
     repository: &AgentSessionRepository<'_>,
-    app: &AppHandle,
     session_id: i64,
     source: TuiHookSource,
     event_name: &str,
     envelope: &TuiHookEnvelope,
+    emit_changed: impl FnOnce(i64, i64, &'static str),
 ) -> rusqlite::Result<()> {
     let outcome = apply_tui_hook_event(
         repository,
@@ -155,14 +190,7 @@ fn apply_resolved(
     let Some(project_id) = repository.find_session_project_id(session_id)? else {
         return Ok(());
     };
-    let _ = app.emit(
-        AGENT_SESSION_LIST_CHANGED_EVENT,
-        AgentSessionListChangedPayload {
-            project_id,
-            session_id: Some(session_id),
-            reason,
-        },
-    );
+    emit_changed(project_id, session_id, reason);
     Ok(())
 }
 
@@ -217,3 +245,7 @@ fn source_flag(args: &[String]) -> Option<&str> {
         None
     })
 }
+
+#[cfg(test)]
+#[path = "tui_hook_dispatch_pool_tests.rs"]
+mod pool_tests;

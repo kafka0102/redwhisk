@@ -444,6 +444,12 @@ fn drain_outbox_in_data_dir_reuses_pooled_connections() -> TestResult {
     reset_pool_stats_for_dir(dir.path());
     assert_eq!(drain()?.sent, 2);
     assert_eq!(pool_tuple(dir.path()), (0, 3, 3));
+    let before_repeat = pool_stats_for_dir(dir.path());
+    drain()?;
+    drain()?;
+    let after_repeat = pool_stats_for_dir(dir.path());
+    assert_eq!(after_repeat.cold_opens, before_repeat.cold_opens);
+    assert_eq!(after_repeat.pool_hits, before_repeat.pool_hits + 2);
     Ok(())
 }
 

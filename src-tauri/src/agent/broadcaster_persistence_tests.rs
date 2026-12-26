@@ -7,7 +7,7 @@ use super::{
 };
 use crate::agent::broadcaster_lifecycle::TurnRunningDecision;
 use crate::agent::session_token_usage::SessionTokenAccumulator;
-use crate::db::connection::DatabaseConfig;
+use crate::db::connection::{mark_data_dir_initialized, reset_pool_stats_for_dir, DatabaseConfig};
 use crate::db::migrations::MigrationRunner;
 use crate::types::agent_session_stream::{AgentStreamEvent, AgentUsage};
 
@@ -37,6 +37,8 @@ fn seed_running_session(data_dir: &std::path::Path) -> i64 {
              );",
         )
         .expect("seed");
+    drop(db);
+    mark_data_dir_initialized(data_dir);
     1
 }
 
@@ -133,6 +135,9 @@ fn session_log_locks_isolate_per_session_and_clean_up_on_remove() {
 #[test]
 fn broadcaster_db_pool_reuses_connection_and_reopens_once_on_write_error() {
     let dir = tempfile::tempdir().expect("temp dir");
+    drop(DatabaseConfig::new(dir.path()).open().expect("create db"));
+    mark_data_dir_initialized(dir.path());
+    reset_pool_stats_for_dir(dir.path());
     let pool = BroadcasterDbPool::default();
 
     pool.with_connection(dir.path(), |conn| {

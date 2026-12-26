@@ -8,7 +8,8 @@ use crate::agent::session_registry::AgentSessionRegistry;
 use crate::db::agent_session_multi_repository::AgentSessionMultiRepository;
 use crate::db::agent_session_repository::AgentSessionRepository;
 use crate::db::connection::{
-    reclaim_incremental_pages, DatabaseConfig, DATABASE_FILE_NAME, DEFAULT_INCREMENTAL_VACUUM_PAGES,
+    open_initialized, reclaim_incremental_pages, DatabaseConfig, DATABASE_FILE_NAME,
+    DEFAULT_INCREMENTAL_VACUUM_PAGES,
 };
 use crate::db::event_repository::EventRepository;
 use crate::db::issue_stage_repository::IssueStageRepository;
@@ -348,7 +349,7 @@ fn list_active_workflow_run_ids_in_data_dir(data_dir: &Path, issue_id: i64) -> V
     if !data_dir.join(DATABASE_FILE_NAME).exists() {
         return Vec::new();
     }
-    let Ok(db) = DatabaseConfig::new(data_dir).open() else {
+    let Ok(db) = open_initialized(&DatabaseConfig::new(data_dir)) else {
         return Vec::new();
     };
     WorkflowRunRepository::new(&db.connection)
@@ -375,7 +376,7 @@ fn cancel_runs_after_issue_status_change(
     if previous_active_run_ids.is_empty() {
         return;
     }
-    let Ok(db) = DatabaseConfig::new(data_dir).open() else {
+    let Ok(db) = open_initialized(&DatabaseConfig::new(data_dir)) else {
         return;
     };
     let Ok(runs) = WorkflowRunRepository::new(&db.connection).list_runs(&WorkflowRunListFilter {

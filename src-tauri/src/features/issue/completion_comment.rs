@@ -10,7 +10,7 @@ use tauri::{AppHandle, Emitter};
 
 use crate::db::agent_profile_repository::AgentProfileRepository;
 use crate::db::agent_session_repository::AgentSessionRepository;
-use crate::db::connection::DatabaseConfig;
+use crate::db::connection::{open_initialized, DatabaseConfig};
 use crate::db::issue_comment_repository::IssueCommentRepository;
 use crate::db::issue_repository::IssueRepository;
 use crate::db::project_repository::ProjectRepository;
@@ -53,7 +53,7 @@ pub fn handle_turn_completed(
     let Ok(data_dir) = redwhisk_data_dir(app_handle) else {
         return;
     };
-    let Ok(database) = DatabaseConfig::new(&data_dir).open() else {
+    let Ok(database) = open_initialized(&DatabaseConfig::new(&data_dir)) else {
         return;
     };
     let issue_service = IssueService::new(
