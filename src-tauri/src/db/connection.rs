@@ -7,9 +7,11 @@ use thiserror::Error;
 #[path = "connection_pool.rs"]
 mod connection_pool;
 
+#[cfg(test)]
+pub(crate) use connection_pool::pool_invalidation_epoch;
 pub use connection_pool::{
     invalidate_data_dir_pool, is_data_dir_initialized, mark_data_dir_initialized, open_initialized,
-    PooledDatabase, MAX_IDLE_PER_BUCKET, MAX_POOL_BUCKETS,
+    open_initialized_fresh, PooledDatabase, MAX_IDLE_PER_BUCKET, MAX_POOL_BUCKETS,
 };
 #[cfg(test)]
 pub(crate) use connection_pool::{pool_stats_for_dir, reset_pool_stats_for_dir, PoolDirStats};
@@ -96,8 +98,10 @@ impl DatabaseConfig {
         map_db_error: impl FnOnce(DatabaseError) -> E,
         map_migration_error: impl FnOnce(rusqlite::Error) -> E,
     ) -> Result<PooledDatabase, E> {
-        if is_data_dir_initialized(&self.data_dir) {
-            return open_initialized(self).map_err(map_db_error);
+        match connection_pool::try_open_initialized(self) {
+            Ok(Some(db)) => return Ok(db),
+            Ok(None) => {}
+            Err(err) => return Err(map_db_error(err)),
         }
 
         let database = self.open().map_err(map_db_error)?;
@@ -143,3 +147,7 @@ mod tests;
 #[cfg(test)]
 #[path = "connection_pool_tests.rs"]
 mod connection_pool_tests;
+
+#[cfg(test)]
+#[path = "connection_pool_hot_path_tests.rs"]
+mod connection_pool_hot_path_tests;

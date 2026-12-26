@@ -11,9 +11,9 @@ use super::{
 use crate::db::migrations::MigrationRunner;
 use crate::local_data_service::LocalDataService;
 
-static POOL_CAPACITY_GUARD: RwLock<()> = RwLock::new(());
+pub(super) static POOL_CAPACITY_GUARD: RwLock<()> = RwLock::new(());
 
-fn init_and_reset(dir: &Path) -> DatabaseConfig {
+pub(super) fn init_and_reset(dir: &Path) -> DatabaseConfig {
     LocalDataService::new()
         .initialize(dir)
         .expect("initialize data dir");
@@ -51,7 +51,7 @@ fn query_project_name(conn: &rusqlite::Connection, id: i64) -> String {
     .expect("query project name")
 }
 
-fn replace_db_file(target_dir: &Path, project_name: &str) {
+pub(super) fn replace_db_file(target_dir: &Path, project_name: &str) {
     let staging_dir = tempfile::tempdir().expect("staging dir");
     let staging_cfg = DatabaseConfig::new(staging_dir.path());
     {
@@ -216,7 +216,17 @@ fn invalidates_pool_when_database_file_is_deleted_and_recreated() {
         }
         drop(held);
         let st = pool_stats_for_dir(temp_dir.path());
-        assert_eq!((st.returns, st.discarded), (0, 1), "{case}");
+        if case == "disk_replace" {
+            // Drop 不再执行额外 metadata；外部换库在下一次借用时检测到并清桶丢弃。
+            assert_eq!((st.returns, st.discarded), (1, 0), "{case}");
+            let reopened = open_initialized(&config).expect("detect replaced db on borrow");
+            assert_eq!(query_project_name(&reopened.connection, 1), "Version3");
+            let after_borrow = pool_stats_for_dir(temp_dir.path());
+            assert_eq!(after_borrow.pool_hits, 0, "{case}");
+            assert!(after_borrow.discarded >= 1, "{case}");
+        } else {
+            assert_eq!((st.returns, st.discarded), (0, 1), "{case}");
+        }
     }
     mark_data_dir_initialized(temp_dir.path());
     drop(open_initialized(&config).expect("reopen after stale drop"));
