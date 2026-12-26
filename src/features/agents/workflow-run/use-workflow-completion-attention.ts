@@ -1,10 +1,19 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 
 import type {
   WorkflowRunDetail,
   WorkflowRunStatus,
 } from "../../../shared/commands/workflow-run-commands";
-import { useAppWindowFocus } from "../../../shared/window/use-app-window-focus";
+import {
+  getAppWindowFocusSnapshot,
+  subscribeAppWindowFocus,
+} from "../../../shared/window/use-app-window-focus";
 import type { AgentSessionListItem } from "../agent-session-commands";
 import { isSyntheticWorkflowSessionId } from "./workflow-run-projection";
 
@@ -74,105 +83,121 @@ export function useWorkflowCompletionAttention({
       softUnreadSyntheticIds: new Set(),
     }));
   const attentionStateRef = useRef<CompletionAttentionState>(attentionState);
-  const isWindowFocused = useAppWindowFocus();
   const prevFocusedSessionIdRef = useRef<number | null>(focusedSessionId);
-  const prevWindowFocusedRef = useRef<boolean>(isWindowFocused);
+  const prevWindowFocusedRef = useRef<boolean>(true);
   const prevStatusByRunIdRef = useRef<Map<number, WorkflowRunStatus>>(
     new Map(),
   );
 
+  const reconcileCompletionAttention = useCallback(
+    (isWindowFocused: boolean) => {
+      const prevFocusedId = prevFocusedSessionIdRef.current;
+      const prevWindowFocused = prevWindowFocusedRef.current;
+      prevFocusedSessionIdRef.current = focusedSessionId;
+      prevWindowFocusedRef.current = isWindowFocused;
+
+      const issueStatusBySessionId = new Map<
+        number,
+        AgentSessionListItem["issueStatus"]
+      >();
+      for (const session of projectedSessions) {
+        issueStatusBySessionId.set(session.sessionId, session.issueStatus);
+      }
+
+      const activeRealKeys = new Set<number>();
+      const activeSyntheticKeys = new Set<number>();
+      const toAddReal = new Set<number>();
+      const toRemoveReal = new Set<number>();
+      const toAddSynthetic = new Set<number>();
+      const toRemoveSynthetic = new Set<number>();
+      const seenRunIds = new Set<number>();
+
+      for (const [rawDisplayId, detail] of Object.entries(
+        runsByDisplaySessionId,
+      )) {
+        const displayId = Number(rawDisplayId);
+        const runId = detail.run.id;
+        const nextStatus = detail.run.status;
+        const prevStatus = prevStatusByRunIdRef.current.get(runId);
+        seenRunIds.add(runId);
+        prevStatusByRunIdRef.current.set(runId, nextStatus);
+
+        const issueStatus = issueStatusBySessionId.get(displayId) ?? null;
+        const isIssueTerminal =
+          issueStatus === "completed" || issueStatus === "cancelled";
+        if (nextStatus !== "completed" || isIssueTerminal) {
+          continue;
+        }
+
+        const isSynthetic = isSyntheticWorkflowSessionId(displayId);
+        const activeKeys = isSynthetic ? activeSyntheticKeys : activeRealKeys;
+        activeKeys.add(displayId);
+
+        const isEffectivelyFocused =
+          focusedSessionId === displayId && isWindowFocused;
+        const clearedByFocusSwitch =
+          isEffectivelyFocused &&
+          (prevFocusedId !== displayId || !prevWindowFocused);
+        if (clearedByFocusSwitch) {
+          (isSynthetic ? toRemoveSynthetic : toRemoveReal).add(displayId);
+        } else if (isActiveWorkflowStatus(prevStatus)) {
+          (isSynthetic ? toAddSynthetic : toAddReal).add(displayId);
+        }
+      }
+
+      for (const trackedRunId of prevStatusByRunIdRef.current.keys()) {
+        if (!seenRunIds.has(trackedRunId)) {
+          prevStatusByRunIdRef.current.delete(trackedRunId);
+        }
+      }
+
+      const current = attentionStateRef.current;
+      const nextReal = applySetDelta(
+        current.completedSoftTriggerSessionIds,
+        activeRealKeys,
+        toAddReal,
+        toRemoveReal,
+      );
+      const nextSynthetic = applySetDelta(
+        current.softUnreadSyntheticIds,
+        activeSyntheticKeys,
+        toAddSynthetic,
+        toRemoveSynthetic,
+      );
+      if (
+        nextReal === current.completedSoftTriggerSessionIds &&
+        nextSynthetic === current.softUnreadSyntheticIds
+      ) {
+        return;
+      }
+      const nextState: CompletionAttentionState = {
+        completedSoftTriggerSessionIds: nextReal,
+        softUnreadSyntheticIds: nextSynthetic,
+      };
+      attentionStateRef.current = nextState;
+      setAttentionState(nextState);
+    },
+    [focusedSessionId, projectedSessions, runsByDisplaySessionId],
+  );
+
+  const reconcileCompletionAttentionRef = useRef(reconcileCompletionAttention);
+  useLayoutEffect(() => {
+    reconcileCompletionAttentionRef.current = reconcileCompletionAttention;
+  }, [reconcileCompletionAttention]);
+
   useEffect(() => {
-    const prevFocusedId = prevFocusedSessionIdRef.current;
-    const prevWindowFocused = prevWindowFocusedRef.current;
-    prevFocusedSessionIdRef.current = focusedSessionId;
-    prevWindowFocusedRef.current = isWindowFocused;
+    reconcileCompletionAttention(getAppWindowFocusSnapshot());
+  }, [reconcileCompletionAttention]);
 
-    const issueStatusBySessionId = new Map<
-      number,
-      AgentSessionListItem["issueStatus"]
-    >();
-    for (const session of projectedSessions) {
-      issueStatusBySessionId.set(session.sessionId, session.issueStatus);
-    }
-
-    const activeRealKeys = new Set<number>();
-    const activeSyntheticKeys = new Set<number>();
-    const toAddReal = new Set<number>();
-    const toRemoveReal = new Set<number>();
-    const toAddSynthetic = new Set<number>();
-    const toRemoveSynthetic = new Set<number>();
-    const seenRunIds = new Set<number>();
-
-    for (const [rawDisplayId, detail] of Object.entries(
-      runsByDisplaySessionId,
-    )) {
-      const displayId = Number(rawDisplayId);
-      const runId = detail.run.id;
-      const nextStatus = detail.run.status;
-      const prevStatus = prevStatusByRunIdRef.current.get(runId);
-      seenRunIds.add(runId);
-      prevStatusByRunIdRef.current.set(runId, nextStatus);
-
-      const issueStatus = issueStatusBySessionId.get(displayId) ?? null;
-      const isIssueTerminal =
-        issueStatus === "completed" || issueStatus === "cancelled";
-      if (nextStatus !== "completed" || isIssueTerminal) {
-        continue;
-      }
-
-      const isSynthetic = isSyntheticWorkflowSessionId(displayId);
-      const activeKeys = isSynthetic ? activeSyntheticKeys : activeRealKeys;
-      activeKeys.add(displayId);
-
-      const isEffectivelyFocused =
-        focusedSessionId === displayId && isWindowFocused;
-      const clearedByFocusSwitch =
-        isEffectivelyFocused &&
-        (prevFocusedId !== displayId || !prevWindowFocused);
-      if (clearedByFocusSwitch) {
-        (isSynthetic ? toRemoveSynthetic : toRemoveReal).add(displayId);
-      } else if (isActiveWorkflowStatus(prevStatus)) {
-        (isSynthetic ? toAddSynthetic : toAddReal).add(displayId);
-      }
-    }
-
-    for (const trackedRunId of prevStatusByRunIdRef.current.keys()) {
-      if (!seenRunIds.has(trackedRunId)) {
-        prevStatusByRunIdRef.current.delete(trackedRunId);
-      }
-    }
-
-    const current = attentionStateRef.current;
-    const nextReal = applySetDelta(
-      current.completedSoftTriggerSessionIds,
-      activeRealKeys,
-      toAddReal,
-      toRemoveReal,
+  useEffect(() => {
+    prevWindowFocusedRef.current = getAppWindowFocusSnapshot();
+    return subscribeAppWindowFocus(
+      (nextFocused) => {
+        reconcileCompletionAttentionRef.current(nextFocused);
+      },
+      { priority: "normal" },
     );
-    const nextSynthetic = applySetDelta(
-      current.softUnreadSyntheticIds,
-      activeSyntheticKeys,
-      toAddSynthetic,
-      toRemoveSynthetic,
-    );
-    if (
-      nextReal === current.completedSoftTriggerSessionIds &&
-      nextSynthetic === current.softUnreadSyntheticIds
-    ) {
-      return;
-    }
-    const nextState: CompletionAttentionState = {
-      completedSoftTriggerSessionIds: nextReal,
-      softUnreadSyntheticIds: nextSynthetic,
-    };
-    attentionStateRef.current = nextState;
-    setAttentionState(nextState);
-  }, [
-    focusedSessionId,
-    isWindowFocused,
-    projectedSessions,
-    runsByDisplaySessionId,
-  ]);
+  }, []);
 
   const acknowledgeCompleted = useCallback((sessionId: number) => {
     const current = attentionStateRef.current;

@@ -23,7 +23,10 @@ import {
 } from "../../features/agents/single-window/execution-card-model";
 import type { ResolvedWorkflowDisplaySession } from "../../features/agents/workflow-run/workflow-run-projection";
 import type { WorkflowRunDetail } from "../../shared/commands/workflow-run-commands";
-import { useAppWindowFocus } from "../../shared/window/use-app-window-focus";
+import {
+  getAppWindowFocusSnapshot,
+  subscribeAppWindowFocus,
+} from "../../shared/window/use-app-window-focus";
 import type { SingleWindowPrimaryView } from "./single-window-types";
 
 export interface UseConfirmReturnScrollOptions {
@@ -91,7 +94,7 @@ function clearConfirmScrollForSelection(
 /**
  * 集中管理单窗口工作台橘红待确认切入自动滚底意图的生产与切离清理：
  * 在调用会清零软待确认的回调之前判定 `isExecutionCardConfirmStatus`，
- * 并使用统一焦点源 `useAppWindowFocus()` 单次跃迁触发重聚焦滚底。
+ * 并以高优先级订阅 `subscribeAppWindowFocus` 在重聚焦跃迁时先于注意力清零发出滚底意图。
  */
 export function useConfirmReturnScroll({
   activeView,
@@ -107,8 +110,6 @@ export function useConfirmReturnScroll({
   onOpenSessionById,
   onSelectPrimaryView,
 }: UseConfirmReturnScrollOptions): UseConfirmReturnScrollResult {
-  const isEffectivelyWindowFocused = useAppWindowFocus();
-
   const allSessionsById = useMemo(
     () => new Map(allSessions.map((session) => [session.sessionId, session])),
     [allSessions],
@@ -127,7 +128,7 @@ export function useConfirmReturnScroll({
   const runsByDisplaySessionIdRef = useRef(runsByDisplaySessionId);
   const allSessionsByIdRef = useRef(allSessionsById);
   const projectedSessionsByIdRef = useRef(projectedSessionsById);
-  const prevEffectivelyFocusedRef = useRef(isEffectivelyWindowFocused);
+  const prevEffectivelyFocusedRef = useRef(true);
 
   const effectiveSelectedSessionId =
     effectiveSelectedSession?.sessionId ?? null;
@@ -205,26 +206,26 @@ export function useConfirmReturnScroll({
     [],
   );
 
-  // 使用 layout effect 确保先于 useExecutionAttention 的被动 effect 读取清零前软待确认态。
-  useLayoutEffect(() => {
-    const wasFocused = prevEffectivelyFocusedRef.current;
-    prevEffectivelyFocusedRef.current = isEffectivelyWindowFocused;
-    if (
-      !wasFocused &&
-      isEffectivelyWindowFocused &&
-      activeView === "sessions" &&
-      !isDraftActive &&
-      effectiveSelectedSession !== null
-    ) {
-      emitConfirmScrollForSession(effectiveSelectedSession);
-    }
-  }, [
-    activeView,
-    effectiveSelectedSession,
-    emitConfirmScrollForSession,
-    isDraftActive,
-    isEffectivelyWindowFocused,
-  ]);
+  // 高优先级订阅确保先于 useExecutionAttention（normal）读取清零前的软待确认态。
+  useEffect(() => {
+    prevEffectivelyFocusedRef.current = getAppWindowFocusSnapshot();
+    return subscribeAppWindowFocus(
+      (isEffectivelyWindowFocused) => {
+        const wasFocused = prevEffectivelyFocusedRef.current;
+        prevEffectivelyFocusedRef.current = isEffectivelyWindowFocused;
+        if (
+          !wasFocused &&
+          isEffectivelyWindowFocused &&
+          activeViewRef.current === "sessions" &&
+          !isDraftActiveRef.current &&
+          effectiveSelectedSessionRef.current !== null
+        ) {
+          emitConfirmScrollForSession(effectiveSelectedSessionRef.current);
+        }
+      },
+      { priority: "high" },
+    );
+  }, [emitConfirmScrollForSession]);
 
   useEffect(() => {
     const prev = prevSelectionRef.current;

@@ -17,26 +17,23 @@ import type { StudioSection } from "../../features/studio/studio-types";
 import type { ProjectTerminalsActivityState } from "../../features/terminals/project-terminals-activity-state";
 import { getCommandErrorMessage } from "../../shared/commands/command-error";
 import { useI18n } from "../../shared/i18n/i18n";
-import { clearProjectCaches } from "./clear-project-caches";
+import { mergeSessionsWithStructuralSharing } from "./session-list-structural-sharing";
 import type {
   SingleWindowDraftSession,
   SingleWindowPrimaryView,
   SingleWindowProjectScope,
   SingleWindowQuickJumpTarget,
 } from "./single-window-types";
-import {
-  clearRequestedSessionAttention,
-  useExecutionAttention,
-} from "./use-execution-attention";
+import { useExecutionAttention } from "./use-execution-attention";
 import { useSingleWindowIssueNavigation } from "./use-single-window-issue-navigation";
 import { useSingleWindowProjectMru } from "./use-single-window-project-mru";
 import { useSingleWindowProjectSync } from "./use-single-window-project-sync";
 import { useSingleWindowSessionLifecycle } from "./use-single-window-session-lifecycle";
+import { useSingleWindowWorkbenchActions } from "./use-single-window-workbench-actions";
 import {
   findScopedSelectedSession,
   isSelectedSessionOutOfScope,
   shouldMarkTerminalProjectOpened,
-  updateProjectTerminalsStateMap,
 } from "./single-window-workbench-helpers";
 
 export interface UseSingleWindowWorkbenchOptions {
@@ -110,10 +107,39 @@ export function useSingleWindowWorkbench(
 
   const refreshSessions = useCallback(async () => {
     const response = await listAgentSessions(null);
-    setAllSessions(response.sessions);
-    allSessionsRef.current = response.sessions;
-    return response.sessions;
+    const merged = mergeSessionsWithStructuralSharing(
+      allSessionsRef.current,
+      response.sessions,
+    );
+    allSessionsRef.current = merged;
+    setAllSessions((prev) => mergeSessionsWithStructuralSharing(prev, merged));
+    return merged;
   }, []);
+
+  const {
+    onProjectRemovedCleanup,
+    handleClearRequestedAttention,
+    dismissNoticeError,
+    handleSelectWorkspaceProject,
+    handleBackToWorkspaceProjectList,
+    handleStartDraft,
+    handleDraftSubmitError,
+    openSettingsSection,
+    openStudioSection,
+    handleProjectTerminalsStateChange,
+  } = useSingleWindowWorkbenchActions({
+    setAllSessions,
+    setActiveView,
+    setActiveSettingsSection,
+    setActiveStudioSection,
+    setWorkspaceProjectId,
+    setDraftSession,
+    setNoticeError,
+    setProjectTerminalsStateByProjectId,
+    projectTerminalsStateByProjectIdRef,
+    touchProjectMru,
+    removeProjectFromMruAndTerminals,
+  });
 
   const {
     projects,
@@ -132,10 +158,7 @@ export function useSingleWindowWorkbench(
     setProjectScope,
     setWorkspaceProjectId,
     onProjectCreated: touchProjectMru,
-    onProjectRemovedCleanup: (projectId) => {
-      removeProjectFromMruAndTerminals(projectId);
-      clearProjectCaches(projectId);
-    },
+    onProjectRemovedCleanup,
     setSelectedSessionId,
     setDraftSession,
   });
@@ -146,12 +169,6 @@ export function useSingleWindowWorkbench(
         projects.filter((project) => project.hiddenInAll).map((p) => p.id),
       ),
     [projects],
-  );
-
-  const handleClearRequestedAttention = useCallback(
-    (session: AgentSessionListItem) =>
-      clearRequestedSessionAttention(session, setAllSessions),
-    [],
   );
 
   const {
@@ -261,28 +278,6 @@ export function useSingleWindowWorkbench(
     [clearIssueNavigationState, reconcileSessionScope, touchProjectMru],
   );
 
-  const handleSelectWorkspaceProject = useCallback(
-    (projectId: number) => {
-      setWorkspaceProjectId(projectId);
-      touchProjectMru(projectId);
-    },
-    [touchProjectMru],
-  );
-
-  const handleBackToWorkspaceProjectList = useCallback(() => {
-    setWorkspaceProjectId(null);
-  }, []);
-
-  const handleStartDraft = useCallback(
-    (projectId: number) => {
-      setDraftSession({ projectId });
-      setActiveView("sessions");
-      touchProjectMru(projectId);
-      setNoticeError(null);
-    },
-    [touchProjectMru],
-  );
-
   const handleSelectSession = useCallback(
     (session: AgentSessionListItem) => {
       setDraftSession(null);
@@ -318,10 +313,6 @@ export function useSingleWindowWorkbench(
     },
     [refreshSessions, resetToActiveAll, t, touchProjectMru],
   );
-
-  const handleDraftSubmitError = useCallback((message: string) => {
-    setNoticeError(message);
-  }, []);
 
   const handleSelectPrimaryView = useCallback(
     (view: SingleWindowPrimaryView) => {
@@ -388,32 +379,6 @@ export function useSingleWindowWorkbench(
     ],
   );
 
-  const openSettingsSection = useCallback((section: UnifiedSettingsSection) => {
-    setActiveSettingsSection(section);
-    setActiveView("settings");
-  }, []);
-
-  const openStudioSection = useCallback((section: StudioSection) => {
-    setActiveStudioSection(section);
-    setActiveView("studio");
-  }, []);
-
-  const handleProjectTerminalsStateChange = useCallback(
-    (
-      projectId: number,
-      nextState: SetStateAction<ProjectTerminalsActivityState>,
-    ) => {
-      const nextByProjectId = updateProjectTerminalsStateMap(
-        projectTerminalsStateByProjectIdRef.current,
-        projectId,
-        nextState,
-      );
-      projectTerminalsStateByProjectIdRef.current = nextByProjectId;
-      setProjectTerminalsStateByProjectId(nextByProjectId);
-    },
-    [],
-  );
-
   const effectiveWorkspaceProject = useMemo(
     () =>
       projects.find((project) => project.id === effectiveWorkspaceProjectId) ??
@@ -471,7 +436,7 @@ export function useSingleWindowWorkbench(
     createProjectDraft,
     setCreateProjectDraft,
     noticeError,
-    dismissNoticeError: () => setNoticeError(null),
+    dismissNoticeError,
     refreshProjects,
     refreshSessions,
     openSessionById,

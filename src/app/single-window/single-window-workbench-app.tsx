@@ -6,6 +6,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type ReactElement,
 } from "react";
 
@@ -16,17 +17,13 @@ import type { SingleWindowCompletionPromptsRenderProps } from "../../features/ag
 import { SingleWindowDraftView } from "../../features/agents/single-window/single-window-draft-view";
 import type { ExecutionDisplayMeta } from "../../features/agents/single-window/execution-card-model";
 import { useAgentSessionNotifications } from "../../features/agents/session-notifications/use-agent-session-notifications";
-import type { SessionAttentionInteractionSource } from "../../features/agents/session-pane/session-attention-interaction";
 import { useSingleWindowWorkflowBridge } from "../../features/agents/workflow-run/use-single-window-workflow-bridge";
-import type { ChangedSourceFileOpenRequest } from "../../features/changes/changes-activity";
 import type { SourceFileOpenRequest } from "../../features/code/use-consume-source-file-open-request";
-import { readIssueMirrorView } from "../../features/issues/issue-board-list-model";
-import { listIssues } from "../../features/issues/issue-commands";
 import { IssueCompletionPrompts } from "../../features/issues/issue-completion/issue-completion-prompts";
 import { CreateProjectDialog } from "../../features/project/create-project-dialog";
 import { useI18n } from "../../shared/i18n/i18n";
 import { PAGE_CENTER_TOASTER_ID } from "../../shared/toast";
-import { useAppWindowFocus } from "../../shared/window/use-app-window-focus";
+import { useAppWindowFocusRef } from "../../shared/window/use-app-window-focus";
 import { useWindowFullscreen } from "../../shared/window/use-window-fullscreen";
 import { SingleWindowActivityBar } from "./single-window-activity-bar";
 import { SingleWindowHeader } from "./single-window-header";
@@ -34,12 +31,16 @@ import { SingleWindowIssuesView } from "./single-window-issues-view";
 import { SingleWindowQuickJumpDialog } from "./single-window-quick-jump-dialog";
 import { SingleWindowSidebar } from "./single-window-sidebar";
 import { SingleWindowTerminalsHost } from "./single-window-terminals-host";
-import type { SingleWindowQuickJumpTarget } from "./single-window-types";
 import { SingleWindowWorkspaceProjectView } from "./single-window-workspace-project-view";
 import { useConfirmReturnScroll } from "./use-confirm-return-scroll";
 import { useSingleWindowQuickJumpShortcut } from "./use-single-window-quick-jump-shortcut";
 import { useSingleWindowSessionRename } from "./use-single-window-session-rename";
 import { useSingleWindowWorkbench } from "./use-single-window-workbench";
+import {
+  createWorkflowBridgeIdSetsStore,
+  loadLocalIssuesForPromote,
+  useSingleWindowWorkbenchCallbacks,
+} from "./use-single-window-workbench-callbacks";
 import "./single-window-workbench-styles.css";
 import "./single-window-workbench.css";
 
@@ -59,13 +60,6 @@ const SingleWindowSessionsPane = lazy(async () => {
     await import("../../features/agents/single-window/single-window-sessions-pane");
   return { default: module.SingleWindowSessionsPane };
 });
-
-function areIdSetsEqual(
-  a: ReadonlySet<number>,
-  b: ReadonlySet<number>,
-): boolean {
-  return a.size === b.size && [...a].every((id) => b.has(id));
-}
 
 function renderCompletionPrompts(
   promptProps: SingleWindowCompletionPromptsRenderProps,
@@ -90,15 +84,16 @@ export function SingleWindowWorkbenchApp({
   executionMetaBySessionId,
 }: SingleWindowWorkbenchAppProps = {}): ReactElement {
   const { messages, t } = useI18n();
-  const [externalWaitingIds, setExternalWaitingIds] = useState<
-    ReadonlySet<number>
-  >(() => new Set());
-  const [externalSoftTriggerIds, setExternalSoftTriggerIds] = useState<
-    ReadonlySet<number>
-  >(() => new Set());
-  const [hiddenWorkflowSessionIds, setHiddenWorkflowSessionIds] = useState<
-    ReadonlySet<number>
-  >(() => new Set());
+  const [workflowSetsStore] = useState(createWorkflowBridgeIdSetsStore);
+  const {
+    externalWaitingIds,
+    externalSoftTriggerIds,
+    hiddenWorkflowSessionIds,
+  } = useSyncExternalStore(
+    workflowSetsStore.subscribe,
+    workflowSetsStore.getSnapshot,
+    workflowSetsStore.getServerSnapshot,
+  );
   const workbench = useSingleWindowWorkbench({
     externalWaitingConfirmSessionIds: externalWaitingIds,
     externalSoftConfirmTriggerSessionIds: externalSoftTriggerIds,
@@ -113,7 +108,7 @@ export function SingleWindowWorkbenchApp({
   const sourceFileRequestIdRef = useRef(0);
   const [sourceFileOpenRequest, setSourceFileOpenRequest] =
     useState<SourceFileOpenRequest | null>(null);
-  const isAppWindowFocused = useAppWindowFocus();
+  const isAppWindowFocusedRef = useAppWindowFocusRef();
   const isWindowFullscreen = useWindowFullscreen();
   const isSessionsView = workbench.activeView === "sessions";
   const isDraftActive = isSessionsView && workbench.draftProject !== null;
@@ -126,16 +121,6 @@ export function SingleWindowWorkbenchApp({
   const onRequestAddProject = useCallback(() => {
     void handleRequestAddProject();
   }, [handleRequestAddProject]);
-  const loadLocalIssuesForPromote = useCallback(async (projectId: number) => {
-    const response = await listIssues({ projectId });
-    return response.issues.map((issue) => ({
-      id: issue.id,
-      number: issue.number,
-      title: issue.title,
-      status: issue.status,
-      source: readIssueMirrorView(issue).source,
-    }));
-  }, []);
   const activateSessionsView = useCallback(() => {
     handleSelectPrimaryView("sessions");
   }, [handleSelectPrimaryView]);
@@ -177,27 +162,18 @@ export function SingleWindowWorkbenchApp({
     activeWorkflowRunId: workflowBridge.activeWorkflowRunId,
   });
 
-  if (
-    !areIdSetsEqual(
-      externalWaitingIds,
+  useLayoutEffect(() => {
+    workflowSetsStore.update(
       workflowBridge.externalWaitingConfirmSessionIds,
-    )
-  ) {
-    setExternalWaitingIds(workflowBridge.externalWaitingConfirmSessionIds);
-  }
-  if (
-    !areIdSetsEqual(
-      externalSoftTriggerIds,
       workflowBridge.completedSoftTriggerSessionIds,
-    )
-  ) {
-    setExternalSoftTriggerIds(workflowBridge.completedSoftTriggerSessionIds);
-  }
-  if (
-    !areIdSetsEqual(hiddenWorkflowSessionIds, workflowBridge.hiddenSessionIds)
-  ) {
-    setHiddenWorkflowSessionIds(workflowBridge.hiddenSessionIds);
-  }
+      workflowBridge.hiddenSessionIds,
+    );
+  }, [
+    workflowBridge.completedSoftTriggerSessionIds,
+    workflowBridge.externalWaitingConfirmSessionIds,
+    workflowBridge.hiddenSessionIds,
+    workflowSetsStore,
+  ]);
 
   const confirmReturnScroll = useConfirmReturnScroll({
     activeView: workbench.activeView,
@@ -214,56 +190,37 @@ export function SingleWindowWorkbenchApp({
     onSelectPrimaryView: workbench.handleSelectPrimaryView,
   });
 
-  const paneInteractionState = {
-    isAppWindowFocused,
+  const {
+    handleSessionPaneInteraction,
+    handleToggleQuickJump,
+    handleQuickJumpSelect,
+    handleOpenChangedSourceFile,
+    handleOpenDraftSettings,
+    handleOpenAgentSession,
+    handleOpenProjectSettingsLabels,
+    handleOpenProjectSettings,
+    handleCloseCreateProjectDraft,
+    handleDismissNoticeError,
+  } = useSingleWindowWorkbenchCallbacks({
+    isAppWindowFocusedRef,
     emitConfirmScrollById: confirmReturnScroll.emitConfirmScrollForSessionById,
     markSessionAttentionRead: workbench.markSessionAttentionRead,
     acknowledgeCompleted: workflowBridge.acknowledgeCompleted,
-  };
-  const paneInteractionRef = useRef(paneInteractionState);
-  useLayoutEffect(() => {
-    paneInteractionRef.current = paneInteractionState;
+    handleOpenSessionById: confirmReturnScroll.handleOpenSessionById,
+    openStudioSection: workbench.openStudioSection,
+    openSettingsSection: workbench.openSettingsSection,
+    setCreateProjectDraft: workbench.setCreateProjectDraft,
+    dismissNoticeError: workbench.dismissNoticeError,
+    jumpToProjectView,
+    setQuickJumpOpen,
+    handleSelectPrimaryView,
+    sourceFileRequestIdRef,
+    setSourceFileOpenRequest,
   });
-  const handleSessionPaneInteraction = useCallback(
-    (sessionId: number, source: SessionAttentionInteractionSource) => {
-      const current = paneInteractionRef.current;
-      if (source === "pointer" && !current.isAppWindowFocused) {
-        current.emitConfirmScrollById(sessionId);
-      }
-      current.markSessionAttentionRead(sessionId);
-      current.acknowledgeCompleted(sessionId);
-    },
-    [],
-  );
-
-  const handleToggleQuickJump = useCallback(() => {
-    setQuickJumpOpen((current) => !current);
-  }, []);
 
   useSingleWindowQuickJumpShortcut({
     onToggle: handleToggleQuickJump,
   });
-
-  const handleQuickJumpSelect = useCallback(
-    (projectId: number, target: SingleWindowQuickJumpTarget) => {
-      jumpToProjectView(projectId, target);
-      setQuickJumpOpen(false);
-    },
-    [jumpToProjectView],
-  );
-
-  const handleOpenChangedSourceFile = useCallback(
-    (request: ChangedSourceFileOpenRequest) => {
-      sourceFileRequestIdRef.current += 1;
-      setSourceFileOpenRequest({
-        filePath: request.filePath,
-        requestId: sourceFileRequestIdRef.current,
-        workspacePath: request.workspacePath,
-      });
-      handleSelectPrimaryView("code");
-    },
-    [handleSelectPrimaryView],
-  );
 
   const isSessionsPaneVisible = isSessionsView && !isDraftActive;
   const shouldKeepSessionsPaneMounted =
@@ -328,9 +285,7 @@ export function SingleWindowWorkbenchApp({
                   isVisible={isDraftActive}
                   onSessionCreated={workbench.handleDraftSessionCreated}
                   onSubmitError={workbench.handleDraftSubmitError}
-                  onOpenSettings={() => {
-                    workbench.openStudioSection("agents");
-                  }}
+                  onOpenSettings={handleOpenDraftSettings}
                 />
               </div>
             ) : null}
@@ -372,19 +327,13 @@ export function SingleWindowWorkbenchApp({
                 onPrOpenDetailConsumed={workbench.clearPrOpenDetail}
                 onAnchorProject={workbench.handleSelectProjectScope}
                 onRequestAddProject={onRequestAddProject}
-                onOpenAgentSession={(sessionId) => {
-                  void confirmReturnScroll.handleOpenSessionById(sessionId);
-                }}
+                onOpenAgentSession={handleOpenAgentSession}
                 onOpenChangeRequest={workbench.openChangeRequestInProject}
                 onOpenIssueInProject={workbench.openIssueInProject}
                 onCreateIssueInProject={workbench.openCreateIssueInProject}
                 onExitIssuesDrill={workbench.exitIssuesDrill}
-                onOpenProjectSettingsLabels={() => {
-                  workbench.openStudioSection("labels");
-                }}
-                onOpenProjectSettings={() => {
-                  workbench.openSettingsSection("project-issues");
-                }}
+                onOpenProjectSettingsLabels={handleOpenProjectSettingsLabels}
+                onOpenProjectSettings={handleOpenProjectSettings}
               />
             ) : null}
 
@@ -403,9 +352,7 @@ export function SingleWindowWorkbenchApp({
                   workbench.handleBackToWorkspaceProjectList
                 }
                 onRequestAddProject={onRequestAddProject}
-                onOpenAgentSession={(sessionId) => {
-                  void confirmReturnScroll.handleOpenSessionById(sessionId);
-                }}
+                onOpenAgentSession={handleOpenAgentSession}
                 onOpenChangedSourceFile={handleOpenChangedSourceFile}
               />
             ) : null}
@@ -468,7 +415,7 @@ export function SingleWindowWorkbenchApp({
         <CreateProjectDialog
           key={workbench.createProjectDraft.repoPath}
           initialDraft={workbench.createProjectDraft}
-          onClose={() => workbench.setCreateProjectDraft(null)}
+          onClose={handleCloseCreateProjectDraft}
           onCreate={workbench.handleCreateProjectConfirmed}
         />
       ) : null}
@@ -479,7 +426,7 @@ export function SingleWindowWorkbenchApp({
           message={workbench.noticeError}
           open
           type="error"
-          onOpenChange={() => workbench.dismissNoticeError()}
+          onOpenChange={handleDismissNoticeError}
         />
       ) : null}
 

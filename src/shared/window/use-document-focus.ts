@@ -51,7 +51,7 @@ function stopSubscription(): void {
   }
 }
 
-function subscribe(listener: () => void): () => void {
+export function subscribeDocumentFocus(listener: () => void): () => void {
   listeners.add(listener);
   if (listeners.size === 1) {
     startSubscription();
@@ -70,7 +70,7 @@ function noopSubscribe(): () => void {
   return noopUnsubscribe;
 }
 
-function getSnapshot(): boolean {
+export function getDocumentFocusSnapshot(): boolean {
   return isSubscribed ? currentFocused : readDocumentHasFocus();
 }
 
@@ -81,8 +81,8 @@ function getServerSnapshot(): boolean {
 /** 订阅浏览器窗口 focus / blur 事件，返回当前窗口是否聚焦。 */
 export function useDocumentFocus(enabled = true): boolean {
   return useSyncExternalStore(
-    enabled ? subscribe : noopSubscribe,
-    enabled ? getSnapshot : getServerSnapshot,
+    enabled ? subscribeDocumentFocus : noopSubscribe,
+    enabled ? getDocumentFocusSnapshot : getServerSnapshot,
     getServerSnapshot,
   );
 }

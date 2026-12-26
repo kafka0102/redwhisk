@@ -15,7 +15,14 @@ const listeners = new Set<() => void>();
 let currentSnapshot: WindowFocusState = DEFAULT_SNAPSHOT;
 let activeEpoch = 0;
 let isSubscribedToWindow = false;
+let hasResolvedFocusValue = false;
 let unlistenFocus: (() => void) | undefined;
+
+function notifyListeners(): void {
+  for (const listener of Array.from(listeners)) {
+    listener();
+  }
+}
 
 function emitSnapshotChange(
   nextFocused: boolean,
@@ -31,8 +38,16 @@ function emitSnapshotChange(
     isFocused: nextFocused,
     isNativeSupported: nextNativeSupported,
   };
-  for (const listener of Array.from(listeners)) {
-    listener();
+  notifyListeners();
+}
+
+function emitResolvedNativeFocus(nextFocused: boolean): void {
+  const becameResolved = !hasResolvedFocusValue;
+  hasResolvedFocusValue = true;
+  const previousSnapshot = currentSnapshot;
+  emitSnapshotChange(nextFocused, true);
+  if (becameResolved && currentSnapshot === previousSnapshot) {
+    notifyListeners();
   }
 }
 
@@ -51,7 +66,7 @@ function startWindowFocusSubscription(): void {
           return;
         }
         hasFocusEvent = true;
-        emitSnapshotChange(Boolean(event.payload), true);
+        emitResolvedNativeFocus(Boolean(event.payload));
       })
       .then((nextUnlisten) => {
         if (activeEpoch !== epoch || !isSubscribedToWindow) {
@@ -69,7 +84,7 @@ function startWindowFocusSubscription(): void {
         if (activeEpoch !== epoch || !isSubscribedToWindow || hasFocusEvent) {
           return;
         }
-        emitSnapshotChange(Boolean(focused), true);
+        emitResolvedNativeFocus(Boolean(focused));
       })
       .catch(() => {});
   } catch {
@@ -80,13 +95,19 @@ function startWindowFocusSubscription(): void {
 function stopWindowFocusSubscription(): void {
   activeEpoch += 1;
   isSubscribedToWindow = false;
+  hasResolvedFocusValue = false;
   const teardown = unlistenFocus;
   unlistenFocus = undefined;
   teardown?.();
   currentSnapshot = DEFAULT_SNAPSHOT;
 }
 
-function subscribe(listener: () => void): () => void {
+/** 返回原生窗口焦点值是否已由 `isFocused()` 或 `onFocusChanged` 实际解析过。 */
+export function hasNativeWindowFocusValue(): boolean {
+  return hasResolvedFocusValue;
+}
+
+export function subscribeWindowFocusState(listener: () => void): () => void {
   listeners.add(listener);
   if (listeners.size === 1) {
     startWindowFocusSubscription();
@@ -99,7 +120,7 @@ function subscribe(listener: () => void): () => void {
   };
 }
 
-function getSnapshot(): WindowFocusState {
+export function getWindowFocusStateSnapshot(): WindowFocusState {
   return currentSnapshot;
 }
 
@@ -115,7 +136,11 @@ function getServerSnapshot(): WindowFocusState {
  * 无法判定时（非 Tauri 环境、API 不可用或抛错/拒绝）保持 `{ isFocused: true, isNativeSupported: false }`。
  */
 export function useWindowFocusState(): WindowFocusState {
-  return useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
+  return useSyncExternalStore(
+    subscribeWindowFocusState,
+    getWindowFocusStateSnapshot,
+    getServerSnapshot,
+  );
 }
 
 /**

@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -36,7 +37,14 @@ import {
 } from "../../features/agents/single-window/single-window-session-grouping";
 import { parseWorkflowRunId } from "../../features/agents/workflow-run/workflow-run-projection";
 import { useTauriEvent } from "../../shared/tauri-event/use-tauri-event";
-import { useAppWindowFocus } from "../../shared/window/use-app-window-focus";
+import {
+  getAppWindowFocusSnapshot,
+  subscribeAppWindowFocus,
+} from "../../shared/window/use-app-window-focus";
+import {
+  areNumberSetsEqual,
+  syncClearedRequestedAttentionIds,
+} from "./execution-attention-helpers";
 import type { SingleWindowPrimaryView } from "./single-window-types";
 
 export interface UseExecutionAttentionArgs {
@@ -106,18 +114,6 @@ export function clearRequestedSessionAttention(
   });
 }
 
-function areSetsEqual(a: ReadonlySet<number>, b: ReadonlySet<number>): boolean {
-  if (a.size !== b.size) {
-    return false;
-  }
-  for (const item of a) {
-    if (!b.has(item)) {
-      return false;
-    }
-  }
-  return true;
-}
-
 /**
  * 全局订阅 AGENT_SESSION_STREAM_EVENT 与会话快照演进，聚合待确认集合并维护左导航未读角标计数。
  */
@@ -133,7 +129,6 @@ export function useExecutionAttention({
   hiddenSessionIds,
   onClearRequestedAttention,
 }: UseExecutionAttentionArgs): UseExecutionAttentionResult {
-  const isWindowFocused = useAppWindowFocus();
   const [pendingPermissionSessionIds, setPendingPermissionSessionIds] =
     useState<Set<number>>(() => new Set());
   const [unreadState, setUnreadState] = useState<UnreadAttentionState>(() => ({
@@ -166,11 +161,11 @@ export function useExecutionAttention({
     activeView === "sessions" && !isDraftActive ? selectedSessionId : null;
   const focusedSessionIdRef = useRef<number | null>(focusedSessionId);
   const previousFocusedSessionIdRef = useRef<number | null>(focusedSessionId);
-  const previousIsWindowFocusedRef = useRef<boolean>(isWindowFocused);
+  const previousIsWindowFocusedRef = useRef<boolean>(true);
   const hiddenSessionIdsRef = useRef(hiddenSessionIds);
   const onClearRequestedAttentionRef = useRef(onClearRequestedAttention);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     focusedSessionIdRef.current = focusedSessionId;
     hiddenSessionIdsRef.current = hiddenSessionIds;
     onClearRequestedAttentionRef.current = onClearRequestedAttention;
@@ -298,78 +293,95 @@ export function useExecutionAttention({
     },
   );
 
-  useEffect(() => {
-    const currentUnread = unreadStateRef.current;
-    const previousFocusedSessionId = previousFocusedSessionIdRef.current;
-    const previousIsWindowFocused = previousIsWindowFocusedRef.current;
-    const {
-      nextSnapshot,
-      nextUnreadSessionIds,
-      nextUnreadSoftConfirmSessionIds,
-    } = reconcileAttentionSnapshot({
-      sessions,
-      previousSnapshot: previousSnapshotRef.current,
-      currentUnreadSessionIds: currentUnread.shimmerSessionIds,
-      currentUnreadSoftConfirmSessionIds: currentUnread.softConfirmSessionIds,
-      pendingPermissionSessionIds,
-      externalWaitingConfirmSessionIds,
-      externalSoftConfirmTriggerSessionIds,
-      hiddenSessionIds,
-      focusedSessionId,
-      previousFocusedSessionId,
-      isWindowFocused,
-      previousIsWindowFocused,
-    });
-    previousFocusedSessionIdRef.current = focusedSessionId;
-    previousIsWindowFocusedRef.current = isWindowFocused;
-    previousSnapshotRef.current = nextSnapshot;
-
-    const activeRequestedIds = new Set<number>();
-    for (const session of visibleSessions) {
-      if (session.attention === "requested") {
-        activeRequestedIds.add(session.sessionId);
-      }
-    }
-    for (const trackedId of clearedAttentionSessionIdsRef.current) {
-      if (!activeRequestedIds.has(trackedId)) {
-        clearedAttentionSessionIdsRef.current.delete(trackedId);
-      }
-    }
-    const clearedByFocus =
-      focusedSessionId !== null &&
-      isWindowFocused &&
-      (previousFocusedSessionId !== focusedSessionId ||
-        previousIsWindowFocused === false);
-    if (clearedByFocus) {
-      clearRequestedAttentionIfNeeded(focusedSessionId);
-    }
-
-    if (
-      areSetsEqual(currentUnread.shimmerSessionIds, nextUnreadSessionIds) &&
-      areSetsEqual(
-        currentUnread.softConfirmSessionIds,
+  const reconcileAttention = useCallback(
+    (isWindowFocused: boolean) => {
+      const currentUnread = unreadStateRef.current;
+      const previousFocusedSessionId = previousFocusedSessionIdRef.current;
+      const previousIsWindowFocused = previousIsWindowFocusedRef.current;
+      const {
+        nextSnapshot,
+        nextUnreadSessionIds,
         nextUnreadSoftConfirmSessionIds,
-      )
-    ) {
-      return;
-    }
-    const nextState: UnreadAttentionState = {
-      shimmerSessionIds: nextUnreadSessionIds,
-      softConfirmSessionIds: nextUnreadSoftConfirmSessionIds,
-    };
-    unreadStateRef.current = nextState;
-    setUnreadState(nextState);
-  }, [
-    clearRequestedAttentionIfNeeded,
-    externalSoftConfirmTriggerSessionIds,
-    externalWaitingConfirmSessionIds,
-    focusedSessionId,
-    hiddenSessionIds,
-    isWindowFocused,
-    pendingPermissionSessionIds,
-    sessions,
-    visibleSessions,
-  ]);
+      } = reconcileAttentionSnapshot({
+        sessions,
+        previousSnapshot: previousSnapshotRef.current,
+        currentUnreadSessionIds: currentUnread.shimmerSessionIds,
+        currentUnreadSoftConfirmSessionIds: currentUnread.softConfirmSessionIds,
+        pendingPermissionSessionIds,
+        externalWaitingConfirmSessionIds,
+        externalSoftConfirmTriggerSessionIds,
+        hiddenSessionIds,
+        focusedSessionId,
+        previousFocusedSessionId,
+        isWindowFocused,
+        previousIsWindowFocused,
+      });
+      previousFocusedSessionIdRef.current = focusedSessionId;
+      previousIsWindowFocusedRef.current = isWindowFocused;
+      previousSnapshotRef.current = nextSnapshot;
+
+      syncClearedRequestedAttentionIds(
+        visibleSessions,
+        clearedAttentionSessionIdsRef.current,
+      );
+      const clearedByFocus =
+        focusedSessionId !== null &&
+        isWindowFocused &&
+        (previousFocusedSessionId !== focusedSessionId ||
+          previousIsWindowFocused === false);
+      if (clearedByFocus) {
+        clearRequestedAttentionIfNeeded(focusedSessionId);
+      }
+
+      if (
+        areNumberSetsEqual(
+          currentUnread.shimmerSessionIds,
+          nextUnreadSessionIds,
+        ) &&
+        areNumberSetsEqual(
+          currentUnread.softConfirmSessionIds,
+          nextUnreadSoftConfirmSessionIds,
+        )
+      ) {
+        return;
+      }
+      const nextState: UnreadAttentionState = {
+        shimmerSessionIds: nextUnreadSessionIds,
+        softConfirmSessionIds: nextUnreadSoftConfirmSessionIds,
+      };
+      unreadStateRef.current = nextState;
+      setUnreadState(nextState);
+    },
+    [
+      clearRequestedAttentionIfNeeded,
+      externalSoftConfirmTriggerSessionIds,
+      externalWaitingConfirmSessionIds,
+      focusedSessionId,
+      hiddenSessionIds,
+      pendingPermissionSessionIds,
+      sessions,
+      visibleSessions,
+    ],
+  );
+
+  const reconcileAttentionRef = useRef(reconcileAttention);
+  useLayoutEffect(() => {
+    reconcileAttentionRef.current = reconcileAttention;
+  }, [reconcileAttention]);
+
+  useEffect(() => {
+    reconcileAttention(getAppWindowFocusSnapshot());
+  }, [reconcileAttention]);
+
+  useEffect(() => {
+    previousIsWindowFocusedRef.current = getAppWindowFocusSnapshot();
+    return subscribeAppWindowFocus(
+      (nextFocused) => {
+        reconcileAttentionRef.current(nextFocused);
+      },
+      { priority: "normal" },
+    );
+  }, []);
 
   const attentionContext = useMemo<ExecutionAttentionContext>(
     () => ({
