@@ -14,6 +14,7 @@
 //! - `idle_turn_reconcile`：残留后台任务导致根会话空闲滞留时的静默自愈收口
 //! - `subagent_discovery`：子智能体发现与名称解析
 //! - `summaries_db_cache`：`conversation_summaries.db` 只读连接复用与文件签名缓存
+//! - `transcript_tail`：`transcript.jsonl` 有界倒序扩块尾读共享 helper
 //! - `session_permission`：ACP 权限请求挂起与决策写回
 //! - `session`：长驻 `agy acp` 会话句柄与 `AgentSessionHandle` 实现
 
@@ -34,6 +35,7 @@ mod subagent_role_cache;
 mod subagent_watcher;
 pub(crate) mod summaries_db_cache;
 pub mod tool_detail;
+pub(crate) mod transcript_tail;
 mod transcript_usage;
 mod transient_retry;
 pub mod transport;

@@ -163,6 +163,12 @@ impl IdleTurnReconcileState {
     }
 }
 
+fn is_transcript_tail_plain_done(path: &Path) -> bool {
+    read_tail_text(path)
+        .and_then(|tail| serde_json::from_str::<Value>(tail.trim()).ok())
+        .is_some_and(|value| is_plain_final_planner_response(&value))
+}
+
 fn check_transcript_plain_done_cached(
     cli_dir: &Path,
     root_session_id: &str,
@@ -176,15 +182,7 @@ fn check_transcript_plain_done_cached(
             return cached;
         }
     }
-    let is_plain_done = read_tail_text(&path)
-        .and_then(|tail| {
-            tail.lines()
-                .rev()
-                .map(str::trim)
-                .find(|line| !line.is_empty())
-                .and_then(|line| serde_json::from_str::<Value>(line).ok())
-        })
-        .is_some_and(|value| is_plain_final_planner_response(&value));
+    let is_plain_done = is_transcript_tail_plain_done(&path);
     if let Ok(mut guard) = state.lock() {
         guard
             .idle_reconcile
@@ -326,3 +324,7 @@ pub(super) fn maybe_settle_stalled_background_turn(
 #[cfg(test)]
 #[path = "idle_turn_reconcile_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "idle_turn_reconcile_tail_tests.rs"]
+mod tail_tests;

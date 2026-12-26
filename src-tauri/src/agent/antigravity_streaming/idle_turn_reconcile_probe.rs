@@ -1,7 +1,6 @@
 //! `idle_turn_reconcile` 只读探测子模块：根状态与工作流子会话查询、`tasks/` 元数据签名与 `transcript.jsonl` 尾行校验。
 
-use std::fs::{self, File};
-use std::io::{Read, Seek, SeekFrom};
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
@@ -11,8 +10,8 @@ use serde_json::Value;
 use crate::agent::antigravity_streaming::summaries_db_cache::{
     evaluate_summary_is_running, value_ref_to_bool, value_ref_to_trimmed_string, FileSignature,
 };
+use crate::agent::antigravity_streaming::transcript_tail;
 
-const TRANSCRIPT_TAIL_READ_BYTES: u64 = 64 * 1024;
 const MAX_SPAWNED_DEPTH: i64 = 16;
 
 const ROOT_STATUS_WITH_WAITING_QUERY: &str = "\
@@ -272,24 +271,7 @@ pub(super) fn resolve_transcript_with_sig(
 }
 
 pub(super) fn read_tail_text(path: &Path) -> Option<String> {
-    let mut file = File::open(path).ok()?;
-    let file_len = file.metadata().ok()?.len();
-    if file_len == 0 {
-        return None;
-    }
-    let start = file_len.saturating_sub(TRANSCRIPT_TAIL_READ_BYTES);
-    if start == 0 {
-        return fs::read_to_string(path).ok();
-    }
-    file.seek(SeekFrom::Start(start)).ok()?;
-    let mut buf = Vec::new();
-    file.read_to_end(&mut buf).ok()?;
-    let Some(newline_pos) = buf.iter().position(|&byte| byte == b'\n') else {
-        return fs::read_to_string(path).ok();
-    };
-    std::str::from_utf8(&buf[newline_pos + 1..])
-        .ok()
-        .map(str::to_string)
+    transcript_tail::read_tail_text(path).map(|(text, _)| text)
 }
 
 /// 判定 transcript 最后一条非空记录是否为不含工具调用、已完成且有正文的模型最终回复。
