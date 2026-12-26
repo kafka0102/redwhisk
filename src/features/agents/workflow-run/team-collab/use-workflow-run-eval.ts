@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 
 import { getCommandErrorMessage } from "../../../../shared/commands/command-error";
 import {
@@ -100,6 +106,10 @@ export function useWorkflowRunEval({
   const isRecalculatingRef = useRef(false);
   const isLaunchingRetroRef = useRef(false);
   const mountedRef = useRef(true);
+  const onManualRetroLaunchedRef = useRef(onManualRetroLaunched);
+  useLayoutEffect(() => {
+    onManualRetroLaunchedRef.current = onManualRetroLaunched;
+  }, [onManualRetroLaunched]);
   useEffect(() => {
     mountedRef.current = true;
     return () => {
@@ -232,7 +242,7 @@ export function useWorkflowRunEval({
       try {
         const res = await launchRunManualRetro({ runId, ...params });
         if (mountedRef.current && epochRef.current === requestEpoch) {
-          onManualRetroLaunched?.(res.sessionId);
+          onManualRetroLaunchedRef.current?.(res.sessionId);
           return res;
         }
         return null;
@@ -248,7 +258,7 @@ export function useWorkflowRunEval({
         }
       }
     },
-    [isTerminal, onManualRetroLaunched, runId, t],
+    [isTerminal, runId, t],
   );
 
   const recalculate = useCallback(async () => {

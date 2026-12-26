@@ -1,4 +1,11 @@
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 
 import type { AgentSessionListItem } from "../agent-session-commands";
 import type { ExecutionAttentionContext } from "../single-window/execution-attention";
@@ -11,6 +18,7 @@ import type { PromoteTargetIssueOption } from "./promote-to-workflow-dialog";
 import { useWorkflowBridgeActions } from "./use-workflow-bridge-actions";
 import { useWorkflowCompletionAttention } from "./use-workflow-completion-attention";
 import { useWorkflowRunsWorkbench } from "./use-workflow-runs-workbench";
+import { createReadSyntheticIdsStore } from "./workflow-bridge-stores";
 import { isSyntheticWorkflowSessionId } from "./workflow-run-projection";
 
 export interface UseSingleWindowWorkflowBridgeOptions {
@@ -69,8 +77,11 @@ export function useSingleWindowWorkflowBridge({
   const [syntheticSelectedId, setSyntheticSelectedId] = useState<number | null>(
     null,
   );
-  const [readSyntheticIds, setReadSyntheticIds] = useState(
-    () => new Set<number>(),
+  const [readSyntheticStore] = useState(() => createReadSyntheticIdsStore());
+  const readSyntheticIds = useSyncExternalStore(
+    readSyntheticStore.subscribe,
+    readSyntheticStore.getSnapshot,
+    readSyntheticStore.getSnapshot,
   );
   const memberTabSeqRef = useRef(0);
   const [requestedMemberTab, setRequestedMemberTab] = useState<{
@@ -130,36 +141,16 @@ export function useSingleWindowWorkflowBridge({
     acknowledgeCompleted,
   } = completionAttention;
 
-  const [syncKey, setSyncKey] = useState({
-    waiting: externalWaitingConfirmSessionIds,
-    focused: focusedSyntheticId,
-  });
-  if (
-    syncKey.waiting !== externalWaitingConfirmSessionIds ||
-    syncKey.focused !== focusedSyntheticId
-  ) {
-    setSyncKey({
-      waiting: externalWaitingConfirmSessionIds,
-      focused: focusedSyntheticId,
-    });
-    const next = new Set(
-      [...readSyntheticIds].filter((id) =>
-        externalWaitingConfirmSessionIds.has(id),
-      ),
+  useLayoutEffect(() => {
+    readSyntheticStore.sync(
+      externalWaitingConfirmSessionIds,
+      focusedSyntheticId,
     );
-    if (
-      focusedSyntheticId !== null &&
-      externalWaitingConfirmSessionIds.has(focusedSyntheticId)
-    ) {
-      next.add(focusedSyntheticId);
-    }
-    if (
-      next.size !== readSyntheticIds.size ||
-      [...next].some((id) => !readSyntheticIds.has(id))
-    ) {
-      setReadSyntheticIds(next);
-    }
-  }
+  }, [
+    externalWaitingConfirmSessionIds,
+    focusedSyntheticId,
+    readSyntheticStore,
+  ]);
 
   const waitingSyntheticSessions = useMemo(
     () =>
@@ -241,13 +232,18 @@ export function useSingleWindowWorkflowBridge({
     softUnreadSyntheticIds,
   ]);
 
-  const executionMetaBySessionId = useMemo(
-    () => ({
+  const executionMetaBySessionId = useMemo(() => {
+    if (
+      !externalExecutionMetaBySessionId ||
+      Object.keys(externalExecutionMetaBySessionId).length === 0
+    ) {
+      return wf.executionMetaBySessionId;
+    }
+    return {
       ...wf.executionMetaBySessionId,
       ...externalExecutionMetaBySessionId,
-    }),
-    [externalExecutionMetaBySessionId, wf.executionMetaBySessionId],
-  );
+    };
+  }, [externalExecutionMetaBySessionId, wf.executionMetaBySessionId]);
   const sessionsById = useMemo(
     () => new Map(allSessions.map((s) => [s.sessionId, s])),
     [allSessions],
@@ -304,7 +300,7 @@ export function useSingleWindowWorkflowBridge({
       }
       setSyntheticSelectedId(session.sessionId);
       setSelectedSessionId(null);
-      setReadSyntheticIds((prev) => new Set(prev).add(session.sessionId));
+      readSyntheticStore.markRead(session.sessionId);
       onTouchProjectMru(session.projectId);
       onActivateSessionsView();
     },
@@ -313,6 +309,7 @@ export function useSingleWindowWorkflowBridge({
       onActivateSessionsView,
       onSelectRealSession,
       onTouchProjectMru,
+      readSyntheticStore,
       setSelectedSessionId,
     ],
   );

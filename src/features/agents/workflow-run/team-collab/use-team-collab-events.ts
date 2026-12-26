@@ -87,17 +87,18 @@ function readSteerMessage(payload: unknown): string {
 }
 
 function reconcilePendingWithSteerEvents(
-  pending: readonly TeamCollabPendingSteer[],
+  pending: TeamCollabPendingSteer[],
   steerEvents: readonly WorkflowRunEventRecord[],
 ): TeamCollabPendingSteer[] {
   if (pending.length === 0) {
-    return [];
+    return pending;
   }
-  const next = [...pending];
+  let next: TeamCollabPendingSteer[] | null = null;
   for (const evt of steerEvents) {
     if (!evt.nodeId) continue;
     const msg = readSteerMessage(evt.payload);
-    const idx = next.findIndex(
+    const list = next ?? pending;
+    const idx = list.findIndex(
       (item) =>
         item.status === "delivering" &&
         item.nodeId === evt.nodeId &&
@@ -105,10 +106,100 @@ function reconcilePendingWithSteerEvents(
         item.message.trim() === msg,
     );
     if (idx !== -1) {
+      if (next === null) {
+        next = [...pending];
+      }
       next.splice(idx, 1);
     }
   }
-  return next;
+  return next ?? pending;
+}
+
+function hasEventSeq(
+  sortedEvents: readonly WorkflowRunEventRecord[],
+  seq: number,
+): boolean {
+  let lo = 0;
+  let hi = sortedEvents.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >>> 1;
+    const midSeq = sortedEvents[mid].seq;
+    if (midSeq === seq) {
+      return true;
+    }
+    if (midSeq < seq) {
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  return false;
+}
+
+function mergeSortedEvents(
+  existing: readonly WorkflowRunEventRecord[],
+  freshSorted: readonly WorkflowRunEventRecord[],
+): WorkflowRunEventRecord[] {
+  const merged: WorkflowRunEventRecord[] = [];
+  let i = 0;
+  let j = 0;
+  while (i < existing.length && j < freshSorted.length) {
+    if (existing[i].seq < freshSorted[j].seq) {
+      merged.push(existing[i]);
+      i += 1;
+    } else {
+      merged.push(freshSorted[j]);
+      j += 1;
+    }
+  }
+  while (i < existing.length) {
+    merged.push(existing[i]);
+    i += 1;
+  }
+  while (j < freshSorted.length) {
+    merged.push(freshSorted[j]);
+    j += 1;
+  }
+  return merged;
+}
+
+function collectFreshEvents(
+  existing: readonly WorkflowRunEventRecord[],
+  incoming: readonly WorkflowRunEventRecord[],
+): { fresh: WorkflowRunEventRecord[]; appendOnly: boolean; sorted: boolean } {
+  const lastExistingSeq =
+    existing.length > 0 ? existing[existing.length - 1].seq : -Infinity;
+  const fresh: WorkflowRunEventRecord[] = [];
+  let seenSeqs: Set<number> | null = null;
+  let prevSeq = -Infinity;
+  let sorted = true;
+  let appendOnly = existing.length > 0;
+
+  for (const evt of incoming) {
+    const seq = evt.seq;
+    if (existing.length > 0 && seq <= lastExistingSeq) {
+      if (hasEventSeq(existing, seq)) continue;
+      appendOnly = false;
+    }
+    if (seenSeqs !== null) {
+      if (seenSeqs.has(seq)) continue;
+      seenSeqs.add(seq);
+      if (sorted && seq <= prevSeq) {
+        sorted = false;
+      }
+    } else if (fresh.length > 0 && seq <= prevSeq) {
+      seenSeqs = new Set(fresh.map((item) => item.seq));
+      if (seenSeqs.has(seq)) continue;
+      seenSeqs.add(seq);
+      sorted = false;
+    }
+    fresh.push(evt);
+    if (sorted) {
+      prevSeq = seq;
+    }
+  }
+
+  return { fresh, appendOnly, sorted };
 }
 
 function mergeEventsAndReconcile(
@@ -116,19 +207,33 @@ function mergeEventsAndReconcile(
   incoming: readonly WorkflowRunEventRecord[],
   matchedClientId?: string,
 ): Pick<TeamCollabEventsState, "events" | "pendingSteers"> {
-  const existingSeqs = new Set(state.events.map((e) => e.seq));
-  const fresh = incoming.filter((e) => !existingSeqs.has(e.seq));
-  const events =
-    fresh.length > 0
-      ? [...state.events, ...fresh].sort((a, b) => a.seq - b.seq)
-      : state.events;
+  const { fresh, appendOnly, sorted } = collectFreshEvents(
+    state.events,
+    incoming,
+  );
+  let events = state.events;
+  if (fresh.length > 0) {
+    if (appendOnly && sorted) {
+      events = [...state.events, ...fresh];
+    } else {
+      const orderedFresh = sorted ? fresh : fresh.sort((a, b) => a.seq - b.seq);
+      events =
+        state.events.length === 0
+          ? orderedFresh
+          : mergeSortedEvents(state.events, orderedFresh);
+    }
+  }
 
   if (matchedClientId) {
+    const nextPending = state.pendingSteers.filter(
+      (item) => item.clientId !== matchedClientId,
+    );
     return {
       events,
-      pendingSteers: state.pendingSteers.filter(
-        (item) => item.clientId !== matchedClientId,
-      ),
+      pendingSteers:
+        nextPending.length === state.pendingSteers.length
+          ? state.pendingSteers
+          : nextPending,
     };
   }
   const steerEvents = fresh.filter((e) => e.eventType === "user_steer");
@@ -169,6 +274,12 @@ function eventsReducer(
         action.incoming,
         action.matchedClientId,
       );
+      if (
+        merged.events === state.events &&
+        merged.pendingSteers === state.pendingSteers
+      ) {
+        return state;
+      }
       return { ...state, ...merged };
     }
     case "ADD_PENDING_STEER":

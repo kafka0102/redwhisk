@@ -28,9 +28,12 @@ import {
 } from "./workflow-run-events";
 import {
   isSyntheticWorkflowSessionId,
-  projectWorkflowRuns,
   type WorkflowRunsProjectionResult,
 } from "./workflow-run-projection";
+import {
+  createWorkflowRunsProjector,
+  mergeWorkflowRunsWithStructuralSharing,
+} from "./workflow-run-structural-sharing";
 
 const WORKFLOW_RUN_REFRESH_DEBOUNCE_MS = 100;
 
@@ -77,7 +80,7 @@ async function fetchWorkflowRunsSnapshot({
     );
     const nextRuns = Array.isArray(response?.runs) ? response.runs : [];
     if (isMountedRef.current && requestSeqRef.current === seq) {
-      setRuns(nextRuns);
+      setRuns((prev) => mergeWorkflowRunsWithStructuralSharing(prev, nextRuns));
       setRunsError(null);
     }
     return nextRuns;
@@ -223,14 +226,23 @@ export function useWorkflowRunsWorkbench({
     });
   }, []);
 
+  const [projectWorkflowRunsWithSharing] = useState(() =>
+    createWorkflowRunsProjector(),
+  );
+
   const projection = useMemo(
     () =>
-      projectWorkflowRuns({
+      projectWorkflowRunsWithSharing({
         sessions,
         runs,
         pendingPermissionSessionIds,
       }),
-    [pendingPermissionSessionIds, runs, sessions],
+    [
+      pendingPermissionSessionIds,
+      projectWorkflowRunsWithSharing,
+      runs,
+      sessions,
+    ],
   );
 
   return {

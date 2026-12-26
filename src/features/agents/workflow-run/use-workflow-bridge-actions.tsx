@@ -1,4 +1,4 @@
-import { Suspense, useCallback, useMemo, useState } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { getCommandErrorMessage } from "../../../shared/commands/command-error";
 import {
@@ -6,65 +6,31 @@ import {
   decideWorkflowGate,
   type WorkflowRunDetail,
   type WorkflowRunNodeRecord,
-  type WorkflowRunNodeStatus,
 } from "../../../shared/commands/workflow-run-commands";
 import { useI18n } from "../../../shared/i18n/i18n";
 import type { AgentSessionListItem } from "../agent-session-commands";
 import type {
-  SessionWorkspaceMemberTab,
-  SessionWorkspaceMemberTabStatus,
-} from "../session-workspace/session-workspace-tabs";
-import { makeMemberWorkspaceTab } from "../session-workspace/session-workspace-types";
-import type {
   MemberTabRenderContext,
   TeamCollabWorkspaceActions,
 } from "../single-window/single-window-sessions-pane-props";
+import type { PromoteTargetIssueOption } from "./promote-to-workflow-dialog";
+import { useWorkflowBridgeDialogs } from "./use-workflow-bridge-dialogs";
 import {
-  PromoteToWorkflowDialog,
-  type PromoteTargetIssueOption,
-} from "./promote-to-workflow-dialog";
+  createMemberTabsProjector,
+  createSessionByIdStore,
+  createTeamSessionsStore,
+  findReviewAnchorNode,
+  findWaitingNode,
+  selectTeamCollabSessions,
+} from "./workflow-bridge-stores";
 import {
   TeamCollabOverviewPanel,
   WorkflowMemberTabHost,
 } from "./workflow-bridge-lazy-views";
 import {
-  WorkflowGateDialogs,
-  type WorkflowGateDialogKind,
-} from "./workflow-gate-dialogs";
-
-function mapMemberTabStatus(
-  status: WorkflowRunNodeStatus | undefined,
-): SessionWorkspaceMemberTabStatus {
-  if (status === "waiting_approval" || status === "running") return status;
-  return status === "succeeded" ? "completed" : "stopped";
-}
-
-interface GateDialogState {
-  detail: WorkflowRunDetail;
-  kind: WorkflowGateDialogKind;
-  targetNode: WorkflowRunNodeRecord;
-  reviewMode: boolean;
-}
-
-function findWaitingNode(
-  detail: WorkflowRunDetail,
-): WorkflowRunNodeRecord | null {
-  return (
-    detail.nodes.find(
-      (n) => n.status === "waiting_approval" || n.status === "failed",
-    ) ?? null
-  );
-}
-
-function findReviewAnchorNode(
-  detail: WorkflowRunDetail,
-): WorkflowRunNodeRecord | null {
-  const ordered = [...detail.nodes].sort((a, b) => a.nodeOrder - b.nodeOrder);
-  for (let i = ordered.length - 1; i >= 0; i -= 1) {
-    if (ordered[i].status !== "skipped") return ordered[i];
-  }
-  return null;
-}
+  TeamCollabPanelBridge,
+  WorkflowMemberTabBridge,
+} from "./workflow-bridge-panels";
 
 export interface UseWorkflowBridgeActionsOptions {
   runsByDisplaySessionId: Readonly<Record<number, WorkflowRunDetail>>;
@@ -100,11 +66,14 @@ export function useWorkflowBridgeActions({
 }: UseWorkflowBridgeActionsOptions) {
   const { t } = useI18n();
   const [pendingNodeId, setPendingNodeId] = useState<string | null>(null);
-  const [gateDialog, setGateDialog] = useState<GateDialogState | null>(null);
-  const [gateSubmitting, setGateSubmitting] = useState(false);
-  const [gateError, setGateError] = useState<string | null>(null);
-  const [promoteSession, setPromoteSession] =
-    useState<AgentSessionListItem | null>(null);
+  const { openGateDialog, openPromoteDialog, dialogsNode } =
+    useWorkflowBridgeDialogs({
+      loadLocalIssues,
+      onSelectSessionId,
+      onActivateSessionsView,
+      refreshRuns,
+      refreshSessions,
+    });
 
   const runNodeMutation = useCallback(
     async (nodeId: string, task: () => Promise<unknown>) => {
@@ -132,8 +101,136 @@ export function useWorkflowBridgeActions({
       ? findReviewAnchorNode(selectedRun)
       : null;
   const canRerunReviewWorkflow = reviewAnchorNode !== null;
+  const isSelectedWaitingConfirmation =
+    selectedDisplaySessionId !== null &&
+    (externalWaitingConfirmSessionIds?.has(selectedDisplaySessionId) ?? false);
 
-  const sessions = useMemo(() => [...sessionsById.values()], [sessionsById]);
+  const [sessionsStore] = useState(() => createSessionByIdStore(sessionsById));
+  const [teamSessionsStore] = useState(() =>
+    createTeamSessionsStore(
+      selectTeamCollabSessions(selectedRun, sessionsById, []),
+    ),
+  );
+  const [projectMemberTabs] = useState(() => createMemberTabsProjector());
+
+  const latestRef = useRef({
+    selectedRun,
+    selectedDisplaySessionId,
+    sessionsById,
+    runNodeMutation,
+    refreshRuns,
+    refreshSessions,
+    onOpenMemberTab,
+    onSelectSessionId,
+    onActivateSessionsView,
+  });
+
+  useLayoutEffect(() => {
+    latestRef.current = {
+      selectedRun,
+      selectedDisplaySessionId,
+      sessionsById,
+      runNodeMutation,
+      refreshRuns,
+      refreshSessions,
+      onOpenMemberTab,
+      onSelectSessionId,
+      onActivateSessionsView,
+    };
+    sessionsStore.sync(sessionsById);
+    teamSessionsStore.sync(
+      selectTeamCollabSessions(
+        selectedRun,
+        sessionsById,
+        teamSessionsStore.getSnapshot(),
+      ),
+    );
+  }, [
+    onActivateSessionsView,
+    onOpenMemberTab,
+    onSelectSessionId,
+    refreshRuns,
+    refreshSessions,
+    runNodeMutation,
+    selectedDisplaySessionId,
+    selectedRun,
+    sessionsById,
+    sessionsStore,
+    teamSessionsStore,
+  ]);
+
+  const handleApproveGate = useCallback((node: WorkflowRunNodeRecord) => {
+    const { selectedRun: currentRun, runNodeMutation: mutate } =
+      latestRef.current;
+    if (!currentRun) return;
+    void mutate(node.nodeId, () =>
+      decideWorkflowGate({
+        runId: currentRun.run.id,
+        nodeId: node.nodeId,
+        action: "approve",
+      }),
+    );
+  }, []);
+
+  const handleCompleteInteractiveNode = useCallback(
+    (node: WorkflowRunNodeRecord) => {
+      const { selectedRun: currentRun, runNodeMutation: mutate } =
+        latestRef.current;
+      if (!currentRun) return;
+      void mutate(node.nodeId, () =>
+        completeWorkflowInteractiveNode({
+          runId: currentRun.run.id,
+          nodeId: node.nodeId,
+        }),
+      );
+    },
+    [],
+  );
+
+  const handleRefreshRun = useCallback(() => {
+    void latestRef.current.refreshRuns();
+    void latestRef.current.refreshSessions();
+  }, []);
+
+  const handleOpenMemberTabFromPanel = useCallback((memberId: number) => {
+    const { selectedDisplaySessionId: displayId, onOpenMemberTab: openTab } =
+      latestRef.current;
+    if (displayId === null) return;
+    openTab(displayId, memberId);
+  }, []);
+
+  const handleOpenRetroDeepDiveSession = useCallback((sessionId: number) => {
+    latestRef.current.onSelectSessionId(sessionId);
+    latestRef.current.onActivateSessionsView();
+  }, []);
+
+  const handleRejectToUpstream = useCallback(
+    (node: WorkflowRunNodeRecord) => {
+      const currentRun = latestRef.current.selectedRun;
+      if (!currentRun) return;
+      openGateDialog({
+        detail: currentRun,
+        kind: "reject_to",
+        targetNode: node,
+        reviewMode: false,
+      });
+    },
+    [openGateDialog],
+  );
+
+  const handleRerunNode = useCallback(
+    (node: WorkflowRunNodeRecord) => {
+      const currentRun = latestRef.current.selectedRun;
+      if (!currentRun) return;
+      openGateDialog({
+        detail: currentRun,
+        kind: "rerun",
+        targetNode: node,
+        reviewMode: false,
+      });
+    },
+    [openGateDialog],
+  );
 
   const streamingJsonSessionKey = useMemo(() => {
     if (!selectedRun) return "";
@@ -167,86 +264,42 @@ export function useWorkflowBridgeActions({
     () =>
       selectedRun && selectedDisplaySessionId !== null
         ? (actions: TeamCollabWorkspaceActions) => (
-            <Suspense fallback={null}>
-              <TeamCollabOverviewPanel
-                key={selectedRun.run.id}
-                detail={selectedRun}
-                isActive={actions.isActive ?? true}
-                isWaitingConfirmation={
-                  externalWaitingConfirmSessionIds?.has(
-                    selectedDisplaySessionId,
-                  ) ?? false
-                }
-                pendingNodeId={pendingNodeId}
-                sessions={sessions}
-                onNoticeError={onNoticeError}
-                onApproveGate={(node) => {
-                  void runNodeMutation(node.nodeId, () =>
-                    decideWorkflowGate({
-                      runId: selectedRun.run.id,
-                      nodeId: node.nodeId,
-                      action: "approve",
-                    }),
-                  );
-                }}
-                onCompleteInteractiveNode={(node) => {
-                  void runNodeMutation(node.nodeId, () =>
-                    completeWorkflowInteractiveNode({
-                      runId: selectedRun.run.id,
-                      nodeId: node.nodeId,
-                    }),
-                  );
-                }}
-                onOpenChangesDrawer={actions.onOpenChangesDrawer}
-                onOpenDiffPath={actions.onOpenDiffPath}
-                onOpenFilePath={actions.onOpenFilePath}
-                onSessionSubagentsChange={actions.onSessionSubagentsChange}
-                onRefreshRun={() => {
-                  void refreshRuns();
-                  void refreshSessions();
-                }}
-                onOpenMemberTab={(memberId) => {
-                  onOpenMemberTab(selectedDisplaySessionId, memberId);
-                }}
-                onOpenRetroDeepDiveSession={(sessionId) => {
-                  onSelectSessionId(sessionId);
-                  onActivateSessionsView();
-                }}
-                onRejectToUpstream={(node) => {
-                  setGateError(null);
-                  setGateDialog({
-                    detail: selectedRun,
-                    kind: "reject_to",
-                    targetNode: node,
-                    reviewMode: false,
-                  });
-                }}
-                onRerunNode={(node) => {
-                  setGateError(null);
-                  setGateDialog({
-                    detail: selectedRun,
-                    kind: "rerun",
-                    targetNode: node,
-                    reviewMode: false,
-                  });
-                }}
-              />
-            </Suspense>
+            <TeamCollabPanelBridge
+              Panel={TeamCollabOverviewPanel}
+              detail={selectedRun}
+              isActive={actions.isActive ?? true}
+              isWaitingConfirmation={isSelectedWaitingConfirmation}
+              pendingNodeId={pendingNodeId}
+              teamSessionsStore={teamSessionsStore}
+              onApproveGate={handleApproveGate}
+              onCompleteInteractiveNode={handleCompleteInteractiveNode}
+              onNoticeError={onNoticeError}
+              onOpenChangesDrawer={actions.onOpenChangesDrawer}
+              onOpenDiffPath={actions.onOpenDiffPath}
+              onOpenFilePath={actions.onOpenFilePath}
+              onOpenMemberTab={handleOpenMemberTabFromPanel}
+              onOpenRetroDeepDiveSession={handleOpenRetroDeepDiveSession}
+              onRefreshRun={handleRefreshRun}
+              onRejectToUpstream={handleRejectToUpstream}
+              onRerunNode={handleRerunNode}
+              onSessionSubagentsChange={actions.onSessionSubagentsChange}
+            />
           )
         : undefined,
     [
-      externalWaitingConfirmSessionIds,
-      onActivateSessionsView,
+      handleApproveGate,
+      handleCompleteInteractiveNode,
+      handleOpenMemberTabFromPanel,
+      handleOpenRetroDeepDiveSession,
+      handleRefreshRun,
+      handleRejectToUpstream,
+      handleRerunNode,
+      isSelectedWaitingConfirmation,
       onNoticeError,
-      onOpenMemberTab,
-      onSelectSessionId,
       pendingNodeId,
-      refreshRuns,
-      refreshSessions,
-      runNodeMutation,
       selectedDisplaySessionId,
       selectedRun,
-      sessions,
+      teamSessionsStore,
     ],
   );
 
@@ -270,8 +323,7 @@ export function useWorkflowBridgeActions({
     () =>
       selectedRun && waitingNode
         ? () => {
-            setGateError(null);
-            setGateDialog({
+            openGateDialog({
               detail: selectedRun,
               kind: "reject_to",
               targetNode: waitingNode,
@@ -279,15 +331,14 @@ export function useWorkflowBridgeActions({
             });
           }
         : undefined,
-    [selectedRun, waitingNode],
+    [openGateDialog, selectedRun, waitingNode],
   );
 
   const handleRerunReviewWorkflow = useMemo(
     () =>
       selectedRun && reviewAnchorNode
         ? () => {
-            setGateError(null);
-            setGateDialog({
+            openGateDialog({
               detail: selectedRun,
               kind: "reject_to",
               targetNode: reviewAnchorNode,
@@ -295,131 +346,56 @@ export function useWorkflowBridgeActions({
             });
           }
         : undefined,
-    [reviewAnchorNode, selectedRun],
+    [openGateDialog, reviewAnchorNode, selectedRun],
   );
 
   const handlePromoteToWorkflow = useCallback(
     (sessionId: number) => {
-      const target = sessionsById.get(sessionId);
-      if (target) setPromoteSession(target);
+      const target = latestRef.current.sessionsById.get(sessionId);
+      if (target) openPromoteDialog(target);
     },
-    [sessionsById],
+    [openPromoteDialog],
   );
 
-  const submitGate = useCallback(
-    async (input: Parameters<typeof decideWorkflowGate>[0]) => {
-      setGateSubmitting(true);
-      setGateError(null);
-      try {
-        await decideWorkflowGate(input);
-        await refreshRuns();
-        await refreshSessions();
-      } catch (error: unknown) {
-        setGateError(getCommandErrorMessage(error, t));
-        throw error;
-      } finally {
-        setGateSubmitting(false);
-      }
-    },
-    [refreshRuns, refreshSessions, t],
+  const memberTabsBySessionId = useMemo(
+    () =>
+      projectMemberTabs(
+        runsByDisplaySessionId,
+        openMemberSessionIdsByRunId,
+        (memberSessionId) => (
+          <WorkflowMemberTabBridge
+            Host={WorkflowMemberTabHost}
+            memberSessionId={memberSessionId}
+            sessionsStore={sessionsStore}
+          />
+        ),
+      ),
+    [
+      openMemberSessionIdsByRunId,
+      projectMemberTabs,
+      runsByDisplaySessionId,
+      sessionsStore,
+    ],
   );
-
-  const dialogsNode = (
-    <>
-      <WorkflowGateDialogs
-        errorMessage={gateError}
-        isSubmitting={gateSubmitting}
-        kind={gateDialog?.kind ?? null}
-        nodes={gateDialog?.detail.nodes ?? []}
-        open={gateDialog !== null}
-        reviewMode={gateDialog?.reviewMode ?? false}
-        targetNode={gateDialog?.targetNode ?? null}
-        onConfirmRejectTo={async (node, targetNodeId, reason) => {
-          await submitGate({
-            runId: node.runId,
-            nodeId: node.nodeId,
-            action: "reject_to",
-            targetNodeId,
-            reason,
-          });
-        }}
-        onConfirmRerun={async (node, reason) => {
-          await submitGate({
-            runId: node.runId,
-            nodeId: node.nodeId,
-            action: "rerun",
-            reason,
-          });
-        }}
-        onOpenChange={(nextOpen) => {
-          if (!nextOpen) {
-            setGateDialog(null);
-            setGateError(null);
-          }
-        }}
-      />
-      <PromoteToWorkflowDialog
-        loadLocalIssues={loadLocalIssues}
-        open={promoteSession !== null}
-        session={promoteSession}
-        onOpenChange={(nextOpen) => {
-          if (!nextOpen) setPromoteSession(null);
-        }}
-        onPromoted={(detail) => {
-          onSelectSessionId(detail.run.anchorSessionId ?? -detail.run.id);
-          onActivateSessionsView();
-          void refreshRuns();
-          void refreshSessions();
-        }}
-      />
-    </>
-  );
-
-  const memberTabsBySessionId = useMemo<
-    Record<number, SessionWorkspaceMemberTab[]>
-  >(() => {
-    const result: Record<number, SessionWorkspaceMemberTab[]> = {};
-    for (const [key, detail] of Object.entries(runsByDisplaySessionId)) {
-      const openIds = openMemberSessionIdsByRunId[detail.run.id];
-      if (!openIds || openIds.length === 0) continue;
-      result[Number(key)] = openIds.map((memberId) => {
-        const node = detail.nodes.find((n) => n.sessionId === memberId);
-        return {
-          id: makeMemberWorkspaceTab(memberId),
-          sessionId: memberId,
-          label: node?.memberNameSnapshot ?? `#${memberId}`,
-          status: mapMemberTabStatus(node?.status),
-          content: (
-            <Suspense fallback={null}>
-              <WorkflowMemberTabHost
-                session={sessionsById.get(memberId) ?? null}
-              />
-            </Suspense>
-          ),
-        };
-      });
-    }
-    return result;
-  }, [openMemberSessionIdsByRunId, runsByDisplaySessionId, sessionsById]);
 
   const renderMemberTabContent = useCallback(
     (memberSessionId: number, context: MemberTabRenderContext) => (
-      <Suspense fallback={null}>
-        <WorkflowMemberTabHost
-          activeSubagentId={context.activeSubagentId}
-          isActive={context.isActive}
-          session={sessionsById.get(memberSessionId) ?? null}
-          onOpenFilePath={context.onOpenFilePath}
-          onOpenSubagentTab={context.onOpenSubagentTab}
-          onSessionSubagentsChange={
-            streamingJsonSessionIds.has(memberSessionId)
-              ? undefined
-              : context.onSessionSubagentsChange
-          }
-        />
-      </Suspense>
+      <WorkflowMemberTabBridge
+        Host={WorkflowMemberTabHost}
+        activeSubagentId={context.activeSubagentId}
+        isActive={context.isActive}
+        memberSessionId={memberSessionId}
+        sessionsStore={sessionsStore}
+        onOpenFilePath={context.onOpenFilePath}
+        onOpenSubagentTab={context.onOpenSubagentTab}
+        onSessionSubagentsChange={
+          streamingJsonSessionIds.has(memberSessionId)
+            ? undefined
+            : context.onSessionSubagentsChange
+        }
+      />
     ),
-    [sessionsById, streamingJsonSessionIds],
+    [sessionsStore, streamingJsonSessionIds],
   );
 
   return {

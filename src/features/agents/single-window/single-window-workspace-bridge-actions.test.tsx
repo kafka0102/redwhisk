@@ -34,6 +34,7 @@ import {
 
 const captured = vi.hoisted(() => ({
   collabProps: null as TeamCollabOverviewPanelProps | null,
+  memberHostProps: null as Record<string, unknown> | null,
   paneTabsByHost: new Map<number, SessionWorkspaceMemberTab[]>(),
   paneActiveTabByHost: new Map<number, string>(),
   paneFileTabByHost: new Map<number, unknown>(),
@@ -148,6 +149,12 @@ vi.mock("../workflow-run/team-collab-overview-panel", () => ({
   TeamCollabOverviewPanel: (props: TeamCollabOverviewPanelProps) => {
     captured.collabProps = props;
     return <div data-testid="mock-collab-panel" />;
+  },
+}));
+vi.mock("../workflow-run/workflow-member-tab-host", () => ({
+  WorkflowMemberTabHost: (props: Record<string, unknown>) => {
+    captured.memberHostProps = props;
+    return <div data-testid="mock-member-host" />;
   },
 }));
 
@@ -620,38 +627,38 @@ describe("SingleWindowSessionsPane 工作区回调桥与成员 Tab 修复", () =
     );
 
     const onMemberOpen = vi.fn();
+    captured.memberHostProps = null;
     const memberNode = result.current.sessionsPaneProps.renderMemberTabContent!(
       501,
       { isActive: false, onOpenFilePath: onMemberOpen },
     );
-    expect(
-      (
-        memberNode as {
-          props: { children: { props: Record<string, unknown> } };
-        }
-      ).props.children.props,
-    ).toMatchObject({
+    const memberRender = render(
+      <I18nProvider fixedLocale="zh">{memberNode}</I18nProvider>,
+    );
+    expect(await screen.findByTestId("mock-member-host")).toBeInTheDocument();
+    expect(captured.memberHostProps).toMatchObject({
       isActive: false,
       session: m501,
       onOpenFilePath: onMemberOpen,
     });
+    memberRender.unmount();
 
+    captured.memberHostProps = null;
     const missingMemberNode = result.current.sessionsPaneProps
       .renderMemberTabContent!(999, {
       isActive: true,
       onOpenFilePath: onMemberOpen,
     });
-    expect(
-      (
-        missingMemberNode as {
-          props: { children: { props: Record<string, unknown> } };
-        }
-      ).props.children.props,
-    ).toMatchObject({
+    const missingRender = render(
+      <I18nProvider fixedLocale="zh">{missingMemberNode}</I18nProvider>,
+    );
+    expect(await screen.findByTestId("mock-member-host")).toBeInTheDocument();
+    expect(captured.memberHostProps).toMatchObject({
       isActive: true,
       session: null,
       onOpenFilePath: onMemberOpen,
     });
+    missingRender.unmount();
 
     act(() => {
       result.current.sessionsPaneProps.onOpenMemberTab(-30, 501);

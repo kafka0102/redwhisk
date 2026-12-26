@@ -206,12 +206,46 @@ function buildSyntheticSession(
   };
 }
 
-export function projectWorkflowRuns({
-  sessions,
-  runs,
-  pendingPermissionSessionIds,
-  nowMs = Date.now(),
-}: ProjectWorkflowRunsInput): WorkflowRunsProjectionResult {
+export interface ComputedWorkflowRunsProjection {
+  result: WorkflowRunsProjectionResult;
+  toPrimary: Map<number, { runId: number; displayId: number }>;
+}
+
+function buildTeamMembers(
+  detail: WorkflowRunDetail,
+  nowMs: number,
+): TeamMemberCardItem[] {
+  return detail.nodes
+    .filter((node) => !isTemplateDisabledNode(node))
+    .sort((a, b) => a.nodeOrder - b.nodeOrder)
+    .map((node) => ({
+      nodeId: node.nodeId,
+      name: node.name,
+      memberName: node.memberNameSnapshot,
+      status: node.status === "waiting_children" ? "running" : node.status,
+      sessionId: node.sessionId,
+      startedAtLabel: formatStartedAt(node.startedAt),
+      durationLabel: formatSubagentElapsed(
+        node.startedAt,
+        node.finishedAt,
+        nowMs,
+      ),
+      summary: node.summary ?? node.gateReason ?? null,
+    }));
+}
+
+export function computeWorkflowRunsProjection(
+  {
+    sessions,
+    runs,
+    pendingPermissionSessionIds,
+    nowMs = Date.now(),
+  }: ProjectWorkflowRunsInput,
+  previous?: Pick<
+    WorkflowRunsProjectionResult,
+    "runsByDisplaySessionId" | "teamMembersBySessionId"
+  >,
+): ComputedWorkflowRunsProjection {
   const primaryIds = selectPrimaryRunIds(runs);
   const ownedByRun = new Map<number, Set<number>>();
   const ownedEntries = runs.map((detail) => {
@@ -272,53 +306,55 @@ export function projectWorkflowRuns({
         ? "waiting_approval"
         : (activeNode?.status ?? detail.run.status),
     };
-    teamMembersBySessionId[displayId] = detail.nodes
-      .filter((node) => !isTemplateDisabledNode(node))
-      .sort((a, b) => a.nodeOrder - b.nodeOrder)
-      .map((node) => ({
-        nodeId: node.nodeId,
-        name: node.name,
-        memberName: node.memberNameSnapshot,
-        status: node.status === "waiting_children" ? "running" : node.status,
-        sessionId: node.sessionId,
-        startedAtLabel: formatStartedAt(node.startedAt),
-        durationLabel: formatSubagentElapsed(
-          node.startedAt,
-          node.finishedAt,
-          nowMs,
-        ),
-        summary: node.summary ?? node.gateReason ?? null,
-      }));
+    const canReuseMembers =
+      previous != null &&
+      previous.runsByDisplaySessionId[displayId] === detail &&
+      Object.prototype.hasOwnProperty.call(
+        previous.teamMembersBySessionId,
+        displayId,
+      );
+    teamMembersBySessionId[displayId] = canReuseMembers
+      ? previous.teamMembersBySessionId[displayId]
+      : buildTeamMembers(detail, nowMs);
     if (detail.run.anchorSessionId == null) {
       synthetics.push(buildSyntheticSession(detail, activeNode, sessions));
     }
   }
 
   return {
-    projectedSessions: [
-      ...synthetics,
-      ...sessions.filter((s) => !hiddenIds.has(s.sessionId)),
-    ],
-    hiddenSessionIds: hiddenIds,
-    executionMetaBySessionId,
-    teamMembersBySessionId,
-    externalWaitingConfirmSessionIds,
-    runsByDisplaySessionId,
-    resolveDisplaySessionId: (targetSessionId: number) => {
-      const m = toPrimary.get(targetSessionId);
-      if (!m) {
+    toPrimary,
+    result: {
+      projectedSessions: [
+        ...synthetics,
+        ...sessions.filter((s) => !hiddenIds.has(s.sessionId)),
+      ],
+      hiddenSessionIds: hiddenIds,
+      executionMetaBySessionId,
+      teamMembersBySessionId,
+      externalWaitingConfirmSessionIds,
+      runsByDisplaySessionId,
+      resolveDisplaySessionId: (targetSessionId: number) => {
+        const m = toPrimary.get(targetSessionId);
+        if (!m) {
+          return {
+            displaySessionId: targetSessionId,
+            runId: null,
+            memberSessionIdToOpen: null,
+          };
+        }
         return {
-          displaySessionId: targetSessionId,
-          runId: null,
-          memberSessionIdToOpen: null,
+          displaySessionId: m.displayId,
+          runId: m.runId,
+          memberSessionIdToOpen:
+            m.displayId === targetSessionId ? null : targetSessionId,
         };
-      }
-      return {
-        displaySessionId: m.displayId,
-        runId: m.runId,
-        memberSessionIdToOpen:
-          m.displayId === targetSessionId ? null : targetSessionId,
-      };
+      },
     },
   };
+}
+
+export function projectWorkflowRuns(
+  input: ProjectWorkflowRunsInput,
+): WorkflowRunsProjectionResult {
+  return computeWorkflowRunsProjection(input).result;
 }
