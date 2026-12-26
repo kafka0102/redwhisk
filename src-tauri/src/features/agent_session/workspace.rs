@@ -15,10 +15,11 @@ use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
 use crate::types::session_workspace::{
     CodeWorkspaceRootsResponse, ProjectWorkspaceInput, ProjectWorkspacePathInput,
     ProjectWorkspaceWriteFileInput, ProjectWorktreeChangesResponse,
-    ProjectWorktreeCommitHistoryResponse, ProjectWorktreeFileTreeResponse, WorkspaceChangeKind,
-    WorkspaceChangedFile, WorkspaceContentSearchInput, WorkspaceContentSearchResponse,
-    WorkspaceDiffContent, WorkspaceFileContent, WorkspaceFileStat, WorkspaceFileTreeNode,
-    WorkspaceFileTreeNodeKind,
+    ProjectWorktreeCommitHistoryResponse, ProjectWorktreeFileTreeResponse,
+    StatProjectWorktreeFilesInput, WorkspaceChangeKind, WorkspaceChangedFile,
+    WorkspaceContentSearchInput, WorkspaceContentSearchResponse, WorkspaceDiffContent,
+    WorkspaceFileContent, WorkspaceFileExistenceBatchResponse, WorkspaceFileStat,
+    WorkspaceFileTreeNode, WorkspaceFileTreeNodeKind,
 };
 
 use super::workspace_commit_history::read_workspace_commit_history;
@@ -181,6 +182,18 @@ impl<'connection> SessionWorkspaceService<'connection> {
             input.workspace_path.as_deref(),
         )?;
         stat_workspace_file(&root, &input.file_path)
+    }
+
+    pub fn stat_files_existence(
+        &self,
+        input: StatProjectWorktreeFilesInput,
+    ) -> Result<WorkspaceFileExistenceBatchResponse, CommandError> {
+        let root = self.resolve_workspace_root(
+            input.project_id,
+            input.session_id,
+            input.workspace_path.as_deref(),
+        )?;
+        super::workspace_file_stat::stat_workspace_files_existence(&root, &input.file_paths)
     }
 
     pub fn list_code_workspace_roots(

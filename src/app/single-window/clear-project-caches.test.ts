@@ -98,6 +98,7 @@ import {
   deleteCodeWorkspaceWorktree,
   readProjectWorktreeFile,
   statProjectWorktreeFile,
+  statProjectWorktreeFiles,
   type WorkspaceDiffContent,
   type WorkspaceFileContent,
 } from "../../shared/workspace/workspace-commands";
@@ -184,6 +185,7 @@ vi.mock("../../shared/workspace/workspace-commands", () => ({
   pushProjectWorktree: vi.fn(),
   readProjectWorktreeFile: vi.fn(),
   statProjectWorktreeFile: vi.fn(),
+  statProjectWorktreeFiles: vi.fn(),
 }));
 vi.mock(
   "../../features/agents/session-workspace/session-workspace-commands",
@@ -200,6 +202,7 @@ vi.mock(
 );
 
 const statMock = vi.mocked(statProjectWorktreeFile);
+const batchStatMock = vi.mocked(statProjectWorktreeFiles);
 const readFileMock = vi.mocked(readProjectWorktreeFile);
 const readSessionDiffMock = vi.mocked(readProjectWorktreeDiff);
 const deleteCodeWorktreeMock = vi.mocked(deleteCodeWorkspaceWorktree);
@@ -406,10 +409,8 @@ describe("clearProjectCaches, invalidateWorktreeWorkspaceCaches & cleanup integr
       issueSnapshot: null,
     });
 
-    statMock.mockResolvedValue({
-      filePath: "a.ts",
-      sizeBytes: 10,
-      modifiedAt: null,
+    batchStatMock.mockResolvedValue({
+      entries: [{ filePath: "a.ts", exists: true }],
     });
     const existHook = renderHook(() =>
       useWorkspaceFileExistence(
@@ -424,6 +425,7 @@ describe("clearProjectCaches, invalidateWorktreeWorkspaceCaches & cleanup integr
       ),
     );
     await act(async () => {
+      await Promise.resolve();
       await Promise.resolve();
     });
     existHook.unmount();

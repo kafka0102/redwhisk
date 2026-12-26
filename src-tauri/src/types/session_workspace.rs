@@ -458,3 +458,26 @@ pub struct SessionImagePreviewResponse {
     pub width: Option<u32>,
     pub height: Option<u32>,
 }
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StatProjectWorktreeFilesInput {
+    pub project_id: i64,
+    pub session_id: Option<i64>,
+    #[serde(default)]
+    pub workspace_path: Option<String>,
+    pub file_paths: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceFileExistenceEntry {
+    pub file_path: String,
+    pub exists: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceFileExistenceBatchResponse {
+    pub entries: Vec<WorkspaceFileExistenceEntry>,
+}

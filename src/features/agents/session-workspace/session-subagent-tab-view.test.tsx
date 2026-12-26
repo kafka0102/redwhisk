@@ -29,22 +29,27 @@ import { SessionSubagentTabView } from "./session-subagent-tab-view";
 
 vi.mock("../../../shared/workspace/workspace-commands", () => ({
   statProjectWorktreeFile: vi.fn(() => Promise.reject(new Error("not found"))),
+  statProjectWorktreeFiles: vi.fn(
+    async ({ filePaths }: { filePaths: string[] }) => ({
+      entries: filePaths.map((filePath) => ({ filePath, exists: false })),
+    }),
+  ),
   readSessionImagePreview: vi.fn(() => Promise.reject(new Error("not found"))),
   readProjectWorktreeFile: vi.fn(() => Promise.reject(new Error("not found"))),
 }));
 
-const { readProjectWorktreeFile, statProjectWorktreeFile } =
+const { readProjectWorktreeFile, statProjectWorktreeFiles } =
   await import("../../../shared/workspace/workspace-commands");
-const statProjectWorktreeFileMock = vi.mocked(statProjectWorktreeFile);
+const statProjectWorktreeFileMock = vi.mocked(statProjectWorktreeFiles);
 const readProjectWorktreeFileMock = vi.mocked(readProjectWorktreeFile);
 
 beforeEach(() => {
   focusState.windowFocused = true;
   clearWorkspaceFileExistenceCacheForTest();
   statProjectWorktreeFileMock.mockReset();
-  statProjectWorktreeFileMock.mockImplementation(() =>
-    Promise.reject(new Error("not found")),
-  );
+  statProjectWorktreeFileMock.mockImplementation(async ({ filePaths }) => ({
+    entries: filePaths.map((filePath) => ({ filePath, exists: false })),
+  }));
   readProjectWorktreeFileMock.mockReset();
   readProjectWorktreeFileMock.mockImplementation(() =>
     Promise.reject(new Error("not found")),
@@ -236,9 +241,7 @@ describe("SessionSubagentTabView", () => {
 
   it("forwards full sourceEntries so cross-turn subagent HTML writes do not leak past turn_boundary while current-turn writes render", async () => {
     statProjectWorktreeFileMock.mockResolvedValue({
-      filePath: "docs/v2.html",
-      sizeBytes: 32,
-      modifiedAt: null,
+      entries: [{ filePath: "docs/v2.html", exists: true }],
     });
     readProjectWorktreeFileMock.mockImplementation(async (input) => ({
       filePath: input.filePath,

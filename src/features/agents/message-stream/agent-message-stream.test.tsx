@@ -43,7 +43,11 @@ vi.mock("../agent-session-commands", () => ({
 }));
 
 vi.mock("../../../shared/workspace/workspace-commands", () => ({
-  statProjectWorktreeFile: vi.fn(() => Promise.reject(new Error("not found"))),
+  statProjectWorktreeFiles: vi.fn(
+    async ({ filePaths }: { filePaths: string[] }) => ({
+      entries: filePaths.map((filePath) => ({ filePath, exists: false })),
+    }),
+  ),
   readSessionImagePreview: vi.fn(() => Promise.reject(new Error("not found"))),
   readProjectWorktreeFile: vi.fn(() => Promise.reject(new Error("not found"))),
 }));
@@ -67,9 +71,9 @@ const readAgentTimelineMock = vi.mocked(readAgentTimeline);
 const {
   readProjectWorktreeFile,
   readSessionImagePreview,
-  statProjectWorktreeFile,
+  statProjectWorktreeFiles,
 } = await import("../../../shared/workspace/workspace-commands");
-const statProjectWorktreeFileMock = vi.mocked(statProjectWorktreeFile);
+const statProjectWorktreeFileMock = vi.mocked(statProjectWorktreeFiles);
 const readSessionImagePreviewMock = vi.mocked(readSessionImagePreview);
 const readProjectWorktreeFileMock = vi.mocked(readProjectWorktreeFile);
 
@@ -143,9 +147,9 @@ afterEach(() => {
 beforeEach(() => {
   resetMessageStreamReturnStateCacheForTests();
   statProjectWorktreeFileMock.mockReset();
-  statProjectWorktreeFileMock.mockImplementation(() =>
-    Promise.reject(new Error("not found")),
-  );
+  statProjectWorktreeFileMock.mockImplementation(async ({ filePaths }) => ({
+    entries: filePaths.map((filePath) => ({ filePath, exists: false })),
+  }));
   readSessionImagePreviewMock.mockReset();
   readSessionImagePreviewMock.mockImplementation(() =>
     Promise.reject(new Error("not found")),
@@ -1433,11 +1437,9 @@ describe("AgentMessageStreamView 文件链接能力透传", () => {
   });
 
   it("助手消息里已确认存在的行内代码路径点击后回传相对路径", async () => {
-    statProjectWorktreeFileMock.mockResolvedValue({
-      filePath: "src/app/a.ts",
-      sizeBytes: 10,
-      modifiedAt: null,
-    });
+    statProjectWorktreeFileMock.mockImplementation(async ({ filePaths }) => ({
+      entries: filePaths.map((filePath) => ({ filePath, exists: true })),
+    }));
     const openFilePath = vi.fn();
     const user = userEvent.setup();
     const state = createMessageStreamState({
@@ -1476,7 +1478,7 @@ describe("AgentMessageStreamView 文件链接能力透传", () => {
     expect(statProjectWorktreeFileMock).toHaveBeenCalledWith({
       projectId: 1,
       sessionId: 10,
-      filePath: "src/app/a.ts",
+      filePaths: ["src/app/a.ts"],
     });
     expect(openFilePath).toHaveBeenCalledWith("src/app/a.ts");
   });
@@ -2129,9 +2131,7 @@ describe("AgentMessageCards WorkLog 聚合折叠与统一 Lightbox", () => {
 describe("AgentMessageStreamView 工作区 HTML 原型预览卡门控", () => {
   it("仅对本轮写入/编辑后的工作区 HTML 渲染预览卡，后续仅 read 并汇总引用时保持链接可点且不弹窗", async () => {
     statProjectWorktreeFileMock.mockResolvedValue({
-      filePath: "docs/prototype.html",
-      sizeBytes: 42,
-      modifiedAt: null,
+      entries: [{ filePath: "docs/prototype.html", exists: true }],
     });
     readProjectWorktreeFileMock.mockResolvedValue({
       filePath: "docs/prototype.html",
@@ -2228,9 +2228,7 @@ describe("AgentMessageStreamView 工作区 HTML 原型预览卡门控", () => {
 
   it("优先使用未裁剪的 sourceEntries 跨 turn_boundary 隔离与承接子智能体写入，省略 sourceEntries 时回退 state.entries", async () => {
     statProjectWorktreeFileMock.mockResolvedValue({
-      filePath: "docs/sub.html",
-      sizeBytes: 42,
-      modifiedAt: null,
+      entries: [{ filePath: "docs/sub.html", exists: true }],
     });
     readProjectWorktreeFileMock.mockResolvedValue({
       filePath: "docs/sub.html",
@@ -2313,9 +2311,7 @@ describe("AgentMessageStreamView 工作区 HTML 原型预览卡门控", () => {
 
   it("省略 sourceEntries 时回退使用 state.entries 推导工作区 HTML 预览卡", async () => {
     statProjectWorktreeFileMock.mockResolvedValue({
-      filePath: "docs/fallback.html",
-      sizeBytes: 32,
-      modifiedAt: null,
+      entries: [{ filePath: "docs/fallback.html", exists: true }],
     });
     readProjectWorktreeFileMock.mockResolvedValue({
       filePath: "docs/fallback.html",
@@ -2373,9 +2369,7 @@ describe("AgentMessageStreamView 工作区 HTML 原型预览卡门控", () => {
 
   it("流式增量补全 HTML 链接后正常出现预览卡，后续追加新消息不重复拉取旧卡片", async () => {
     statProjectWorktreeFileMock.mockResolvedValue({
-      filePath: "docs/stream.html",
-      sizeBytes: 32,
-      modifiedAt: null,
+      entries: [{ filePath: "docs/stream.html", exists: true }],
     });
     readProjectWorktreeFileMock.mockResolvedValue({
       filePath: "docs/stream.html",
@@ -2592,7 +2586,7 @@ describe("AgentMessageStreamView 完成态 verifyFileLinks 文件链接降级与
     expect(statProjectWorktreeFileMock).toHaveBeenCalledWith({
       projectId: 1,
       sessionId: 1,
-      filePath: "src/app/inline.ts",
+      filePaths: ["src/app/inline.ts"],
     });
 
     unmount();
@@ -2702,21 +2696,22 @@ describe("AgentMessageStreamView 完成态 verifyFileLinks 文件链接降级与
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
 
-    for (const expectedPath of [
-      "src/app/read.ts",
-      "src/app/edit.ts",
-      "src/app/write.ts",
-      "src/app/link.ts",
-      "src/app/inline.ts",
-    ]) {
-      expect(statProjectWorktreeFileMock).toHaveBeenCalledWith({
-        projectId: 1,
-        sessionId: 1,
-        filePath: expectedPath,
-      });
-    }
+    expect(statProjectWorktreeFileMock).toHaveBeenCalledTimes(1);
+    expect(statProjectWorktreeFileMock).toHaveBeenCalledWith({
+      projectId: 1,
+      sessionId: 1,
+      filePaths: expect.arrayContaining([
+        "src/app/read.ts",
+        "src/app/edit.ts",
+        "src/app/write.ts",
+        "src/app/link.ts",
+        "src/app/inline.ts",
+      ]),
+    });
     expect(statProjectWorktreeFileMock).not.toHaveBeenCalledWith(
-      expect.objectContaining({ filePath: "/tmp/outside/raw.ts" }),
+      expect.objectContaining({
+        filePaths: expect.arrayContaining(["/tmp/outside/raw.ts"]),
+      }),
     );
 
     expect(
@@ -2749,10 +2744,8 @@ describe("AgentMessageStreamView 完成态 verifyFileLinks 文件链接降级与
   });
 
   it("verifyFileLinks: true 且 statProjectWorktreeFile 成功时，Read / Edit / Write 工具路径与正文链接均保持可点", async () => {
-    statProjectWorktreeFileMock.mockImplementation(async (input) => ({
-      filePath: input.filePath,
-      sizeBytes: 12,
-      modifiedAt: null,
+    statProjectWorktreeFileMock.mockImplementation(async ({ filePaths }) => ({
+      entries: filePaths.map((filePath) => ({ filePath, exists: true })),
     }));
     const openFilePath = vi.fn();
     const user = userEvent.setup();
@@ -2872,7 +2865,7 @@ describe("AgentMessageStreamView 完成态 verifyFileLinks 文件链接降级与
     expect(statProjectWorktreeFileMock).toHaveBeenCalledWith({
       projectId: 1,
       sessionId: 1,
-      filePath: "src/app/dead-rel.ts",
+      filePaths: ["src/app/dead-rel.ts"],
     });
 
     await user.click(userImgBtn);

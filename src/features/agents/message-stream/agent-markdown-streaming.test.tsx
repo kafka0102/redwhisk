@@ -40,6 +40,11 @@ const {
 
 vi.mock("../../../shared/workspace/workspace-commands", () => ({
   statProjectWorktreeFile: vi.fn(() => Promise.reject(new Error("not found"))),
+  statProjectWorktreeFiles: vi.fn(
+    async ({ filePaths }: { filePaths: string[] }) => ({
+      entries: filePaths.map((filePath) => ({ filePath, exists: false })),
+    }),
+  ),
   readSessionImagePreview: vi.fn(() => Promise.reject(new Error("not found"))),
   readProjectWorktreeFile: vi.fn(() => Promise.reject(new Error("not found"))),
 }));
@@ -108,9 +113,9 @@ vi.mock("./user-message-bubble", async (importOriginal) => {
   };
 });
 
-const { statProjectWorktreeFile } =
+const { statProjectWorktreeFiles } =
   await import("../../../shared/workspace/workspace-commands");
-const statMock = vi.mocked(statProjectWorktreeFile);
+const statMock = vi.mocked(statProjectWorktreeFiles);
 const hljsCore = (await import("highlight.js/lib/core")).default;
 const { clearWorkspaceFileExistenceCacheForTest, useWorkspaceFileExistence } =
   await import("./use-workspace-file-existence");
@@ -225,7 +230,9 @@ function makeSlot(): TeamCollabMemberSlotItem {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  statMock.mockImplementation(() => Promise.reject(new Error("not found")));
+  statMock.mockImplementation(async ({ filePaths }) => ({
+    entries: filePaths.map((filePath) => ({ filePath, exists: false })),
+  }));
   clearWorkspaceFileExistenceCacheForTest();
   clearSessionImagePreviewCacheForTests();
   clearCodeHighlightCacheForTest();
@@ -248,9 +255,7 @@ afterEach(() => {
 describe("A5: AgentMarkdown 静态组件与拆分 Context 零卸载", () => {
   it("工作区路径探测返回使行内代码升级为按钮时，代码块与 HTML 预览 iframe 零卸载且不重复 hljs.highlight", async () => {
     const deferred = createDeferred<{
-      filePath: string;
-      sizeBytes: number;
-      modifiedAt: null;
+      entries: Array<{ filePath: string; exists: boolean }>;
     }>();
     statMock.mockReturnValue(deferred.promise);
     const highlightSpy = vi.spyOn(hljsCore, "highlight");
@@ -290,9 +295,7 @@ describe("A5: AgentMarkdown 静态组件与拆分 Context 零卸载", () => {
 
     await act(async () => {
       deferred.resolve({
-        filePath: "src/app.ts",
-        sizeBytes: 12,
-        modifiedAt: null,
+        entries: [{ filePath: "src/app.ts", exists: true }],
       });
       await deferred.promise;
     });
@@ -312,9 +315,7 @@ describe("A5: AgentMarkdown 静态组件与拆分 Context 零卸载", () => {
 
   it("verifyFileLinks 链接探测返回时仅目标链接从 span 升为 button，代码块零卸载且不重复高亮", async () => {
     const deferred = createDeferred<{
-      filePath: string;
-      sizeBytes: number;
-      modifiedAt: null;
+      entries: Array<{ filePath: string; exists: boolean }>;
     }>();
     statMock.mockReturnValue(deferred.promise);
     const highlightSpy = vi.spyOn(hljsCore, "highlight");
@@ -344,9 +345,7 @@ describe("A5: AgentMarkdown 静态组件与拆分 Context 零卸载", () => {
 
     await act(async () => {
       deferred.resolve({
-        filePath: "src/app.ts",
-        sizeBytes: 24,
-        modifiedAt: null,
+        entries: [{ filePath: "src/app.ts", exists: true }],
       });
       await deferred.promise;
     });
@@ -1022,11 +1021,9 @@ describe("A8: candidatePaths 引用稳定与 useWorkspaceFileExistence 流式去
 
   it("useWorkspaceFileExistence 省略 debounceMs 立即探测，debounceMs=300 去抖半成品路径，缓存路径仍同步返回 true", async () => {
     vi.useFakeTimers();
-    statMock.mockResolvedValue({
-      filePath: "src/cached.ts",
-      sizeBytes: 10,
-      modifiedAt: null,
-    });
+    statMock.mockImplementation(async ({ filePaths }) => ({
+      entries: filePaths.map((filePath) => ({ filePath, exists: true })),
+    }));
     const links = createSessionFileLinks();
 
     // 1) 先用默认省略 debounceMs=0 立即探测并写入缓存
@@ -1035,11 +1032,11 @@ describe("A8: candidatePaths 引用稳定与 useWorkspaceFileExistence 流式去
         useWorkspaceFileExistence(links, props.paths, props.debounceMs),
       { initialProps: { paths: ["src/cached.ts"] } },
     );
-    expect(statMock).toHaveBeenCalledTimes(1);
     await act(async () => {
       await Promise.resolve();
       await Promise.resolve();
     });
+    expect(statMock).toHaveBeenCalledTimes(1);
     expect(firstHook.result.current("src/cached.ts")).toBe(true);
     firstHook.unmount();
     statMock.mockClear();
@@ -1068,19 +1065,16 @@ describe("A8: candidatePaths 引用稳定与 useWorkspaceFileExistence 流式去
     rerender({ paths: ["src/cached.ts", "src/app.ts"], debounceMs: 300 });
     expect(statMock).not.toHaveBeenCalled();
 
-    act(() => {
+    await act(async () => {
       vi.advanceTimersByTime(300);
+      await Promise.resolve();
+      await Promise.resolve();
     });
     expect(statMock).toHaveBeenCalledTimes(1);
     expect(statMock).toHaveBeenCalledWith({
       projectId: 1,
       sessionId: 9,
-      filePath: "src/app.ts",
-    });
-
-    await act(async () => {
-      await Promise.resolve();
-      await Promise.resolve();
+      filePaths: ["src/app.ts"],
     });
     expect(result.current("src/app.ts")).toBe(true);
 
@@ -1094,11 +1088,14 @@ describe("A8: candidatePaths 引用稳定与 useWorkspaceFileExistence 流式去
       paths: ["src/cached.ts", "src/app.ts", "src/end.ts"],
       debounceMs: 0,
     });
+    await act(async () => {
+      await Promise.resolve();
+    });
     expect(statMock).toHaveBeenCalledTimes(2);
     expect(statMock).toHaveBeenLastCalledWith({
       projectId: 1,
       sessionId: 9,
-      filePath: "src/end.ts",
+      filePaths: ["src/end.ts"],
     });
 
     // 4) 卸载时清理挂起的去抖 timer

@@ -115,6 +115,11 @@ vi.mock("../agent-slash-commands", () => ({
 }));
 vi.mock("../../../shared/workspace/workspace-commands", () => ({
   statProjectWorktreeFile: vi.fn(() => Promise.reject(new Error("not found"))),
+  statProjectWorktreeFiles: vi.fn(
+    async ({ filePaths }: { filePaths: string[] }) => ({
+      entries: filePaths.map((filePath) => ({ filePath, exists: false })),
+    }),
+  ),
   readSessionImagePreview: vi.fn(() => Promise.reject(new Error("not found"))),
   readProjectWorktreeFile: vi.fn(() => Promise.reject(new Error("not found"))),
 }));

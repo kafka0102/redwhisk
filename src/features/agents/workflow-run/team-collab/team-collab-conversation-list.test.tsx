@@ -41,6 +41,11 @@ vi.mock("../../../../shared/commands/user-profile-commands", () => ({
 vi.mock("../../../../shared/workspace/workspace-commands", () => ({
   statProjectWorktreeFile: (...args: unknown[]) =>
     mockState.statProjectWorktreeFileMock(...args),
+  statProjectWorktreeFiles: vi.fn(
+    async ({ filePaths }: { filePaths: string[] }) => ({
+      entries: filePaths.map((filePath) => ({ filePath, exists: false })),
+    }),
+  ),
   readSessionImagePreview: vi.fn(() => Promise.reject(new Error("none"))),
   readProjectWorktreeFile: vi.fn(() => Promise.reject(new Error("none"))),
 }));

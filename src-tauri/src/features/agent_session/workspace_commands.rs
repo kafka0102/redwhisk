@@ -365,7 +365,7 @@ pub async fn probe_github_commit(
 
 /// 解析 data_dir 并完成幂等本地数据初始化。仅目录解析与迁移幂等检查，轻量，留在
 /// async command 体内同步执行；真正阻塞的开库 / git / spawn 放入 `run_workspace_blocking`。
-fn prepare_workspace_data_dir(
+pub(crate) fn prepare_workspace_data_dir(
     app: &tauri::AppHandle,
     state: &State<'_, AppState>,
 ) -> Result<std::path::PathBuf, CommandError> {
@@ -407,7 +407,7 @@ fn build_workspace_service(connection: &rusqlite::Connection) -> SessionWorkspac
 /// 在 `spawn_blocking` 阻塞线程内开库、构造 service、执行 action。工作区命令均为
 /// 阻塞型（DB + git 子进程），必须经阻塞线程池执行，避免占用 Tauri async 运行时
 /// 导致并发命令串行化（曾表现为进入「变更」页时多个命令同时卡数秒）。
-async fn run_workspace_blocking<T>(
+pub(crate) async fn run_workspace_blocking<T>(
     data_dir: std::path::PathBuf,
     action: impl FnOnce(SessionWorkspaceService<'_>) -> Result<T, CommandError> + Send + 'static,
 ) -> Result<T, CommandError>

@@ -305,6 +305,7 @@ pub fn run() {
             features::agent_session::workspace_commands::read_session_image_preview,
             features::agent_session::workspace_commands::write_project_worktree_file,
             features::agent_session::workspace_commands::stat_project_worktree_file,
+            features::agent_session::workspace_file_stat_commands::stat_project_worktree_files,
             features::agent_session::workspace_commands::create_project_worktree_file,
             features::agent_session::workspace_commands::create_project_worktree_directory,
             features::agent_session::workspace_commands::delete_project_worktree_path,

@@ -98,6 +98,11 @@ vi.mock("../agent-session-commands", () => ({
 
 vi.mock("../../../shared/workspace/workspace-commands", () => ({
   statProjectWorktreeFile: vi.fn(async () => ({ exists: false })),
+  statProjectWorktreeFiles: vi.fn(
+    async ({ filePaths }: { filePaths: string[] }) => ({
+      entries: filePaths.map((filePath) => ({ filePath, exists: false })),
+    }),
+  ),
   readSessionImagePreview: vi.fn(async () => ""),
   readProjectWorktreeFile: vi.fn(async () => ""),
 }));

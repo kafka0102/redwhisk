@@ -109,6 +109,8 @@ mod workspace_commit_history;
 mod workspace_diff;
 mod workspace_diff_commit;
 mod workspace_diff_preview;
+mod workspace_file_stat;
+pub mod workspace_file_stat_commands;
 mod workspace_github;
 mod workspace_merge_ops;
 mod workspace_path_ops;

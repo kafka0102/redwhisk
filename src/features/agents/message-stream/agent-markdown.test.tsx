@@ -11,7 +11,11 @@ import { clearSessionImagePreviewCacheForTests } from "./use-session-image-previ
 import { clearWorkspaceFileExistenceCacheForTest } from "./use-workspace-file-existence";
 
 vi.mock("../../../shared/workspace/workspace-commands", () => ({
-  statProjectWorktreeFile: vi.fn(() => Promise.reject(new Error("not found"))),
+  statProjectWorktreeFiles: vi.fn(
+    async ({ filePaths }: { filePaths: string[] }) => ({
+      entries: filePaths.map((filePath) => ({ filePath, exists: false })),
+    }),
+  ),
   readSessionImagePreview: vi.fn(() => Promise.reject(new Error("not found"))),
   readProjectWorktreeFile: vi.fn(() => Promise.reject(new Error("not found"))),
 }));
@@ -32,9 +36,9 @@ vi.mock("../../../shared/toast", () => ({
 const {
   readProjectWorktreeFile,
   readSessionImagePreview,
-  statProjectWorktreeFile,
+  statProjectWorktreeFiles,
 } = await import("../../../shared/workspace/workspace-commands");
-const statMock = vi.mocked(statProjectWorktreeFile);
+const statMock = vi.mocked(statProjectWorktreeFiles);
 const readSessionImagePreviewMock = vi.mocked(readSessionImagePreview);
 const readProjectWorktreeFileMock = vi.mocked(readProjectWorktreeFile);
 
@@ -48,7 +52,9 @@ const hljsCore = (await import("highlight.js/lib/core")).default;
 
 beforeEach(() => {
   statMock.mockClear();
-  statMock.mockImplementation(() => Promise.reject(new Error("not found")));
+  statMock.mockImplementation(async ({ filePaths }) => ({
+    entries: filePaths.map((filePath) => ({ filePath, exists: false })),
+  }));
   readSessionImagePreviewMock.mockClear();
   readSessionImagePreviewMock.mockImplementation(() =>
     Promise.reject(new Error("not found")),
@@ -274,11 +280,9 @@ describe("AgentMarkdown 链接分类", () => {
 
 describe("AgentMarkdown 行内代码文件路径", () => {
   it("存在的工作区相对路径行内代码可点，点击回传相对路径", async () => {
-    statMock.mockResolvedValue({
-      filePath: "src/app/a.ts",
-      sizeBytes: 10,
-      modifiedAt: null,
-    });
+    statMock.mockImplementation(async ({ filePaths }) => ({
+      entries: filePaths.map((filePath) => ({ filePath, exists: true })),
+    }));
     const openFilePath = vi.fn();
     const user = userEvent.setup();
 
@@ -314,11 +318,9 @@ describe("AgentMarkdown 行内代码文件路径", () => {
   });
 
   it("不像工作区路径的行内代码不参与探测也不可点", async () => {
-    statMock.mockResolvedValue({
-      filePath: "src/app/a.ts",
-      sizeBytes: 10,
-      modifiedAt: null,
-    });
+    statMock.mockImplementation(async ({ filePaths }) => ({
+      entries: filePaths.map((filePath) => ({ filePath, exists: true })),
+    }));
 
     render(
       <AgentMarkdown sessionFileLinks={SESSION_FILE_LINKS}>
@@ -336,11 +338,9 @@ describe("AgentMarkdown 行内代码文件路径", () => {
   });
 
   it("围栏代码块里的路径不参与探测也不可点", async () => {
-    statMock.mockResolvedValue({
-      filePath: "src/app/a.ts",
-      sizeBytes: 10,
-      modifiedAt: null,
-    });
+    statMock.mockImplementation(async ({ filePaths }) => ({
+      entries: filePaths.map((filePath) => ({ filePath, exists: true })),
+    }));
 
     render(
       <AgentMarkdown sessionFileLinks={SESSION_FILE_LINKS}>
@@ -359,11 +359,9 @@ describe("AgentMarkdown 行内代码文件路径", () => {
   });
 
   it("未注入文件链接能力时不发存在性检查请求，行内代码保持原样", async () => {
-    statMock.mockResolvedValue({
-      filePath: "src/app/a.ts",
-      sizeBytes: 10,
-      modifiedAt: null,
-    });
+    statMock.mockImplementation(async ({ filePaths }) => ({
+      entries: filePaths.map((filePath) => ({ filePath, exists: true })),
+    }));
 
     render(<AgentMarkdown>{"改动见 `src/app/a.ts`。"}</AgentMarkdown>);
 
@@ -375,11 +373,9 @@ describe("AgentMarkdown 行内代码文件路径", () => {
   });
 
   it("流式追加内容后已探测过的路径不重复请求", async () => {
-    statMock.mockResolvedValue({
-      filePath: "src/app/a.ts",
-      sizeBytes: 10,
-      modifiedAt: null,
-    });
+    statMock.mockImplementation(async ({ filePaths }) => ({
+      entries: filePaths.map((filePath) => ({ filePath, exists: true })),
+    }));
 
     const { rerender } = render(
       <AgentMarkdown sessionFileLinks={SESSION_FILE_LINKS}>
@@ -400,12 +396,12 @@ describe("AgentMarkdown 行内代码文件路径", () => {
     expect(statMock).toHaveBeenNthCalledWith(1, {
       projectId: 1,
       sessionId: 10,
-      filePath: "src/app/a.ts",
+      filePaths: ["src/app/a.ts"],
     });
     expect(statMock).toHaveBeenNthCalledWith(2, {
       projectId: 1,
       sessionId: 10,
-      filePath: "src/app/b.ts",
+      filePaths: ["src/app/b.ts"],
     });
   });
 });
@@ -921,15 +917,12 @@ describe("AgentMarkdown HTML 原型预览卡", () => {
   });
 
   it("仅对存在的工作区 html/htm 引用在正文后渲染去重预览卡", async () => {
-    statMock.mockImplementation(async (input) => {
-      if (
-        input.filePath === "docs/demo.html" ||
-        input.filePath === "docs/alt.htm"
-      ) {
-        return { filePath: input.filePath, sizeBytes: 42, modifiedAt: null };
-      }
-      throw new Error("not found");
-    });
+    statMock.mockImplementation(async ({ filePaths }) => ({
+      entries: filePaths.map((filePath) => ({
+        filePath,
+        exists: filePath === "docs/demo.html" || filePath === "docs/alt.htm",
+      })),
+    }));
     readProjectWorktreeFileMock.mockImplementation(async (input) => ({
       filePath: input.filePath,
       language: "html",
@@ -953,7 +946,16 @@ describe("AgentMarkdown HTML 原型预览卡", () => {
     await waitFor(() => {
       expect(container.querySelectorAll("iframe")).toHaveLength(2);
     });
-    expect(statMock).toHaveBeenCalledTimes(3);
+    expect(statMock).toHaveBeenCalledTimes(1);
+    expect(statMock).toHaveBeenCalledWith({
+      projectId: 1,
+      sessionId: 10,
+      filePaths: expect.arrayContaining([
+        "docs/demo.html",
+        "docs/alt.htm",
+        "docs/missing.html",
+      ]),
+    });
     expect(readProjectWorktreeFileMock).toHaveBeenCalledTimes(2);
 
     const iframes = container.querySelectorAll("iframe");
@@ -980,11 +982,9 @@ describe("AgentMarkdown HTML 原型预览卡", () => {
   });
 
   it("传 workspaceHtmlPreviewPaths={[]} 时不渲染工作区预览卡，但保持链接可点与 html-preview 围栏渲染", async () => {
-    statMock.mockResolvedValue({
-      filePath: "docs/demo.html",
-      sizeBytes: 42,
-      modifiedAt: null,
-    });
+    statMock.mockImplementation(async ({ filePaths }) => ({
+      entries: filePaths.map((filePath) => ({ filePath, exists: true })),
+    }));
     const openFilePath = vi.fn();
     const user = userEvent.setup();
 
@@ -1025,15 +1025,12 @@ describe("AgentMarkdown HTML 原型预览卡", () => {
   });
 
   it("传 workspaceHtmlPreviewPaths 白名单时去重且仅渲染允许且存在的路径", async () => {
-    statMock.mockImplementation(async (input) => {
-      if (
-        input.filePath === "docs/demo.html" ||
-        input.filePath === "docs/alt.htm"
-      ) {
-        return { filePath: input.filePath, sizeBytes: 42, modifiedAt: null };
-      }
-      throw new Error("not found");
-    });
+    statMock.mockImplementation(async ({ filePaths }) => ({
+      entries: filePaths.map((filePath) => ({
+        filePath,
+        exists: filePath === "docs/demo.html" || filePath === "docs/alt.htm",
+      })),
+    }));
     readProjectWorktreeFileMock.mockImplementation(async (input) => ({
       filePath: input.filePath,
       language: "html",
@@ -1140,12 +1137,7 @@ describe("AgentMarkdown verifyFileLinks 存在性降级（AC-7）", () => {
     expect(statMock).toHaveBeenCalledWith({
       projectId: 1,
       sessionId: 10,
-      filePath: "src/app/a.ts",
-    });
-    expect(statMock).toHaveBeenCalledWith({
-      projectId: 1,
-      sessionId: 10,
-      filePath: "docs/missing.html",
+      filePaths: expect.arrayContaining(["src/app/a.ts", "docs/missing.html"]),
     });
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
     expect(screen.getByText("missing").tagName).toBe("SPAN");
@@ -1178,12 +1170,14 @@ describe("AgentMarkdown verifyFileLinks 存在性降级（AC-7）", () => {
     });
 
     expect(statMock).not.toHaveBeenCalledWith(
-      expect.objectContaining({ filePath: "src/app/abs.ts" }),
+      expect.objectContaining({
+        filePaths: expect.arrayContaining(["src/app/abs.ts"]),
+      }),
     );
     expect(statMock).toHaveBeenCalledWith({
       projectId: 1,
       sessionId: 10,
-      filePath: "src/app/rel.ts",
+      filePaths: ["src/app/rel.ts"],
     });
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
     expect(screen.getByText("abs").tagName).toBe("SPAN");
@@ -1191,12 +1185,12 @@ describe("AgentMarkdown verifyFileLinks 存在性降级（AC-7）", () => {
   });
 
   it("verifyFileLinks: true 且 statProjectWorktreeFile 成功时，仅存在的文件渲染可点击按钮，围栏块内链接不触发探测", async () => {
-    statMock.mockImplementation(async (input) => {
-      if (input.filePath === "src/app/a.ts") {
-        return { filePath: input.filePath, sizeBytes: 10, modifiedAt: null };
-      }
-      throw new Error("not found");
-    });
+    statMock.mockImplementation(async ({ filePaths }) => ({
+      entries: filePaths.map((filePath) => ({
+        filePath,
+        exists: filePath === "src/app/a.ts",
+      })),
+    }));
     const openFilePath = vi.fn();
     const user = userEvent.setup();
 
@@ -1231,12 +1225,14 @@ describe("AgentMarkdown verifyFileLinks 存在性降级（AC-7）", () => {
     expect(statMock).toHaveBeenCalledWith({
       projectId: 1,
       sessionId: 10,
-      filePath: "src/app/b.ts",
+      filePaths: expect.arrayContaining(["src/app/b.ts"]),
     });
     expect(screen.getByText("gone").tagName).toBe("SPAN");
     expect(screen.getByText("src/app/b.ts").tagName).toBe("CODE");
     expect(statMock).not.toHaveBeenCalledWith(
-      expect.objectContaining({ filePath: "src/app/c.ts" }),
+      expect.objectContaining({
+        filePaths: expect.arrayContaining(["src/app/c.ts"]),
+      }),
     );
   });
 });

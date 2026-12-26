@@ -130,10 +130,11 @@ vi.mock("../../message-stream/use-agent-message-stream", () => ({
 }));
 
 vi.mock("../../../../shared/workspace/workspace-commands", () => ({
-  statProjectWorktreeFile: vi.fn().mockResolvedValue({
-    exists: true,
-    isFile: true,
-  }),
+  statProjectWorktreeFiles: vi.fn(
+    async ({ filePaths }: { filePaths: string[] }) => ({
+      entries: filePaths.map((filePath) => ({ filePath, exists: true })),
+    }),
+  ),
   readSessionImagePreview: vi.fn().mockRejectedValue(new Error("none")),
   readProjectWorktreeFile: vi.fn().mockRejectedValue(new Error("none")),
 }));

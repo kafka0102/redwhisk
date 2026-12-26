@@ -64,6 +64,11 @@ vi.mock("../../../shared/workspace/workspace-commands", () => ({
     sizeBytes: 10,
     modifiedAt: null,
   }),
+  statProjectWorktreeFiles: vi.fn(
+    async ({ filePaths }: { filePaths: string[] }) => ({
+      entries: filePaths.map((filePath) => ({ filePath, exists: true })),
+    }),
+  ),
 }));
 
 vi.mock("./session-workspace-commands", () => ({
@@ -289,6 +294,7 @@ describe("session-workspace-cache LRU, protection, cleanup and anti-resurrection
       ),
     );
     await act(async () => {
+      await Promise.resolve();
       await Promise.resolve();
     });
     expect(exist1.result.current("src/a.ts")).toBe(true);

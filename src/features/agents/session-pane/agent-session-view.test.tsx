@@ -103,7 +103,11 @@ vi.mock("@tauri-apps/api/path", () => ({
 }));
 
 const workspaceMocks = vi.hoisted(() => ({
-  statProjectWorktreeFile: vi.fn(() => Promise.reject(new Error("not found"))),
+  statProjectWorktreeFiles: vi.fn(
+    async ({ filePaths }: { filePaths: string[] }) => ({
+      entries: filePaths.map((filePath) => ({ filePath, exists: false })),
+    }),
+  ),
   readSessionImagePreview: vi.fn(() => Promise.reject(new Error("not found"))),
   readProjectWorktreeFile: vi.fn(() => Promise.reject(new Error("not found"))),
 }));
@@ -128,7 +132,7 @@ vi.mock("../agent-slash-commands", () => ({
 }));
 
 vi.mock("../../../shared/workspace/workspace-commands", () => ({
-  statProjectWorktreeFile: workspaceMocks.statProjectWorktreeFile,
+  statProjectWorktreeFiles: workspaceMocks.statProjectWorktreeFiles,
   readSessionImagePreview: workspaceMocks.readSessionImagePreview,
   readProjectWorktreeFile: workspaceMocks.readProjectWorktreeFile,
 }));
@@ -327,9 +331,11 @@ beforeEach(() => {
     commands: [],
     availability: "pending_connection",
   });
-  workspaceMocks.statProjectWorktreeFile.mockReset();
-  workspaceMocks.statProjectWorktreeFile.mockImplementation(() =>
-    Promise.reject(new Error("not found")),
+  workspaceMocks.statProjectWorktreeFiles.mockReset();
+  workspaceMocks.statProjectWorktreeFiles.mockImplementation(
+    async ({ filePaths }) => ({
+      entries: filePaths.map((filePath) => ({ filePath, exists: false })),
+    }),
   );
   workspaceMocks.readSessionImagePreview.mockReset();
   workspaceMocks.readSessionImagePreview.mockImplementation(() =>
@@ -2952,10 +2958,8 @@ describe("AgentSessionView 运行中 Turn 插入门控与回落", () => {
   });
 
   it("向 AgentMessageStreamView 透传完整 sourceEntries 以承接子智能体写入并按 turn_boundary 隔离", async () => {
-    workspaceMocks.statProjectWorktreeFile.mockResolvedValue({
-      filePath: "docs/sub.html",
-      sizeBytes: 32,
-      modifiedAt: null,
+    workspaceMocks.statProjectWorktreeFiles.mockResolvedValue({
+      entries: [{ filePath: "docs/sub.html", exists: true }],
     });
     workspaceMocks.readProjectWorktreeFile.mockResolvedValue({
       filePath: "docs/sub.html",
@@ -3174,16 +3178,11 @@ describe("AgentSessionView 已完成独立 Session 只读与 resumeBeforeSend �
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
 
-    expect(workspaceMocks.statProjectWorktreeFile).toHaveBeenCalledWith({
-      projectId: 1,
-      sessionId: 41,
-      filePath: "src/app/done.ts",
-    });
-    expect(workspaceMocks.statProjectWorktreeFile).toHaveBeenCalledWith({
-      projectId: 1,
-      sessionId: 41,
-      filePath: "src/app/done-read.ts",
-    });
+    const calls = workspaceMocks.statProjectWorktreeFiles.mock.calls;
+    expect(calls).toEqual([
+      [{ projectId: 1, sessionId: 41, filePaths: ["src/app/done.ts"] }],
+      [{ projectId: 1, sessionId: 41, filePaths: ["src/app/done-read.ts"] }],
+    ]);
     expect(
       screen.queryByRole("button", { name: /^Open file / }),
     ).not.toBeInTheDocument();
@@ -3193,11 +3192,9 @@ describe("AgentSessionView 已完成独立 Session 只读与 resumeBeforeSend �
     // 2) readOnly={true} + stat 成功 → 均恢复可点击并回传 openFilePath
     clearAgentMessageStreamCacheForTest();
     clearWorkspaceFileExistenceCacheForTest();
-    workspaceMocks.statProjectWorktreeFile.mockImplementation(
-      async (input) => ({
-        filePath: input.filePath,
-        sizeBytes: 8,
-        modifiedAt: null,
+    workspaceMocks.statProjectWorktreeFiles.mockImplementation(
+      async ({ filePaths }) => ({
+        entries: filePaths.map((filePath) => ({ filePath, exists: true })),
       }),
     );
 
@@ -3236,9 +3233,11 @@ describe("AgentSessionView 已完成独立 Session 只读与 resumeBeforeSend �
     // 3) 非只读运行态（默认 isReadOnly=false）→ 不触发 statProjectWorktreeFile 且直接可点
     clearAgentMessageStreamCacheForTest();
     clearWorkspaceFileExistenceCacheForTest();
-    workspaceMocks.statProjectWorktreeFile.mockReset();
-    workspaceMocks.statProjectWorktreeFile.mockImplementation(() =>
-      Promise.reject(new Error("not found")),
+    workspaceMocks.statProjectWorktreeFiles.mockReset();
+    workspaceMocks.statProjectWorktreeFiles.mockImplementation(
+      async ({ filePaths }) => ({
+        entries: filePaths.map((filePath) => ({ filePath, exists: false })),
+      }),
     );
     onOpenFilePath.mockClear();
 
@@ -3263,7 +3262,7 @@ describe("AgentSessionView 已完成独立 Session 只读与 resumeBeforeSend �
       screen.getByRole("button", { name: "Open file src/app/done-read.ts" }),
     );
 
-    expect(workspaceMocks.statProjectWorktreeFile).not.toHaveBeenCalled();
+    expect(workspaceMocks.statProjectWorktreeFiles).not.toHaveBeenCalled();
     expect(onOpenFilePath).toHaveBeenNthCalledWith(1, 43, "src/app/done.ts");
     expect(onOpenFilePath).toHaveBeenNthCalledWith(
       2,

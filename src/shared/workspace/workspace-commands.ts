@@ -439,6 +439,13 @@ export interface SessionImagePreviewResponse {
   height: number | null;
 }
 
+export { statProjectWorktreeFiles } from "./workspace-file-stat-commands";
+export type {
+  StatProjectWorktreeFilesInput,
+  WorkspaceFileExistenceBatchResponse,
+  WorkspaceFileExistenceEntry,
+} from "./workspace-file-stat-commands";
+
 export function readSessionImagePreview(
   input: ReadSessionImagePreviewInput,
 ): Promise<SessionImagePreviewResponse> {

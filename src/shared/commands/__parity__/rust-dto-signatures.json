@@ -2979,6 +2979,14 @@
         "worktreeSetupCommand": "optional"
       }
     },
+    "StatProjectWorktreeFilesInput": {
+      "fields": {
+        "filePaths": "required",
+        "projectId": "required",
+        "sessionId": "optional",
+        "workspacePath": "optional"
+      }
+    },
     "SteerWorkflowRunNodeInput": {
       "fields": {
         "attachments": "optional",
@@ -3727,6 +3735,17 @@
         "previewBytesBase64": "required",
         "previewKind": "required",
         "sizeBytes": "required"
+      }
+    },
+    "WorkspaceFileExistenceBatchResponse": {
+      "fields": {
+        "entries": "required"
+      }
+    },
+    "WorkspaceFileExistenceEntry": {
+      "fields": {
+        "exists": "required",
+        "filePath": "required"
       }
     },
     "WorkspaceFileStat": {

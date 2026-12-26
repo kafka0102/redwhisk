@@ -30,6 +30,7 @@ const streamMocks = vi.hoisted(() => ({
   listAgentProfileModels: vi.fn(),
   listAgentModes: vi.fn(),
   statProjectWorktreeFile: vi.fn(),
+  statProjectWorktreeFiles: vi.fn(),
   readSessionImagePreview: vi.fn(),
   readProjectWorktreeFile: vi.fn(),
 }));
@@ -94,6 +95,7 @@ vi.mock("./agent-tui-archive-markdown-view", () => ({
 
 vi.mock("../../../shared/workspace/workspace-commands", () => ({
   statProjectWorktreeFile: streamMocks.statProjectWorktreeFile,
+  statProjectWorktreeFiles: streamMocks.statProjectWorktreeFiles,
   readSessionImagePreview: streamMocks.readSessionImagePreview,
   readProjectWorktreeFile: streamMocks.readProjectWorktreeFile,
 }));
@@ -146,6 +148,12 @@ describe("SessionWorkspacePane Subagent 集成", () => {
     streamMocks.statProjectWorktreeFile.mockReset();
     streamMocks.statProjectWorktreeFile.mockImplementation(() =>
       Promise.reject(new Error("not found")),
+    );
+    streamMocks.statProjectWorktreeFiles.mockReset();
+    streamMocks.statProjectWorktreeFiles.mockImplementation(
+      async ({ filePaths }: { filePaths: string[] }) => ({
+        entries: filePaths.map((filePath) => ({ filePath, exists: false })),
+      }),
     );
     streamMocks.readSessionImagePreview.mockReset();
     streamMocks.readSessionImagePreview.mockImplementation(() =>
@@ -945,20 +953,18 @@ describe("SessionWorkspacePane Subagent 集成", () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
 
-    expect(streamMocks.statProjectWorktreeFile).toHaveBeenCalledWith({
+    expect(streamMocks.statProjectWorktreeFiles).toHaveBeenCalledWith({
       projectId: 1,
       sessionId: 21,
-      filePath: "src/sub-tool.ts",
+      filePaths: expect.arrayContaining([
+        "src/sub-inline.ts",
+        "src/sub-link.ts",
+      ]),
     });
-    expect(streamMocks.statProjectWorktreeFile).toHaveBeenCalledWith({
+    expect(streamMocks.statProjectWorktreeFiles).toHaveBeenCalledWith({
       projectId: 1,
       sessionId: 21,
-      filePath: "src/sub-link.ts",
-    });
-    expect(streamMocks.statProjectWorktreeFile).toHaveBeenCalledWith({
-      projectId: 1,
-      sessionId: 21,
-      filePath: "src/sub-inline.ts",
+      filePaths: ["src/sub-tool.ts"],
     });
     expect(
       screen.queryByRole("button", { name: /^打开文件 / }),
@@ -978,11 +984,11 @@ describe("SessionWorkspacePane Subagent 集成", () => {
     // 2) 完成态 + worktree 仍在（statProjectWorktreeFile 成功）→ 全部保持可点击
     clearAgentMessageStreamCacheForTest();
     clearWorkspaceFileExistenceCacheForTest();
-    streamMocks.statProjectWorktreeFile.mockImplementation(async (input) => ({
-      filePath: input.filePath,
-      sizeBytes: 10,
-      modifiedAt: null,
-    }));
+    streamMocks.statProjectWorktreeFiles.mockImplementation(
+      async ({ filePaths }: { filePaths: string[] }) => ({
+        entries: filePaths.map((filePath) => ({ filePath, exists: true })),
+      }),
+    );
 
     const secondRender = render(
       <I18nProvider initialLocale="zh">
@@ -1030,9 +1036,11 @@ describe("SessionWorkspacePane Subagent 集成", () => {
     // 3) 未完成态（verifyFileLinks: false）→ 工具路径与 Markdown 链接不走 stat 且保持可点
     clearAgentMessageStreamCacheForTest();
     clearWorkspaceFileExistenceCacheForTest();
-    streamMocks.statProjectWorktreeFile.mockReset();
-    streamMocks.statProjectWorktreeFile.mockImplementation(() =>
-      Promise.reject(new Error("not found")),
+    streamMocks.statProjectWorktreeFiles.mockReset();
+    streamMocks.statProjectWorktreeFiles.mockImplementation(
+      async ({ filePaths }: { filePaths: string[] }) => ({
+        entries: filePaths.map((filePath) => ({ filePath, exists: false })),
+      }),
     );
     onOpenFilePath.mockClear();
 
@@ -1068,11 +1076,11 @@ describe("SessionWorkspacePane Subagent 集成", () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
 
-    expect(streamMocks.statProjectWorktreeFile).toHaveBeenCalledTimes(1);
-    expect(streamMocks.statProjectWorktreeFile).toHaveBeenCalledWith({
+    expect(streamMocks.statProjectWorktreeFiles).toHaveBeenCalledTimes(1);
+    expect(streamMocks.statProjectWorktreeFiles).toHaveBeenCalledWith({
       projectId: 1,
       sessionId: 23,
-      filePath: "src/sub-inline.ts",
+      filePaths: ["src/sub-inline.ts"],
     });
 
     const runningToolBtn = screen.getByRole("button", {
@@ -1113,8 +1121,10 @@ describe("SessionWorkspacePane Subagent 集成", () => {
     };
 
     streamMocks.readAgentTimeline.mockResolvedValue(subagentTimeline);
-    streamMocks.statProjectWorktreeFile.mockRejectedValue(
-      new Error("not found"),
+    streamMocks.statProjectWorktreeFiles.mockImplementation(
+      async ({ filePaths }: { filePaths: string[] }) => ({
+        entries: filePaths.map((filePath) => ({ filePath, exists: false })),
+      }),
     );
 
     const cancelledView = render(
@@ -1156,16 +1166,16 @@ describe("SessionWorkspacePane Subagent 集成", () => {
     expect(
       cancelledView.container.querySelector(".session-subagent-tab__status"),
     ).toHaveTextContent("已结束");
-    expect(streamMocks.statProjectWorktreeFile).toHaveBeenCalledWith({
+    expect(streamMocks.statProjectWorktreeFiles).toHaveBeenCalledWith({
       projectId: 1,
       sessionId: 24,
-      filePath: "src/cancel-link.ts",
+      filePaths: ["src/cancel-link.ts"],
     });
     expect(screen.getByText("cancel-doc").tagName).toBe("SPAN");
     cancelledView.unmount();
 
     streamMocks.listeners.length = 0;
-    streamMocks.statProjectWorktreeFile.mockClear();
+    streamMocks.statProjectWorktreeFiles.mockClear();
     clearAgentMessageStreamCacheForTest();
     clearWorkspaceFileExistenceCacheForTest();
 
@@ -1205,7 +1215,7 @@ describe("SessionWorkspacePane Subagent 集成", () => {
         (listener) => listener.eventName === AGENT_SESSION_STREAM_EVENT,
       ).length,
     ).toBeGreaterThan(0);
-    expect(streamMocks.statProjectWorktreeFile).not.toHaveBeenCalled();
+    expect(streamMocks.statProjectWorktreeFiles).not.toHaveBeenCalled();
     expect(
       screen.getByRole("button", { name: "打开文件 src/cancel-link.ts" }),
     ).toBeInTheDocument();
