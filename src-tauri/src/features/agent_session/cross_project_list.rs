@@ -8,7 +8,6 @@ use crate::db::agent_profile_repository::AgentProfileRepository;
 use crate::db::agent_session_repository::AgentSessionRepository;
 use crate::db::connection::DatabaseConfig;
 use crate::db::issue_repository::IssueRepository;
-use crate::db::migrations::MigrationRunner;
 use crate::db::project_repository::ProjectRepository;
 use crate::types::agent_session::{
     AgentSessionListItem, AgentSessionListResponse, AgentSessionStatus,
@@ -281,11 +280,7 @@ impl AgentSessionService<'_> {
     ) -> Result<AgentSessionRuntimeListResult, CommandError> {
         let data_dir = data_dir.as_ref();
         let database = DatabaseConfig::new(data_dir)
-            .open()
-            .map_err(CommandError::from)?;
-        MigrationRunner::default()
-            .run(&database.connection)
-            .map_err(agent_session_database_error)?;
+            .open_or_migrate_with(CommandError::from, agent_session_database_error)?;
         Self::list_agent_sessions_for_scope_on_connection(
             &database.connection,
             data_dir,

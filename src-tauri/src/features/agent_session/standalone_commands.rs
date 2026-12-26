@@ -1,7 +1,8 @@
 use tauri::{Emitter, State};
 
 use super::commands::{
-    build_agent_session_service, emit_agent_session_list_changed, prepare_agent_session_data_dir,
+    build_agent_session_service, emit_agent_session_list_changed,
+    open_initialized_agent_session_database, prepare_agent_session_data_dir,
 };
 use crate::agent::provider_factory::DefaultAgentSessionProviderFactory;
 use crate::agent::pty_session_manager::PtySessionManager;
@@ -31,19 +32,7 @@ pub async fn start_standalone_agent_session(
     let event_data_dir = data_dir.clone();
 
     tauri::async_runtime::spawn_blocking(move || {
-        let database = crate::db::connection::DatabaseConfig::new(&data_dir)
-            .open()
-            .map_err(CommandError::from)?;
-        crate::db::migrations::MigrationRunner::default()
-            .run(&database.connection)
-            .map_err(|error| {
-                CommandError::new(
-                    CommandErrorCode::AgentSessionPersistenceFailed,
-                    "Agent Session startup failed.",
-                )
-                .with_reason("startFailed")
-                .with_detail(ErrorDetail::new("Cause").with_value("message", error.to_string()))
-            })?;
+        let database = open_initialized_agent_session_database(&data_dir)?;
         let service = build_agent_session_service(&database.connection);
         let app_for_progress = app.clone();
         let progress = move |event: StandaloneSessionStartProgressEvent| {

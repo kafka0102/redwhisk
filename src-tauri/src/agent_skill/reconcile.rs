@@ -1,7 +1,6 @@
 use std::path::Path;
 
 use crate::db::connection::DatabaseConfig;
-use crate::db::migrations::MigrationRunner;
 use crate::db::saved_agent_skill_repository::{SavedAgentSkillRepository, SavedAgentSkillRow};
 use crate::types::agent_profile::AgentType;
 use crate::types::agent_skill::{AgentSkillRecord, AgentSkillScope};
@@ -128,20 +127,8 @@ fn agent_type_rank(agent_type: &AgentType) -> u8 {
 
 fn open_database(
     data_dir: impl AsRef<Path>,
-) -> Result<crate::db::connection::Database, CommandError> {
-    let database = DatabaseConfig::new(data_dir)
-        .open()
-        .map_err(CommandError::from)?;
-    MigrationRunner::default()
-        .run(&database.connection)
-        .map_err(|error| {
-            CommandError::new(
-                CommandErrorCode::SettingsPersistenceFailed,
-                "设置保存失败。",
-            )
-            .with_detail(ErrorDetail::new("Cause").with_value("message", error.to_string()))
-        })?;
-    Ok(database)
+) -> Result<crate::db::connection::PooledDatabase, CommandError> {
+    DatabaseConfig::new(data_dir).open_or_migrate_with(CommandError::from, database_error)
 }
 
 fn database_error(error: rusqlite::Error) -> CommandError {

@@ -132,21 +132,17 @@ fi
 if (( rust_stamp_hit )); then
   printf '==> [pre-commit] 命中同暂存树 Rust 全量门禁凭证，跳过重复 Rust 静态与 DTO parity 检查\n'
 else
-  bash scripts/check-rustfmt.sh --cached
-  bash scripts/check-rust-user-strings.sh
-  bash scripts/check-rust-warning-allows.sh --cached
-  bash scripts/check-rust-command-failure-tests.sh
-  bash scripts/check-rust-command-reasons.sh
-  bash scripts/check-rust-reason-locales.sh
-  bash scripts/check-rust-command-dto.sh
-  bash scripts/check-rust-event-emit.sh --cached
-  bash scripts/check-migration-schema.sh --cached
-  bash scripts/check-rust-dto-parity.sh --cached
-  bash scripts/check-rust-db-query-guards.sh --cached
-  bash scripts/check-rust-prod-safety.sh --cached
-  bash scripts/check-rust-test-env-lock.sh --cached
-  bash scripts/check-rust-test-sleep.sh --cached
-  bash scripts/check-rust-file-size.sh
+  # shellcheck source=scripts/rust-static-gates.sh
+  source "${ROOT}/scripts/rust-static-gates.sh"
+  for gate_spec in "${RUST_PRECOMMIT_GATE_SPECS[@]}"; do
+    gate_script="${gate_spec%%|*}"
+    gate_arg="${gate_spec#*|}"
+    if [[ -n "${gate_arg}" ]]; then
+      bash "scripts/${gate_script}" "${gate_arg}"
+    else
+      bash "scripts/${gate_script}"
+    fi
+  done
 fi
 
 if (( fe_stamp_hit )); then

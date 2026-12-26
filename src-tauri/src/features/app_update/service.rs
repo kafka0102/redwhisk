@@ -6,7 +6,6 @@ use chrono::{DateTime, Utc};
 
 use crate::db::app_update_repository::AppUpdateRepository;
 use crate::db::connection::DatabaseConfig;
-use crate::db::migrations::MigrationRunner;
 use crate::types::app_update::{
     AppUpdateStateRecord, DismissUpdatePromptAction, DismissUpdatePromptInput,
     UpdateCheckErrorCode, UpdateStatus,
@@ -263,18 +262,17 @@ fn with_service<R>(
     f(&service)
 }
 
-fn open_update_database(data_dir: &Path) -> Result<crate::db::connection::Database, CommandError> {
-    let database = DatabaseConfig::new(data_dir).open().map_err(|error| {
+fn open_update_database(
+    data_dir: &Path,
+) -> Result<crate::db::connection::PooledDatabase, CommandError> {
+    let map_open_error = |error: crate::db::connection::DatabaseError| {
         CommandError::new(
             CommandErrorCode::AppUpdatePersistenceFailed,
             "打开本地数据失败。",
         )
         .with_detail(ErrorDetail::new("Cause").with_value("message", error.to_string()))
-    })?;
-    MigrationRunner::default()
-        .run(&database.connection)
-        .map_err(update_database_error)?;
-    Ok(database)
+    };
+    DatabaseConfig::new(data_dir).open_or_migrate_with(map_open_error, update_database_error)
 }
 
 fn format_rfc3339(value: DateTime<Utc>) -> String {

@@ -6,7 +6,6 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use super::hash::{is_path_strictly_inside_root, managed_skills_root, sanitize_skill_dir_name};
 use crate::db::connection::DatabaseConfig;
-use crate::db::migrations::MigrationRunner;
 use crate::db::saved_agent_skill_repository::{SavedAgentSkillRepository, SavedAgentSkillRow};
 use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
 use crate::types::saved_agent_skill::{SavedAgentSkillRecord, SkillSourceKind};
@@ -175,14 +174,10 @@ pub fn persist_err(message: &str, error: impl std::fmt::Display) -> CommandError
 
 pub(super) fn open_managed_database(
     data_dir: impl AsRef<Path>,
-) -> Result<crate::db::connection::Database, CommandError> {
-    let database = DatabaseConfig::new(data_dir)
-        .open()
-        .map_err(CommandError::from)?;
-    MigrationRunner::default()
-        .run(&database.connection)
-        .map_err(|err| persist_err("Failed to run database migrations.", err))?;
-    Ok(database)
+) -> Result<crate::db::connection::PooledDatabase, CommandError> {
+    DatabaseConfig::new(data_dir).open_or_migrate_with(CommandError::from, |err| {
+        persist_err("Failed to run database migrations.", err)
+    })
 }
 
 pub(super) fn find_active_skill(

@@ -10,8 +10,7 @@ use super::validation::{
     workflow_database_error, workflow_definition_not_found, workflow_template_not_found,
 };
 use crate::db::agent_team_repository::AgentTeamRepository;
-use crate::db::connection::{Database, DatabaseConfig};
-use crate::db::migrations::MigrationRunner;
+use crate::db::connection::{DatabaseConfig, PooledDatabase};
 use crate::db::workflow_repository::WorkflowRepository;
 use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
 use crate::types::workflow::{
@@ -282,18 +281,12 @@ pub fn get_workflow_execution_snapshot_in_data_dir(
     get_workflow_execution_snapshot_in_connection(&database.connection, input)
 }
 
-fn open_workflow_database(data_dir: impl AsRef<Path>) -> Result<Database, CommandError> {
-    let database = DatabaseConfig::new(data_dir)
-        .open()
-        .map_err(CommandError::from)?;
-    MigrationRunner::default()
-        .run(&database.connection)
-        .map_err(|error| {
-            CommandError::new(
-                CommandErrorCode::SettingsPersistenceFailed,
-                "Failed to run database migrations for workflow definitions.",
-            )
-            .with_detail(ErrorDetail::new("Cause").with_value("message", error.to_string()))
-        })?;
-    Ok(database)
+fn open_workflow_database(data_dir: impl AsRef<Path>) -> Result<PooledDatabase, CommandError> {
+    DatabaseConfig::new(data_dir).open_or_migrate_with(CommandError::from, |error| {
+        CommandError::new(
+            CommandErrorCode::SettingsPersistenceFailed,
+            "Failed to run database migrations for workflow definitions.",
+        )
+        .with_detail(ErrorDetail::new("Cause").with_value("message", error.to_string()))
+    })
 }

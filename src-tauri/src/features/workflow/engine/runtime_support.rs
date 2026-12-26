@@ -7,9 +7,8 @@ use rusqlite::{params, Connection};
 use crate::db::agent_profile_repository::AgentProfileRepository;
 use crate::db::agent_session_repository::AgentSessionRepository;
 use crate::db::agent_team_repository::AgentTeamRepository;
-use crate::db::connection::{Database, DatabaseConfig};
+use crate::db::connection::{DatabaseConfig, PooledDatabase};
 use crate::db::issue_repository::IssueRepository;
-use crate::db::migrations::MigrationRunner;
 use crate::db::project_repository::ProjectRepository;
 use crate::db::user_profile_repository::UserProfileRepository;
 use crate::db::workflow_repository::WorkflowRepository;
@@ -32,14 +31,8 @@ use super::effects::{EngineEffect, EngineError, EngineTransition};
 use super::runtime_events::emit_workflow_issue_timeline_changed;
 use super::runtime_manager::WorkflowRuntimeManager;
 
-pub(super) fn open_db(data_dir: &Path) -> Result<Database, CommandError> {
-    let db = DatabaseConfig::new(data_dir)
-        .open()
-        .map_err(CommandError::from)?;
-    MigrationRunner::default()
-        .run(&db.connection)
-        .map_err(persistence_err)?;
-    Ok(db)
+pub(super) fn open_db(data_dir: &Path) -> Result<PooledDatabase, CommandError> {
+    DatabaseConfig::new(data_dir).open_or_migrate_with(CommandError::from, persistence_err)
 }
 
 pub(super) fn require_project(

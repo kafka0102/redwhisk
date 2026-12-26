@@ -13,7 +13,6 @@ use crate::agent::command_detector::run_command_lookup;
 use crate::agent::command_lookup_process::output_with_timeout;
 use crate::app_state::AppState;
 use crate::db::connection::DatabaseConfig;
-use crate::db::migrations::MigrationRunner;
 use crate::db::project_repository::ProjectRepository;
 use crate::types::code_language::{
     CodeLanguageDefinitionInput, CodeLanguageDefinitionResult, CodeLanguageDiagnosticsEvent,
@@ -183,11 +182,7 @@ fn find_project(
     project_id: i64,
 ) -> Result<crate::types::project::ProjectSummary, CommandError> {
     let database = DatabaseConfig::new(data_dir)
-        .open()
-        .map_err(CommandError::from)?;
-    MigrationRunner::default()
-        .run(&database.connection)
-        .map_err(|error| {
+        .open_or_migrate_with(CommandError::from, |error| {
             CommandError::from(crate::db::connection::DatabaseError::Migration(error))
         })?;
     ProjectRepository::new(&database.connection)

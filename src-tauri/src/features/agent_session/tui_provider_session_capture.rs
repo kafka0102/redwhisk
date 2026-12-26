@@ -7,7 +7,6 @@ use std::thread;
 
 use crate::db::agent_session_repository::AgentSessionRepository;
 use crate::db::connection::DatabaseConfig;
-use crate::db::migrations::MigrationRunner;
 use crate::types::agent_profile::AgentType;
 use crate::types::agent_session::AgentSessionRecord;
 
@@ -247,8 +246,9 @@ pub(super) fn backfill_missing_grok_provider_session_id(
 }
 
 fn persist_provider_session_id(data_dir: &Path, session_id: i64, detected: &str) -> Option<String> {
-    let database = DatabaseConfig::new(data_dir).open().ok()?;
-    MigrationRunner::default().run(&database.connection).ok()?;
+    let database = DatabaseConfig::new(data_dir)
+        .open_or_migrate_with(|_| (), |_| ())
+        .ok()?;
     let repository = AgentSessionRepository::new(&database.connection);
     let session = repository
         .update_provider_session_id(session_id, detected)

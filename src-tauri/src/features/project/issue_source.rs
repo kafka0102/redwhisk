@@ -6,7 +6,6 @@ use serde_json::Value;
 
 use crate::agent::command_lookup_process::{output_with_timeout, LookupProcessError};
 use crate::db::connection::DatabaseConfig;
-use crate::db::migrations::MigrationRunner;
 use crate::db::project_issue_source_repository::{
     ProjectIssueSourceError, ProjectIssueSourceRepository,
 };
@@ -410,14 +409,8 @@ fn optional_interval(value: Option<&Value>) -> Result<Option<i64>, CommandError>
 
 fn open_database(
     data_dir: impl AsRef<Path>,
-) -> Result<crate::db::connection::Database, CommandError> {
-    let database = DatabaseConfig::new(data_dir)
-        .open()
-        .map_err(CommandError::from)?;
-    MigrationRunner::default()
-        .run(&database.connection)
-        .map_err(database_error)?;
-    Ok(database)
+) -> Result<crate::db::connection::PooledDatabase, CommandError> {
+    DatabaseConfig::new(data_dir).open_or_migrate_with(CommandError::from, database_error)
 }
 
 fn now_millis() -> i64 {

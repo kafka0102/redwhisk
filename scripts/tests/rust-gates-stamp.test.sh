@@ -17,24 +17,14 @@ make_sample_repo() {
   mkdir -p "${dir}/scripts" "${dir}/src-tauri/src"
   cp "${source_script}" "${dir}/scripts/check-rust-gates.sh"
   cp "${repo_root}/scripts/gate-runtime.sh" "${dir}/scripts/gate-runtime.sh"
-  chmod +x "${dir}/scripts/check-rust-gates.sh" "${dir}/scripts/gate-runtime.sh"
+  cp "${repo_root}/scripts/rust-static-gates.sh" "${dir}/scripts/rust-static-gates.sh"
+  chmod +x "${dir}/scripts/check-rust-gates.sh" "${dir}/scripts/gate-runtime.sh" "${dir}/scripts/rust-static-gates.sh"
 
+  # shellcheck source=scripts/rust-static-gates.sh
+  source "${repo_root}/scripts/rust-static-gates.sh"
   for sh_script in \
-    check-rustfmt.sh \
-    check-rust-file-size.sh \
+    "${RUST_STATIC_GATE_SCRIPTS[@]}" \
     check-rust-compile.sh \
-    check-rust-user-strings.sh \
-    check-rust-warning-allows.sh \
-    check-rust-command-failure-tests.sh \
-    check-rust-event-emit.sh \
-    check-rust-command-reasons.sh \
-    check-rust-reason-locales.sh \
-    check-rust-command-dto.sh \
-    check-rust-session-lease-bypass.sh \
-    check-rust-db-query-guards.sh \
-    check-rust-prod-safety.sh \
-    check-rust-test-env-lock.sh \
-    check-rust-test-sleep.sh \
     check-migration-schema.sh \
     check-rust-dto-parity.sh; do
     cat >"${dir}/scripts/${sh_script}" <<'SH'

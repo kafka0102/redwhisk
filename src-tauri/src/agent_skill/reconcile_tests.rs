@@ -1,4 +1,5 @@
 use super::*;
+use crate::db::migrations::MigrationRunner;
 use crate::types::agent_profile::AgentType;
 use crate::types::agent_skill::{AgentSkillRecord, AgentSkillScope};
 

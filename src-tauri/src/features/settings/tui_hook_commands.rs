@@ -5,7 +5,6 @@ use tauri::State;
 
 use crate::app_state::AppState;
 use crate::db::connection::DatabaseConfig;
-use crate::db::migrations::MigrationRunner;
 use crate::db::tui_hook_preference_repository::TuiHookPreferenceRepository;
 use crate::features::agent_session::{
     apply_tui_hook_registration, channel_unavailable_error,
@@ -241,14 +240,8 @@ fn resolve_tui_hook_data_dir(app: &tauri::AppHandle) -> Result<PathBuf, CommandE
     crate::local_data_path::redwhisk_data_dir(app).map_err(hook_io_error)
 }
 
-fn open_database(data_dir: &Path) -> Result<crate::db::connection::Database, CommandError> {
-    let database = DatabaseConfig::new(data_dir)
-        .open()
-        .map_err(CommandError::from)?;
-    MigrationRunner::default()
-        .run(&database.connection)
-        .map_err(preference_error)?;
-    Ok(database)
+fn open_database(data_dir: &Path) -> Result<crate::db::connection::PooledDatabase, CommandError> {
+    DatabaseConfig::new(data_dir).open_or_migrate_with(CommandError::from, preference_error)
 }
 
 fn preference_error(error: impl std::fmt::Display) -> CommandError {

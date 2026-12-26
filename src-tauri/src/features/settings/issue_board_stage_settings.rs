@@ -4,10 +4,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use crate::db::agent_session_repository::AgentSessionRepository;
 use crate::db::app_preferences_repository::{AppPreferencesRepository, IssueBoardStageFlags};
 use crate::db::connection::{
-    reclaim_incremental_pages, Database, DatabaseConfig, DEFAULT_INCREMENTAL_VACUUM_PAGES,
+    reclaim_incremental_pages, DatabaseConfig, PooledDatabase, DEFAULT_INCREMENTAL_VACUUM_PAGES,
 };
 use crate::db::issue_stage_repository::{IssueStageRepository, MigratedDisabledStageSession};
-use crate::db::migrations::MigrationRunner;
 use crate::db::project_repository::ProjectRepository;
 use crate::features::agent_session::cleanup_backlog_session_storage;
 use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
@@ -179,14 +178,9 @@ pub(super) fn build_issue_board_stage_settings_changed_event(
     }
 }
 
-fn open_issue_board_stage_database(data_dir: &Path) -> Result<Database, CommandError> {
-    let database = DatabaseConfig::new(data_dir)
-        .open()
-        .map_err(CommandError::from)?;
-    MigrationRunner::default()
-        .run(&database.connection)
-        .map_err(stage_settings_database_error)?;
-    Ok(database)
+fn open_issue_board_stage_database(data_dir: &Path) -> Result<PooledDatabase, CommandError> {
+    DatabaseConfig::new(data_dir)
+        .open_or_migrate_with(CommandError::from, stage_settings_database_error)
 }
 
 fn stage_settings_database_error(error: impl ToString) -> CommandError {

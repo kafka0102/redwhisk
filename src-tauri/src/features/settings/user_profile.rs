@@ -6,7 +6,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::db::connection::DatabaseConfig;
-use crate::db::migrations::MigrationRunner;
 use crate::db::user_profile_repository::UserProfileRepository;
 use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
 use crate::types::user_profile::{
@@ -170,14 +169,8 @@ fn validate_name(name: &str) -> Result<String, CommandError> {
 
 fn open_user_profile_database(
     data_dir: impl AsRef<Path>,
-) -> Result<crate::db::connection::Database, CommandError> {
-    let database = DatabaseConfig::new(data_dir)
-        .open()
-        .map_err(CommandError::from)?;
-    MigrationRunner::default()
-        .run(&database.connection)
-        .map_err(profile_database_error)?;
-    Ok(database)
+) -> Result<crate::db::connection::PooledDatabase, CommandError> {
+    DatabaseConfig::new(data_dir).open_or_migrate_with(CommandError::from, profile_database_error)
 }
 
 fn profile_database_error(error: impl ToString) -> CommandError {

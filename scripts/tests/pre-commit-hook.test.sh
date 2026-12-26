@@ -18,27 +18,21 @@ calls_file="${tmp_dir}/calls.log"
 mkdir -p "${sample}/scripts/hooks" "${sample}/src/shared/styles" "${sample}/src-tauri/src" "${sample}/docs" "${bin_dir}"
 
 cp "${hook_script}" "${sample}/scripts/hooks/pre-commit"
-chmod +x "${sample}/scripts/hooks/pre-commit"
+cp "${repo_root}/scripts/rust-static-gates.sh" "${sample}/scripts/rust-static-gates.sh"
+chmod +x "${sample}/scripts/hooks/pre-commit" "${sample}/scripts/rust-static-gates.sh"
+
+# shellcheck source=scripts/rust-static-gates.sh
+source "${repo_root}/scripts/rust-static-gates.sh"
 
 # 桩化全部下游脚本，记录真实调用
+rust_precommit_names=()
+for gate_spec in "${RUST_PRECOMMIT_GATE_SPECS[@]}"; do
+  rust_precommit_names+=("${gate_spec%%|*}")
+done
 for sh_name in \
   check-shell-scripts.sh \
-  check-rustfmt.sh \
   check-unstaged-rustfmt.sh \
-  check-rust-user-strings.sh \
-  check-rust-warning-allows.sh \
-  check-rust-command-failure-tests.sh \
-  check-rust-command-reasons.sh \
-  check-rust-reason-locales.sh \
-  check-rust-command-dto.sh \
-  check-rust-event-emit.sh \
-  check-migration-schema.sh \
-  check-rust-dto-parity.sh \
-  check-rust-db-query-guards.sh \
-  check-rust-prod-safety.sh \
-  check-rust-test-env-lock.sh \
-  check-rust-test-sleep.sh \
-  check-rust-file-size.sh \
+  "${rust_precommit_names[@]}" \
   check-frontend-file-size.sh; do
   cat >"${sample}/scripts/${sh_name}" <<SH
 #!/usr/bin/env bash
@@ -125,6 +119,7 @@ PATH="${bin_dir}:${PATH}" bash -c 'cd "$1" && bash scripts/hooks/pre-commit' _ "
 grep -Fq 'check-shell-scripts.sh --cached' "${calls_file}" || fail "缺少 shell 检查"
 grep -Fq 'check-unstaged-rustfmt.sh' "${calls_file}" || fail "缺少 unstaged rustfmt 检查"
 grep -Fq 'check-rust-user-strings.sh' "${calls_file}" || fail "缺少 Rust 检查"
+grep -Fq 'check-rust-db-pool-bypass.sh --cached' "${calls_file}" || fail "缺少 Rust 连接池绕池检查"
 grep -Fq 'check-frontend-file-size.sh' "${calls_file}" || fail "缺少前端大小检查"
 grep -Fq 'check-doc-links.mjs --cached' "${calls_file}" || fail "缺少文档链接检查"
 grep -Fq 'pnpm exec eslint src/a.ts' "${calls_file}" || fail "缺少增量 eslint"
@@ -147,7 +142,7 @@ hit_out="$(PATH="${bin_dir}:${PATH}" bash -c 'cd "$1" && bash scripts/hooks/pre-
 grep -Fq 'check-shell-scripts.sh --cached' "${calls_file}" || fail "命中时仍应执行 shell 检查"
 grep -Fq 'check-unstaged-rustfmt.sh' "${calls_file}" || fail "命中时仍应执行 unstaged rustfmt"
 grep -Fq 'check-doc-links.mjs --cached' "${calls_file}" || fail "命中时仍应执行 doc links"
-if grep -Eq 'check-rust-user-strings|check-rust-dto-parity|check-frontend-file-size|pnpm exec eslint|pnpm typecheck|check-diff-gate-checklist' "${calls_file}"; then
+if grep -Eq 'check-rust-user-strings|check-rust-db-pool-bypass|check-rust-dto-parity|check-frontend-file-size|pnpm exec eslint|pnpm typecheck|check-diff-gate-checklist' "${calls_file}"; then
   fail "命中双端 stamp 后不应重复运行已验证检查：$(cat "${calls_file}")"
 fi
 

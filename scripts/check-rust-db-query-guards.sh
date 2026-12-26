@@ -59,12 +59,21 @@ done
 cd "$REPO_ROOT"
 export RDG_MODE="$MODE"
 export RDG_FROM_REF="$FROM_REF"
+export PYTHONPATH="${SCRIPT_DIR}/lib${PYTHONPATH:+:${PYTHONPATH}}"
 
 python3 - <<'PY'
+from __future__ import annotations
+
 import os
 import re
 import subprocess
 import sys
+
+from rust_source_scan import (
+    analyze_rust_structure,
+    extract_string_literals_with_lines,
+    is_test_file,
+)
 
 root = os.getcwd()
 mode = os.environ["RDG_MODE"]
@@ -78,18 +87,6 @@ SWALLOW_DECODE_RE = re.compile(
     r"(?:\bdecode_[A-Za-z0-9_]*|serde_json::from_str)\s*\([^;{}]*?\)\s*\.unwrap_or_default\s*\(",
     re.DOTALL,
 )
-
-
-def is_test_file(rel_path: str) -> bool:
-    parts = rel_path.replace("\\", "/").split("/")
-    name = parts[-1]
-    if any(part in ("tests", "test_support") or part.endswith("_tests") for part in parts[:-1]):
-        return True
-    return (
-        name in ("tests.rs", "test.rs", "test_support.rs")
-        or name.startswith("tests_")
-        or name.endswith(("_tests.rs", "_test.rs", "_test_support.rs"))
-    )
 
 
 def collect_added_lines():
@@ -177,143 +174,34 @@ def has_allow_comment(lines: list[str], start_line: int, end_line: int) -> bool:
 def scan_file(rel_path: str, text: str, added_lines: set[int]) -> list[str]:
     violations = []
     lines = text.splitlines()
-    brace_depth = 0
-    cfg_test_pending = False
-    cfg_test_depth = None
-    in_block_comment = False
-    in_string = False
-    string_start_line = 0
-    string_buf: list[str] = []
-    raw_hashes: int | None = None
-    prod_code_lines: list[tuple[int, str]] = []
+    info = analyze_rust_structure(text)
 
-    for idx, line in enumerate(lines, start=1):
-        stripped = line.strip()
-        if not in_string and not in_block_comment and cfg_test_depth is None:
-            if re.match(r"^#\s*\[\s*cfg\s*\(\s*test\s*\)\s*\]", stripped):
-                cfg_test_pending = True
+    for start_line, literal in extract_string_literals_with_lines(text):
+        end_line = start_line + literal.count("\n")
+        span = set(range(start_line, end_line + 1))
+        if not (span & added_lines) or (span & info.cfg_test_lines):
+            continue
+        if SELECT_RE.search(literal) and FROM_PROJECTS_RE.search(literal):
+            if not REMOVED_AT_RE.search(literal) and not has_allow_comment(lines, start_line, end_line):
+                violations.append(
+                    f"  {rel_path}:{start_line}: 查询 projects 须过滤 removed_at IS NULL（或附 // allow-removed-projects: 原因）"
+                )
 
-        line_code_buf: list[str] = []
-        i = 0
-        n = len(line)
-        while i < n:
-            ch = line[i]
-            nxt = line[i + 1] if i + 1 < n else ""
-
-            if in_block_comment:
-                if ch == "*" and nxt == "/":
-                    in_block_comment = False
-                    i += 2
-                    continue
-                i += 1
-                continue
-
-            if in_string:
-                if raw_hashes is not None:
-                    if ch == '"' and line[i + 1 : i + 1 + raw_hashes] == "#" * raw_hashes:
-                        in_string = False
-                        literal = "".join(string_buf)
-                        end_line = idx
-                        if cfg_test_depth is None:
-                            span = set(range(string_start_line, end_line + 1))
-                            if (span & added_lines) and SELECT_RE.search(literal) and FROM_PROJECTS_RE.search(literal):
-                                if not REMOVED_AT_RE.search(literal) and not has_allow_comment(lines, string_start_line, end_line):
-                                    violations.append(
-                                        f"  {rel_path}:{string_start_line}: 查询 projects 须过滤 removed_at IS NULL（或附 // allow-removed-projects: 原因）"
-                                    )
-                        string_buf.clear()
-                        closing_len = 1 + raw_hashes
-                        raw_hashes = None
-                        i += closing_len
-                        continue
-                    string_buf.append(ch)
-                    i += 1
-                    continue
-                else:
-                    if ch == "\\" and i + 1 < n:
-                        string_buf.append(line[i : i + 2])
-                        i += 2
-                        continue
-                    if ch == '"':
-                        in_string = False
-                        literal = "".join(string_buf)
-                        end_line = idx
-                        if cfg_test_depth is None:
-                            span = set(range(string_start_line, end_line + 1))
-                            if (span & added_lines) and SELECT_RE.search(literal) and FROM_PROJECTS_RE.search(literal):
-                                if not REMOVED_AT_RE.search(literal) and not has_allow_comment(lines, string_start_line, end_line):
-                                    violations.append(
-                                        f"  {rel_path}:{string_start_line}: 查询 projects 须过滤 removed_at IS NULL（或附 // allow-removed-projects: 原因）"
-                                    )
-                        string_buf.clear()
-                        i += 1
-                        continue
-                    string_buf.append(ch)
-                    i += 1
-                    continue
-
-            if ch == "/" and nxt == "/":
-                break
-            if ch == "/" and nxt == "*":
-                in_block_comment = True
-                i += 2
-                continue
-
-            if ch == "r":
-                j = i + 1
-                while j < n and line[j] == "#":
-                    j += 1
-                if j < n and line[j] == '"' and (i == 0 or not (line[i - 1].isalnum() or line[i - 1] == "_")):
-                    in_string = True
-                    raw_hashes = j - (i + 1)
-                    string_start_line = idx
-                    string_buf.clear()
-                    i = j + 1
-                    continue
-
-            if ch == '"':
-                in_string = True
-                raw_hashes = None
-                string_start_line = idx
-                string_buf.clear()
-                i += 1
-                continue
-
-            line_code_buf.append(ch)
-
-            if ch == "{":
-                brace_depth += 1
-                if cfg_test_pending and cfg_test_depth is None:
-                    cfg_test_depth = brace_depth
-                    cfg_test_pending = False
-            elif ch == "}":
-                if cfg_test_depth is not None and brace_depth <= cfg_test_depth:
-                    cfg_test_depth = None
-                brace_depth = max(0, brace_depth - 1)
-            elif ch == ";":
-                if cfg_test_pending and cfg_test_depth is None:
-                    cfg_test_pending = False
-
-            i += 1
-
-        if in_string:
-            string_buf.append("\n")
-        if cfg_test_depth is None:
-            prod_code_lines.append((idx, "".join(line_code_buf)))
-
-    # 规则 2：仅对 src-tauri/src/db/**/*.rs 新增行拦截 decode_* / serde_json::from_str().unwrap_or_default()
     if rel_path.startswith("src-tauri/src/db/"):
-        joined_lines: list[tuple[int, str]] = []
-        # 将连续非测试行拼合做窗口匹配（覆盖跨行调用）
+        prod_code_lines = [
+            (idx, line)
+            for idx, line in enumerate(info.prod_text.splitlines(), start=1)
+            if idx not in info.cfg_test_lines
+        ]
         for k in range(len(prod_code_lines)):
             ln_start, first_code = prod_code_lines[k]
-            window_lines = [prod_code_lines[m] for m in range(k, min(k + 4, len(prod_code_lines)))]
+            window_lines = [
+                prod_code_lines[m] for m in range(k, min(k + 4, len(prod_code_lines)))
+            ]
             window_nums = {ln for ln, _ in window_lines}
-            if not (window_nums & added_lines):
+            if not (window_nums & added_lines) or not first_code.strip():
                 continue
             window_text = "\n".join(txt for _, txt in window_lines)
-            if not first_code.strip():
-                continue
             m = SWALLOW_DECODE_RE.search(window_text)
             if m and m.start() < len(first_code):
                 violations.append(

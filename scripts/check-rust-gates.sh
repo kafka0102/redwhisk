@@ -7,41 +7,44 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 cd "${REPO_ROOT}"
 
+# shellcheck source=scripts/rust-static-gates.sh
+source "${SCRIPT_DIR}/rust-static-gates.sh"
+
 from_ref=""
 static_only=0
 print_stamp=0
 json_output=0
 
 usage() {
-  cat <<'USAGE'
+  local count="${#RUST_STATIC_GATE_SCRIPTS[@]}"
+  local checklist_idx=$((count + 1))
+  local compile_idx=$((count + 2))
+  local mig_idx=$((count + 3))
+  local dto_idx=$((count + 4))
+  local doc_idx=$((count + 5))
+  local residue_idx=$((count + 6))
+  cat <<USAGE
 用法:
   check-rust-gates.sh                      检查未提交改动（完整通过后写入 <git-dir>/redwhisk-rust-gate-stamp.json）
   check-rust-gates.sh --from <ref>         已提交后按 <ref>..HEAD 复查 diff 类门禁（支持 --base 别名，不覆盖全量凭证）
-  check-rust-gates.sh --static-only        仅跑第 1–15 与第 19 项静态/契约检查（跳过第 16–18 项 cargo 编译/迁移/DTO 校验，不覆盖全量凭证；可与 --from <ref> 联用）
+  check-rust-gates.sh --static-only        仅跑第 1–${checklist_idx} 与第 ${doc_idx} 项静态/契约检查（跳过第 ${compile_idx}–${dto_idx} 项 cargo 编译/迁移/DTO 校验，不覆盖全量凭证；可与 --from <ref> 联用）
   check-rust-gates.sh --print-stamp        只读查询最近一次 Rust 门禁凭证（兼容 linked worktree，不写锁也不跑检查）
   check-rust-gates.sh --print-stamp --json 以 JSON 输出只读门禁凭证查询结果
 
 顺序:
-  1. check-rustfmt.sh
-  2. check-rust-file-size.sh
-  3. check-rust-user-strings.sh
-  4. check-rust-warning-allows.sh
-  5. check-rust-command-failure-tests.sh
-  6. check-rust-event-emit.sh
-  7. check-rust-command-reasons.sh
-  8. check-rust-reason-locales.sh
-  9. check-rust-command-dto.sh
-  10. check-rust-session-lease-bypass.sh
-  11. check-rust-db-query-guards.sh
-  12. check-rust-prod-safety.sh
-  13. check-rust-test-env-lock.sh
-  14. check-rust-test-sleep.sh
-  15. check-diff-gate-checklist.mjs
-  16. check-rust-compile.sh
-  17. check-migration-schema.sh
-  18. check-rust-dto-parity.sh
-  19. check-doc-links.mjs（当 src-tauri/ 存在删除/重命名或改动 AGENTS.md / CONTEXT.md / docs/**/*.md 时触发）
-  20. 工作区 .redwhisk 残留检查
+USAGE
+  local idx=1
+  for script in "${RUST_STATIC_GATE_SCRIPTS[@]}"; do
+    printf '  %d. %s\n' "${idx}" "${script}"
+    idx=$((idx + 1))
+  done
+  cat <<USAGE
+  ${checklist_idx}. check-diff-gate-checklist.mjs
+  ${compile_idx}. check-rust-compile.sh
+  ${mig_idx}. check-migration-schema.sh
+  ${dto_idx}. check-rust-dto-parity.sh
+  ${doc_idx}. check-doc-links.mjs（当 src-tauri/ 存在删除/重命名或改动 AGENTS.md / CONTEXT.md / docs/**/*.md 时触发）
+  ${residue_idx}. 工作区 .redwhisk 残留检查
 
 check-rust-compile.sh 不看 diff，也不接受 --from。其余 cargo test（--lib / 其他集成测试）不在此入口里。
 USAGE
@@ -303,28 +306,13 @@ cleanup_static_tmp() {
 }
 trap cleanup_static_tmp EXIT
 
-static_scripts=(
-  check-rustfmt.sh
-  check-rust-file-size.sh
-  check-rust-user-strings.sh
-  check-rust-warning-allows.sh
-  check-rust-command-failure-tests.sh
-  check-rust-event-emit.sh
-  check-rust-command-reasons.sh
-  check-rust-reason-locales.sh
-  check-rust-command-dto.sh
-  check-rust-session-lease-bypass.sh
-  check-rust-db-query-guards.sh
-  check-rust-prod-safety.sh
-  check-rust-test-env-lock.sh
-  check-rust-test-sleep.sh
-)
+static_scripts=("${RUST_STATIC_GATE_SCRIPTS[@]}")
 
 failed_static_checks=()
 checklist_output=""
 
 if [[ -n "${static_tmp_dir}" ]]; then
-  # 兼容 macOS GNU bash 3.2：使用普通下标数组按 1–14 顺序记录后台 PID、日志路径与脚本名。
+  # 兼容 macOS GNU bash 3.2：使用普通下标数组按静态清单顺序记录后台 PID、日志路径与脚本名。
   static_names=()
   static_pids=()
   static_logs=()
@@ -415,7 +403,7 @@ if (( ${#failed_static_checks[@]} > 0 )); then
 fi
 
 if (( static_only )); then
-  printf '\n==> 跳过第 16–18 项（--static-only：不运行 check-rust-compile.sh / check-migration-schema.sh / check-rust-dto-parity.sh）\n'
+  printf '\n==> 跳过第 17–19 项（--static-only：不运行 check-rust-compile.sh / check-migration-schema.sh / check-rust-dto-parity.sh）\n'
 else
   printf '\n==> %s\n' "check-rust-compile.sh"
   bash "${SCRIPT_DIR}/check-rust-compile.sh"

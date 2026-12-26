@@ -20,7 +20,6 @@ use crate::db::agent_profile_repository::AgentProfileRepository;
 use crate::db::agent_session_repository::AgentSessionRepository;
 use crate::db::connection::DatabaseConfig;
 use crate::db::issue_repository::IssueRepository;
-use crate::db::migrations::MigrationRunner;
 use crate::db::project_repository::ProjectRepository;
 use crate::types::agent_session::{
     AgentSessionRecord, InjectAgentSessionPromptInput, InjectAgentSessionPromptResult,
@@ -166,11 +165,7 @@ impl AgentSessionService<'_> {
         pty_sessions: &PtySessionManager,
     ) -> Result<(ResumeAgentSessionResult, bool), CommandError> {
         let database = DatabaseConfig::new(&data_dir)
-            .open()
-            .map_err(CommandError::from)?;
-        MigrationRunner::default()
-            .run(&database.connection)
-            .map_err(agent_session_database_error)?;
+            .open_or_migrate_with(CommandError::from, agent_session_database_error)?;
 
         let service = AgentSessionService::new(
             IssueRepository::new(&database.connection),
@@ -194,11 +189,7 @@ impl AgentSessionService<'_> {
         agent_registry: &AgentSessionRegistry,
     ) -> Result<(InjectAgentSessionPromptResult, bool), CommandError> {
         let database = DatabaseConfig::new(&data_dir)
-            .open()
-            .map_err(CommandError::from)?;
-        MigrationRunner::default()
-            .run(&database.connection)
-            .map_err(agent_session_database_error)?;
+            .open_or_migrate_with(CommandError::from, agent_session_database_error)?;
 
         let service = AgentSessionService::new(
             IssueRepository::new(&database.connection),

@@ -11,25 +11,15 @@ fail() {
   exit 1
 }
 
+# shellcheck source=scripts/rust-static-gates.sh
+source "${repo_root}/scripts/rust-static-gates.sh"
+
 help_text="$(bash "${wrapper}" --help)"
 [[ "${help_text}" == *"--static-only"* ]] || fail "--help 缺少 --static-only"
 [[ "${help_text}" != *"重型"* && "${help_text}" != *"target/ 锁"* ]] ||
   fail "--help 不应再声称需要重型锁或 target/ 锁"
 expected=(
-  check-rustfmt.sh
-  check-rust-file-size.sh
-  check-rust-user-strings.sh
-  check-rust-warning-allows.sh
-  check-rust-command-failure-tests.sh
-  check-rust-event-emit.sh
-  check-rust-command-reasons.sh
-  check-rust-reason-locales.sh
-  check-rust-command-dto.sh
-  check-rust-session-lease-bypass.sh
-  check-rust-db-query-guards.sh
-  check-rust-prod-safety.sh
-  check-rust-test-env-lock.sh
-  check-rust-test-sleep.sh
+  "${RUST_STATIC_GATE_SCRIPTS[@]}"
   check-diff-gate-checklist.mjs
   check-rust-compile.sh
   check-migration-schema.sh
@@ -72,24 +62,12 @@ calls_file="${tmp_dir}/calls.txt"
 mkdir -p "${sample}/scripts" "${sample}/src-tauri/src"
 cp "${wrapper}" "${sample}/scripts/check-rust-gates.sh"
 cp "${repo_root}/scripts/gate-runtime.sh" "${sample}/scripts/gate-runtime.sh"
-chmod +x "${sample}/scripts/check-rust-gates.sh" "${sample}/scripts/gate-runtime.sh"
+cp "${repo_root}/scripts/rust-static-gates.sh" "${sample}/scripts/rust-static-gates.sh"
+chmod +x "${sample}/scripts/check-rust-gates.sh" "${sample}/scripts/gate-runtime.sh" "${sample}/scripts/rust-static-gates.sh"
 
 for sh_script in \
-  check-rustfmt.sh \
-  check-rust-file-size.sh \
+  "${RUST_STATIC_GATE_SCRIPTS[@]}" \
   check-rust-compile.sh \
-  check-rust-user-strings.sh \
-  check-rust-warning-allows.sh \
-  check-rust-command-failure-tests.sh \
-  check-rust-event-emit.sh \
-  check-rust-command-reasons.sh \
-  check-rust-reason-locales.sh \
-  check-rust-command-dto.sh \
-  check-rust-session-lease-bypass.sh \
-  check-rust-db-query-guards.sh \
-  check-rust-prod-safety.sh \
-  check-rust-test-env-lock.sh \
-  check-rust-test-sleep.sh \
   check-migration-schema.sh \
   check-rust-dto-parity.sh; do
   cat >"${sample}/scripts/${sh_script}" <<SH
@@ -221,8 +199,8 @@ if agg_out="$(RUST_GATES_CALLS="${calls_file}" bash "${sample}/scripts/check-rus
 fi
 [[ "${agg_out}" == *"check-rust-user-strings.sh"* && "${agg_out}" == *"check-rust-command-reasons.sh"* ]] ||
   fail "聚合输出应同时列出两项失败脚本：${agg_out}"
-grep -Fq -- 'check-rust-db-query-guards.sh' "${calls_file}" ||
-  fail "第 3/7 项失败后仍应继续执行到第 11 项静态检查：$(cat "${calls_file}")"
+grep -Fq -- 'check-rust-db-pool-bypass.sh' "${calls_file}" ||
+  fail "第 3/7 项失败后仍应继续执行到第 12 项静态检查：$(cat "${calls_file}")"
 if grep -Fq -- 'check-rust-compile.sh' "${calls_file}"; then
   fail "静态段失败时不应继续调用 check-rust-compile.sh：$(cat "${calls_file}")"
 fi
@@ -302,7 +280,7 @@ wait "${rust_holder_pid}"
 grep -Fq -- 'check-rust-compile.sh' "${calls_file}" ||
   fail "重型锁满槽时 Rust 普通模式仍应执行 check-rust-compile.sh"
 
-echo "==> 第 1–14 项静态门禁真正并行执行且保持 1–14 确定性输出顺序"
+echo "==> 静态并行门禁真正并行执行且保持确定性输出顺序"
 barrier_dir="${tmp_dir}/parallel-barrier"
 mkdir -p "${barrier_dir}"
 
@@ -374,10 +352,10 @@ out14_line="$(line_in_out "ORDERED_OUT:step14")"
 [[ -n "${out1_line}" && -n "${out2_line}" && -n "${out14_line}" ]] ||
   fail "并行输出缺少有序标识：${parallel_out}"
 if (( out1_line >= out2_line || out2_line >= out14_line )); then
-  fail "第 14 项先完成后仍应按 1->2->14 顺序输出（实际行号 ${out1_line}, ${out2_line}, ${out14_line}）：${parallel_out}"
+  fail "checklist 先完成后仍应按 1->2->checklist 顺序输出（实际行号 ${out1_line}, ${out2_line}, ${out14_line}）：${parallel_out}"
 fi
 
-echo "==> 并发反序失败时仍按 1–14 顺序聚合报错并跳过 compile"
+echo "==> 并发反序失败时仍按静态清单顺序聚合报错并跳过 compile"
 fail_barrier_dir="${tmp_dir}/fail-barrier"
 mkdir -p "${fail_barrier_dir}"
 
@@ -490,9 +468,9 @@ if ro_fail_out="$(
   fail "只读沙盒下静态检查失败应退出非零：${ro_fail_out}"
 fi
 [[ "${ro_fail_out}" == *"Rust 静态门禁失败（共 2 项）：check-rust-file-size.sh check-rust-session-lease-bypass.sh"* ]] ||
-  fail "只读沙盒模式下多失败应按 1–14 顺序聚合报错：${ro_fail_out}"
+  fail "只读沙盒模式下多失败应按静态清单顺序聚合报错：${ro_fail_out}"
 if grep -Fq -- 'check-rust-compile.sh' "${calls_file}"; then
   fail "只读沙盒静态失败时不应调用 check-rust-compile.sh"
 fi
 
-echo "PASS: Rust 门禁入口覆盖 18 项（并发静态检查 + 确定性顺序汇总 + 只读沙盒回退）且不入重型锁，PR 工作流调用它"
+echo "PASS: Rust 门禁入口覆盖全部 ${#expected[@]} 项（并发静态检查 + 确定性顺序汇总 + 只读沙盒回退）且不入重型锁，PR 工作流调用它"

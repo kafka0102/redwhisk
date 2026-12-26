@@ -2,26 +2,19 @@ use std::path::Path;
 
 use rusqlite::Connection;
 
-use crate::db::connection::{Database, DatabaseConfig};
-use crate::db::migrations::MigrationRunner;
+use crate::db::connection::{DatabaseConfig, PooledDatabase};
 use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
 
 pub(super) fn open_agent_team_database(
     data_dir: impl AsRef<Path>,
-) -> Result<Database, CommandError> {
-    let database = DatabaseConfig::new(data_dir)
-        .open()
-        .map_err(CommandError::from)?;
-    MigrationRunner::default()
-        .run(&database.connection)
-        .map_err(|error| {
-            CommandError::new(
-                CommandErrorCode::SettingsPersistenceFailed,
-                "Failed to run database migrations for agent teams.",
-            )
-            .with_detail(ErrorDetail::new("Cause").with_value("message", error.to_string()))
-        })?;
-    Ok(database)
+) -> Result<PooledDatabase, CommandError> {
+    DatabaseConfig::new(data_dir).open_or_migrate_with(CommandError::from, |error| {
+        CommandError::new(
+            CommandErrorCode::SettingsPersistenceFailed,
+            "Failed to run database migrations for agent teams.",
+        )
+        .with_detail(ErrorDetail::new("Cause").with_value("message", error.to_string()))
+    })
 }
 
 pub(super) fn with_savepoint<T, F>(

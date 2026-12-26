@@ -3,7 +3,6 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::db::connection::DatabaseConfig;
 use crate::db::issue_external_ref_repository::normalize_forge_host;
-use crate::db::migrations::MigrationRunner;
 use crate::db::project_issue_source_multi_repository::{
     hydrate_source_record, NewProjectIssueSource, ProjectIssueSourceMultiRepository,
     StoredProjectIssueSource, UpdateProjectIssueSource,
@@ -18,14 +17,8 @@ use crate::types::project_issue_source::{
 
 pub(super) fn open_database(
     data_dir: impl AsRef<Path>,
-) -> Result<crate::db::connection::Database, CommandError> {
-    let database = DatabaseConfig::new(data_dir)
-        .open()
-        .map_err(CommandError::from)?;
-    MigrationRunner::default()
-        .run(&database.connection)
-        .map_err(database_error)?;
-    Ok(database)
+) -> Result<crate::db::connection::PooledDatabase, CommandError> {
+    DatabaseConfig::new(data_dir).open_or_migrate_with(CommandError::from, database_error)
 }
 
 pub(super) fn ensure_project_exists(
