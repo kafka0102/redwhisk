@@ -4,6 +4,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SkillDeliveryReceiptRecord } from "../../../shared/agent-skills/managed-skill-commands";
 import * as managedSkillCommands from "../../../shared/agent-skills/managed-skill-commands";
 import { I18nProvider } from "../../../shared/i18n/i18n";
+import {
+  clearSessionSkillReceiptsCacheForProject,
+  clearSessionSkillReceiptsCacheForTest,
+} from "./session-skill-receipts-cache";
 import { SessionSkillReceiptsSection } from "./session-skill-receipts-section";
 
 function makeReceipt(
@@ -36,6 +40,7 @@ function renderSection(sessionId: number | null) {
 describe("SessionSkillReceiptsSection", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+    clearSessionSkillReceiptsCacheForTest();
   });
 
   it("loads receipts for non-null sessionId and renders skillName, deliveryMode, and verified status", async () => {
@@ -206,5 +211,53 @@ describe("SessionSkillReceiptsSection", () => {
     expect(screen.queryByText("stale-skill")).not.toBeInTheDocument();
 
     unmount();
+  });
+
+  it("reuses cached receipts across remount and scopes invalidation by optional projectId", async () => {
+    const spy = vi
+      .spyOn(managedSkillCommands, "listSessionSkillReceipts")
+      .mockResolvedValueOnce({
+        receipts: [makeReceipt({ id: 1, sessionId: 501, skillName: "cached" })],
+      })
+      .mockResolvedValueOnce({
+        receipts: [makeReceipt({ id: 2, sessionId: 501, skillName: "fresh" })],
+      });
+
+    const first = render(
+      <I18nProvider initialLocale="zh">
+        <SessionSkillReceiptsSection projectId={9} sessionId={501} />
+      </I18nProvider>,
+    );
+    expect(await screen.findByText("cached")).toBeInTheDocument();
+    first.unmount();
+
+    const second = render(
+      <I18nProvider initialLocale="zh">
+        <SessionSkillReceiptsSection sessionId={501} />
+      </I18nProvider>,
+    );
+    expect(await screen.findByText("cached")).toBeInTheDocument();
+    expect(spy).toHaveBeenCalledTimes(1);
+    second.unmount();
+
+    // Unrelated project clear keeps session 501 cached.
+    clearSessionSkillReceiptsCacheForProject(10);
+    const third = render(
+      <I18nProvider initialLocale="zh">
+        <SessionSkillReceiptsSection sessionId={501} />
+      </I18nProvider>,
+    );
+    expect(await screen.findByText("cached")).toBeInTheDocument();
+    expect(spy).toHaveBeenCalledTimes(1);
+    third.unmount();
+
+    clearSessionSkillReceiptsCacheForProject(9);
+    render(
+      <I18nProvider initialLocale="zh">
+        <SessionSkillReceiptsSection projectId={9} sessionId={501} />
+      </I18nProvider>,
+    );
+    expect(await screen.findByText("fresh")).toBeInTheDocument();
+    expect(spy).toHaveBeenCalledTimes(2);
   });
 });

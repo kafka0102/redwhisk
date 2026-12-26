@@ -2,9 +2,6 @@
 # 格式：source path -> import specifier
 src/features/agents/session-pane/agent-tui-session-view.test.tsx -> ../../terminals/terminal-types
 src/features/agents/session-pane/agent-tui-session-view.tsx -> ../../terminals/terminal-surface
-src/features/agents/session-side-panel/session-issue-drawer.tsx -> ../../issues/issue-commands
-src/features/agents/session-side-panel/session-issue-panel.test.tsx -> ../../issues/issue-commands
-src/features/agents/session-side-panel/session-issue-panel.tsx -> ../../issues/issue-commands
 src/features/agents/session-workspace/session-change-diff.tsx -> ../../code/code-markdown-preview
 src/features/agents/session-workspace/session-file-viewer.tsx -> ../../code/code-markdown-preview
 src/features/agents/session-workspace/session-inline-terminal-panel.tsx -> ../../terminals/project-terminal

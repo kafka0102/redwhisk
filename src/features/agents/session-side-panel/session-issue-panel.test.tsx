@@ -8,16 +8,21 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { AgentSessionListItem } from "../agent-session-commands";
-import { listIssues } from "../../issues/issue-commands";
+import { fetchIssueByIdCached } from "../../../shared/issues/issue-query-commands";
 import { writeClipboardText } from "../../../shared/commands/clipboard-commands";
 import { I18nProvider } from "../../../shared/i18n/i18n";
 import { toast } from "../../../shared/toast";
 import { makeAgentSession } from "../../../test/agent-session-fixture";
 import { SessionIssuePanel } from "./session-issue-panel";
+import { clearSessionSkillReceiptsCacheForTest } from "./session-skill-receipts-cache";
 import { SessionSidePanel } from "./session-side-panel";
 
-vi.mock("../../issues/issue-commands", () => ({
-  listIssues: vi.fn(),
+vi.mock("../../../shared/issues/issue-query-commands", () => ({
+  ISSUE_SYNC_CHANGED_EVENT: "issue-sync-changed",
+  ISSUE_DETAIL_CHANGED_EVENT: "issue-detail-changed",
+  fetchIssueByIdCached: vi.fn(),
+  invalidateIssueQueryCacheForProject: vi.fn(),
+  invalidateIssueQueryCacheEntry: vi.fn(),
 }));
 
 vi.mock("../../../shared/commands/clipboard-commands", () => ({
@@ -37,38 +42,34 @@ vi.mock("../../../shared/toast", () => ({
   },
 }));
 
-const listIssuesMock = vi.mocked(listIssues);
+const fetchIssueByIdCachedMock = vi.mocked(fetchIssueByIdCached);
 const writeClipboardTextMock = vi.mocked(writeClipboardText);
 const toastErrorMock = vi.mocked(toast.error);
 
 function renderPanel(session: AgentSessionListItem): void {
-  listIssuesMock.mockResolvedValue({
-    issues: [
-      {
-        id: 8,
-        number: 8,
-        projectId: 1,
-        title: "Demo",
-        description: "desc",
-        attachments: [],
-        labels: [],
-        status: "running",
-        linkedSessionId: 12,
-        linkedSessionStatus: "running",
-        linkedSessionAttention: "none",
-        linkedSessionLogPath: "/tmp/session.log",
-        linkedSessionLatestOutput: null,
-        linkedSessionAgentProfileId: null,
-        linkedSessionDisplayMode: null,
-        linkedSessionProviderSessionId: null,
-        linkedSessionAgentType: null,
-        createdAt: 1,
-        updatedAt: 1,
-        statusChangedAt: 1,
-        parentIssueId: null,
-        stage: 0,
-      },
-    ],
+  fetchIssueByIdCachedMock.mockResolvedValue({
+    id: 8,
+    number: 8,
+    projectId: 1,
+    title: "Demo",
+    description: "desc",
+    attachments: [],
+    labels: [],
+    status: "running",
+    linkedSessionId: 12,
+    linkedSessionStatus: "running",
+    linkedSessionAttention: "none",
+    linkedSessionLogPath: "/tmp/session.log",
+    linkedSessionLatestOutput: null,
+    linkedSessionAgentProfileId: null,
+    linkedSessionDisplayMode: null,
+    linkedSessionProviderSessionId: null,
+    linkedSessionAgentType: null,
+    createdAt: 1,
+    updatedAt: 1,
+    statusChangedAt: 1,
+    parentIssueId: null,
+    stage: 0,
   });
   render(
     <I18nProvider fixedLocale="zh">
@@ -309,10 +310,11 @@ describe("SessionIssuePanel Session Token 消耗", () => {
 
 describe("SessionIssuePanel & SessionSidePanel 独立 Session (issueId === null)", () => {
   beforeEach(() => {
-    listIssuesMock.mockReset();
+    fetchIssueByIdCachedMock.mockReset();
+    clearSessionSkillReceiptsCacheForTest();
   });
 
-  it("skips listIssues, hides Issue card, and keeps run parameters and session info when issueId is null", async () => {
+  it("skips fetchIssueByIdCached, hides Issue card, and keeps run parameters and session info when issueId is null", async () => {
     render(
       <I18nProvider fixedLocale="zh">
         <SessionIssuePanel
@@ -329,7 +331,7 @@ describe("SessionIssuePanel & SessionSidePanel 独立 Session (issueId === null)
       </I18nProvider>,
     );
 
-    expect(listIssuesMock).not.toHaveBeenCalled();
+    expect(fetchIssueByIdCachedMock).not.toHaveBeenCalled();
     expect(
       screen.queryByRole("heading", { name: "Issue 基本信息" }),
     ).not.toBeInTheDocument();
@@ -390,33 +392,29 @@ describe("SessionIssuePanel & SessionSidePanel 独立 Session (issueId === null)
   });
 
   it("allows switching to 变更 and 文件 tabs in standalone session and keeps Issue tab for linked issue", async () => {
-    listIssuesMock.mockResolvedValue({
-      issues: [
-        {
-          id: 8,
-          number: 8,
-          projectId: 1,
-          title: "Linked Issue",
-          description: "desc",
-          attachments: [],
-          labels: [],
-          status: "running",
-          linkedSessionId: 12,
-          linkedSessionStatus: "running",
-          linkedSessionAttention: "none",
-          linkedSessionLogPath: "/tmp/session.log",
-          linkedSessionLatestOutput: null,
-          linkedSessionAgentProfileId: null,
-          linkedSessionDisplayMode: null,
-          linkedSessionProviderSessionId: null,
-          linkedSessionAgentType: null,
-          createdAt: 1,
-          updatedAt: 1,
-          statusChangedAt: 1,
-          parentIssueId: null,
-          stage: 0,
-        },
-      ],
+    fetchIssueByIdCachedMock.mockResolvedValue({
+      id: 8,
+      number: 8,
+      projectId: 1,
+      title: "Linked Issue",
+      description: "desc",
+      attachments: [],
+      labels: [],
+      status: "running",
+      linkedSessionId: 12,
+      linkedSessionStatus: "running",
+      linkedSessionAttention: "none",
+      linkedSessionLogPath: "/tmp/session.log",
+      linkedSessionLatestOutput: null,
+      linkedSessionAgentProfileId: null,
+      linkedSessionDisplayMode: null,
+      linkedSessionProviderSessionId: null,
+      linkedSessionAgentType: null,
+      createdAt: 1,
+      updatedAt: 1,
+      statusChangedAt: 1,
+      parentIssueId: null,
+      stage: 0,
     });
 
     const onActiveTabChange = vi.fn();
@@ -501,7 +499,10 @@ describe("SessionIssuePanel & SessionSidePanel 独立 Session (issueId === null)
       "文件",
     ]);
     await waitFor(() => {
-      expect(listIssuesMock).toHaveBeenCalledWith({ projectId: 1 });
+      expect(fetchIssueByIdCachedMock).toHaveBeenCalledWith({
+        projectId: 1,
+        issueId: 8,
+      });
     });
     expect(
       screen.getByRole("heading", { name: "Issue 信息" }),
@@ -511,37 +512,34 @@ describe("SessionIssuePanel & SessionSidePanel 独立 Session (issueId === null)
 
 describe("SessionIssuePanel Agent 会话 ID 与打开原始会话", () => {
   beforeEach(() => {
-    listIssuesMock.mockReset();
+    fetchIssueByIdCachedMock.mockReset();
+    clearSessionSkillReceiptsCacheForTest();
     writeClipboardTextMock.mockReset();
     writeClipboardTextMock.mockResolvedValue(undefined);
     toastErrorMock.mockReset();
-    listIssuesMock.mockResolvedValue({
-      issues: [
-        {
-          id: 8,
-          number: 8,
-          projectId: 1,
-          title: "Demo",
-          description: "desc",
-          attachments: [],
-          labels: [],
-          status: "completed",
-          linkedSessionId: 12,
-          linkedSessionStatus: "closed",
-          linkedSessionAttention: "none",
-          linkedSessionLogPath: "/tmp/session.log",
-          linkedSessionLatestOutput: null,
-          linkedSessionAgentProfileId: null,
-          linkedSessionDisplayMode: null,
-          linkedSessionProviderSessionId: null,
-          linkedSessionAgentType: null,
-          createdAt: 1,
-          updatedAt: 1,
-          statusChangedAt: 1,
-          parentIssueId: null,
-          stage: 0,
-        },
-      ],
+    fetchIssueByIdCachedMock.mockResolvedValue({
+      id: 8,
+      number: 8,
+      projectId: 1,
+      title: "Demo",
+      description: "desc",
+      attachments: [],
+      labels: [],
+      status: "completed",
+      linkedSessionId: 12,
+      linkedSessionStatus: "closed",
+      linkedSessionAttention: "none",
+      linkedSessionLogPath: "/tmp/session.log",
+      linkedSessionLatestOutput: null,
+      linkedSessionAgentProfileId: null,
+      linkedSessionDisplayMode: null,
+      linkedSessionProviderSessionId: null,
+      linkedSessionAgentType: null,
+      createdAt: 1,
+      updatedAt: 1,
+      statusChangedAt: 1,
+      parentIssueId: null,
+      stage: 0,
     });
   });
 

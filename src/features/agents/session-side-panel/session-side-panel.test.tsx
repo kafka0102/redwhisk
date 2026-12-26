@@ -16,33 +16,33 @@ import {
 } from "../session-workspace/session-workspace-types";
 import { SessionSidePanel } from "./session-side-panel";
 
-vi.mock("../../issues/issue-commands", () => ({
-  listIssues: vi.fn(async () => ({
-    issues: [
-      {
-        id: 12,
-        number: 12,
-        projectId: 1,
-        title: "Test Issue",
-        description: "desc",
-        attachments: [],
-        labels: [],
-        status: "running",
-        linkedSessionId: 7,
-        linkedSessionStatus: "running",
-        linkedSessionAttention: "none",
-        linkedSessionLogPath: "/tmp/session.log",
-        linkedSessionLatestOutput: null,
-        linkedSessionAgentProfileId: null,
-        linkedSessionDisplayMode: null,
-        linkedSessionProviderSessionId: null,
-        linkedSessionAgentType: null,
-        createdAt: 1,
-        updatedAt: 1,
-        statusChangedAt: 1,
-      },
-    ],
+vi.mock("../../../shared/issues/issue-query-commands", () => ({
+  ISSUE_SYNC_CHANGED_EVENT: "issue-sync-changed",
+  ISSUE_DETAIL_CHANGED_EVENT: "issue-detail-changed",
+  fetchIssueByIdCached: vi.fn(async () => ({
+    id: 12,
+    number: 12,
+    projectId: 1,
+    title: "Test Issue",
+    description: "desc",
+    attachments: [],
+    labels: [],
+    status: "running",
+    linkedSessionId: 7,
+    linkedSessionStatus: "running",
+    linkedSessionAttention: "none",
+    linkedSessionLogPath: "/tmp/session.log",
+    linkedSessionLatestOutput: null,
+    linkedSessionAgentProfileId: null,
+    linkedSessionDisplayMode: null,
+    linkedSessionProviderSessionId: null,
+    linkedSessionAgentType: null,
+    createdAt: 1,
+    updatedAt: 1,
+    statusChangedAt: 1,
   })),
+  invalidateIssueQueryCacheForProject: vi.fn(),
+  invalidateIssueQueryCacheEntry: vi.fn(),
 }));
 
 vi.mock("../../../shared/commands/clipboard-commands", () => ({

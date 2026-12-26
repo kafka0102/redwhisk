@@ -15,6 +15,7 @@ import { clearAgentModelsCacheForSession } from "../composer/agent-models-cache"
 import { clearAgentSlashCommandsCacheForSession } from "../composer/agent-slash-commands-cache";
 import { syncProtectedMessageStreamSessionIds } from "../message-stream/message-stream-cache";
 import { clearWorkspaceFileExistenceCacheForSession } from "../message-stream/use-workspace-file-existence";
+import { clearSessionSkillReceiptsCacheForSession } from "../session-side-panel/session-skill-receipts-cache";
 import { clearSessionFileReadingPositions } from "./session-file-reading-position";
 import type { SessionWorkspaceCache } from "./session-workspace-cache-types";
 import {
@@ -111,6 +112,7 @@ function purgeSessionAuxiliaryState(sessionId: number): void {
   clearWorkspaceFileExistenceCacheForSession(sessionId);
   clearAgentModelsCacheForSession(sessionId);
   clearAgentSlashCommandsCacheForSession(sessionId);
+  clearSessionSkillReceiptsCacheForSession(sessionId);
 }
 
 function evictOverflowSessionWorkspaceCaches(

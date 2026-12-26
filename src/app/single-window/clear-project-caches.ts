@@ -1,11 +1,13 @@
 import { clearAgentModelsCacheForProject } from "../../features/agents/composer/agent-models-cache";
 import { clearAgentSlashCommandsCacheForProject } from "../../features/agents/composer/agent-slash-commands-cache";
 import { clearWorkspaceFileExistenceCacheForProject } from "../../features/agents/message-stream/use-workspace-file-existence";
+import { clearSessionSkillReceiptsCacheForProject } from "../../features/agents/session-side-panel/session-skill-receipts-cache";
 import { clearSessionWorkspaceCachesForProject } from "../../features/agents/session-workspace/session-workspace-cache-store";
 import { clearSessionChangeRefreshStateForProject } from "../../features/agents/session-workspace/session-workspace-change-tab";
 import { clearChangesCachesForProject } from "../../features/changes/changes-workspace-cache";
 import { clearCodeCachesForProject } from "../../features/code/code-workspace-cache";
 import { clearIssuePageStateCache } from "../../features/issues/issues-activity-cache";
+import { invalidateIssueQueryCacheForProject } from "../../shared/issues/issue-query-commands";
 import { clearActiveFileRefreshState } from "../../shared/workspace/use-active-file-refresh";
 import { invalidateProjectWorkspaceCaches } from "../../shared/workspace/workspace-cache-invalidation";
 
@@ -23,6 +25,8 @@ export function clearProjectCaches(projectId: number): void {
   clearWorkspaceFileExistenceCacheForProject(projectId);
   clearAgentModelsCacheForProject(projectId);
   clearAgentSlashCommandsCacheForProject(projectId);
+  clearSessionSkillReceiptsCacheForProject(projectId);
+  invalidateIssueQueryCacheForProject(projectId);
   clearChangesCachesForProject(projectId);
   clearCodeCachesForProject(projectId);
   clearIssuePageStateCache(projectId);

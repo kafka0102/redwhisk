@@ -26,6 +26,7 @@ mod outbox_tracker;
 pub(crate) mod outbox_worker;
 pub(crate) mod progress_card;
 pub(crate) mod progress_sync;
+pub mod query_commands;
 mod remote_avatar_url;
 pub(crate) mod remote_create;
 mod remote_label_attach;

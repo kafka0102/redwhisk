@@ -16,7 +16,15 @@ import type {
   AgentSessionListItem,
   OriginalSessionUnavailableReason,
 } from "../agent-session-commands";
-import { listIssues, type IssueRecord } from "../../issues/issue-commands";
+import {
+  ISSUE_DETAIL_CHANGED_EVENT,
+  ISSUE_SYNC_CHANGED_EVENT,
+  fetchIssueByIdCached,
+  invalidateIssueQueryCacheEntry,
+  invalidateIssueQueryCacheForProject,
+} from "../../../shared/issues/issue-query-commands";
+import type { IssueRecord } from "../../../shared/issues/issue-record-types";
+import { useTauriEvent } from "../../../shared/tauri-event/use-tauri-event";
 import { writeClipboardText } from "../../../shared/commands/clipboard-commands";
 import { getCommandErrorMessage } from "../../../shared/commands/command-error";
 import { useI18n } from "../../../shared/i18n/i18n";
@@ -66,6 +74,27 @@ export function SessionIssuePanel({
     issue: IssueRecord | null;
     errorMessage: string | null;
   } | null>(null);
+  const [reloadVersion, setReloadVersion] = useState(0);
+
+  useTauriEvent<{ projectId?: number; outcome?: string }>(
+    ISSUE_SYNC_CHANGED_EVENT,
+    (payload) => {
+      if (payload?.projectId !== projectId) {
+        return;
+      }
+      invalidateIssueQueryCacheForProject(projectId);
+      if (issueId != null) {
+        setReloadVersion((current) => current + 1);
+      }
+    },
+  );
+  useTauriEvent<{ issueId?: number }>(ISSUE_DETAIL_CHANGED_EVENT, (payload) => {
+    if (issueId == null || payload?.issueId !== issueId) {
+      return;
+    }
+    invalidateIssueQueryCacheEntry({ projectId, issueId });
+    setReloadVersion((current) => current + 1);
+  });
 
   useEffect(() => {
     if (issueId == null || issueRequestKey == null) {
@@ -78,18 +107,18 @@ export function SessionIssuePanel({
 
     async function loadIssue() {
       try {
-        const response = await listIssues({ projectId });
+        const nextIssue = await fetchIssueByIdCached({
+          projectId,
+          issueId: targetIssueId,
+        });
         if (!isMounted) {
           return;
         }
 
-        const nextIssue =
-          response.issues.find((candidate) => candidate.id === targetIssueId) ??
-          null;
         setIssueState({
           requestKey: targetRequestKey,
           issue: nextIssue,
-          errorMessage: nextIssue ? null : messages.agentsFeature.issueNotFound,
+          errorMessage: null,
         });
       } catch (error) {
         if (!isMounted) {
@@ -109,13 +138,7 @@ export function SessionIssuePanel({
     return () => {
       isMounted = false;
     };
-  }, [
-    issueId,
-    issueRequestKey,
-    messages.agentsFeature.issueNotFound,
-    projectId,
-    t,
-  ]);
+  }, [issueId, issueRequestKey, projectId, reloadVersion, t]);
 
   const isLoading =
     issueRequestKey != null && issueState?.requestKey !== issueRequestKey;
@@ -397,7 +420,10 @@ export function SessionIssuePanel({
         ) : null}
       </section>
 
-      <SessionSkillReceiptsSection sessionId={session?.sessionId ?? null} />
+      <SessionSkillReceiptsSection
+        projectId={projectId}
+        sessionId={session?.sessionId ?? null}
+      />
 
       {issueId == null && onPromoteToWorkflow ? (
         <Button

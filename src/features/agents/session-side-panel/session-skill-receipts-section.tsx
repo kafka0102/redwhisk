@@ -1,14 +1,13 @@
 import { useEffect, useState, type ReactElement } from "react";
 
-import {
-  listSessionSkillReceipts,
-  type SkillDeliveryReceiptRecord,
-} from "../../../shared/agent-skills/managed-skill-commands";
+import type { SkillDeliveryReceiptRecord } from "../../../shared/agent-skills/managed-skill-commands";
 import { getCommandErrorMessage } from "../../../shared/commands/command-error";
 import { useI18n } from "../../../shared/i18n/i18n";
+import { fetchSessionSkillReceiptsCached } from "./session-skill-receipts-cache";
 
 export interface SessionSkillReceiptsSectionProps {
   sessionId: number | null;
+  projectId?: number | null;
 }
 
 interface SkillReceiptsRequestState {
@@ -23,6 +22,7 @@ interface SkillReceiptsRequestState {
  */
 export function SessionSkillReceiptsSection({
   sessionId,
+  projectId,
 }: SessionSkillReceiptsSectionProps): ReactElement {
   const { t } = useI18n();
   const [requestState, setRequestState] =
@@ -38,7 +38,10 @@ export function SessionSkillReceiptsSection({
     let isActive = true;
     const targetSessionId = sessionId;
 
-    void listSessionSkillReceipts({ sessionId: targetSessionId })
+    void fetchSessionSkillReceiptsCached(
+      targetSessionId,
+      projectId != null ? { projectId } : undefined,
+    )
       .then((response) => {
         if (!isActive) {
           return;
@@ -63,7 +66,7 @@ export function SessionSkillReceiptsSection({
     return () => {
       isActive = false;
     };
-  }, [sessionId, t]);
+  }, [projectId, sessionId, t]);
 
   const isLoading = hasValidSessionId && requestState?.sessionId !== sessionId;
   const receipts =

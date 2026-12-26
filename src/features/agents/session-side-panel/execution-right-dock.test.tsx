@@ -16,35 +16,36 @@ import { ExecutionRightDock } from "./execution-right-dock";
 import { ExecutionRightRail } from "./execution-right-rail";
 import { SessionIssuePanel } from "./session-issue-panel";
 import { SessionSidePanel } from "./session-side-panel";
+import { clearSessionSkillReceiptsCacheForTest } from "./session-skill-receipts-cache";
 import type { TeamMemberCardItem } from "./session-subagent-panel";
 
-vi.mock("../../issues/issue-commands", () => ({
-  listIssues: vi.fn().mockResolvedValue({
-    issues: [
-      {
-        id: 8,
-        number: 8,
-        projectId: 1,
-        title: "Existing",
-        description: "desc",
-        attachments: [],
-        labels: [],
-        status: "running",
-        linkedSessionId: 44,
-        linkedSessionStatus: "running",
-        linkedSessionAttention: "none",
-        linkedSessionLogPath: "/tmp/session.log",
-        linkedSessionLatestOutput: null,
-        linkedSessionAgentProfileId: null,
-        linkedSessionDisplayMode: null,
-        linkedSessionProviderSessionId: null,
-        linkedSessionAgentType: null,
-        createdAt: 1,
-        updatedAt: 1,
-        statusChangedAt: 1,
-      },
-    ],
+vi.mock("../../../shared/issues/issue-query-commands", () => ({
+  ISSUE_SYNC_CHANGED_EVENT: "issue-sync-changed",
+  ISSUE_DETAIL_CHANGED_EVENT: "issue-detail-changed",
+  fetchIssueByIdCached: vi.fn().mockResolvedValue({
+    id: 8,
+    number: 8,
+    projectId: 1,
+    title: "Existing",
+    description: "desc",
+    attachments: [],
+    labels: [],
+    status: "running",
+    linkedSessionId: 44,
+    linkedSessionStatus: "running",
+    linkedSessionAttention: "none",
+    linkedSessionLogPath: "/tmp/session.log",
+    linkedSessionLatestOutput: null,
+    linkedSessionAgentProfileId: null,
+    linkedSessionDisplayMode: null,
+    linkedSessionProviderSessionId: null,
+    linkedSessionAgentType: null,
+    createdAt: 1,
+    updatedAt: 1,
+    statusChangedAt: 1,
   }),
+  invalidateIssueQueryCacheForProject: vi.fn(),
+  invalidateIssueQueryCacheEntry: vi.fn(),
 }));
 
 type WorkspaceCacheResult = ReturnType<typeof useSessionWorkspaceCache>;
@@ -712,6 +713,7 @@ describe("ExecutionRightRail & ExecutionRightDock", () => {
   });
 
   it("renders SessionSkillReceiptsSection in SessionIssuePanel and guards promote button on issueId === null && onPromoteToWorkflow", async () => {
+    clearSessionSkillReceiptsCacheForTest();
     const user = userEvent.setup();
     const receiptSpy = vi
       .spyOn(managedSkillCommands, "listSessionSkillReceipts")

@@ -26,21 +26,35 @@ vi.mock("../agent-session-commands", async (importOriginal) => ({
 vi.mock("../../../shared/agent-skills/managed-skill-commands", () => ({
   listSessionSkillReceipts: vi.fn().mockResolvedValue({ receipts: [] }),
 }));
-vi.mock("../../issues/issue-commands", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../issues/issue-commands")>()),
-  listIssues: vi.fn().mockResolvedValue({
-    issues: [
-      {
-        id: 40,
-        projectId: 7,
-        number: 40,
-        title: "合成工作流卡片",
-        description: null,
-        status: "running",
-        labels: [],
-      },
-    ],
+vi.mock("../../../shared/issues/issue-query-commands", () => ({
+  ISSUE_SYNC_CHANGED_EVENT: "issue-sync-changed",
+  ISSUE_DETAIL_CHANGED_EVENT: "issue-detail-changed",
+  fetchIssueByIdCached: vi.fn().mockResolvedValue({
+    id: 40,
+    projectId: 7,
+    number: 40,
+    title: "合成工作流卡片",
+    description: "",
+    attachments: [],
+    status: "running",
+    labels: [],
+    linkedSessionId: null,
+    linkedSessionStatus: null,
+    linkedSessionAttention: null,
+    linkedSessionLogPath: null,
+    linkedSessionLatestOutput: null,
+    linkedSessionAgentProfileId: null,
+    linkedSessionDisplayMode: null,
+    linkedSessionProviderSessionId: null,
+    linkedSessionAgentType: null,
+    createdAt: 1,
+    updatedAt: 1,
+    statusChangedAt: 1,
+    parentIssueId: null,
+    stage: 0,
   }),
+  invalidateIssueQueryCacheForProject: vi.fn(),
+  invalidateIssueQueryCacheEntry: vi.fn(),
 }));
 vi.mock("../session-workspace/session-workspace-commands", () => ({
   getProjectWorktreeChanges: vi.fn().mockResolvedValue({

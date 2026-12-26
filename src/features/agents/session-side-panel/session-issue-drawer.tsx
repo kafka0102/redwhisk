@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 
 import { CenteredLoading } from "@/components/ui/centered-loading";
 
-import { listIssues, type IssueRecord } from "../../issues/issue-commands";
+import { fetchIssueByIdCached } from "../../../shared/issues/issue-query-commands";
+import type { IssueRecord } from "../../../shared/issues/issue-record-types";
 import { getCommandErrorMessage } from "../../../shared/commands/command-error";
 import { useI18n } from "../../../shared/i18n/i18n";
 
@@ -32,17 +33,12 @@ export function SessionIssueDrawer({
       setErrorMessage(null);
 
       try {
-        const response = await listIssues({ projectId });
+        const nextIssue = await fetchIssueByIdCached({ projectId, issueId });
         if (!isMounted) {
           return;
         }
 
-        const nextIssue =
-          response.issues.find((candidate) => candidate.id === issueId) ?? null;
         setIssue(nextIssue);
-        if (!nextIssue) {
-          setErrorMessage(messages.agentsFeature.issueNotFound);
-        }
       } catch (error) {
         if (!isMounted) {
           return;
@@ -62,7 +58,7 @@ export function SessionIssueDrawer({
     return () => {
       isMounted = false;
     };
-  }, [issueId, messages.agentsFeature.issueNotFound, projectId, t]);
+  }, [issueId, projectId, t]);
 
   const description = issue?.description?.trim().length
     ? issue.description

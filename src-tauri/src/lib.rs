@@ -207,6 +207,7 @@ pub fn run() {
             features::project_terminal::commands::read_project_terminal_cwd,
             features::project_terminal::commands::set_app_theme,
             features::issue::commands::list_issues,
+            features::issue::query_commands::get_issue,
             features::change_request::commands::list_project_change_requests,
             features::change_request::commands::sync_project_change_requests,
             features::change_request::commands::get_project_change_request,

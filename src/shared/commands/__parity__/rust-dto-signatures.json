@@ -1107,6 +1107,12 @@
         "projectId": "required"
       }
     },
+    "GetIssueInput": {
+      "fields": {
+        "issueId": "required",
+        "projectId": "required"
+      }
+    },
     "GetIssueSummaryInput": {
       "fields": {
         "issueId": "required",

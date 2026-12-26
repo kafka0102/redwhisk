@@ -10,7 +10,7 @@ import type { SessionWorkspaceFileTab } from "./session-workspace-types";
 
 const mocks = vi.hoisted(() => ({
   monacoReady: true,
-  listIssues: vi.fn(),
+  fetchIssueByIdCached: vi.fn(),
 }));
 
 vi.mock("../../../shared/use-monaco-editor-ready", () => ({
@@ -29,8 +29,13 @@ vi.mock("../../../shared/commands/clipboard-commands", () => ({
   writeClipboardText: vi.fn(),
 }));
 
-vi.mock("../../issues/issue-commands", () => ({
-  listIssues: (...args: unknown[]) => mocks.listIssues(...args),
+vi.mock("../../../shared/issues/issue-query-commands", () => ({
+  ISSUE_SYNC_CHANGED_EVENT: "issue-sync-changed",
+  ISSUE_DETAIL_CHANGED_EVENT: "issue-detail-changed",
+  fetchIssueByIdCached: (...args: unknown[]) =>
+    mocks.fetchIssueByIdCached(...args),
+  invalidateIssueQueryCacheForProject: vi.fn(),
+  invalidateIssueQueryCacheEntry: vi.fn(),
 }));
 
 const sampleTab: SessionWorkspaceFileTab = {
@@ -110,13 +115,11 @@ describe("Session 工作区与侧栏加载态（无左上角加载文案）", ()
   });
 
   it("SessionIssuePanel 在加载关联 Issue 期间使用 session-issue-panel--loading 居中展示 spinner", async () => {
-    let resolveIssues!: (value: {
-      issues: ReturnType<typeof makeIssueBoardRecord>[];
-    }) => void;
-    mocks.listIssues.mockImplementation(
+    let resolveIssue!: (value: ReturnType<typeof makeIssueBoardRecord>) => void;
+    mocks.fetchIssueByIdCached.mockImplementation(
       () =>
         new Promise((resolve) => {
-          resolveIssues = resolve;
+          resolveIssue = resolve;
         }),
     );
 
@@ -141,9 +144,7 @@ describe("Session 工作区与侧栏加载态（无左上角加载文案）", ()
     expect(screen.queryByText("Loading issue...")).toBeNull();
 
     await act(async () => {
-      resolveIssues({
-        issues: [makeIssueBoardRecord({ id: 101, title: "测试 Issue" })],
-      });
+      resolveIssue(makeIssueBoardRecord({ id: 101, title: "测试 Issue" }));
       await Promise.resolve();
     });
 
@@ -153,13 +154,11 @@ describe("Session 工作区与侧栏加载态（无左上角加载文案）", ()
   });
 
   it("SessionIssueDrawer 在加载 Issue 期间显示 compact spinner 且无可见加载文本", async () => {
-    let resolveIssues!: (value: {
-      issues: ReturnType<typeof makeIssueBoardRecord>[];
-    }) => void;
-    mocks.listIssues.mockImplementation(
+    let resolveIssue!: (value: ReturnType<typeof makeIssueBoardRecord>) => void;
+    mocks.fetchIssueByIdCached.mockImplementation(
       () =>
         new Promise((resolve) => {
-          resolveIssues = resolve;
+          resolveIssue = resolve;
         }),
     );
 
@@ -179,15 +178,13 @@ describe("Session 工作区与侧栏加载态（无左上角加载文案）", ()
     expect(screen.queryByText("Loading issue...")).toBeNull();
 
     await act(async () => {
-      resolveIssues({
-        issues: [
-          makeIssueBoardRecord({
-            id: 101,
-            title: "抽屉标题",
-            description: "抽屉内容详情",
-          }),
-        ],
-      });
+      resolveIssue(
+        makeIssueBoardRecord({
+          id: 101,
+          title: "抽屉标题",
+          description: "抽屉内容详情",
+        }),
+      );
       await Promise.resolve();
     });
 
