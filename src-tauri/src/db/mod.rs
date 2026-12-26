@@ -1,4 +1,5 @@
 pub mod agent_profile_repository;
+pub mod agent_session_maintenance_repository;
 pub mod agent_session_multi_repository;
 pub mod agent_session_repository;
 pub mod agent_session_standalone_repository;

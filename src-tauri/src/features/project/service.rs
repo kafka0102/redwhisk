@@ -1,5 +1,6 @@
 use std::path::{Path, PathBuf};
 
+use crate::db::agent_session_maintenance_repository::AgentSessionMaintenanceRepository;
 use crate::db::agent_session_repository::AgentSessionRepository;
 use crate::db::connection::{DatabaseConfig, PooledDatabase};
 use crate::db::project_repository::ProjectRepository;
@@ -119,9 +120,26 @@ impl<'connection> ProjectService<'connection> {
 
     pub fn remove_project_from_list(&self, project_id: i64) -> Result<(), CommandError> {
         self.project_by_id(project_id)?;
-        self.repository
+        let stopped_at = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .ok()
+            .and_then(|duration| i64::try_from(duration.as_millis()).ok())
+            .unwrap_or(0);
+        let transaction = self
+            .repository
+            .connection()
+            .unchecked_transaction()
+            .map_err(project_database_error)?;
+        ProjectRepository::new(&transaction)
             .mark_removed(project_id)
             .map_err(project_database_error)?;
+        AgentSessionMaintenanceRepository::stop_running_sessions_for_project_in_transaction(
+            &transaction,
+            project_id,
+            stopped_at,
+        )
+        .map_err(project_database_error)?;
+        transaction.commit().map_err(project_database_error)?;
         Ok(())
     }
 

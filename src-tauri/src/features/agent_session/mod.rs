@@ -148,8 +148,9 @@ pub(crate) use session_log_lookup::{
 pub use storage_cleanup::cleanup_replaced_runtime_log;
 pub(crate) use storage_cleanup::{
     cleanup_backlog_session_storage, cleanup_completed_session_storage,
-    remove_managed_session_log_file,
+    cleanup_pruned_sessions_disk_storage, remove_managed_session_log_file,
 };
+pub(crate) use timeline::close_running_subagents_in_log;
 pub(crate) use tui_provider_session_capture::prepare_tui_archive_source_with_backfill;
 
 pub(super) fn register_replacing(

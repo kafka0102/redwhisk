@@ -93,6 +93,10 @@ pub(super) const REMOTE_CLOSE_RETRY_AND_CLOSED_SYNC_BACKFILL_MIGRATION_VERSION: 
     "0087_remote_close_retry_and_closed_sync_backfill";
 pub(super) const REMOTE_CLOSE_RETRY_AND_CLOSED_SYNC_BACKFILL_MIGRATION_SQL: &str =
     include_str!("../../migrations/0087_remote_close_retry_and_closed_sync_backfill.sql");
+pub(super) const SCALE_PERF_INDEXES_AND_SOFT_DELETE_GC_MIGRATION_VERSION: &str =
+    "0088_scale_perf_indexes_and_soft_delete_gc";
+pub(super) const SCALE_PERF_INDEXES_AND_SOFT_DELETE_GC_MIGRATION_SQL: &str =
+    include_str!("../../migrations/0088_scale_perf_indexes_and_soft_delete_gc.sql");
 
 pub(super) fn should_skip_tail_migration(
     connection: &rusqlite::Connection,
@@ -125,6 +129,50 @@ pub(super) fn should_skip_tail_migration(
             || !table_has_column(connection, "issue_links", "remote_lifecycle")?
             || !table_has_column(connection, "issues", "status_changed_at")?
             || !table_has_column(connection, "issue_actions", "actor_kind")?)
+    {
+        return Ok(true);
+    }
+    if version == SCALE_PERF_INDEXES_AND_SOFT_DELETE_GC_MIGRATION_VERSION
+        && (!table_has_column(connection, "agent_sessions", "del")?
+            || !table_has_column(connection, "agent_sessions", "last_active_at")?
+            || !table_has_column(connection, "agent_sessions", "list_inserted_at")?
+            || !table_has_column(connection, "agent_sessions", "started_at")?
+            || !table_has_column(connection, "agent_sessions", "status")?
+            || !table_has_column(connection, "agent_sessions", "is_turn_running")?
+            || !table_has_column(connection, "agent_sessions", "turn_started_at")?
+            || !table_has_column(connection, "agent_sessions", "turn_ended_at")?
+            || !table_has_column(connection, "agent_sessions", "closed_at")?
+            || !table_has_column(connection, "agent_sessions", "issue_id")?
+            || !table_has_column(connection, "agent_sessions", "workspace_mode")?
+            || !table_has_column(connection, "agent_sessions", "project_id")?
+            || !table_has_column(connection, "agent_sessions", "provider_session_id")?
+            || !table_has_column(connection, "agent_sessions", "display_mode")?
+            || !table_has_column(connection, "agent_sessions", "workflow_run_node_id")?
+            || !table_has_column(connection, "agent_sessions", "parent_session_id")?
+            || !table_has_column(connection, "completion_attempts", "session_id")?
+            || !table_has_column(connection, "issue_completion_flows", "session_id")?
+            || !table_has_column(connection, "retro_reports", "deep_dive_session_id")?
+            || !table_has_column(connection, "retro_reports", "project_id")?
+            || !table_has_column(connection, "retro_reports", "workflow_definition_id")?
+            || !table_has_column(connection, "retro_reports", "run_id")?
+            || !table_has_column(connection, "retro_reports", "created_at")?
+            || !table_has_column(connection, "workflow_runs", "anchor_session_id")?
+            || !table_has_column(connection, "workflow_runs", "source_session_id")?
+            || !table_has_column(connection, "workflow_runs", "project_id")?
+            || !table_has_column(connection, "workflow_runs", "status")?
+            || !table_has_column(connection, "workflow_runs", "issue_id")?
+            || !table_has_column(connection, "workflow_runs", "workflow_definition_id")?
+            || !table_has_column(connection, "workflow_runs", "team_id")?
+            || !table_has_column(connection, "workflow_runs", "updated_at")?
+            || !table_has_column(connection, "workflow_run_nodes", "session_id")?
+            || !table_has_column(connection, "workflow_run_nodes", "updated_at")?
+            || !table_has_column(connection, "issue_sync_outbox", "link_id")?
+            || !table_has_column(connection, "issue_sync_outbox", "next_attempt_at")?
+            || !table_has_column(connection, "issue_sync_outbox", "status")?
+            || !table_has_column(connection, "issue_external_refs", "project_id")?
+            || !table_has_column(connection, "issue_external_refs", "issue_id")?
+            || !table_has_column(connection, "issue_external_refs", "remote_state")?
+            || !table_has_column(connection, "issue_external_refs", "sync_status")?)
     {
         return Ok(true);
     }
@@ -248,6 +296,10 @@ pub(super) fn migrations() -> Vec<Migration> {
         Migration {
             version: REMOTE_CLOSE_RETRY_AND_CLOSED_SYNC_BACKFILL_MIGRATION_VERSION,
             sql: REMOTE_CLOSE_RETRY_AND_CLOSED_SYNC_BACKFILL_MIGRATION_SQL,
+        },
+        Migration {
+            version: SCALE_PERF_INDEXES_AND_SOFT_DELETE_GC_MIGRATION_VERSION,
+            sql: SCALE_PERF_INDEXES_AND_SOFT_DELETE_GC_MIGRATION_SQL,
         },
     ]
 }
@@ -396,3 +448,7 @@ mod migration_0087_tests;
 #[cfg(test)]
 #[path = "migration_0087_guards_tests.rs"]
 mod migration_0087_guards_tests;
+
+#[cfg(test)]
+#[path = "migration_0088_tests.rs"]
+mod migration_0088_tests;

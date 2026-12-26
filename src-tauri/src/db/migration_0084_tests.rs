@@ -320,6 +320,6 @@ fn migration_0084_explain_query_plan_hits_expected_indexes() {
          WHERE project_id = ?1 AND status = 'running' AND del = 0
          ORDER BY last_active_at DESC, started_at DESC, id DESC",
         params![1],
-        "idx_agent_sessions_project_id_status_last_active_at",
+        "idx_agent_sessions_project_running_active",
     );
 }

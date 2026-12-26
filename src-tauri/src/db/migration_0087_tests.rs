@@ -436,10 +436,10 @@ fn migration_0087_applies_on_fresh_database_and_skips_when_prerequisite_tables_a
     assert!(status
         .applied_versions
         .contains(&MIGRATION_0087_VERSION.to_string()));
-    assert_eq!(
-        status.current_version.as_deref(),
-        Some(MIGRATION_0087_VERSION)
-    );
+    assert!(status
+        .current_version
+        .as_deref()
+        .is_some_and(|version| version >= MIGRATION_0087_VERSION));
 
     let no_0079 = Connection::open_in_memory()?;
     no_0079.execute_batch("PRAGMA foreign_keys = ON;")?;
