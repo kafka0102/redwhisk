@@ -75,7 +75,7 @@ export function TeamCollabHeader({
   );
 }
 
-function OpenMemberTabButton({
+export function OpenMemberTabButton({
   sessionId,
   node,
   label,
@@ -139,6 +139,26 @@ export function TeamCollabStickyStatus({
   );
 }
 
+export function TeamCollabMemberAvatar({
+  slot,
+}: {
+  slot: TeamCollabMemberSlotItem;
+}): ReactElement {
+  return (
+    <div
+      className="tf-avatar"
+      style={{ "--tf-avatar-bg": slot.avatarColor } as CSSProperties}
+      title={slot.memberName}
+    >
+      <span>{slot.abbr}</span>
+      <span
+        aria-hidden="true"
+        className={`tf-avatar__dot ${SLOT_DOT_CLASS_BY_PHASE[slot.phase]}`}
+      />
+    </div>
+  );
+}
+
 /** 小队成员 Agent 卡片外框：头像状态点、成员名、阶段/门禁徽标、时间与 Tab 跳转按钮。 */
 export function TeamCollabAgentCardShell({
   slot,
@@ -173,17 +193,7 @@ export function TeamCollabAgentCardShell({
         : undefined)}
     >
       <div className="tf-row__aside">
-        <div
-          className="tf-avatar"
-          style={{ "--tf-avatar-bg": slot.avatarColor } as CSSProperties}
-          title={slot.memberName}
-        >
-          <span>{slot.abbr}</span>
-          <span
-            aria-hidden="true"
-            className={`tf-avatar__dot ${SLOT_DOT_CLASS_BY_PHASE[slot.phase]}`}
-          />
-        </div>
+        <TeamCollabMemberAvatar slot={slot} />
       </div>
 
       <div className="tf-row__main">

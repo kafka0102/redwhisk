@@ -1526,6 +1526,7 @@
       "liveStreamTuiHint": "This member is running in TUI mode and cannot be previewed structurally. Open the member tab to view live output.",
       "liveStreamNoSessionHint": "No structured session is available for this stage yet.",
       "foldSummary": "Finished · View conversation",
+      "stageConclusionBadge": "Stage conclusion",
       "foldLoading": "Loading execution steps…",
       "foldLoadFailed": "Failed to load steps: {{error}}",
       "foldRetry": "Retry",

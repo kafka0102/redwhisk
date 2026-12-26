@@ -495,6 +495,44 @@ async function runScenario(root) {
   if (document.querySelectorAll(".tf-engine-row").length !== 1 || !engineRow.textContent.includes("prep") || !engineRow.textContent.includes("启动时已跳过")) {
     failures.push("expected single .tf-engine-row belonging to prep skipped_at_launch: " + engineRow.textContent);
   }
+  if (!clarifySlot.querySelector(".tf-stage-divider.tf-stage-divider--streaming")) {
+    failures.push("clarify live slot missing .tf-stage-divider--streaming");
+  }
+  const clarifyStyle = getComputedStyle(clarifySlot);
+  if (
+    clarifyStyle.backgroundColor !== "rgba(0, 0, 0, 0)" ||
+    clarifyStyle.borderTopWidth !== "0px" ||
+    clarifyStyle.borderRightWidth !== "0px" ||
+    clarifyStyle.borderBottomWidth !== "0px" ||
+    clarifyStyle.borderLeftWidth !== "0px"
+  ) {
+    failures.push(
+      "clarify live slot expected transparent bg and 0px border, got bg=" +
+        clarifyStyle.backgroundColor +
+        " border=" +
+        clarifyStyle.borderTopWidth + "/" + clarifyStyle.borderRightWidth + "/" + clarifyStyle.borderBottomWidth + "/" + clarifyStyle.borderLeftWidth,
+    );
+  }
+  if (!archSlot.querySelector(".tf-stage-divider")) {
+    failures.push("arch settled slot missing .tf-stage-divider");
+  }
+  const archConclusionCard = archSlot.querySelector(".tf-conclusion-card");
+  if (!archConclusionCard) {
+    failures.push("arch settled slot missing .tf-conclusion-card");
+  } else {
+    const conclusionStyle = getComputedStyle(archConclusionCard);
+    if (
+      conclusionStyle.backgroundColor === "rgba(0, 0, 0, 0)" ||
+      conclusionStyle.borderTopWidth !== "1px"
+    ) {
+      failures.push(
+        "arch conclusion card expected solid bg and 1px border, got bg=" +
+          conclusionStyle.backgroundColor +
+          " borderTop=" +
+          conclusionStyle.borderTopWidth,
+      );
+    }
+  }
 
   const archAvatar = archSlot.querySelector(".tf-avatar");
   if (!archAvatar || archAvatar.querySelector("span")?.textContent.trim() !== "AR") failures.push("arch avatar abbr mismatch");
@@ -510,6 +548,24 @@ async function runScenario(root) {
 
   press(archFoldBtn);
   const archConvList = await waitFor(() => archSlot.querySelector(".tf-folded-body .tf-conversation-list"), "expanded arch conversation list");
+  const archFoldedBody = archSlot.querySelector(".tf-folded-body");
+  if (archFoldedBody) {
+    const foldedStyle = getComputedStyle(archFoldedBody);
+    if (
+      foldedStyle.backgroundColor !== "rgba(0, 0, 0, 0)" ||
+      foldedStyle.borderLeftWidth !== "2px" ||
+      foldedStyle.borderTopWidth !== "0px" ||
+      foldedStyle.borderRightWidth !== "0px" ||
+      foldedStyle.borderBottomWidth !== "0px"
+    ) {
+      failures.push(
+        "arch folded body expected transparent bg and 2px left guide line, got bg=" +
+          foldedStyle.backgroundColor +
+          " border=" +
+          foldedStyle.borderTopWidth + "/" + foldedStyle.borderRightWidth + "/" + foldedStyle.borderBottomWidth + "/" + foldedStyle.borderLeftWidth,
+      );
+    }
+  }
   if (!invokeCalls.some((c) => c.command === "read_agent_timeline" && c.args?.input?.sessionId === 201)) {
     failures.push("expected read_agent_timeline invoked for session 201");
   }
@@ -866,6 +922,9 @@ describe("SingleWindow 小队协作流真实 Chromium 交互验证", () => {
     expect(assets.css).toContain(".tf-conversation-list");
     expect(assets.css).toContain(".tf-fold-bar");
     expect(assets.css).toContain(".tf-engine-row");
+    expect(assets.css).toContain(".tf-stage-divider");
+    expect(assets.css).toContain(".tf-row--stage-settled");
+    expect(assets.css).toContain(".tf-conclusion-card");
     expect(assets.css).not.toContain(".tf-receipt--delivered");
     expect(assets.css).not.toContain(".tf-steer-tag");
   });

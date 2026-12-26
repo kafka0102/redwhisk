@@ -1,34 +1,20 @@
-import { openUrl } from "@tauri-apps/plugin-opener";
-import {
-  ChevronDown,
-  ChevronRight,
-  ExternalLink,
-  FileCode2,
-  GitCompareArrows,
-  GitPullRequest,
-} from "lucide-react";
+import { ChevronDown, ChevronRight } from "lucide-react";
 import { memo, useMemo, type ReactElement } from "react";
 
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import type { WorkflowRunNodeRecord } from "../../../../shared/commands/workflow-run-commands";
 import { useI18n } from "../../../../shared/i18n/i18n";
-import { AgentMarkdown } from "../../message-stream/agent-markdown";
 import type { SessionFileLinks } from "../../message-stream/session-file-links";
 import type { SubagentDisplayItem } from "../../message-stream/subagent-roster";
-import {
-  WORKFLOW_NODE_STATUS_I18N_KEY,
-  WORKFLOW_REASON_I18N_KEY,
-} from "../workflow-run-node-labels";
-import { TeamCollabBlockingList } from "./team-collab-blocking-list";
+import { WORKFLOW_REASON_I18N_KEY } from "../workflow-run-node-labels";
+import { TeamCollabConclusionCard } from "./team-collab-conclusion-card";
 import { buildTeamCollabConversationTurns } from "./team-collab-conversation";
 import { TeamCollabConversationList } from "./team-collab-conversation-list";
 import { TeamCollabAgentCardShell } from "./team-collab-header";
 import { TeamCollabLiveSlotBody } from "./team-collab-live-slot-body";
+import { TeamCollabStageDivider } from "./team-collab-stage-divider";
 import { formatCollabTime } from "./team-collab-steps-and-composer";
 import type {
-  TeamCollabArtifact,
-  TeamCollabFinding,
   TeamCollabLiveActivity,
   TeamCollabMemberSlotItem,
 } from "./team-collab-types";
@@ -62,27 +48,9 @@ export interface TeamCollabMemberCardProps {
   ) => void;
 }
 
-const FINDING_SEVERITY_I18N_KEY: Record<TeamCollabFinding["severity"], string> =
-  {
-    info: "agentsFeature.workflowRun.findingSeverityInfo",
-    warn: "agentsFeature.workflowRun.findingSeverityWarn",
-    error: "agentsFeature.workflowRun.findingSeverityError",
-  };
-
-function renderArtifactIcon(kind: TeamCollabArtifact["kind"]): ReactElement {
-  switch (kind) {
-    case "pr":
-      return <GitPullRequest aria-hidden="true" size={12} strokeWidth={2} />;
-    case "diff":
-      return <GitCompareArrows aria-hidden="true" size={12} strokeWidth={2} />;
-    case "file":
-      return <FileCode2 aria-hidden="true" size={12} strokeWidth={2} />;
-  }
-}
-
 /**
- * 小队成员消息槽位卡：流式 JSON 态直接平铺顺序对话流；非 JSON 运行态显示轻量状态；
- * 完成/门禁态自动折叠为结论与产物卡，展开后原地回看该阶段问答。
+ * 小队成员消息槽位卡：流式 JSON 态直接平铺无背景时间线对话；非 JSON 运行态显示轻量状态；
+ * 完成/门禁态展示阶段分隔线、可折叠过程与独立阶段结论卡。
  */
 export const TeamCollabMemberCard = memo(function TeamCollabMemberCard({
   projectId,
@@ -153,6 +121,35 @@ export const TeamCollabMemberCard = memo(function TeamCollabMemberCard({
     );
   }
 
+  const timeText = formatCollabTime(slot.finishedAt ?? slot.startedAt, locale);
+
+  if (isStreaming) {
+    const streamingCls = isActiveMember
+      ? "tf-live-slot tf-row--streaming tf-row--active-member"
+      : "tf-live-slot tf-row--streaming";
+    return (
+      <section
+        className={streamingCls}
+        data-node-id={slot.nodeId}
+        data-slot-id={slot.id}
+        data-slot-phase={slot.phase}
+      >
+        <TeamCollabStageDivider slot={slot} timeText={timeText} />
+        <TeamCollabAgentCardShell
+          slot={slot}
+          timeText={timeText}
+          onOpenMemberTab={onOpenMemberTab}
+        >
+          <TeamCollabLiveSlotBody
+            projectId={projectId}
+            slot={slot}
+            onOpenMemberTab={onOpenMemberTab}
+          />
+        </TeamCollabAgentCardShell>
+      </section>
+    );
+  }
+
   const isPending = pendingNodeId === slot.nodeId;
   const canDecideGate =
     slot.isLatestAttempt &&
@@ -164,7 +161,7 @@ export const TeamCollabMemberCard = memo(function TeamCollabMemberCard({
   const rowCls = [
     "tf-row",
     "tf-row--agent",
-    isStreaming ? "tf-row--streaming" : "",
+    "tf-row--stage-settled",
     isGate ? "tf-row--gate" : "",
     isActiveMember ? "tf-row--active-member" : "",
     isJustSettled ? "tf-row--just-settled" : "",
@@ -172,7 +169,6 @@ export const TeamCollabMemberCard = memo(function TeamCollabMemberCard({
     .filter(Boolean)
     .join(" ");
 
-  const timeText = formatCollabTime(slot.finishedAt ?? slot.startedAt, locale);
   const turns = conversation?.turns ?? [];
 
   const waitText = slot.waitingReason
@@ -182,237 +178,88 @@ export const TeamCollabMemberCard = memo(function TeamCollabMemberCard({
     ? [waitText, slot.gateReason].filter(Boolean).join(" · ")
     : "";
 
-  const {
-    artifacts,
-    findings,
-    actionRequired,
-    blocking,
-    blockingCategoryCounts,
-  } = slot.parsedGateResult;
-
-  const handleArtifactClick = (artifact: TeamCollabArtifact): void => {
-    if (artifact.kind === "pr") {
-      void openUrl(artifact.target);
-      return;
-    }
-    if (artifact.kind === "diff") {
-      onOpenDiffPath?.(artifact.target, slot.sessionId);
-      return;
-    }
-    onOpenFilePath?.(artifact.target, slot.sessionId);
-  };
-
-  const gateBadge = isGate ? (
-    <Badge variant={slot.node.status === "failed" ? "destructive" : "default"}>
-      {t(WORKFLOW_NODE_STATUS_I18N_KEY[slot.node.status])}
-    </Badge>
-  ) : null;
-
   return (
-    <TeamCollabAgentCardShell
-      badge={gateBadge}
+    <article
       className={rowCls}
-      slot={slot}
-      slotData
-      timeText={timeText}
-      onOpenMemberTab={onOpenMemberTab}
+      data-node-id={slot.nodeId}
+      data-slot-id={slot.id}
+      data-slot-phase={slot.phase}
     >
-      {isStreaming ? (
-        <TeamCollabLiveSlotBody
-          projectId={projectId}
-          sessionFileLinks={effectiveFileLinks}
-          slot={slot}
-          onOpenMemberTab={onOpenMemberTab}
-        />
-      ) : (
-        <>
-          <div className="tf-settled-trace">
-            <button
-              aria-expanded={isExpanded}
-              className="tf-fold-bar"
-              type="button"
-              onClick={() => onToggleFold?.(slot)}
-            >
-              <span className="tf-fold-bar__summary">
-                {t("agentsFeature.workflowRun.foldSummary")}
+      <TeamCollabStageDivider slot={slot} timeText={timeText} />
+
+      <div className="tf-settled-trace">
+        <button
+          aria-expanded={isExpanded}
+          className="tf-fold-bar"
+          type="button"
+          onClick={() => onToggleFold?.(slot)}
+        >
+          <span className="tf-fold-bar__summary">
+            {t("agentsFeature.workflowRun.foldSummary")}
+          </span>
+          {isExpanded ? (
+            <ChevronDown aria-hidden="true" size={12} strokeWidth={2} />
+          ) : (
+            <ChevronRight aria-hidden="true" size={12} strokeWidth={2} />
+          )}
+          <span className="tf-fold-line" />
+        </button>
+
+        {isExpanded ? (
+          <div className="tf-folded-body">
+            {traceState?.isLoading ? (
+              <span className="subtle">
+                {t("agentsFeature.workflowRun.foldLoading")}
               </span>
-              {isExpanded ? (
-                <ChevronDown aria-hidden="true" size={12} strokeWidth={2} />
-              ) : (
-                <ChevronRight aria-hidden="true" size={12} strokeWidth={2} />
-              )}
-              <span className="tf-fold-line" />
-            </button>
-
-            {isExpanded ? (
-              <div className="tf-folded-body">
-                {traceState?.isLoading ? (
-                  <span className="subtle">
-                    {t("agentsFeature.workflowRun.foldLoading")}
-                  </span>
-                ) : traceState?.errorMessage ? (
-                  <div className="tf-folded-error">
-                    <span>
-                      {t("agentsFeature.workflowRun.foldLoadFailed", {
-                        error: traceState.errorMessage,
-                      })}
-                    </span>
-                    <Button
-                      size="sm"
-                      type="button"
-                      variant="outline"
-                      onClick={() => onRetryFoldTrace?.(slot)}
-                    >
-                      {t("agentsFeature.workflowRun.foldRetry")}
-                    </Button>
-                  </div>
-                ) : turns.length === 0 ? (
-                  <span className="subtle">
-                    {t("agentsFeature.workflowRun.foldEmpty")}
-                  </span>
-                ) : (
-                  <TeamCollabConversationList
-                    sessionFileLinks={effectiveFileLinks}
-                    slot={slot}
-                    turns={turns}
-                    onOpenMemberTab={onOpenMemberTab}
-                  />
-                )}
-              </div>
-            ) : null}
-          </div>
-
-          {reasonLine ? (
-            <p
-              className={
-                slot.node.status === "failed"
-                  ? "wf-node-card__alert"
-                  : "wf-node-card__waiting"
-              }
-              role="status"
-            >
-              {reasonLine}
-            </p>
-          ) : null}
-
-          {slot.summary ? (
-            <div className="tf-conclusion">
-              <AgentMarkdown sessionFileLinks={effectiveFileLinks}>
-                {slot.summary}
-              </AgentMarkdown>
-            </div>
-          ) : null}
-
-          {actionRequired ? (
-            <div className="tf-action-required">
-              <AgentMarkdown sessionFileLinks={effectiveFileLinks}>
-                {actionRequired}
-              </AgentMarkdown>
-            </div>
-          ) : null}
-
-          <TeamCollabBlockingList
-            categoryCounts={blockingCategoryCounts}
-            items={blocking}
-          />
-
-          {findings.length > 0 ? (
-            <ul className="tf-findings">
-              {findings.map((finding, idx) => (
-                <li key={`${idx}:${finding.title}`} className="tf-finding">
-                  <Badge
-                    variant={
-                      finding.severity === "error"
-                        ? "destructive"
-                        : finding.severity === "warn"
-                          ? "default"
-                          : "outline"
-                    }
-                  >
-                    {t(FINDING_SEVERITY_I18N_KEY[finding.severity])}
-                  </Badge>
-                  <span className="tf-finding__title">{finding.title}</span>
-                  {finding.evidence ? (
-                    <code className="tf-finding__evidence">
-                      {finding.evidence}
-                    </code>
-                  ) : null}
-                </li>
-              ))}
-            </ul>
-          ) : null}
-
-          {artifacts.length > 0 || canViewChanges ? (
-            <div className="tf-artifacts">
-              {artifacts.map((artifact) => (
-                <button
-                  key={`${artifact.kind}:${artifact.target}`}
-                  className="tf-artifact-chip"
-                  type="button"
-                  onClick={() => handleArtifactClick(artifact)}
-                >
-                  {renderArtifactIcon(artifact.kind)}
-                  <span>{artifact.label}</span>
-                </button>
-              ))}
-              {canViewChanges ? (
+            ) : traceState?.errorMessage ? (
+              <div className="tf-folded-error">
+                <span>
+                  {t("agentsFeature.workflowRun.foldLoadFailed", {
+                    error: traceState.errorMessage,
+                  })}
+                </span>
                 <Button
                   size="sm"
                   type="button"
                   variant="outline"
-                  onClick={() => onOpenChangesDrawer?.()}
+                  onClick={() => onRetryFoldTrace?.(slot)}
                 >
-                  <GitCompareArrows aria-hidden="true" size={12} />
-                  {t("agentsFeature.workflowRun.viewWorkspaceChanges")}
+                  {t("agentsFeature.workflowRun.foldRetry")}
                 </Button>
-              ) : null}
-            </div>
-          ) : null}
+              </div>
+            ) : turns.length === 0 ? (
+              <span className="subtle">
+                {t("agentsFeature.workflowRun.foldEmpty")}
+              </span>
+            ) : (
+              <TeamCollabConversationList
+                sessionFileLinks={effectiveFileLinks}
+                slot={slot}
+                turns={turns}
+                onOpenMemberTab={onOpenMemberTab}
+              />
+            )}
+          </div>
+        ) : null}
+      </div>
 
-          {canDecideGate ? (
-            <div className="wf-node-card__actions">
-              <Button
-                disabled={isPending}
-                size="sm"
-                type="button"
-                variant="default"
-                onClick={() => onApproveGate?.(slot.node)}
-              >
-                {t("agentsFeature.workflowRun.approveGate")}
-              </Button>
-              <Button
-                disabled={isPending}
-                size="sm"
-                type="button"
-                variant="outline"
-                onClick={() => onRejectToUpstream?.(slot.node)}
-              >
-                {t("agentsFeature.workflowRun.rejectUpstreamGate")}
-              </Button>
-              <Button
-                disabled={isPending}
-                size="sm"
-                type="button"
-                variant="secondary"
-                onClick={() => onRerunNode?.(slot.node)}
-              >
-                {t("agentsFeature.workflowRun.rerunGate")}
-              </Button>
-              {validSessionId !== null ? (
-                <Button
-                  size="sm"
-                  type="button"
-                  variant="ghost"
-                  onClick={() => onOpenMemberTab?.(validSessionId, slot.node)}
-                >
-                  <ExternalLink aria-hidden="true" size={12} />
-                  {t("agentsFeature.workflowRun.openMemberTabArrow")}
-                </Button>
-              ) : null}
-            </div>
-          ) : null}
-        </>
-      )}
-    </TeamCollabAgentCardShell>
+      <TeamCollabConclusionCard
+        canDecideGate={canDecideGate}
+        canViewChanges={canViewChanges}
+        isPending={isPending}
+        reasonLine={reasonLine}
+        sessionFileLinks={effectiveFileLinks}
+        slot={slot}
+        timeText={timeText}
+        validSessionId={validSessionId}
+        onApproveGate={onApproveGate}
+        onOpenChangesDrawer={onOpenChangesDrawer}
+        onOpenDiffPath={onOpenDiffPath}
+        onOpenFilePath={onOpenFilePath}
+        onOpenMemberTab={onOpenMemberTab}
+        onRejectToUpstream={onRejectToUpstream}
+        onRerunNode={onRerunNode}
+      />
+    </article>
   );
 });

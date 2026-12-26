@@ -13,6 +13,7 @@ import { useAgentMessageStream } from "../../message-stream/use-agent-message-st
 import { buildTeamCollabConversationTurns } from "./team-collab-conversation";
 import { TeamCollabConversationList } from "./team-collab-conversation-list";
 import { TeamCollabAgentCardShell } from "./team-collab-header";
+import { TeamCollabStageDivider } from "./team-collab-stage-divider";
 import { formatCollabTime } from "./team-collab-steps-and-composer";
 import type {
   TeamCollabLiveActivity,
@@ -142,6 +143,7 @@ function LiveJsonStreamSlot({
       data-slot-id={slot.id}
       data-slot-phase={slot.phase}
     >
+      <TeamCollabStageDivider slot={slot} timeText={timeText} />
       {turns.length > 0 ? (
         <TeamCollabConversationList
           isTurnRunning={isTurnRunning}

@@ -1526,6 +1526,7 @@
       "liveStreamTuiHint": "当前成员使用 TUI 模式运行，无法结构化预览，可打开成员 Tab 查看实时输出。",
       "liveStreamNoSessionHint": "当前阶段暂无可用结构化会话，请等待完成或检查节点状态。",
       "foldSummary": "已完成 · 查看对话",
+      "stageConclusionBadge": "阶段结论",
       "foldLoading": "正在加载执行步骤…",
       "foldLoadFailed": "步骤加载失败：{{error}}",
       "foldRetry": "重试",
