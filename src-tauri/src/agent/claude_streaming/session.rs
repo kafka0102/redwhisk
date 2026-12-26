@@ -1334,6 +1334,7 @@ pub(super) fn user_message_timeline_item(
     AgentTimelineItem::UserMessage {
         text,
         message_id: turn_id.as_ref().map(|id| format!("user-{id}")),
+        attachments: Vec::new(),
     }
 }
 
@@ -2250,6 +2251,7 @@ pub(super) mod tests {
             AgentTimelineItem::UserMessage {
                 text,
                 message_id: Some(message_id),
+                ..
             } if text == "hello" && message_id == "user-t1"
         ));
     }

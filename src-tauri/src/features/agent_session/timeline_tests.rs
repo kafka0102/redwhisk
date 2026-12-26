@@ -62,6 +62,7 @@ fn grok_same_message_update_after_tool_moves_conclusion_after_tools() {
             AgentTimelineItem::UserMessage {
                 text: "参考电子书页面加上清理队列".to_string(),
                 message_id: Some("user-1".to_string()),
+                attachments: Vec::new(),
             },
         ),
         envelope(
@@ -249,6 +250,7 @@ fn read_timeline_keeps_every_turn_when_fewer_than_50_including_unfinished() {
             AgentTimelineItem::UserMessage {
                 text: "第一轮".to_string(),
                 message_id: Some("u0".to_string()),
+                attachments: Vec::new(),
             },
         ),
         turn_started(3, "turn-1"),
@@ -258,6 +260,7 @@ fn read_timeline_keeps_every_turn_when_fewer_than_50_including_unfinished() {
             AgentTimelineItem::UserMessage {
                 text: "未结束".to_string(),
                 message_id: Some("u1".to_string()),
+                attachments: Vec::new(),
             },
         ),
     ];
@@ -270,6 +273,7 @@ fn read_timeline_keeps_every_turn_when_fewer_than_50_including_unfinished() {
         Some(&AgentTimelineItem::UserMessage {
             text: "未结束".to_string(),
             message_id: Some("u1".to_string()),
+            attachments: Vec::new(),
         })
     );
 }
@@ -321,6 +325,7 @@ fn read_timeline_item_at_log_offset_returns_that_line_only() {
             AgentTimelineItem::UserMessage {
                 text: "前面".to_string(),
                 message_id: Some("u0".to_string()),
+                attachments: Vec::new(),
             },
         ),
         envelope(

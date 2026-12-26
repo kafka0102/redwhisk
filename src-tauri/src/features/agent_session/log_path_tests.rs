@@ -76,6 +76,7 @@ fn build_issue_session_archive_filters_out_tool_calls_and_reasoning_for_json() {
                 item: AgentTimelineItem::UserMessage {
                     text: "请总结".to_string(),
                     message_id: Some("u1".to_string()),
+                    attachments: Vec::new(),
                 },
                 turn_id: None,
                 seq: 1,

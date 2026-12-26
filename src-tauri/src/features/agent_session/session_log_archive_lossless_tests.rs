@@ -56,6 +56,7 @@ fn json_archive_preserves_events_metadata_truncates_tools_backfills_reasoning_fi
             AgentTimelineItem::UserMessage {
                 text: "inspect files".to_string(),
                 message_id: Some("u-1".to_string()),
+                attachments: Vec::new(),
             },
         ),
         timeline_ts(

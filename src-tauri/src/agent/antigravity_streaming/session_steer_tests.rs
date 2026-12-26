@@ -180,7 +180,10 @@ fn user_items(events: &[AgentStreamEvent]) -> Vec<(Option<String>, String)> {
         .iter()
         .filter_map(|e| match e {
             AgentStreamEvent::Timeline {
-                item: AgentTimelineItem::UserMessage { text, message_id },
+                item:
+                    AgentTimelineItem::UserMessage {
+                        text, message_id, ..
+                    },
                 ..
             } => Some((message_id.clone(), text.clone())),
             _ => None,

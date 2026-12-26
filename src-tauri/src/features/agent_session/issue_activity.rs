@@ -22,11 +22,25 @@ use crate::db::connection::DatabaseConfig;
 use crate::db::issue_repository::IssueRepository;
 use crate::db::project_repository::ProjectRepository;
 use crate::types::agent_session::{
-    AgentSessionRecord, InjectAgentSessionPromptInput, InjectAgentSessionPromptResult,
-    ResumeAgentSessionInput, ResumeAgentSessionResult, SendAgentMessageInput,
+    AgentMessageAttachment, AgentSessionRecord, InjectAgentSessionPromptInput,
+    InjectAgentSessionPromptResult, ResumeAgentSessionInput, ResumeAgentSessionResult,
+    SendAgentMessageInput,
 };
 use crate::types::agent_skill::AgentSkillRefreshStatus;
-use crate::types::errors::CommandError;
+use crate::types::errors::{CommandError, CommandErrorCode};
+
+fn ensure_message_or_attachments(
+    message: &str,
+    attachments: &[AgentMessageAttachment],
+) -> Result<(), CommandError> {
+    if message.trim().is_empty() && attachments.is_empty() {
+        return Err(CommandError::new(
+            CommandErrorCode::AgentSessionValidationFailed,
+            "Message text or at least one attachment is required.",
+        ));
+    }
+    Ok(())
+}
 
 impl AgentSessionService<'_> {
     pub(super) fn touch_project_issue_activity(&self, project_id: i64) -> Result<(), CommandError> {
@@ -42,6 +56,7 @@ impl AgentSessionService<'_> {
         agent_registry: &AgentSessionRegistry,
         agent_skills: &AgentSkillIndex,
     ) -> Result<(bool, bool), CommandError> {
+        ensure_message_or_attachments(&input.message, &input.attachments)?;
         let session = self.find_project_session_record(input.project_id, input.session_id)?;
         let handle = super::commands::require_structured_handle(agent_registry, input.session_id)?;
         let _ = self.record_follow_up_turn_source(input.session_id);
@@ -72,6 +87,7 @@ impl AgentSessionService<'_> {
         agent_registry: &AgentSessionRegistry,
         agent_skills: &AgentSkillIndex,
     ) -> Result<bool, CommandError> {
+        ensure_message_or_attachments(&input.message, &input.attachments)?;
         let session = self.find_project_session_record(input.project_id, input.session_id)?;
         let handle = super::commands::require_structured_handle(agent_registry, input.session_id)?;
         let dispatch_context = self.resolve_message_dispatch_context(

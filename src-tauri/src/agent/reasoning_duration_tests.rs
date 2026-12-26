@@ -183,6 +183,7 @@ fn all_non_reasoning_timeline_variants_flush_matching_source_only() {
                 AgentTimelineItem::UserMessage {
                     text: "hi".into(),
                     message_id: None,
+                    attachments: Vec::new(),
                 },
                 None,
                 2,

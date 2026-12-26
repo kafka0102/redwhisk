@@ -839,6 +839,7 @@ mod tests {
                 item: AgentTimelineItem::UserMessage {
                     text: "继续".into(),
                     message_id: None,
+                    attachments: Vec::new(),
                 },
                 turn_id: None,
                 seq: 0,

@@ -118,6 +118,7 @@ pub(super) fn write_backfill_jsonl(
                 AgentTimelineItem::UserMessage {
                     text: turn.user_text.clone(),
                     message_id: None,
+                    attachments: Vec::new(),
                 },
             ));
             seq += 1;

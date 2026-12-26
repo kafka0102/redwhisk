@@ -210,3 +210,64 @@ fn available_commands_updated_serializes_with_camel_case_and_snake_tag() {
         })
     );
 }
+
+#[test]
+fn user_message_omits_attachments_key_when_empty() {
+    let item = AgentTimelineItem::UserMessage {
+        text: "hello".into(),
+        message_id: Some("m1".into()),
+        attachments: Vec::new(),
+    };
+    let value = serde_json::to_value(&item).expect("serialize");
+    assert_eq!(value["type"], "user_message");
+    assert_eq!(value["text"], "hello");
+    assert_eq!(value["messageId"], "m1");
+    assert!(value.get("attachments").is_none());
+}
+
+#[test]
+fn user_message_serializes_attachments_with_camel_case_fields() {
+    use crate::types::agent_session_attachment::AgentAttachmentKind;
+
+    let item = AgentTimelineItem::UserMessage {
+        text: "check this".into(),
+        message_id: Some("m2".into()),
+        attachments: vec![AgentMessageAttachment {
+            path: "/tmp/agent-attachments/1/a.png".into(),
+            display_name: "a.png".into(),
+            kind: AgentAttachmentKind::Image,
+        }],
+    };
+    let value = serde_json::to_value(&item).expect("serialize");
+    assert_eq!(
+        value,
+        json!({
+            "type": "user_message",
+            "text": "check this",
+            "messageId": "m2",
+            "attachments": [{
+                "path": "/tmp/agent-attachments/1/a.png",
+                "displayName": "a.png",
+                "kind": "image"
+            }]
+        })
+    );
+}
+
+#[test]
+fn legacy_user_message_without_attachments_deserializes_to_empty_vec() {
+    let raw = json!({
+        "type": "user_message",
+        "text": "hi",
+        "messageId": "m1"
+    });
+    let item: AgentTimelineItem = serde_json::from_value(raw).expect("deserialize");
+    assert_eq!(
+        item,
+        AgentTimelineItem::UserMessage {
+            text: "hi".into(),
+            message_id: Some("m1".into()),
+            attachments: Vec::new(),
+        }
+    );
+}

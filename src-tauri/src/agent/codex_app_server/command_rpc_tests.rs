@@ -129,7 +129,10 @@ fn compact_and_review_commands_dispatch_dedicated_rpcs_and_emit_raw_user_message
         .iter()
         .filter_map(|e| match e {
             AgentStreamEvent::Timeline {
-                item: AgentTimelineItem::UserMessage { text, message_id },
+                item:
+                    AgentTimelineItem::UserMessage {
+                        text, message_id, ..
+                    },
                 ..
             } => {
                 assert!(message_id.is_none());

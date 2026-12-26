@@ -40,6 +40,7 @@ fn build_standalone_session_archive_supports_json_and_tui_modes() {
                 item: AgentTimelineItem::UserMessage {
                     text: "check the log".to_string(),
                     message_id: Some("u1".to_string()),
+                    attachments: Vec::new(),
                 },
                 turn_id: None,
                 seq: 1,

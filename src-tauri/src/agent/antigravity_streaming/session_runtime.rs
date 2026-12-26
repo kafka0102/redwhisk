@@ -162,6 +162,7 @@ pub(super) fn begin_prompt_turn_runtime(
                 AgentTimelineItem::UserMessage {
                     text: display_text,
                     message_id: Some(format!("user-{local_turn_id}")),
+                    attachments: Vec::new(),
                 },
             ));
             events.push(started);
@@ -260,6 +261,7 @@ pub(super) fn steer_active_turn_runtime(
                 AgentTimelineItem::UserMessage {
                     text: display_text,
                     message_id: Some(format!("user-{local_turn_id}-steer-{next_gen}")),
+                    attachments: Vec::new(),
                 },
             ));
             (

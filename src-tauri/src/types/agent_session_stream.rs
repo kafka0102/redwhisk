@@ -9,6 +9,7 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
+use super::agent_session_attachment::AgentMessageAttachment;
 use super::agent_slash_command::AgentSlashCommand;
 
 /// 助手正文与推理的共享快照。序列化仍是 JSON 字符串。
@@ -189,6 +190,8 @@ pub enum AgentTimelineItem {
         text: String,
         #[serde(skip_serializing_if = "Option::is_none")]
         message_id: Option<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        attachments: Vec<AgentMessageAttachment>,
     },
     AssistantMessage {
         text: SnapshotText,

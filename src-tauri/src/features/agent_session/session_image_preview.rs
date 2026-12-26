@@ -6,6 +6,7 @@ use std::path::{Component, Path, PathBuf};
 use base64::Engine;
 
 use super::workspace::{workspace_persistence_error, SessionWorkspaceService};
+use crate::db::issue_repository::IssueRepository;
 use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
 use crate::types::session_workspace::{ReadSessionImagePreviewInput, SessionImagePreviewResponse};
 
@@ -13,6 +14,8 @@ pub(crate) use super::session_image_dimensions::probe_image_dimensions;
 
 const MAX_SESSION_IMAGE_PREVIEW_BYTES: u64 = 20 * 1024 * 1024;
 const AGENT_ATTACHMENTS_DIR_NAME: &str = "agent-attachments";
+const ISSUES_DIR_NAME: &str = "issues";
+const ISSUE_ATTACHMENTS_DIR_NAME: &str = "attachments";
 
 impl<'connection> SessionWorkspaceService<'connection> {
     pub fn read_session_image_preview(
@@ -47,14 +50,33 @@ impl<'connection> SessionWorkspaceService<'connection> {
         let attachment_dir = data_dir
             .join(AGENT_ATTACHMENTS_DIR_NAME)
             .join(input.session_id.to_string());
+        let issue_attachment_dir = match session.issue_id {
+            Some(issue_id) => IssueRepository::new(self.project_repository.connection())
+                .find_by_id(issue_id)
+                .map_err(workspace_persistence_error)?
+                .filter(|issue| issue.project_id == session.project_id)
+                .map(|issue| {
+                    data_dir
+                        .join(ISSUES_DIR_NAME)
+                        .join(issue.number.to_string())
+                        .join(ISSUE_ATTACHMENTS_DIR_NAME)
+                }),
+            None => None,
+        };
 
-        read_session_image_preview_in_roots(&workspace_root, &attachment_dir, &input.path)
+        read_session_image_preview_in_roots(
+            &workspace_root,
+            &attachment_dir,
+            issue_attachment_dir.as_deref(),
+            &input.path,
+        )
     }
 }
 
 pub(crate) fn read_session_image_preview_in_roots(
     workspace_root: &Path,
     attachment_dir: &Path,
+    issue_attachment_dir: Option<&Path>,
     raw_path: &str,
 ) -> Result<SessionImagePreviewResponse, CommandError> {
     let trimmed = raw_path.trim();
@@ -70,6 +92,7 @@ pub(crate) fn read_session_image_preview_in_roots(
         .canonicalize()
         .map_err(|_| path_denied_error(raw_path))?;
     let normalized_attachment_dir = normalize_allowing_missing(attachment_dir);
+    let normalized_issue_attachment_dir = issue_attachment_dir.and_then(normalize_allowing_missing);
 
     let candidate_path = if Path::new(trimmed).is_absolute() {
         PathBuf::from(trimmed)
@@ -81,6 +104,7 @@ pub(crate) fn read_session_image_preview_in_roots(
         &candidate_path,
         &canonical_workspace_root,
         normalized_attachment_dir.as_deref(),
+        normalized_issue_attachment_dir.as_deref(),
         raw_path,
     )?;
 
@@ -139,6 +163,7 @@ fn resolve_within_roots(
     candidate_path: &Path,
     workspace_root: &Path,
     attachment_dir: Option<&Path>,
+    issue_attachment_dir: Option<&Path>,
     raw_path: &str,
 ) -> Result<PathBuf, CommandError> {
     if let Ok(symlink_meta) = fs::symlink_metadata(candidate_path) {
@@ -146,28 +171,48 @@ fn resolve_within_roots(
             let resolved = candidate_path
                 .canonicalize()
                 .map_err(|_| path_denied_error(raw_path))?;
-            return ensure_in_allowed_roots(resolved, workspace_root, attachment_dir, raw_path);
+            return ensure_in_allowed_roots(
+                resolved,
+                workspace_root,
+                attachment_dir,
+                issue_attachment_dir,
+                raw_path,
+            );
         }
     }
 
     if let Ok(canonical) = candidate_path.canonicalize() {
-        return ensure_in_allowed_roots(canonical, workspace_root, attachment_dir, raw_path);
+        return ensure_in_allowed_roots(
+            canonical,
+            workspace_root,
+            attachment_dir,
+            issue_attachment_dir,
+            raw_path,
+        );
     }
 
     let normalized =
         normalize_allowing_missing(candidate_path).ok_or_else(|| path_denied_error(raw_path))?;
-    ensure_in_allowed_roots(normalized, workspace_root, attachment_dir, raw_path)
+    ensure_in_allowed_roots(
+        normalized,
+        workspace_root,
+        attachment_dir,
+        issue_attachment_dir,
+        raw_path,
+    )
 }
 
 fn ensure_in_allowed_roots(
     resolved: PathBuf,
     workspace_root: &Path,
     attachment_dir: Option<&Path>,
+    issue_attachment_dir: Option<&Path>,
     raw_path: &str,
 ) -> Result<PathBuf, CommandError> {
     let in_workspace = resolved.starts_with(workspace_root);
     let in_attachments = attachment_dir.is_some_and(|dir| resolved.starts_with(dir));
-    if in_workspace || in_attachments {
+    let in_issue_attachments = issue_attachment_dir.is_some_and(|dir| resolved.starts_with(dir));
+    if in_workspace || in_attachments || in_issue_attachments {
         Ok(resolved)
     } else {
         Err(path_denied_error(raw_path))
@@ -417,5 +462,10 @@ mod tests {
             wrong_project_err.reason.as_deref(),
             Some("sessionNotInProject")
         );
+    }
+
+    #[test]
+    fn read_session_image_preview_allows_linked_issue_attachments_and_denies_invalid_scopes() {
+        super::extra_tests::assert_linked_issue_attachment_preview_scopes();
     }
 }

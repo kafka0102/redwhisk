@@ -173,7 +173,9 @@ fn assert_user_message(envelope: &AgentStreamEventEnvelope, expected_turn_id: &s
         matches!(
             &envelope.event,
             AgentStreamEvent::Timeline {
-                item: AgentTimelineItem::UserMessage { text, message_id },
+                item: AgentTimelineItem::UserMessage {
+                    text, message_id, ..
+                },
                 turn_id,
                 ..
             } if turn_id.as_deref() == Some(expected_turn_id)
@@ -306,6 +308,7 @@ fn user_msg(seq: u64, turn_id: &str, timestamp: i64) -> AgentStreamEventEnvelope
         AgentTimelineItem::UserMessage {
             text: "follow up".to_string(),
             message_id: Some("u2".to_string()),
+            attachments: Vec::new(),
         },
     )
 }

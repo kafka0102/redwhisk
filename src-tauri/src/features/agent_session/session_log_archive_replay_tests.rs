@@ -255,6 +255,7 @@ fn archive_replay_skips_corrupt_first_and_middle_lines_and_falls_back_on_plain_t
         AgentTimelineItem::UserMessage {
             text: "valid question".to_string(),
             message_id: Some("u1".to_string()),
+            attachments: Vec::new(),
         },
     ))
     .expect("serialize");
@@ -318,6 +319,7 @@ fn legacy_three_type_plain_archive_log_replays_losslessly() {
         AgentTimelineItem::UserMessage {
             text: "legacy question".to_string(),
             message_id: Some("u-legacy".to_string()),
+            attachments: Vec::new(),
         },
         AgentTimelineItem::AssistantMessage {
             text: "legacy answer".into(),

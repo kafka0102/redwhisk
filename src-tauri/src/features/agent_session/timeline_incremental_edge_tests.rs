@@ -131,6 +131,7 @@ fn archive_log_windows_above_threshold_and_replays_full_at_or_below() {
         AgentTimelineItem::UserMessage {
             text: "orig".into(),
             message_id: Some("u".into()),
+            attachments: Vec::new(),
         },
     )];
     events.extend((0..65).map(|i| shell(2 + i, &format!("c-{i}"))));

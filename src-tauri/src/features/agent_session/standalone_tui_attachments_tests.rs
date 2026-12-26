@@ -247,7 +247,7 @@ fn standalone_tui_with_initial_attachments_saves_files_appends_to_prompt_and_pre
 }
 
 #[test]
-fn standalone_tui_with_blank_prompt_ignores_initial_attachments() {
+fn standalone_tui_with_blank_prompt_saves_and_injects_initial_attachments() {
     let _pty_guard = pty_test_lock();
     let env = TuiTestEnv::setup("blank");
     let att = env.attachment_input("note.txt", b"note", "note.txt");
@@ -260,11 +260,31 @@ fn standalone_tui_with_blank_prompt_ignores_initial_attachments() {
         )
         .expect("start codex tui with blank prompt");
 
+    let expected_path = env.att_dir(started.session_id).join("note.txt");
+    assert_eq!(fs::read(&expected_path).expect("read note.txt"), b"note");
+
+    let expected_prompt = format!("[Attachment] note.txt: {}", expected_path.display());
     assert_eq!(
         wait_for_probe_args(&env.args_out),
-        vec!["--dangerously-bypass-approvals-and-sandbox".to_string()]
+        vec![
+            "--dangerously-bypass-approvals-and-sandbox".to_string(),
+            expected_prompt.clone(),
+        ]
     );
-    assert!(!env.att_dir(started.session_id).exists());
+
+    let record = AgentSessionRepository::new(&env.database.connection)
+        .find_by_id(started.session_id)
+        .expect("find session")
+        .expect("session record");
+    assert_eq!(record.prompt_snapshot, expected_prompt);
+    assert_eq!(record.title, None);
+    assert_eq!(
+        AgentSessionStandaloneRepository::new(&env.database.connection)
+            .title_source_for_session(started.session_id)
+            .expect("title_source")
+            .as_deref(),
+        Some("placeholder")
+    );
     let _ = env.pty.kill_and_wait(started.session_id);
 }
 

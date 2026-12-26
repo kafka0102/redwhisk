@@ -97,6 +97,7 @@ pub fn dispatch_codex_slash_command(
         item: AgentTimelineItem::UserMessage {
             text: raw_text,
             message_id: None,
+            attachments: Vec::new(),
         },
         turn_id: None,
         seq: 0,

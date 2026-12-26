@@ -159,6 +159,7 @@ fn json_archive_uses_jsonl_extension_and_keeps_tui_as_log() {
                 AgentTimelineItem::UserMessage {
                     text: "hello".to_string(),
                     message_id: Some("u1".to_string()),
+                    attachments: Vec::new(),
                 },
             ))
             .expect("serialize")

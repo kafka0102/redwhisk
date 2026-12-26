@@ -81,6 +81,7 @@ fn open_replay_keeps_main_timeline_when_subagent_exceeds_50_tool_calls() {
             AgentTimelineItem::UserMessage {
                 text: "analyze and fix the issue".to_string(),
                 message_id: Some("u-1".to_string()),
+                attachments: Vec::new(),
             },
         ),
         envelope(
@@ -379,6 +380,7 @@ fn incremental_replay_since_log_offset_keeps_main_items_across_50_subagent_calls
             AgentTimelineItem::UserMessage {
                 text: "initial question".into(),
                 message_id: Some("u-0".into()),
+                attachments: Vec::new(),
             },
         ),
         envelope(

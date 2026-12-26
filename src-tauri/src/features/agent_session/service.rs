@@ -3355,6 +3355,7 @@ mod tests {
                     item: AgentTimelineItem::UserMessage {
                         text: "请总结".to_string(),
                         message_id: Some("u1".to_string()),
+                        attachments: Vec::new(),
                     },
                     turn_id: None,
                     seq: 1,
@@ -3763,6 +3764,7 @@ mod tests {
                 AgentTimelineItem::UserMessage {
                     text: "北京今天天气如何？".to_string(),
                     message_id: Some("u1".to_string()),
+                    attachments: Vec::new(),
                 },
                 AgentTimelineItem::AssistantMessage {
                     text: ("我会查询北京天气。".to_string()).into(),

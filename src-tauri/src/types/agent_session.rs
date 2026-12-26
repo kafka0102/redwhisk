@@ -361,20 +361,6 @@ pub struct SendAgentMessageInput {
     pub attachments: Vec<AgentMessageAttachment>,
 }
 
-/// 随用户消息发送的单个附件。
-///
-/// 协议中立类型：只携带落盘路径、展示名、种类，具体 agent 实现（codex /
-/// 未来 claude）负责把它编码进各自协议的输入块。
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AgentMessageAttachment {
-    /// `save_agent_attachment` 返回的落盘绝对路径。
-    pub path: String,
-    /// 经过 sanitize 的展示名。
-    pub display_name: String,
-    pub kind: AgentAttachmentKind,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CancelAgentTurnInput {
@@ -477,7 +463,8 @@ pub struct ListAgentModesInput {
 }
 
 pub use crate::types::agent_session_attachment::{
-    AgentAttachmentKind, SaveAgentAttachmentInput, SaveAgentAttachmentResult,
+    AgentAttachmentKind, AgentMessageAttachment, SaveAgentAttachmentInput,
+    SaveAgentAttachmentResult,
 };
 
 pub use crate::types::agent_session_display_mode::{

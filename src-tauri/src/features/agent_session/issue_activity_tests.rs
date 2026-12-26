@@ -427,3 +427,6 @@ fn agent_session_issue_activity_touches_issue_operations_and_ignores_standalone(
     assert!(steer_p1_has_issue);
     assert_eq!(ordered_project_ids(&data_dir), vec![1, 2]);
 }
+
+#[path = "issue_activity_validation_tests.rs"]
+mod validation_tests;

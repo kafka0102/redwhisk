@@ -121,7 +121,7 @@ pub(crate) fn save_tui_initial_attachments(
     Ok((saved, source_paths))
 }
 
-/// 将已保存附件按 `\n[Attachment] {display_name}: {path}` 追加到 TUI 首条提示词末尾。
+/// 将已保存附件按 `[Attachment] {display_name}: {path}` 追加到 TUI 首条提示词末尾；提示词为空或全空白时不加前导换行。
 pub(crate) fn append_tui_initial_attachments_to_prompt(
     prompt: &str,
     saved: &[SaveAgentAttachmentResult],
@@ -129,17 +129,24 @@ pub(crate) fn append_tui_initial_attachments_to_prompt(
     if saved.is_empty() {
         return prompt.to_string();
     }
-    let mut combined = String::from(prompt);
+    let mut combined = if prompt.trim().is_empty() {
+        String::new()
+    } else {
+        String::from(prompt)
+    };
     for item in saved {
+        if !combined.is_empty() {
+            combined.push('\n');
+        }
         combined.push_str(&format!(
-            "\n[Attachment] {}: {}",
+            "[Attachment] {}: {}",
             item.display_name, item.path
         ));
     }
     combined
 }
 
-/// 仅当首条 TUI 提示词与初始附件均非空时落盘附件、拼接最终 prompt 并同步 `prompt_snapshot`，延后返回已消费草稿源路径供提交点清理。
+/// 当初始附件非空时（含 `initial_prompt` 为 `None` 或全空白）落盘附件、拼接最终 prompt 并同步 `prompt_snapshot`，延后返回已消费草稿源路径供提交点清理。
 pub(crate) fn prepare_tui_prompt_with_attachments(
     data_dir: &Path,
     connection: &Connection,
@@ -147,11 +154,9 @@ pub(crate) fn prepare_tui_prompt_with_attachments(
     initial_prompt: Option<&str>,
     initial_attachments: Option<&[StandaloneInitialAttachmentInput]>,
 ) -> Result<(Option<String>, Vec<PathBuf>), CommandError> {
-    let Some(prompt) = initial_prompt else {
-        return Ok((None, Vec::new()));
-    };
+    let prompt = initial_prompt.unwrap_or("");
     let Some(attachments) = initial_attachments.filter(|items| !items.is_empty()) else {
-        return Ok((Some(prompt.to_string()), Vec::new()));
+        return Ok((initial_prompt.map(str::to_string), Vec::new()));
     };
     let (saved, source_paths) = save_tui_initial_attachments(data_dir, session_id, attachments)?;
     let effective_prompt = append_tui_initial_attachments_to_prompt(prompt, &saved);
@@ -473,3 +478,7 @@ mod tests {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "attachment_storage_tests.rs"]
+mod tui_prompt_tests;

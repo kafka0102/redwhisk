@@ -24,14 +24,12 @@ pub fn map_thread_item(item: &Value, include_user_message: bool) -> Option<Agent
     let item_type = normalize_thread_item_type(raw_type);
 
     match item_type {
-        "userMessage" => {
-            if !include_user_message {
-                return None;
-            }
-            let text = extract_user_text(item).unwrap_or_default();
-            let message_id = str_field(item, "id");
-            Some(AgentTimelineItem::UserMessage { text, message_id })
-        }
+        "userMessage" if include_user_message => Some(AgentTimelineItem::UserMessage {
+            text: extract_user_text(item).unwrap_or_default(),
+            message_id: str_field(item, "id"),
+            attachments: Vec::new(),
+        }),
+        "userMessage" => None,
         "agentMessage" => {
             let text = str_field(item, "text").unwrap_or_default();
             let message_id = str_field(item, "id");

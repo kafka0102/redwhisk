@@ -65,6 +65,7 @@ pub(super) fn send_prompt_with_wire(
                 AgentTimelineItem::UserMessage {
                     text: display_text,
                     message_id: Some(format!("user-{local_turn_id}")),
+                    attachments: Vec::new(),
                 },
             ));
             (flushed, state.mapper.next_flush_deadline(), Ok(sid))
@@ -134,6 +135,7 @@ pub(super) fn steer_active_turn_with_wire(
                     AgentTimelineItem::UserMessage {
                         text: display_text,
                         message_id: Some(interjection_id),
+                        attachments: Vec::new(),
                     },
                 ));
                 (events, guard.mapper.next_flush_deadline())

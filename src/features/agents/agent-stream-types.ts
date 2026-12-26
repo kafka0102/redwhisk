@@ -10,6 +10,7 @@
 
 import type {
   AgentAttachmentKindLiteral,
+  AgentMessageAttachment,
   AgentModel,
   AgentUiCapabilities,
   ListAgentModelsResult,
@@ -98,6 +99,7 @@ export type AgentTimelineItem =
       type: "user_message";
       text: string;
       messageId?: string;
+      attachments?: AgentMessageAttachment[];
     }
   | {
       type: "assistant_message";

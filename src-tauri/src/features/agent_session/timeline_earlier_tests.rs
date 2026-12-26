@@ -118,6 +118,7 @@ fn runtime_open_replay_pages_earlier_history_and_strips_tool_bodies() {
             AgentTimelineItem::UserMessage {
                 text: "最初的用户消息".to_string(),
                 message_id: Some("user-1".to_string()),
+                attachments: Vec::new(),
             },
         ),
         timeline_env(
