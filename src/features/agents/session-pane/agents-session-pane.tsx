@@ -1,4 +1,4 @@
-import { useCallback, useState, type ReactNode } from "react";
+import { memo, useCallback, useState, type ReactNode } from "react";
 import { Check, Pencil, X } from "lucide-react";
 
 import { Input } from "../../../components/ui/input";
@@ -116,7 +116,7 @@ interface AgentsSessionPaneProps {
   transitionPhase: "running" | "review" | "completed" | null;
 }
 
-export function AgentsSessionPane({
+export const AgentsSessionPane = memo(function AgentsSessionPane({
   layoutMode = "legacy",
   executionKind,
   teamName = null,
@@ -469,4 +469,4 @@ export function AgentsSessionPane({
       ) : null}
     </div>
   );
-}
+});

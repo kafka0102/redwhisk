@@ -2,6 +2,7 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useMemo,
   useState,
   type Dispatch,
   type SetStateAction,
@@ -108,6 +109,126 @@ interface UseSingleWindowSessionActionsArgs {
   clearSubagentsForSession: (sessionId: number) => void;
 }
 
+function createSessionWorkspaceEntriesReconciler() {
+  let prevEntries: SessionWorkspaceEntry[] = [];
+  let prevBySessionId: ReadonlyMap<number, CachedSessionWorkspace> = new Map();
+
+  return (input: {
+    cachedSessionIds: readonly number[];
+    sessionsById: ReadonlyMap<number, AgentSessionListItem>;
+    getWorkspaceTabState: (sessionId: number) => SessionWorkspaceTabState;
+    terminalPanelStateBySessionId: Record<
+      number,
+      SessionInlineTerminalPanelState
+    >;
+    browserTabsBySessionId: Record<number, SessionBrowserToolTab[]>;
+    messages: Messages;
+  }): SessionWorkspaceEntry[] => {
+    const nextEntries: SessionWorkspaceEntry[] = [];
+    const nextBySessionId = new Map<number, CachedSessionWorkspace>();
+    let changed = false;
+
+    for (const sessionId of input.cachedSessionIds) {
+      const session = input.sessionsById.get(sessionId);
+      if (!session) {
+        continue;
+      }
+      const prev = prevBySessionId.get(sessionId);
+      const tabState = input.getWorkspaceTabState(sessionId);
+      const terminals =
+        input.terminalPanelStateBySessionId[sessionId]?.terminals ??
+        EMPTY_TERMINALS;
+      const browserTabs =
+        input.browserTabsBySessionId[sessionId] ?? EMPTY_BROWSER_TABS;
+      const getBrowserTabLabel = (index: number) =>
+        index === 0
+          ? input.messages.agentsFeature.browserTool
+          : input.messages.agentsFeature.browserToolWithIndex(index + 1);
+      const canReuseToolTabs =
+        prev !== undefined &&
+        prev.entry.projectId === session.projectId &&
+        areArraysShallowEqual(prev.terminals, terminals) &&
+        areArraysShallowEqual(prev.browserTabs, browserTabs) &&
+        browserTabs.every(
+          (_, index) =>
+            prev.entry.toolTabs[terminals.length + index]?.label ===
+            getBrowserTabLabel(index),
+        );
+      const toolTabs: SessionWorkspaceToolTab[] = canReuseToolTabs
+        ? prev.entry.toolTabs
+        : [
+            ...terminals.map((terminal) => ({
+              id: `terminal:${terminal.terminalSessionId}` as const,
+              kind: "terminal" as const,
+              label: terminal.name,
+              content: (
+                <Suspense fallback={null}>
+                  <LazySessionTerminalTab
+                    projectId={session.projectId}
+                    sessionId={terminal.terminalSessionId}
+                  />
+                </Suspense>
+              ),
+            })),
+            ...browserTabs.map((tab, index) => ({
+              id: `browser:${tab.id}` as const,
+              kind: "browser" as const,
+              label: getBrowserTabLabel(index),
+              content: <SessionBrowserTab />,
+            })),
+          ];
+
+      const entry: SessionWorkspaceEntry =
+        prev !== undefined &&
+        isSameSessionWorkspaceEntry(prev, session, tabState, toolTabs)
+          ? prev.entry
+          : {
+              sessionId,
+              projectId: session.projectId,
+              issueId: session.issueId,
+              agentType: session.agentType,
+              agentProfileId: session.agentProfileId,
+              agentProfileName: session.agentProfileName,
+              sessionStatus: session.status,
+              attention: session.attention,
+              issueStatus: session.issueStatus ?? null,
+              isTurnRunning:
+                session.status === "running" && session.isTurnRunning === true,
+              displayMode: session.displayMode,
+              logPath: session.logPath,
+              runtimeLogPath: session.runtimeLogPath,
+              activeWorkspaceTab: tabState.activeWorkspaceTab,
+              changeTab: tabState.changeTab,
+              fileTab: tabState.fileTab,
+              openSubagentIds: tabState.openSubagentIds,
+              toolTabs,
+              workspacePath: session.workspacePath,
+            };
+
+      if (prevEntries[nextEntries.length] !== entry) {
+        changed = true;
+      }
+      nextEntries.push(entry);
+      nextBySessionId.set(sessionId, {
+        entry,
+        openSubagentIds: tabState.openSubagentIds,
+        terminals,
+        browserTabs,
+      });
+    }
+
+    if (nextEntries.length !== prevEntries.length) {
+      changed = true;
+    }
+    if (!changed) {
+      return prevEntries;
+    }
+    prevEntries = nextEntries;
+    prevBySessionId = nextBySessionId;
+    return nextEntries;
+  };
+}
+
 /**
  * 单窗口跨项目会话的实例池保活、多项目工作区条目组装、内联改名与删除清理。
  */
@@ -159,115 +280,30 @@ export function useSingleWindowSessionActions({
     }
   }, [cachedSessionIds, removeCachedSession, sessionsById]);
 
-  const [workspaceState, setWorkspaceState] = useState<{
-    entries: SessionWorkspaceEntry[];
-    bySessionId: ReadonlyMap<number, CachedSessionWorkspace>;
-  }>(() => ({ entries: [], bySessionId: new Map() }));
+  const [reconcileSessionWorkspaces] = useState(() =>
+    createSessionWorkspaceEntriesReconciler(),
+  );
 
-  void workspaceCacheVersion;
-  const nextEntries: SessionWorkspaceEntry[] = [];
-  const nextBySessionId = new Map<number, CachedSessionWorkspace>();
-  let changed = false;
-
-  for (const sessionId of cachedSessionIds) {
-    const session = sessionsById.get(sessionId);
-    if (!session) {
-      continue;
-    }
-    const prev = workspaceState.bySessionId.get(sessionId);
-    const tabState = getWorkspaceTabState(sessionId);
-    const terminals =
-      terminalPanelStateBySessionId[sessionId]?.terminals ?? EMPTY_TERMINALS;
-    const browserTabs = browserTabsBySessionId[sessionId] ?? EMPTY_BROWSER_TABS;
-    const getBrowserTabLabel = (index: number) =>
-      index === 0
-        ? messages.agentsFeature.browserTool
-        : messages.agentsFeature.browserToolWithIndex(index + 1);
-    const canReuseToolTabs =
-      prev !== undefined &&
-      prev.entry.projectId === session.projectId &&
-      areArraysShallowEqual(prev.terminals, terminals) &&
-      areArraysShallowEqual(prev.browserTabs, browserTabs) &&
-      browserTabs.every(
-        (_, index) =>
-          prev.entry.toolTabs[terminals.length + index]?.label ===
-          getBrowserTabLabel(index),
-      );
-    const toolTabs: SessionWorkspaceToolTab[] = canReuseToolTabs
-      ? prev.entry.toolTabs
-      : [
-          ...terminals.map((terminal) => ({
-            id: `terminal:${terminal.terminalSessionId}` as const,
-            kind: "terminal" as const,
-            label: terminal.name,
-            content: (
-              <Suspense fallback={null}>
-                <LazySessionTerminalTab
-                  projectId={session.projectId}
-                  sessionId={terminal.terminalSessionId}
-                />
-              </Suspense>
-            ),
-          })),
-          ...browserTabs.map((tab, index) => ({
-            id: `browser:${tab.id}` as const,
-            kind: "browser" as const,
-            label: getBrowserTabLabel(index),
-            content: <SessionBrowserTab />,
-          })),
-        ];
-
-    const entry: SessionWorkspaceEntry =
-      prev !== undefined &&
-      isSameSessionWorkspaceEntry(prev, session, tabState, toolTabs)
-        ? prev.entry
-        : {
-            sessionId,
-            projectId: session.projectId,
-            issueId: session.issueId,
-            agentType: session.agentType,
-            agentProfileId: session.agentProfileId,
-            agentProfileName: session.agentProfileName,
-            sessionStatus: session.status,
-            attention: session.attention,
-            issueStatus: session.issueStatus ?? null,
-            isTurnRunning:
-              session.status === "running" && session.isTurnRunning === true,
-            displayMode: session.displayMode,
-            logPath: session.logPath,
-            runtimeLogPath: session.runtimeLogPath,
-            activeWorkspaceTab: tabState.activeWorkspaceTab,
-            changeTab: tabState.changeTab,
-            fileTab: tabState.fileTab,
-            openSubagentIds: tabState.openSubagentIds,
-            toolTabs,
-            workspacePath: session.workspacePath,
-          };
-
-    if (workspaceState.entries[nextEntries.length] !== entry) {
-      changed = true;
-    }
-    nextEntries.push(entry);
-    nextBySessionId.set(sessionId, {
-      entry,
-      openSubagentIds: tabState.openSubagentIds,
-      terminals,
-      browserTabs,
+  const sessionWorkspaces = useMemo(() => {
+    void workspaceCacheVersion;
+    return reconcileSessionWorkspaces({
+      cachedSessionIds,
+      sessionsById,
+      getWorkspaceTabState,
+      terminalPanelStateBySessionId,
+      browserTabsBySessionId,
+      messages,
     });
-  }
-
-  if (nextEntries.length !== workspaceState.entries.length) {
-    changed = true;
-  }
-
-  if (changed) {
-    setWorkspaceState({
-      entries: nextEntries,
-      bySessionId: nextBySessionId,
-    });
-  }
-
-  const sessionWorkspaces = changed ? nextEntries : workspaceState.entries;
+  }, [
+    browserTabsBySessionId,
+    cachedSessionIds,
+    getWorkspaceTabState,
+    messages,
+    reconcileSessionWorkspaces,
+    sessionsById,
+    terminalPanelStateBySessionId,
+    workspaceCacheVersion,
+  ]);
 
   const handleRenameSessionTitle = useCallback(
     async (sessionId: number, title: string) => {

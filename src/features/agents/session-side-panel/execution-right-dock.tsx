@@ -1,4 +1,5 @@
 import {
+  memo,
   useState,
   type KeyboardEvent,
   type MouseEvent,
@@ -64,7 +65,7 @@ const NOOP_OPEN_ISSUE = () => {};
 /**
  * 单窗口执行区右侧组合容器：固定 38px 窄工具栏 + 按需展开的拖拽分隔条与抽屉内容。
  */
-export function ExecutionRightDock({
+export const ExecutionRightDock = memo(function ExecutionRightDock({
   isOpen,
   resizeAriaLabel,
   sidePanelWidth,
@@ -234,4 +235,4 @@ export function ExecutionRightDock({
       />
     </>
   );
-}
+});

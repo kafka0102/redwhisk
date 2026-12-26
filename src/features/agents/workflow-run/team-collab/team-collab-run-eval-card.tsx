@@ -1,5 +1,5 @@
 import { Award, RefreshCw, Sparkles } from "lucide-react";
-import { useCallback, useMemo, useState, type ReactElement } from "react";
+import { memo, useCallback, useMemo, useState, type ReactElement } from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -102,17 +102,20 @@ function summarizeTelemetry(rows: readonly WorkflowRunNodeTelemetryRecord[]): {
   };
 }
 
+const EMPTY_TELEMETRY: readonly WorkflowRunNodeTelemetryRecord[] = [];
+const EMPTY_APPLY_ERROR_BY_ID: Readonly<Record<string, string>> = {};
+
 /**
  * 流程级 RunEval 终态评分卡：展示 5 维/历史 6 维评分、准入线徽标、Telemetry 汇总、模板 Diff 建议与定向 Retro 区。
  */
-export function TeamCollabRunEvalCard({
+export const TeamCollabRunEvalCard = memo(function TeamCollabRunEvalCard({
   evalRecord,
   workflowName,
-  telemetry = [],
+  telemetry = EMPTY_TELEMETRY,
   isLoading = false,
   errorMessage = null,
   applyingRecommendationId = null,
-  applyErrorById = {},
+  applyErrorById = EMPTY_APPLY_ERROR_BY_ID,
   isRecalculating = false,
   recalculateErrorMessage = null,
   isLaunchingManualRetro = false,
@@ -148,6 +151,17 @@ export function TeamCollabRunEvalCard({
     [onApplyRecommendation],
   );
 
+  const handleDiffDialogOpenChange = useCallback((nextOpen: boolean) => {
+    if (!nextOpen) setActiveDiffRecId(null);
+  }, []);
+
+  const telSummary = useMemo(() => summarizeTelemetry(telemetry), [telemetry]);
+  const blockingCategoryCountsInput = evalRecord?.blockingByCategory;
+  const blockingCounts = useMemo(
+    () => parseBlockingCategoryCounts(blockingCategoryCountsInput),
+    [blockingCategoryCountsInput],
+  );
+
   if (isLoading && !evalRecord) {
     return (
       <p className="tf-feed-notice" role="status">
@@ -179,12 +193,8 @@ export function TeamCollabRunEvalCard({
   }
 
   const passed = evalRecord.passedThreshold;
-  const telSummary = summarizeTelemetry(telemetry);
   const autoReworkCount = evalRecord.autoReworkCount ?? telSummary.reworks;
   const humanRejectCount = evalRecord.humanRejectCount ?? 0;
-  const blockingCounts = parseBlockingCategoryCounts(
-    evalRecord.blockingByCategory,
-  );
   const hasBlockingDistribution = Object.keys(blockingCounts).length > 0;
   const isApplyingAny = applyingRecommendationId !== null;
 
@@ -368,11 +378,9 @@ export function TeamCollabRunEvalCard({
         open={activeDiffRec !== null}
         recommendation={activeDiffRec}
         onConfirmApply={handleConfirmApply}
-        onOpenChange={(nextOpen) => {
-          if (!nextOpen) setActiveDiffRecId(null);
-        }}
+        onOpenChange={handleDiffDialogOpenChange}
         onPreview={onPreviewRecommendation}
       />
     </section>
   );
-}
+});

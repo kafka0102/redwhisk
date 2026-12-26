@@ -130,7 +130,7 @@ export interface TeamCollabWorkspaceActions {
   ) => void;
 }
 
-function openSessionWorkspacePath(
+export function openSessionWorkspacePath(
   openFn: (
     targetSessionId: number,
     filePath: string,

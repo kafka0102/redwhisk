@@ -1,4 +1,5 @@
 import {
+  memo,
   useCallback,
   useMemo,
   useRef,
@@ -14,10 +15,7 @@ import { useAlertDialog } from "@/components/ui/use-alert-dialog";
 import { useConfirmDialog } from "@/components/ui/use-confirm-dialog";
 import { getCommandErrorMessage } from "../../../shared/commands/command-error";
 import { useI18n } from "../../../shared/i18n/i18n";
-import {
-  switchAgentSessionDisplayMode,
-  type AgentSessionListItem,
-} from "../agent-session-commands";
+import type { AgentSessionListItem } from "../agent-session-commands";
 import {
   AgentsSessionPane,
   type LinkedSessionIssue,
@@ -25,10 +23,6 @@ import {
 import type { SessionAttentionInteractionSource } from "../session-pane/session-attention-interaction";
 import { SessionActionDialogs } from "../session-pane/session-action-dialogs";
 import type { SessionWorkspaceMemberTab } from "../session-workspace/session-workspace-tabs";
-import {
-  parseMemberTabSessionId,
-  type SessionWorkspaceTabKind,
-} from "../session-workspace/session-workspace-types";
 import { ExecutionRightDock } from "../session-side-panel/execution-right-dock";
 import type { TeamMemberCardItem } from "../session-side-panel/session-subagent-panel";
 import { useProtectedSessionWorkspaceIds } from "../session-workspace/session-workspace-cache-store";
@@ -47,6 +41,7 @@ import {
 } from "./single-window-sessions-pane-props";
 import { useTeamSubagentWorkspace } from "./use-team-subagent-workspace";
 import { useSingleWindowSessionActions } from "./use-single-window-session-actions";
+import { useSingleWindowSessionsPaneCallbacks } from "./use-single-window-sessions-pane-callbacks";
 import "./single-window-draft.css";
 
 export type {
@@ -109,7 +104,7 @@ export interface SingleWindowSessionsPaneProps {
  * 工作区多 Tab、内联改名、删除确认框与完成流；所有命令与缓存均按每条 Session 自身的
  * session.projectId 路由。
  */
-export function SingleWindowSessionsPane(
+export const SingleWindowSessionsPane = memo(function SingleWindowSessionsPane(
   props: SingleWindowSessionsPaneProps,
 ): ReactElement {
   const {
@@ -146,7 +141,6 @@ export function SingleWindowSessionsPane(
   const reviewedIssueIdsRef = useRef<Set<number>>(new Set());
   const completedIssueIdsRef = useRef<Set<number>>(new Set());
   const closedSessionIdsRef = useRef<Set<number>>(new Set());
-  const switchingMemberModeRef = useRef(false);
 
   const {
     containerRef: splitterContainerRef,
@@ -184,17 +178,26 @@ export function SingleWindowSessionsPane(
     selectedExecutionMeta?.kind === "team" ||
     (selectedTeamMembers?.length ?? 0) > 0;
 
+  const selectedIssueId = selectedSession?.issueId ?? null;
+  const selectedIssueNumber = selectedSession?.issueNumber ?? 0;
+  const selectedIssueTitle = selectedSession?.issueTitle ?? null;
+  const selectedIssueStatus = selectedSession?.issueStatus ?? null;
   const linkedIssue: LinkedSessionIssue | null = useMemo(
     () =>
-      selectedSession?.issueId != null && selectedSession.issueTitle
+      selectedIssueId !== null && selectedIssueTitle
         ? {
-            issueId: selectedSession.issueId,
-            issueNumber: selectedSession.issueNumber ?? 0,
-            issueTitle: selectedSession.issueTitle,
-            issueStatus: selectedSession.issueStatus ?? null,
+            issueId: selectedIssueId,
+            issueNumber: selectedIssueNumber,
+            issueTitle: selectedIssueTitle,
+            issueStatus: selectedIssueStatus,
           }
         : null,
-    [selectedSession],
+    [
+      selectedIssueId,
+      selectedIssueNumber,
+      selectedIssueStatus,
+      selectedIssueTitle,
+    ],
   );
 
   const workspaceCache = useSessionWorkspaceCache({
@@ -311,48 +314,49 @@ export function SingleWindowSessionsPane(
         ? messages.agentsFeature.completionMarkDone
         : null;
 
-  const handleClosePaneWorkspaceTab = useCallback(
-    (sessionId: number, tab: Exclude<SessionWorkspaceTabKind, "session">) => {
-      closeTab(sessionId, tab);
-      const closedMemberId = parseMemberTabSessionId(tab);
-      if (closedMemberId !== null) {
-        onCloseMemberTab?.(sessionId, closedMemberId);
-      }
-    },
-    [closeTab, onCloseMemberTab],
-  );
-  const handleAutoSwitchMemberDisplayMode = useCallback(
-    async (memberSession: AgentSessionListItem) => {
-      if (switchingMemberModeRef.current || memberSession.sessionId <= 0) {
-        return;
-      }
-      switchingMemberModeRef.current = true;
-      try {
-        await switchAgentSessionDisplayMode({
-          projectId: memberSession.projectId,
-          sessionId: memberSession.sessionId,
-        });
-        await refreshSessions();
-      } catch (error) {
-        showCommandErrorAlert(error);
-      } finally {
-        switchingMemberModeRef.current = false;
-      }
-    },
-    [refreshSessions, showCommandErrorAlert],
-  );
-  const handleOpenIssueForSelectedSession = useMemo(() => {
-    if (!selectedSession || !onOpenIssue) return undefined;
-    const { projectId, sessionId } = selectedSession;
-    return (issueId: number) =>
-      onOpenIssue({
-        issueId,
-        projectId,
-        sessionId,
-        restoreSidePanel: isSessionSidePanelOpen,
-        sidePanelTab: subagents.effectiveSidePanelTab,
-      });
-  }, [isSessionSidePanelOpen, onOpenIssue, selectedSession, subagents]);
+  const {
+    teamCollabContent,
+    paneCallbacks,
+    handleClosePaneWorkspaceTab,
+    handleOpenIssueForSelectedSession,
+    handleToggleActiveMemberTabDisplayMode,
+    handleCloseRightDock,
+    handleDeleteStandaloneOpenChange,
+    handleConfirmDeleteStandalone,
+  } = useSingleWindowSessionsPaneCallbacks({
+    hasSelectedSession: selectedSession !== null,
+    activeProjectId,
+    currentSessionId,
+    isActivityVisible,
+    activeWorkspaceTab: workspaceCache.activeWorkspaceTab,
+    isSessionSidePanelOpen,
+    effectiveSidePanelTab: subagents.effectiveSidePanelTab,
+    setIsSidePanelOpen: setIsSessionSidePanelOpen,
+    setIsTransitionMenuOpen,
+    openFilePathForSession: workspaceCache.openFilePathForSession,
+    openChangePathForSession: workspaceCache.openChangePathForSession,
+    setSidePanelTab: workspaceCache.setSidePanelTab,
+    onSessionSubagentsChange: subagents.handleSessionSubagentsChange,
+    handleTransitionAction: lifecycle.handleTransitionAction,
+    handleTransitionMainAction: lifecycle.handleTransitionMainAction,
+    rawTeamCollabContent: props.teamCollabContent,
+    renderTeamCollabContent: props.renderTeamCollabContent,
+    onOpenIssue,
+    onPromoteToWorkflow: props.onPromoteToWorkflow,
+    onApproveTeamGate: props.onApproveTeamGate,
+    onRerunTeamUpstream: props.onRerunTeamUpstream,
+    onRerunReviewWorkflow: props.onRerunReviewWorkflow,
+    activeMemberId: memberSwitchMeta.activeMemberId,
+    targetMember: memberSwitchMeta.memberSession,
+    explicitToggleActiveMemberMode: props.onToggleActiveMemberTabDisplayMode,
+    closeTab,
+    onCloseMemberTab,
+    refreshSessions,
+    showCommandErrorAlert,
+    deleteTargetSession: actions.deleteTargetSession,
+    setDeleteTargetSession: actions.setDeleteTargetSession,
+    executeDeleteSession: actions.executeDeleteSession,
+  });
 
   if (selectedSession === null) {
     return (
@@ -385,8 +389,7 @@ export function SingleWindowSessionsPane(
     setIsSidePanelOpen: setIsSessionSidePanelOpen,
     isTransitionMenuOpen,
     setIsTransitionMenuOpen,
-    teamCollabContent: props.teamCollabContent,
-    renderTeamCollabContent: props.renderTeamCollabContent,
+    teamCollabContent,
     memberTabs,
     extraSubagentTabs,
     activeMemberTabSwitchLabel: memberSwitchMeta.label,
@@ -407,9 +410,6 @@ export function SingleWindowSessionsPane(
     onRerunReviewWorkflow: props.onRerunReviewWorkflow,
   });
 
-  const { activeMemberId, memberSession: targetMember } = memberSwitchMeta;
-  const explicitToggle = props.onToggleActiveMemberTabDisplayMode;
-
   return (
     <section
       ref={splitterContainerRef}
@@ -425,14 +425,9 @@ export function SingleWindowSessionsPane(
     >
       <AgentsSessionPane
         {...paneProps}
+        {...paneCallbacks}
         onToggleActiveMemberTabDisplayMode={
-          activeMemberId !== null && explicitToggle
-            ? () => explicitToggle(activeMemberId)
-            : targetMember
-              ? () => {
-                  void handleAutoSwitchMemberDisplayMode(targetMember);
-                }
-              : undefined
+          handleToggleActiveMemberTabDisplayMode
         }
       />
       <ExecutionRightDock
@@ -455,13 +450,13 @@ export function SingleWindowSessionsPane(
         subagentOwnerTitle={teamSubagentContext.ownerTitle}
         teamMembers={selectedTeamMembers}
         workspaceCache={workspaceCache}
-        onClose={() => setIsSessionSidePanelOpen(false)}
+        onClose={handleCloseRightDock}
         onOpenChange={setIsSessionSidePanelOpen}
         onOpenIssue={handleOpenIssueForSelectedSession}
         onOpenMemberTab={handleOpenDockMemberTab}
         onOpenOriginalSession={handleOpenOriginalSession}
         onOpenSubagentTab={handleOpenDrawerSubagentTab}
-        onPromoteToWorkflow={paneProps.onPromoteToWorkflow}
+        onPromoteToWorkflow={paneCallbacks.onPromoteToWorkflow}
         onSplitterKeyDown={handleSidePanelSplitterKeyDown}
         onSplitterMouseDown={handleSidePanelSplitterMouseDown}
       />
@@ -473,17 +468,11 @@ export function SingleWindowSessionsPane(
         )}
         lifecycleDialogs={lifecycle.dialogProps}
         deleteTargetStandaloneSession={actions.deleteTargetSession}
-        onDeleteStandaloneOpenChange={(nextOpen) => {
-          if (!nextOpen) actions.setDeleteTargetSession(null);
-        }}
-        onConfirmDeleteStandalone={(deleteWorktree) => {
-          const target = actions.deleteTargetSession;
-          if (target) void actions.executeDeleteSession(target, deleteWorktree);
-          actions.setDeleteTargetSession(null);
-        }}
+        onDeleteStandaloneOpenChange={handleDeleteStandaloneOpenChange}
+        onConfirmDeleteStandalone={handleConfirmDeleteStandalone}
         alertDialog={alertDialog}
         confirmationDialog={confirmationDialog}
       />
     </section>
   );
-}
+});
