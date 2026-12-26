@@ -18,7 +18,7 @@ use crate::agent::antigravity_streaming::transient_retry::{RetryCoordinator, Tra
 use crate::agent::antigravity_streaming::transport::{
     AntigravityStreamingError, AntigravityStreamingTransport,
 };
-use crate::agent::session_handle::AgentSessionError;
+use crate::agent::session_handle::{AgentSessionError, HibernatedRuntimeSnapshot};
 use crate::types::agent_session_stream::{AgentStreamEvent, AgentTimelineItem};
 
 #[derive(Default)]
@@ -101,6 +101,34 @@ pub(super) fn canonical_cwd(cwd: &str) -> String {
     std::fs::canonicalize(cwd)
         .map(|path| path.to_string_lossy().into_owned())
         .unwrap_or_else(|_| cwd.trim().to_string())
+}
+
+pub(super) fn is_idle_for_hibernation(
+    state: &std::sync::Mutex<SessionState>,
+    retry: &RetryCoordinator,
+) -> bool {
+    !retry.is_sleeping()
+        && state.lock().is_ok_and(|guard| {
+            !guard.mapper.is_turn_active()
+                && !guard.mapper.has_pending_question()
+                && guard.pending_permissions.is_empty()
+                && guard.subagents.active_count() == 0
+                && !guard.detached.is_active()
+        })
+}
+
+pub(super) fn hibernation_snapshot(
+    state: &std::sync::Mutex<SessionState>,
+) -> HibernatedRuntimeSnapshot {
+    state
+        .lock()
+        .map(|guard| HibernatedRuntimeSnapshot {
+            mode_id: guard.current_mode_id.clone(),
+            model: guard.catalog.current_model_id.clone(),
+            effort: guard.catalog.current_effort.clone(),
+            last_known_cwd: None,
+        })
+        .unwrap_or_default()
 }
 
 pub(super) fn now_ms() -> i64 {

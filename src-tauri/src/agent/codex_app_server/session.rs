@@ -156,23 +156,23 @@ pub(super) struct SessionState {
     /// reasoning 文本上次广播字节长度。
     reasoning_flushed_len: HashMap<DeltaBufferKey, usize>,
     /// 挂起的权限请求：request_id → 决策 oneshot sender。
-    pending_permissions: HashMap<String, PendingPermission>,
+    pub(super) pending_permissions: HashMap<String, PendingPermission>,
     /// 最新一次 token 用量，供前端 context meter 复用。
     latest_usage: Option<AgentUsage>,
     /// 最近已知 cwd：来自 codex `commandExecution` thread item 的 `cwd` 字段，
     /// best-effort。供完成流程解析 session 实际执行路径（识别运行中 worktree 漂移）。
     /// 纯文件编辑轮次不下发 cwd，此时保持 `None`，回退到启动快照。
-    last_known_cwd: Option<String>,
+    pub(super) last_known_cwd: Option<String>,
     /// 仍在跑的子 thread：thread id → 该子 thread 当前 turn id。父 Turn 结束后仍留着，
     /// 停止时用来中断这些子线程。
-    active_child_turns: HashMap<String, String>,
+    pub(super) active_child_turns: HashMap<String, String>,
     /// `SubAgentActivity` started 的 call id。completed 用同一个 id 更新拉起卡片。
     subagent_launch_call_ids: HashMap<String, String>,
 }
 
-struct PendingPermission {
+pub(super) struct PendingPermission {
     /// 通过此 sender 把用户决策送回 server→client request handler。
-    sender: std::sync::mpsc::Sender<PermissionDecision>,
+    pub(super) sender: std::sync::mpsc::Sender<PermissionDecision>,
 }
 
 fn resolve_config_home(config_home: Option<&std::path::Path>) -> Option<std::path::PathBuf> {
@@ -721,6 +721,15 @@ impl AgentSessionHandle for CodexSessionHandle {
 
     fn available_slash_commands(&self) -> Vec<AgentSlashCommand> {
         crate::agent::slash_commands::codex_static_commands(true)
+    }
+    fn has_resident_process(&self) -> bool {
+        true
+    }
+    fn is_idle_for_hibernation(&self) -> bool {
+        super::session_hibernation::is_idle_for_hibernation(&self.state)
+    }
+    fn hibernation_snapshot(&self) -> crate::agent::session_handle::HibernatedRuntimeSnapshot {
+        super::session_hibernation::hibernation_snapshot(&self.state)
     }
 }
 

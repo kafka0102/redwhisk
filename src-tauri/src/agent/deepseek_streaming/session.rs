@@ -65,7 +65,7 @@ pub struct DeepSeekSessionConfig {
 /// 长驻 `dsh --profile acp` 会话。
 pub struct DeepSeekSessionHandle {
     transport: Mutex<Option<DeepSeekStreamingTransport>>,
-    state: Arc<Mutex<SessionState>>,
+    pub(super) state: Arc<Mutex<SessionState>>,
     emitter: AcpSessionEmitter<SessionState>,
     config: DeepSeekSessionConfig,
     images_supported: bool,
@@ -362,6 +362,25 @@ impl AgentSessionHandle for DeepSeekSessionHandle {
             .lock()
             .map(|state| state.mapper.available_slash_commands())
             .unwrap_or_default()
+    }
+
+    fn has_resident_process(&self) -> bool {
+        true
+    }
+
+    fn is_idle_for_hibernation(&self) -> bool {
+        self.state.lock().is_ok_and(|state| {
+            !state.mapper.is_turn_active() && state.pending_permissions.is_empty()
+        })
+    }
+
+    fn hibernation_snapshot(&self) -> crate::agent::session_handle::HibernatedRuntimeSnapshot {
+        crate::agent::session_handle::HibernatedRuntimeSnapshot {
+            mode_id: self.config.mode_id.clone(),
+            model: None,
+            effort: None,
+            last_known_cwd: None,
+        }
     }
 }
 

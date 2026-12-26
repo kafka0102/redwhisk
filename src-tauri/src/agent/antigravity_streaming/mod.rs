@@ -137,3 +137,6 @@ mod subagent_role_cache_tests;
 
 #[cfg(test)]
 mod transcript_usage_terminal_tests;
+
+#[cfg(test)]
+mod session_hibernation_tests;

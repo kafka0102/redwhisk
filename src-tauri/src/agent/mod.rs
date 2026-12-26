@@ -37,6 +37,7 @@ pub mod pty_session_manager;
 pub mod pty_title_writer;
 pub(crate) mod reasoning_duration;
 pub mod session_handle;
+pub mod session_hibernation;
 pub(crate) mod session_log_coalesce;
 pub(crate) mod session_log_handle;
 pub mod session_registry;

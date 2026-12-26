@@ -81,10 +81,10 @@ pub struct AntigravitySessionConfig {
 /// 长驻 `agy acp` 结构化会话句柄。
 pub struct AntigravitySessionHandle {
     transport: Mutex<Option<AntigravityStreamingTransport>>,
-    state: Arc<Mutex<SessionState>>,
+    pub(super) state: Arc<Mutex<SessionState>>,
     emitter: AcpSessionEmitter<SessionState>,
     watcher: Arc<SubagentWatcher>,
-    retry: Arc<RetryCoordinator>,
+    pub(super) retry: Arc<RetryCoordinator>,
     config: AntigravitySessionConfig,
     images_supported: bool,
 }
@@ -481,6 +481,15 @@ impl AgentSessionHandle for AntigravitySessionHandle {
             .lock()
             .map(|state| state.mapper.available_slash_commands())
             .unwrap_or_default()
+    }
+    fn has_resident_process(&self) -> bool {
+        true
+    }
+    fn is_idle_for_hibernation(&self) -> bool {
+        super::session_emitter::is_idle_for_hibernation(&self.state, &self.retry)
+    }
+    fn hibernation_snapshot(&self) -> crate::agent::session_handle::HibernatedRuntimeSnapshot {
+        super::session_emitter::hibernation_snapshot(&self.state)
     }
 }
 

@@ -4,13 +4,18 @@
 //! `AppState.agent_sessions` 拿到 `AgentSessionRegistry`（Clone 廉价，
 //! 内部状态共享），按 `session_id` 取回 `Arc<dyn AgentSessionHandle>`。
 //!
-//! 注册表不绑定具体 agent 实现：Codex / 未来 Claude 等都通过实现
-//! `AgentSessionHandle` trait 接入，注册时以 trait 对象存储。
+//! 锁序约定：任何需要持多把锁的操作均严格遵循 `sessions` → `starting` →
+//! `hibernated` 单向加锁，且绝不在持锁期间调用任何 `handle.*()` 或外部回调。
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 use super::session_handle::AgentSessionHandle;
+use super::session_hibernation::{
+    select_eviction_candidates, EvictionCandidate, HibernatedRuntimeSnapshot,
+    HibernatedSessionEntry, SessionHibernationConfig,
+};
 
 /// 结构化 agent 会话注册表。Clone 共享底层 `Arc` 状态。
 #[derive(Clone, Default)]
@@ -21,22 +26,25 @@ pub struct AgentSessionRegistry {
 struct AgentSessionStore {
     sessions: Mutex<HashMap<i64, RegisteredSession>>,
     /// 已写入 DB（`running`）但尚未 register 真实 handle 的 session id。
-    ///
-    /// 用于在 `start_agent_session` / `resume_agent_session` 等
-    /// 闭包内，DB 事务 commit 之后、handle 启动与 `register` 之前的窗口期，
-    /// 让 `contains` 返回 `true`，避免并发 reconcile（如轮询
-    /// `list_agent_sessions` 触发的 `reconcile_unrecoverable_running_sessions`）
-    /// 把刚创建的 session 误判为"重启遗留"并标记 `stopped`。
     starting: Mutex<HashSet<i64>>,
+    /// 纯内存透明休眠占位：保持 `contains()` 为 `true` 并保留运行时覆盖态快照。
+    hibernated: Mutex<HashMap<i64, HibernatedSessionEntry>>,
+    hibernation: SessionHibernationConfig,
 }
 
-/// 注册表里一条运行中的会话记录：句柄 + 它所属的项目。
-///
-/// 记录 `project_id` 使注册表能按项目关闭会话：项目关闭时，只 shutdown
-/// 归属该项目的结构化句柄，不影响其它项目。
+/// 注册表里一条运行中的会话记录：句柄 + 归属项目 + 最近活跃时间。
 struct RegisteredSession {
     project_id: i64,
     handle: Arc<dyn AgentSessionHandle>,
+    last_active_at: Instant,
+}
+
+struct EvictionRecord {
+    session_id: i64,
+    project_id: i64,
+    provider_session_id: String,
+    handle: Arc<dyn AgentSessionHandle>,
+    last_active_at: Instant,
 }
 
 impl Default for AgentSessionStore {
@@ -44,16 +52,24 @@ impl Default for AgentSessionStore {
         Self {
             sessions: Mutex::new(HashMap::new()),
             starting: Mutex::new(HashSet::new()),
+            hibernated: Mutex::new(HashMap::new()),
+            hibernation: SessionHibernationConfig::default(),
         }
     }
 }
 
 impl AgentSessionRegistry {
     pub fn new() -> Self {
+        Self::with_hibernation_config(SessionHibernationConfig::default())
+    }
+
+    pub fn with_hibernation_config(config: SessionHibernationConfig) -> Self {
         Self {
             store: Arc::new(AgentSessionStore {
                 sessions: Mutex::new(HashMap::new()),
                 starting: Mutex::new(HashSet::new()),
+                hibernated: Mutex::new(HashMap::new()),
+                hibernation: config,
             }),
         }
     }
@@ -61,7 +77,7 @@ impl AgentSessionRegistry {
     /// 注册一个运行中的会话句柄，并登记其项目归属。若同 id 已存在不同句柄，
     /// 返回被覆盖的旧句柄（在锁外供调用方执行 `shutdown`）；同 `Arc` 返回 `None`。
     ///
-    /// 注册成功后自动清除 `mark_starting` 留下的启动中标记。
+    /// 注册成功后同步清除 `starting` 与 `hibernated` 占位。
     pub fn register(
         &self,
         project_id: i64,
@@ -72,12 +88,17 @@ impl AgentSessionRegistry {
             let next = RegisteredSession {
                 project_id,
                 handle: Arc::clone(&handle),
+                last_active_at: Instant::now(),
             };
-            sessions.insert(session_id, next)
+            let prev = sessions.insert(session_id, next);
+            if let Ok(mut starting) = self.store.starting.lock() {
+                starting.remove(&session_id);
+            }
+            if let Ok(mut hibernated) = self.store.hibernated.lock() {
+                hibernated.remove(&session_id);
+            }
+            prev
         });
-        if let Ok(mut starting) = self.store.starting.lock() {
-            starting.remove(&session_id);
-        }
         previous
             .map(|entry| entry.handle)
             .filter(|old| !Arc::ptr_eq(old, &handle))
@@ -85,16 +106,19 @@ impl AgentSessionRegistry {
 
     /// 注销会话句柄并返回（供调用方执行 `shutdown`）。
     ///
-    /// 同时清除可能残留的启动中标记，避免标记泄漏。
+    /// 同时清除可能残留的 `starting` 与 `hibernated` 占位。
     pub fn unregister(&self, session_id: i64) -> Option<Arc<dyn AgentSessionHandle>> {
-        if let Ok(mut starting) = self.store.starting.lock() {
-            starting.remove(&session_id);
-        }
-        self.store
-            .sessions
-            .lock()
-            .ok()
-            .and_then(|mut sessions| sessions.remove(&session_id).map(|entry| entry.handle))
+        let removed = self.store.sessions.lock().ok().and_then(|mut sessions| {
+            let entry = sessions.remove(&session_id);
+            if let Ok(mut starting) = self.store.starting.lock() {
+                starting.remove(&session_id);
+            }
+            if let Ok(mut hibernated) = self.store.hibernated.lock() {
+                hibernated.remove(&session_id);
+            }
+            entry.map(|record| record.handle)
+        });
+        removed
     }
 
     /// 取回运行中的会话句柄。
@@ -106,44 +130,48 @@ impl AgentSessionRegistry {
         })
     }
 
-    /// 关闭归属指定项目的全部结构化会话：逐个 `shutdown` 并从注册表摘除，
-    /// 复用既有 shutdown 语义。返回本次关闭的 session id（升序）。
-    ///
-    /// 只作用于已 register 真实 handle 的会话；其它项目不受影响。项目无归属句柄
-    /// 时返回空、不报错，因此重复调用安全。
+    /// 关闭归属指定项目的全部结构化会话与休眠占位：逐个 `shutdown` 真实句柄并摘除。
+    /// 返回本次关闭的 session id（去重、升序）。
     pub fn shutdown_project(&self, project_id: i64) -> Vec<i64> {
-        let mut closed: Vec<(i64, Arc<dyn AgentSessionHandle>)> = match self.store.sessions.lock() {
-            Ok(mut sessions) => {
-                let session_ids: Vec<i64> = sessions
-                    .iter()
-                    .filter(|(_, entry)| entry.project_id == project_id)
-                    .map(|(session_id, _)| *session_id)
-                    .collect();
-                session_ids
-                    .into_iter()
-                    .filter_map(|session_id| {
-                        sessions
-                            .remove(&session_id)
-                            .map(|entry| (session_id, entry.handle))
-                    })
-                    .collect()
-            }
-            Err(_) => Vec::new(),
-        };
-        closed.sort_by_key(|(session_id, _)| *session_id);
-        for (_, handle) in &closed {
+        let (closed_handles, mut closed_ids): (Vec<Arc<dyn AgentSessionHandle>>, Vec<i64>) =
+            match self.store.sessions.lock() {
+                Ok(mut sessions) => {
+                    let live_ids: Vec<i64> = sessions
+                        .iter()
+                        .filter(|(_, entry)| entry.project_id == project_id)
+                        .map(|(session_id, _)| *session_id)
+                        .collect();
+                    let mut handles = Vec::with_capacity(live_ids.len());
+                    let mut ids = live_ids.clone();
+                    for session_id in live_ids {
+                        if let Some(entry) = sessions.remove(&session_id) {
+                            handles.push(entry.handle);
+                        }
+                    }
+                    if let Ok(mut hibernated) = self.store.hibernated.lock() {
+                        let hib_ids: Vec<i64> = hibernated
+                            .iter()
+                            .filter(|(_, entry)| entry.project_id == project_id)
+                            .map(|(session_id, _)| *session_id)
+                            .collect();
+                        for session_id in hib_ids {
+                            hibernated.remove(&session_id);
+                            ids.push(session_id);
+                        }
+                    }
+                    (handles, ids)
+                }
+                Err(_) => (Vec::new(), Vec::new()),
+            };
+        for handle in &closed_handles {
             handle.shutdown();
         }
-        closed
-            .into_iter()
-            .map(|(session_id, _)| session_id)
-            .collect()
+        closed_ids.sort_unstable();
+        closed_ids.dedup();
+        closed_ids
     }
 
     /// 当前仍持有结构化句柄的项目 id（去重、升序）。
-    ///
-    /// 应用退出时据此枚举需要终止的项目，与 [`AgentSessionRegistry::shutdown_project`]
-    /// 配对使用；覆盖「只有结构化会话、没有 PTY」的项目。
     pub fn registered_project_ids(&self) -> Vec<i64> {
         let Ok(sessions) = self.store.sessions.lock() else {
             return Vec::new();
@@ -154,27 +182,26 @@ impl AgentSessionRegistry {
         project_ids
     }
 
-    /// 判断指定会话是否仍由本注册表管理。
-    ///
-    /// 已 register 真实 handle，或处于 `mark_starting` 启动窗口期的 session
-    /// 均返回 `true`。reconcile 据此跳过"正在启动但尚未 register"的 session。
+    /// 判断指定会话是否仍由本注册表管理（覆盖 `sessions | starting | hibernated`）。
     pub fn contains(&self, session_id: i64) -> bool {
-        let (in_sessions, in_starting) =
-            match (self.store.sessions.lock(), self.store.starting.lock()) {
-                (Ok(sessions), Ok(starting)) => (
-                    sessions.contains_key(&session_id),
-                    starting.contains(&session_id),
-                ),
-                _ => (false, false),
-            };
-        in_sessions || in_starting
+        let Ok(sessions) = self.store.sessions.lock() else {
+            return false;
+        };
+        let in_sessions = sessions.contains_key(&session_id);
+        let in_starting = self
+            .store
+            .starting
+            .lock()
+            .is_ok_and(|starting| starting.contains(&session_id));
+        let in_hibernated = self
+            .store
+            .hibernated
+            .lock()
+            .is_ok_and(|hibernated| hibernated.contains_key(&session_id));
+        in_sessions || in_starting || in_hibernated
     }
 
     /// 标记 session 为"启动中"：DB 已写入 `running`，但 handle 尚未 register。
-    ///
-    /// 在 `start_agent_session` / `resume_agent_session` 等
-    /// 闭包内，DB 事务 commit 之后、耗时 handle 启动之前调用。`register`
-    /// 真实 handle 时自动清除该标记；启动失败时调用方应调 `unmark_starting`。
     pub fn mark_starting(&self, session_id: i64) {
         if let Ok(mut starting) = self.store.starting.lock() {
             starting.insert(session_id);
@@ -188,16 +215,154 @@ impl AgentSessionRegistry {
         }
     }
 
-    /// 返回当前已 register 真实 handle 的 session id 快照，供命令层清理
-    /// 已不可见的运行时句柄。启动中（仅 `mark_starting`）的 session 不包含
-    /// 在内——它们尚无真实 handle，不应被 `runtime_session_ids_to_cleanup`
-    /// 当作已注册候选清理。
+    /// 返回当前已注册真实句柄与休眠占位的 session id 快照（排除 `starting`）。
     pub fn session_ids(&self) -> Vec<i64> {
+        let Ok(sessions) = self.store.sessions.lock() else {
+            return Vec::new();
+        };
+        let mut ids: HashSet<i64> = sessions.keys().copied().collect();
+        if let Ok(hibernated) = self.store.hibernated.lock() {
+            ids.extend(hibernated.keys().copied());
+        }
+        let mut sorted: Vec<i64> = ids.into_iter().collect();
+        sorted.sort_unstable();
+        sorted
+    }
+
+    pub fn touch_activity(&self, session_id: i64) {
+        self.touch_activity_at(session_id, Instant::now());
+    }
+
+    pub fn touch_activity_at(&self, session_id: i64, at: Instant) {
+        if let Ok(mut sessions) = self.store.sessions.lock() {
+            if let Some(entry) = sessions.get_mut(&session_id) {
+                entry.last_active_at = at;
+            }
+        }
+    }
+
+    pub fn is_hibernated(&self, session_id: i64) -> bool {
         self.store
+            .hibernated
+            .lock()
+            .is_ok_and(|hibernated| hibernated.contains_key(&session_id))
+    }
+
+    pub fn hibernated_snapshot(&self, session_id: i64) -> Option<HibernatedRuntimeSnapshot> {
+        self.store
+            .hibernated
+            .lock()
+            .ok()
+            .and_then(|hibernated| hibernated.get(&session_id).map(|e| e.snapshot.clone()))
+    }
+
+    pub fn take_hibernated(&self, session_id: i64) -> Option<HibernatedSessionEntry> {
+        self.store
+            .hibernated
+            .lock()
+            .ok()
+            .and_then(|mut hibernated| hibernated.remove(&session_id))
+    }
+
+    /// 淘汰空闲超时及超常驻槽位上限的会话，保留休眠占位并严格锁外 `shutdown()`。
+    pub fn evict_idle_and_overflow_at(
+        &self,
+        now: Instant,
+        can_resume: impl Fn(i64) -> Option<String>,
+    ) -> Vec<i64> {
+        let snapshot: Vec<(i64, i64, Arc<dyn AgentSessionHandle>, Instant)> = self
+            .store
             .sessions
             .lock()
-            .map(|sessions| sessions.keys().copied().collect())
-            .unwrap_or_default()
+            .map(|sessions| {
+                sessions
+                    .iter()
+                    .map(|(session_id, entry)| {
+                        (
+                            *session_id,
+                            entry.project_id,
+                            Arc::clone(&entry.handle),
+                            entry.last_active_at,
+                        )
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+
+        let mut resident_count = 0usize;
+        let mut eligible = Vec::new();
+        let mut records: HashMap<i64, EvictionRecord> = HashMap::new();
+        for (session_id, project_id, handle, last_active_at) in snapshot {
+            if !handle.has_resident_process() {
+                continue;
+            }
+            resident_count += 1;
+            let Some(provider_session_id) = can_resume(session_id)
+                .map(|id| id.trim().to_string())
+                .filter(|id| !id.is_empty())
+            else {
+                continue;
+            };
+            if !handle.is_idle_for_hibernation() {
+                continue;
+            }
+            eligible.push(EvictionCandidate {
+                session_id,
+                last_active_at,
+            });
+            records.insert(
+                session_id,
+                EvictionRecord {
+                    session_id,
+                    project_id,
+                    provider_session_id,
+                    handle,
+                    last_active_at,
+                },
+            );
+        }
+
+        let selected =
+            select_eviction_candidates(&eligible, resident_count, now, self.store.hibernation);
+        let mut evicted = Vec::new();
+        for session_id in selected {
+            let Some(record) = records.remove(&session_id) else {
+                continue;
+            };
+            if !record.handle.is_idle_for_hibernation() {
+                continue;
+            }
+            let runtime_snapshot = record.handle.hibernation_snapshot();
+            let committed = match (self.store.sessions.lock(), self.store.hibernated.lock()) {
+                (Ok(mut sessions), Ok(mut hibernated)) => {
+                    let unchanged = sessions.get(&record.session_id).is_some_and(|entry| {
+                        Arc::ptr_eq(&entry.handle, &record.handle)
+                            && entry.last_active_at == record.last_active_at
+                    });
+                    if unchanged {
+                        sessions.remove(&record.session_id);
+                        hibernated.insert(
+                            record.session_id,
+                            HibernatedSessionEntry {
+                                project_id: record.project_id,
+                                provider_session_id: record.provider_session_id,
+                                hibernated_at: now,
+                                snapshot: runtime_snapshot,
+                            },
+                        );
+                        true
+                    } else {
+                        false
+                    }
+                }
+                _ => false,
+            };
+            if committed {
+                record.handle.shutdown();
+                evicted.push(record.session_id);
+            }
+        }
+        evicted
     }
 }
 
@@ -287,212 +452,13 @@ pub(crate) mod test_support {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::agent::session_registry::test_support::RecordingStubHandle;
+#[path = "session_registry_tests.rs"]
+mod tests;
 
-    #[test]
-    fn empty_registry_returns_none_and_does_not_contain() {
-        let registry = AgentSessionRegistry::new();
-        assert!(!registry.contains(1));
-        assert!(registry.get(1).is_none());
-        assert!(registry.unregister(1).is_none());
-    }
+#[cfg(test)]
+#[path = "session_hibernation_tests.rs"]
+mod session_hibernation_tests;
 
-    #[test]
-    fn register_then_get_and_unregister() {
-        let registry = AgentSessionRegistry::new();
-        let handle: Arc<dyn AgentSessionHandle> = Arc::new(RecordingStubHandle::new());
-        registry.register(0, 7, Arc::clone(&handle));
-
-        assert!(registry.contains(7));
-        assert!(registry.get(7).is_some());
-        let removed = registry.unregister(7);
-        assert!(removed.is_some());
-        assert!(!registry.contains(7));
-    }
-
-    #[test]
-    fn clone_shares_underlying_state() {
-        let registry = AgentSessionRegistry::new();
-        let cloned = registry.clone();
-        // 两个 clone 共享底层 Arc：未注册的 session 在两侧一致。
-        assert_eq!(registry.contains(99), cloned.contains(99));
-        assert!(registry.get(99).is_none());
-        assert!(cloned.get(99).is_none());
-    }
-
-    #[test]
-    fn mark_starting_makes_contains_true_without_real_handle() {
-        // 模拟 start_agent_session 闭包内 DB insert 之后、register 之前的窗口：
-        // session 已是 running 但尚无真实 handle，reconcile 据此跳过它。
-        let registry = AgentSessionRegistry::new();
-        assert!(!registry.contains(7));
-        registry.mark_starting(7);
-        assert!(registry.contains(7));
-        // 启动窗口内 get 仍返回 None（无真实 handle）。
-        assert!(registry.get(7).is_none());
-    }
-
-    #[test]
-    fn register_clears_starting_marker() {
-        let registry = AgentSessionRegistry::new();
-        registry.mark_starting(7);
-        assert!(registry.contains(7));
-
-        let handle: Arc<dyn AgentSessionHandle> = Arc::new(RecordingStubHandle::new());
-        registry.register(0, 7, Arc::clone(&handle));
-        // register 后 starting 标记被清除，但 sessions 里有真实 handle，
-        // contains 仍为 true，get 返回真实 handle。
-        assert!(registry.contains(7));
-        assert!(registry.get(7).is_some());
-
-        // unregister 后回到完全不在册状态。
-        assert!(registry.unregister(7).is_some());
-        assert!(!registry.contains(7));
-    }
-
-    #[test]
-    fn unmark_starting_restores_contains_to_false() {
-        // 启动失败路径：mark_starting 后未 register，需显式 unmark 清理标记。
-        let registry = AgentSessionRegistry::new();
-        registry.mark_starting(7);
-        assert!(registry.contains(7));
-        registry.unmark_starting(7);
-        assert!(!registry.contains(7));
-    }
-
-    #[test]
-    fn unregister_also_clears_starting_marker() {
-        // 兜底：unregister 应同时清 starting，避免标记泄漏。
-        let registry = AgentSessionRegistry::new();
-        registry.mark_starting(7);
-        // 此时 sessions 为空，unregister 返回 None，但 starting 应被清除。
-        assert!(registry.unregister(7).is_none());
-        assert!(!registry.contains(7));
-    }
-
-    #[test]
-    fn session_ids_excludes_starting_only_sessions() {
-        // session_ids 只返回已 register 真实 handle 的 session，
-        // starting 的 session 不包含，避免被 cleanup 当作已注册候选。
-        let registry = AgentSessionRegistry::new();
-        registry.mark_starting(7);
-        let handle: Arc<dyn AgentSessionHandle> = Arc::new(RecordingStubHandle::new());
-        registry.register(0, 9, handle);
-        let ids = registry.session_ids();
-        assert!(ids.contains(&9));
-        assert!(!ids.contains(&7));
-    }
-
-    #[test]
-    fn clone_shares_starting_state() {
-        // 两个 clone 共享底层 Arc，mark_starting 在两侧可见。
-        let registry = AgentSessionRegistry::new();
-        let cloned = registry.clone();
-        registry.mark_starting(7);
-        assert!(cloned.contains(7));
-        cloned.unmark_starting(7);
-        assert!(!registry.contains(7));
-    }
-
-    #[test]
-    fn shutdown_project_closes_only_target_project_handles() {
-        let registry = AgentSessionRegistry::new();
-        let target_a = Arc::new(RecordingStubHandle::new());
-        let target_b = Arc::new(RecordingStubHandle::new());
-        let other = Arc::new(RecordingStubHandle::new());
-        registry.register(7, 11, Arc::clone(&target_a) as Arc<dyn AgentSessionHandle>);
-        registry.register(7, 22, Arc::clone(&target_b) as Arc<dyn AgentSessionHandle>);
-        registry.register(9, 33, Arc::clone(&other) as Arc<dyn AgentSessionHandle>);
-
-        let closed = registry.shutdown_project(7);
-
-        assert_eq!(closed, vec![11, 22], "应关闭目标项目的全部句柄（升序）");
-        assert_eq!(target_a.shutdown_count(), 1, "目标句柄应被 shutdown 一次");
-        assert_eq!(target_b.shutdown_count(), 1, "目标句柄应被 shutdown 一次");
-        assert_eq!(other.shutdown_count(), 0, "不应关闭其它项目的句柄");
-        assert!(!registry.contains(11), "关闭后目标句柄应已摘除");
-        assert!(!registry.contains(22), "关闭后目标句柄应已摘除");
-        assert!(registry.contains(33), "其它项目的句柄应保留");
-        assert!(registry.get(33).is_some(), "其它项目的句柄应仍可取回");
-    }
-
-    #[test]
-    fn shutdown_project_without_handles_is_noop() {
-        let registry = AgentSessionRegistry::new();
-        registry.register(7, 11, Arc::new(RecordingStubHandle::new()));
-
-        assert!(
-            registry.shutdown_project(404).is_empty(),
-            "无归属该项目的句柄时不应关闭任何会话"
-        );
-        assert!(
-            registry.shutdown_project(404).is_empty(),
-            "重复关闭不存在的项目应安全返回"
-        );
-        assert!(registry.contains(11), "无关项目的句柄不受影响");
-    }
-
-    #[test]
-    fn registered_project_ids_lists_each_project_once() {
-        let registry = AgentSessionRegistry::new();
-        assert!(
-            registry.registered_project_ids().is_empty(),
-            "空注册表不应枚举出项目"
-        );
-
-        registry.register(7, 11, Arc::new(RecordingStubHandle::new()));
-        registry.register(7, 22, Arc::new(RecordingStubHandle::new()));
-        registry.register(9, 33, Arc::new(RecordingStubHandle::new()));
-
-        assert_eq!(
-            registry.registered_project_ids(),
-            vec![7, 9],
-            "应返回仍持有结构化句柄的项目 id（去重、升序）"
-        );
-    }
-
-    #[test]
-    fn register_returns_replaced_handle_without_holding_sessions_lock() {
-        let registry = AgentSessionRegistry::new();
-        let new_handle: Arc<dyn AgentSessionHandle> = Arc::new(RecordingStubHandle::new());
-        let saw_new = Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let reg_probe = registry.clone();
-        let expected_new = Arc::clone(&new_handle);
-        let saw_new_probe = Arc::clone(&saw_new);
-        let old_handle = Arc::new(RecordingStubHandle::with_on_shutdown(move || {
-            if let Some(current) = reg_probe.get(7) {
-                saw_new_probe.store(
-                    Arc::ptr_eq(&current, &expected_new),
-                    std::sync::atomic::Ordering::Release,
-                );
-            }
-        }));
-        registry.register(1, 7, Arc::clone(&old_handle) as Arc<dyn AgentSessionHandle>);
-        let replaced = registry
-            .register(1, 7, Arc::clone(&new_handle))
-            .expect("replacing distinct handle should return old handle");
-        let old_dyn: Arc<dyn AgentSessionHandle> =
-            Arc::clone(&old_handle) as Arc<dyn AgentSessionHandle>;
-        assert!(Arc::ptr_eq(&replaced, &old_dyn));
-        replaced.shutdown();
-        assert_eq!(old_handle.shutdown_count(), 1);
-        assert!(saw_new.load(std::sync::atomic::Ordering::Acquire));
-    }
-
-    #[test]
-    fn register_same_arc_returns_none_without_replacing_handle() {
-        let registry = AgentSessionRegistry::new();
-        let handle: Arc<dyn AgentSessionHandle> = Arc::new(RecordingStubHandle::new());
-        registry.register(1, 7, Arc::clone(&handle));
-        let replaced = registry.register(1, 7, Arc::clone(&handle));
-        assert!(
-            replaced.is_none(),
-            "re-registering the same Arc must return None"
-        );
-        assert!(registry
-            .get(7)
-            .is_some_and(|current| Arc::ptr_eq(&current, &handle)));
-    }
-}
+#[cfg(test)]
+#[path = "session_hibernation_recheck_tests.rs"]
+mod session_hibernation_recheck_tests;

@@ -17,6 +17,7 @@ mod collab_item;
 pub mod command_rpc;
 pub mod notification;
 pub mod session;
+mod session_hibernation;
 mod subagent_activity;
 pub mod thread_item;
 mod title_event;
@@ -29,3 +30,7 @@ pub use transport::{CodexAppServerError, CodexTransport};
 #[cfg(test)]
 #[path = "session_slash_commands_tests.rs"]
 mod session_slash_commands_tests;
+
+#[cfg(test)]
+#[path = "session_hibernation_tests.rs"]
+mod session_hibernation_tests;
