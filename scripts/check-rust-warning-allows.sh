@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 禁止在 src-tauri/src 新增 #[allow(dead_code)] / #[allow(unused_imports)] / #[allow(unused)]
 # （含 #![allow(...)]、cfg_attr 与跨行写法）压制 Cargo.toml warnings = "deny"；
-# 仅测试使用的项请标 #[cfg(test)]。
+# 并在非测试生产代码中禁止新增 #[allow(clippy::...)]（测试文件与 #[cfg(test)] 块内豁免）。
 # 支持默认（工作区相对 HEAD）、--cached（暂存区）与 --from <ref>（<ref>...HEAD）。
 set -euo pipefail
 
@@ -68,12 +68,18 @@ fi
 cd "${REPO_ROOT}"
 export RWA_MODE="${MODE}"
 export RWA_FROM_REF="${FROM_REF}"
+export PYTHONDONTWRITEBYTECODE=1
+export PYTHONPATH="${SCRIPT_DIR}/lib${PYTHONPATH:+:${PYTHONPATH}}"
 
 python3 - <<'PY'
+from __future__ import annotations
+
 import os
 import re
 import subprocess
 import sys
+
+from rust_source_scan import analyze_rust_structure, is_test_file
 
 root = os.getcwd()
 mode = os.environ.get("RWA_MODE", "working-tree")
@@ -193,6 +199,46 @@ def added_blocks():
             yield rel, block
 
 
+def read_source(rel_path: str) -> str | None:
+    if mode == "from":
+        try:
+            return subprocess.check_output(
+                ["git", "show", f"HEAD:{rel_path}"],
+                text=True,
+                errors="replace",
+                stderr=subprocess.DEVNULL,
+            )
+        except subprocess.CalledProcessError:
+            return None
+    if mode == "cached":
+        try:
+            return subprocess.check_output(
+                ["git", "show", f":{rel_path}"],
+                text=True,
+                errors="replace",
+                stderr=subprocess.DEVNULL,
+            )
+        except subprocess.CalledProcessError:
+            return None
+    full = os.path.join(root, rel_path)
+    if not os.path.isfile(full):
+        return None
+    with open(full, encoding="utf-8", errors="replace") as handle:
+        return handle.read()
+
+
+cfg_test_lines_cache: dict[str, set[int]] = {}
+
+
+def get_cfg_test_lines(rel_path: str) -> set[int]:
+    if rel_path not in cfg_test_lines_cache:
+        src = read_source(rel_path)
+        cfg_test_lines_cache[rel_path] = (
+            analyze_rust_structure(src).cfg_test_lines if src is not None else set()
+        )
+    return cfg_test_lines_cache[rel_path]
+
+
 def strip_strings_and_comments(lines):
     cleaned = []
     in_block_comment = False
@@ -275,20 +321,24 @@ def strip_strings_and_comments(lines):
     return cleaned
 
 
-def contains_banned_lint(args_text):
+def contains_banned_lint(args_text: str, is_prod_line: bool) -> str | None:
     for raw_item in args_text.split(","):
         item = raw_item.strip()
         if item.startswith("rust::"):
             item = item[len("rust::") :].strip()
         if item in BANNED_LINTS:
-            return True
-    return False
+            return "dead_code"
+        if is_prod_line and item.startswith("clippy::"):
+            return "clippy"
+    return None
 
 
-def scan_block(path, lines, violations):
+def scan_block(path, lines, banned_violations, clippy_violations):
     cleaned = strip_strings_and_comments(lines)
     raw_map = dict(lines)
     in_open_allow = False
+    is_prod_file = not is_test_file(path)
+    cfg_test_lines = get_cfg_test_lines(path) if is_prod_file else set()
 
     for line_no, code in cleaned:
         trimmed = code.strip()
@@ -297,12 +347,17 @@ def scan_block(path, lines, violations):
                 in_open_allow = False
             continue
 
+        is_prod_line = is_prod_file and (line_no not in cfg_test_lines)
         flagged = False
         if in_open_allow:
             close_idx = code.find(")")
             segment = code[:close_idx] if close_idx != -1 else code
-            if contains_banned_lint(segment):
-                violations.append(f"{path}:{line_no}: {raw_map[line_no].strip()}")
+            kind = contains_banned_lint(segment, is_prod_line)
+            if kind == "dead_code":
+                banned_violations.append(f"{path}:{line_no}: {raw_map[line_no].strip()}")
+                flagged = True
+            elif kind == "clippy":
+                clippy_violations.append(f"{path}:{line_no}: {raw_map[line_no].strip()}")
                 flagged = True
             if close_idx != -1 or ";" in code or "{" in code or "}" in code:
                 in_open_allow = False
@@ -311,33 +366,49 @@ def scan_block(path, lines, violations):
             code = code[close_idx + 1 :]
 
         for match in ALLOW_CALL_RE.finditer(code):
-            if contains_banned_lint(match.group(1)):
-                if not flagged:
-                    violations.append(f"{path}:{line_no}: {raw_map[line_no].strip()}")
-                    flagged = True
+            kind = contains_banned_lint(match.group(1), is_prod_line)
+            if kind == "dead_code" and not flagged:
+                banned_violations.append(f"{path}:{line_no}: {raw_map[line_no].strip()}")
+                flagged = True
+            elif kind == "clippy" and not flagged:
+                clippy_violations.append(f"{path}:{line_no}: {raw_map[line_no].strip()}")
+                flagged = True
 
         tail_match = ALLOW_OPEN_RE.search(code)
         if tail_match:
-            if contains_banned_lint(tail_match.group(1)):
-                if not flagged:
-                    violations.append(f"{path}:{line_no}: {raw_map[line_no].strip()}")
+            kind = contains_banned_lint(tail_match.group(1), is_prod_line)
+            if kind == "dead_code" and not flagged:
+                banned_violations.append(f"{path}:{line_no}: {raw_map[line_no].strip()}")
+            elif kind == "clippy" and not flagged:
+                clippy_violations.append(f"{path}:{line_no}: {raw_map[line_no].strip()}")
             else:
                 in_open_allow = True
 
 
-violations = []
+banned_violations: list[str] = []
+clippy_violations: list[str] = []
 for path, block in added_blocks():
-    scan_block(path, block, violations)
+    scan_block(path, block, banned_violations, clippy_violations)
 
-if violations:
-    print(
-        '禁止在 src-tauri/src 新增 #[allow(dead_code)] / #[allow(unused_imports)] / #[allow(unused)]（含 cfg_attr 与跨行写法）压制 warnings = "deny"。'
-    )
-    for item in violations:
-        print(f"  {item}")
-    print(
-        "正向替代：仅测试使用的重导出与辅助项请标 #[cfg(test)]；向父模块暴露子模块符号时优先在父模块声明 `pub mod <child>;` + 必要 `pub` 符号，而非追加无非测试调用方的 `pub use`。"
-    )
+if banned_violations or clippy_violations:
+    if banned_violations:
+        print(
+            '禁止在 src-tauri/src 新增 #[allow(dead_code)] / #[allow(unused_imports)] / #[allow(unused)]（含 cfg_attr 与跨行写法）压制 warnings = "deny"。'
+        )
+        for item in banned_violations:
+            print(f"  {item}")
+        print(
+            "正向替代：仅测试使用的重导出与辅助项请标 #[cfg(test)]；向父模块暴露子模块符号时优先在父模块声明 `pub mod <child>;` + 必要 `pub` 符号，而非追加无非测试调用方的 `pub use`。"
+        )
+    if clippy_violations:
+        print(
+            "禁止在 src-tauri/src 非测试生产代码中新增 #[allow(clippy::...)]（含 #![allow(...)]、cfg_attr 与跨行写法）。"
+        )
+        for item in clippy_violations:
+            print(f"  {item}")
+        print(
+            "正向替代：将过多参数收束为上下文结构体或拆分职责，而非抑制 clippy::*（测试文件与 #[cfg(test)] 块内夹具除外）。"
+        )
     sys.exit(1)
 
 print("Rust 新增 warning allow 检查通过。")

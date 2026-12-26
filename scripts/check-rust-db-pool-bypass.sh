@@ -75,6 +75,7 @@ done
 cd "$REPO_ROOT"
 export RDBP_MODE="$MODE"
 export RDBP_FROM_REF="$FROM_REF"
+export PYTHONDONTWRITEBYTECODE=1
 export PYTHONPATH="${SCRIPT_DIR}/lib${PYTHONPATH:+:${PYTHONPATH}}"
 
 python3 - <<'PY'

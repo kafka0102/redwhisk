@@ -38,24 +38,52 @@ sample="${tmp_dir}/repo"
 init_repo "${sample}"
 output="$(run_gate "${sample}")" || fail "基线未改时应通过：${output}"
 
-echo "==> 合法 #[cfg(test)]、非抑制 allow、注释与字符串通过"
+echo "==> 合法 #[cfg(test)]、测试文件 clippy allow、注释与字符串通过"
 cat >>"${sample}/src-tauri/src/lib.rs" <<'EOF'
 #[cfg(test)]
 fn only_for_tests() {}
 
-#[allow(clippy::too_many_arguments)]
-fn ok_clippy() {}
+#[cfg(test)]
+mod clippy_in_tests {
+    #[allow(clippy::too_many_arguments)]
+    fn fixture_helper() {}
+}
 
 // #[allow(dead_code)]
 /*
  * #[allow(dead_code)]
  */
 fn comment_ignored() -> &'static str {
-    let _raw = r#"#[allow(dead_code)] #[allow(unused)]"#;
-    "#[allow(dead_code)] #[allow(unused_imports)]"
+    let _raw = r#"#[allow(dead_code)] #[allow(unused)] #[allow(clippy::too_many_arguments)]"#;
+    "#[allow(dead_code)] #[allow(unused_imports)] #[allow(clippy::needless_return)]"
 }
 EOF
+cat >"${sample}/src-tauri/src/sample_tests.rs" <<'EOF'
+#[allow(clippy::too_many_arguments)]
+fn test_file_fixture() {}
+EOF
 output="$(run_gate "${sample}")" || fail "合法改动应通过：${output}"
+rm -f "${sample}/src-tauri/src/sample_tests.rs"
+
+echo "==> 生产新增 clippy::* allow（含 cfg_attr 与跨行）必须失败，测试文件新增 dead_code 仍失败"
+for bad_clippy in \
+  '#[allow(clippy::too_many_arguments)]' \
+  '#[allow(clippy::needless_return)]' \
+  '#[cfg_attr(not(test), allow(clippy::too_many_arguments))]' \
+  $'#[allow(\n    clippy::too_many_arguments,\n)]'; do
+  git -C "${sample}" checkout -q -- src-tauri/src/lib.rs
+  printf '%s\nfn suppressed_clippy() {}\n' "${bad_clippy}" >>"${sample}/src-tauri/src/lib.rs"
+  if output="$(run_gate "${sample}")"; then
+    fail "生产新增 ${bad_clippy} 应失败：${output}"
+  fi
+  [[ "${output}" == *"clippy::"* && "${output}" == *"lib.rs:"* ]] || fail "失败提示缺少 clippy 说明或行号：${output}"
+done
+git -C "${sample}" checkout -q -- src-tauri/src/lib.rs
+printf '#[allow(dead_code)]\nfn bad_test_dead_code() {}\n' >"${sample}/src-tauri/src/sample_tests.rs"
+if output="$(run_gate "${sample}")"; then
+  fail "测试文件新增 #[allow(dead_code)] 仍应失败：${output}"
+fi
+rm -f "${sample}/src-tauri/src/sample_tests.rs"
 
 echo "==> 工作区新增多种禁止 allow（含 cfg_attr 与跨行）均失败"
 for bad_attr in \

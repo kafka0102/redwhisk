@@ -126,4 +126,57 @@ if output="$(run_gate "${cfg_sample}" --from HEAD~1)"; then
 fi
 [[ "${output}" == *"latest_output_writer.rs:"* ]] || fail "--from 分号声明后失败应定位到 latest_output_writer.rs：${output}"
 
+echo "==> 按 hunk 净增判定：重缩进通过、净增失败、结构体字段 #[cfg(test)] 后生产中文仍拦截"
+hunk_sample="${tmp_dir}/hunk-repo"
+mkdir -p "${hunk_sample}/src-tauri/src"
+git -C "${hunk_sample}" init -q -b main
+git -C "${hunk_sample}" config user.email "redwhisk@example.test"
+git -C "${hunk_sample}" config user.name "RedWhisk Test"
+cat >"${hunk_sample}/src-tauri/src/service.rs" <<'EOF'
+pub fn legacy() -> &'static str {
+    "存量中文文案"
+}
+EOF
+git -C "${hunk_sample}" add src-tauri/src/service.rs
+git -C "${hunk_sample}" commit -q -m "legacy cjk"
+
+# 1) 仅缩进/换行搬移存量中文应放行
+cat >"${hunk_sample}/src-tauri/src/service.rs" <<'EOF'
+pub fn legacy() -> &'static str {
+        "存量中文文案"
+}
+EOF
+output="$(run_gate "${hunk_sample}")" || fail "仅重缩进既有中文字符串应通过：${output}"
+
+# 2) 同 hunk 重缩进同时复制一份（净增 +1）应拦截
+cat >"${hunk_sample}/src-tauri/src/service.rs" <<'EOF'
+pub fn legacy() -> (&'static str, &'static str) {
+        ("存量中文文案", "存量中文文案")
+}
+EOF
+if output="$(run_gate "${hunk_sample}")"; then
+  fail "同 hunk 复制存量中文导致净增 +1 应失败：${output}"
+fi
+[[ "${output}" == *"service.rs:"* ]] || fail "净增失败应定位到 service.rs：${output}"
+
+# 3) 结构体含 #[cfg(test)] 字段后新增生产中文字符串必须拦截
+git -C "${hunk_sample}" checkout -q -- src-tauri/src/service.rs
+cat >>"${hunk_sample}/src-tauri/src/service.rs" <<'EOF'
+
+pub struct S {
+    #[cfg(test)]
+    flag: bool,
+}
+
+impl S {
+    pub fn bad_after_field() -> &'static str {
+        "字段属性后生产中文"
+    }
+}
+EOF
+if output="$(run_gate "${hunk_sample}")"; then
+  fail "结构体字段 #[cfg(test)] 后新增生产中文应失败：${output}"
+fi
+[[ "${output}" == *"service.rs:"* ]] || fail "结构体字段后失败应定位到 service.rs：${output}"
+
 echo "PASS: rust-user-strings-gate"
