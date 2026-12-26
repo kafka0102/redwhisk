@@ -1203,7 +1203,10 @@ impl<'connection> AgentSessionService<'connection> {
             .unwrap_or(AgentSessionAttention::Requested))
     }
 
-    fn clear_attention_after_successful_input(&self, session_id: i64) -> Result<(), CommandError> {
+    pub(super) fn clear_attention_after_successful_input(
+        &self,
+        session_id: i64,
+    ) -> Result<(), CommandError> {
         let updated_at = current_epoch_millis()?;
         self.agent_session_repository
             .update_attention(session_id, AgentSessionAttention::None, updated_at)
@@ -1797,7 +1800,7 @@ impl AgentSessionService<'_> {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn resume_structured_agent_session_with_progress(
+    pub(super) fn resume_structured_agent_session_with_progress(
         &self,
         data_dir: &Path,
         session: &crate::types::agent_session::AgentSessionRecord,
@@ -1846,6 +1849,7 @@ impl AgentSessionService<'_> {
         let session = self.prepare_reopen_workspace(session, workspace_branch, progress)?;
         let log_path = self.prepare_reopened_runtime_log(data_dir, &session, reopen_completed)?;
         let cwd = self.resolve_session_cwd_for_resume(&session)?;
+        agent_registry.wait_for_hibernated_shutdown(session.id);
         agent_registry.mark_starting(session.id);
         // 续接沿用启动期模型（落库的是发给 LLM 的参数，按目录反查回当时的模型入参）。
         let resume_model = self.resume_model_arg(&profile, data_dir, &binary, session.id)?;
@@ -2646,7 +2650,7 @@ impl AgentSessionService<'_> {
         .reconcile_unrecoverable_running_sessions(project_id, pty_sessions, agent_registry)
     }
 
-    fn mark_session_stopped_after_restart(
+    pub(super) fn mark_session_stopped_after_restart(
         &self,
         session: &crate::types::agent_session::AgentSessionRecord,
     ) -> Result<(), CommandError> {
@@ -3052,7 +3056,7 @@ fn termination_status_literal(status: &AgentSessionStatus) -> &'static str {
     }
 }
 
-fn prompt_kind_literal(kind: &AgentSessionPromptKind) -> &'static str {
+pub(super) fn prompt_kind_literal(kind: &AgentSessionPromptKind) -> &'static str {
     match kind {
         AgentSessionPromptKind::FollowUp => "follow_up",
         AgentSessionPromptKind::Completion => "completion",
@@ -3123,6 +3127,22 @@ mod resume_restore_tests;
 #[cfg(test)]
 #[path = "resume_registry_tests.rs"]
 mod resume_registry_tests;
+
+#[cfg(test)]
+#[path = "transparent_wake_tests.rs"]
+mod transparent_wake_tests;
+
+#[cfg(test)]
+#[path = "transparent_wake_entries_tests.rs"]
+mod transparent_wake_entries_tests;
+
+#[cfg(test)]
+#[path = "hibernation_reaper_tests.rs"]
+mod hibernation_reaper_tests;
+
+#[cfg(test)]
+#[path = "hibernation_reaper_guard_tests.rs"]
+mod hibernation_reaper_guard_tests;
 
 #[cfg(test)]
 mod tests {

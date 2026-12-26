@@ -99,7 +99,13 @@ impl<'connection> CompletionFlow<'_, 'connection> {
                     );
                     let _ = AgentSessionRepository::new(self.service.issue_repository.connection())
                         .update_current_turn_source(ctx.session.id, "completion");
-                    if let Some(handle) = ctx.agent_registry.get(ctx.session.id) {
+                    if let Some(handle) = super::commit_prompt_wake::resolve_commit_prompt_handle(
+                        self.service.issue_repository.connection(),
+                        &self.service.data_dir,
+                        ctx.issue.project_id,
+                        ctx.session.id,
+                        ctx.agent_registry,
+                    )? {
                         handle
                             .send_message(completion_prompt, Vec::new())
                             .map_err(agent_session_error_to_command_error)?;

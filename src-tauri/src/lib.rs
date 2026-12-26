@@ -441,6 +441,7 @@ pub fn run() {
 
 fn cleanup_runtimes_on_app_exit(state: &AppState) -> Vec<i64> {
     state.outbox_worker.shutdown();
+    state.hibernation_worker.shutdown();
     state.workflow_runtime.shutdown_all();
     let terminated_projects = state.terminate_all_project_runtimes();
     state.code_language_hosts.stop_all();

@@ -58,7 +58,7 @@ impl ConfigurableResidentHandle {
         self
     }
 
-    fn with_on_shutdown(self, hook: impl Fn() + Send + 'static) -> Self {
+    pub(super) fn with_on_shutdown(self, hook: impl Fn() + Send + 'static) -> Self {
         *self.on_shutdown.lock().expect("on_shutdown") = Some(Box::new(hook));
         self
     }

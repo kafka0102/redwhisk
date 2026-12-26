@@ -418,14 +418,20 @@ pub async fn complete_issue_flow(
         let emit = |event: crate::types::completion_progress::CompletionProgressEvent| {
             emit_completion_progress(&app, &event);
         };
-        let result = IssueService::complete_issue_flow_in_data_dir_with_secrets_and_progress(
-            &data_dir,
-            input,
-            &pty_sessions,
-            &agent_sessions,
-            secret_store.as_ref(),
-            Some(&emit),
-        )?;
+        let result =
+            crate::features::issue::completion::commit_prompt_wake::with_completion_broadcaster(
+                &broadcaster,
+                || {
+                    IssueService::complete_issue_flow_in_data_dir_with_secrets_and_progress(
+                        &data_dir,
+                        input,
+                        &pty_sessions,
+                        &agent_sessions,
+                        secret_store.as_ref(),
+                        Some(&emit),
+                    )
+                },
+            )?;
         if result.action == crate::types::issue_completion::CompleteIssueFlowAction::Completed {
             outbox_worker.notify();
             emit_issue_detail_changed(&app, result.issue.id);

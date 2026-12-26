@@ -1,5 +1,7 @@
 //! Pure in-memory idle hibernation types, defaults, and eviction selection helpers.
 
+use std::collections::HashMap;
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 /// 默认空闲休眠 TTL（15 分钟）。
@@ -47,6 +49,76 @@ pub struct HibernatedSessionEntry {
     pub snapshot: HibernatedRuntimeSnapshot,
 }
 
+type ShutdownSignal = Arc<(Mutex<bool>, Condvar)>;
+
+/// 追踪锁外执行旧句柄 `shutdown()` 的会话，与 `hibernated` 占位生命周期解耦。
+#[derive(Debug, Default)]
+pub(crate) struct PendingShutdowns {
+    inner: Arc<Mutex<HashMap<i64, ShutdownSignal>>>,
+}
+
+impl PendingShutdowns {
+    pub(crate) fn begin(&self, session_id: i64) -> ShutdownDoneGuard {
+        let signal = Arc::new((Mutex::new(false), Condvar::new()));
+        let mut map = self.inner.lock().unwrap_or_else(|p| p.into_inner());
+        map.insert(session_id, Arc::clone(&signal));
+        ShutdownDoneGuard {
+            pending: Arc::clone(&self.inner),
+            session_id,
+            signal,
+        }
+    }
+
+    pub(crate) fn wait(&self, session_id: i64) {
+        let signal = self
+            .inner
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .get(&session_id)
+            .cloned();
+        if let Some(signal) = signal {
+            let (lock, cvar) = &*signal;
+            let mut done = lock.lock().unwrap_or_else(|p| p.into_inner());
+            while !*done {
+                done = cvar.wait(done).unwrap_or_else(|p| p.into_inner());
+            }
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn contains(&self, session_id: i64) -> bool {
+        self.inner
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .contains_key(&session_id)
+    }
+}
+
+/// 保证锁外 `shutdown()` 无论正常返回还是 panic 都会清理记录并通知等待线程。
+pub(crate) struct ShutdownDoneGuard {
+    pending: Arc<Mutex<HashMap<i64, ShutdownSignal>>>,
+    session_id: i64,
+    signal: ShutdownSignal,
+}
+
+impl Drop for ShutdownDoneGuard {
+    fn drop(&mut self) {
+        {
+            let mut map = self.pending.lock().unwrap_or_else(|p| p.into_inner());
+            if map
+                .get(&self.session_id)
+                .is_some_and(|existing| Arc::ptr_eq(existing, &self.signal))
+            {
+                map.remove(&self.session_id);
+            }
+        }
+        let (lock, cvar) = &*self.signal;
+        let mut done = lock.lock().unwrap_or_else(|p| p.into_inner());
+        *done = true;
+        cvar.notify_all();
+    }
+}
+
 /// 参与休眠淘汰筛选的单条常驻候选摘要。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct EvictionCandidate {
@@ -88,4 +160,20 @@ pub(crate) fn select_eviction_candidates(
         );
     }
     selected
+}
+
+#[cfg(test)]
+pub(crate) fn has_registered_broadcaster_state(
+    broadcaster: &super::agent_event_broadcaster::AgentEventBroadcaster,
+    session_id: i64,
+) -> (bool, bool) {
+    let has_cursor = broadcaster
+        .cursors
+        .lock()
+        .is_ok_and(|cursors| cursors.get(&session_id).is_some_and(|c| c.registered));
+    let has_persistence = broadcaster
+        .persistence
+        .lock()
+        .is_ok_and(|map| map.contains_key(&session_id));
+    (has_cursor, has_persistence)
 }

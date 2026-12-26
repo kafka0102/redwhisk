@@ -6,7 +6,7 @@ use crate::agent::agent_event_broadcaster::AgentEventBroadcaster;
 use crate::agent::pty_session_manager::PtySessionManager;
 use crate::agent::session_registry::AgentSessionRegistry;
 use crate::agent_skill::index::AgentSkillIndex;
-use crate::features::agent_session::TuiHookSocketIdentity;
+use crate::features::agent_session::{SessionHibernationWorkerHandle, TuiHookSocketIdentity};
 use crate::features::code_language::CodeLanguageHostRegistry;
 use crate::features::issue::OutboxWorkerHandle;
 use crate::features::project::repo_icon::ProjectIconCache;
@@ -33,6 +33,7 @@ pub struct AppState {
     pub agent_sessions: AgentSessionRegistry,
     pub workflow_runtime: WorkflowRuntimeManager,
     pub outbox_worker: OutboxWorkerHandle,
+    pub hibernation_worker: SessionHibernationWorkerHandle,
     pub project_icons: Arc<ProjectIconCache>,
     pub secret_store: Arc<dyn SecretStore>,
     /// listener 绑定失败时为 false：本机状态通道不可用。
@@ -67,6 +68,7 @@ impl AppState {
             agent_sessions: AgentSessionRegistry::new(),
             workflow_runtime: WorkflowRuntimeManager::new(),
             outbox_worker: OutboxWorkerHandle::new(),
+            hibernation_worker: SessionHibernationWorkerHandle::new(),
             project_icons: Arc::new(ProjectIconCache::new()),
             secret_store,
             tui_hook_channel_available: AtomicBool::new(false),

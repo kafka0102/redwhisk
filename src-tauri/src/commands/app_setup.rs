@@ -90,6 +90,12 @@ pub(crate) fn configure_runtime_sinks(app_handle: &tauri::AppHandle, data_dir: &
         .set_available_commands_handler(move |agent_type, project_id, commands| {
             slash_commands.update(agent_type, project_id, commands.to_vec());
         });
+    let activity_sessions = state.agent_sessions.clone();
+    state.agent_event_broadcaster.register_stream_event_hook(
+        move |_project_id, session_id, _event| {
+            activity_sessions.touch_activity(session_id);
+        },
+    );
 
     let outbox_app_handle = app_handle.clone();
     let outbox_handle = state.outbox_worker.clone();
@@ -131,6 +137,9 @@ pub(crate) fn run_startup_database_pipeline(app_handle: &tauri::AppHandle, data_
                 data_dir.to_path_buf(),
                 state.secret_store.clone(),
             );
+            state
+                .hibernation_worker
+                .start(data_dir.to_path_buf(), state.agent_sessions.clone());
         },
         || {
             features::workflow::run_commands::recover_workflow_runs_on_startup(&state, data_dir);

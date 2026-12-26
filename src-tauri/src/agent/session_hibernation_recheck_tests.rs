@@ -99,3 +99,130 @@ fn evict_counts_unresumable_resident_towards_slot_limit_and_breaks_ties_by_id() 
     assert_eq!(idle_a.shutdown_count(), 1);
     assert_eq!(idle_b.shutdown_count(), 0);
 }
+
+#[test]
+fn evict_shutdown_panic_still_releases_waiter() {
+    let base = Instant::now();
+    let registry =
+        AgentSessionRegistry::with_hibernation_config(test_config(Duration::from_secs(10), 4));
+    let (entered_tx, entered_rx) = std::sync::mpsc::channel();
+    let (release_tx, release_rx) = std::sync::mpsc::channel();
+    let entered_tx = std::sync::Mutex::new(Some(entered_tx));
+    let release_rx = std::sync::Mutex::new(Some(release_rx));
+    let panicking = Arc::new(ConfigurableResidentHandle::resident(true).with_on_shutdown(
+        move || {
+            if let Some(tx) = entered_tx.lock().expect("entered_tx").take() {
+                let _ = tx.send(());
+            }
+            if let Some(rx) = release_rx.lock().expect("release_rx").take() {
+                let _ = rx.recv_timeout(Duration::from_secs(5));
+            }
+            panic!("simulated shutdown panic");
+        },
+    ));
+    register_at(&registry, 1, 77, panicking, base);
+
+    let evict_reg = registry.clone();
+    let evict_thread = std::thread::spawn(move || {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            evict_reg.evict_idle_and_overflow_at(base + Duration::from_secs(20), |_| {
+                Some("prov-77".into())
+            })
+        }))
+    });
+    entered_rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("entered panicking shutdown");
+
+    let (wait_done_tx, wait_done_rx) = std::sync::mpsc::channel();
+    let wait_reg = registry.clone();
+    let waiter = std::thread::spawn(move || {
+        wait_reg.wait_for_hibernated_shutdown(77);
+        let _ = wait_done_tx.send(());
+    });
+    release_tx.send(()).expect("release panic");
+
+    assert!(evict_thread.join().expect("join evict").is_err());
+    wait_done_rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("waiter must unblock even when shutdown panics");
+    waiter.join().expect("join waiter");
+}
+
+#[test]
+fn wait_for_hibernated_shutdown_blocks_after_take_hibernated_or_unregister() {
+    for (session_id, remove_via_unregister) in [(88, false), (89, true)] {
+        let base = Instant::now();
+        let registry =
+            AgentSessionRegistry::with_hibernation_config(test_config(Duration::from_secs(10), 4));
+        let (entered_tx, entered_rx) = std::sync::mpsc::channel();
+        let (release_tx, release_rx) = std::sync::mpsc::channel();
+        let entered_tx = std::sync::Mutex::new(Some(entered_tx));
+        let release_rx = std::sync::Mutex::new(Some(release_rx));
+        let blocking = Arc::new(ConfigurableResidentHandle::resident(true).with_on_shutdown(
+            move || {
+                if let Some(tx) = entered_tx.lock().expect("entered_tx").take() {
+                    let _ = tx.send(());
+                }
+                if let Some(rx) = release_rx.lock().expect("release_rx").take() {
+                    let _ = rx.recv_timeout(Duration::from_secs(5));
+                }
+            },
+        ));
+        register_at(&registry, 1, session_id, blocking, base);
+
+        let evict_reg = registry.clone();
+        let evict_thread = std::thread::spawn(move || {
+            evict_reg.evict_idle_and_overflow_at(base + Duration::from_secs(20), |_| {
+                Some(format!("prov-{session_id}"))
+            })
+        });
+        entered_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("entered blocking shutdown");
+
+        if remove_via_unregister {
+            assert!(registry.unregister(session_id).is_none());
+        } else {
+            assert!(registry.take_hibernated(session_id).is_some());
+        }
+        assert!(!registry.is_hibernated(session_id));
+        assert!(registry.store.pending_shutdowns.contains(session_id));
+
+        let (wait_done_tx, wait_done_rx) = std::sync::mpsc::channel();
+        let wait_reg = registry.clone();
+        let waiter = std::thread::spawn(move || {
+            wait_reg.wait_for_hibernated_shutdown(session_id);
+            let _ = wait_done_tx.send(());
+        });
+        let returned_early = wait_done_rx
+            .recv_timeout(Duration::from_millis(200))
+            .is_ok();
+        release_tx.send(()).expect("release shutdown");
+        let evicted = evict_thread.join().expect("join evict");
+        if !returned_early {
+            wait_done_rx
+                .recv_timeout(Duration::from_secs(5))
+                .expect("waiter must unblock after shutdown completes");
+        }
+        waiter.join().expect("join waiter");
+
+        assert_eq!(evicted, vec![session_id]);
+        assert!(!registry.store.pending_shutdowns.contains(session_id));
+        assert!(
+            !returned_early,
+            "wait_for_hibernated_shutdown must still block after removing hibernated entry (unregister={remove_via_unregister})"
+        );
+
+        let (second_tx, second_rx) = std::sync::mpsc::channel();
+        let second_reg = registry.clone();
+        let second_waiter = std::thread::spawn(move || {
+            second_reg.wait_for_hibernated_shutdown(session_id);
+            let _ = second_tx.send(());
+        });
+        second_rx
+            .recv_timeout(Duration::from_secs(1))
+            .expect("subsequent wait must return immediately after cleanup");
+        second_waiter.join().expect("join second waiter");
+    }
+}

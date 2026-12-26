@@ -5,7 +5,8 @@
 //! 内部状态共享），按 `session_id` 取回 `Arc<dyn AgentSessionHandle>`。
 //!
 //! 锁序约定：任何需要持多把锁的操作均严格遵循 `sessions` → `starting` →
-//! `hibernated` 单向加锁，且绝不在持锁期间调用任何 `handle.*()` 或外部回调。
+//! `hibernated` → `pending_shutdowns` 单向加锁，且绝不在持锁期间调用任何
+//! `handle.*()` 或外部回调。
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
@@ -14,7 +15,7 @@ use std::time::Instant;
 use super::session_handle::AgentSessionHandle;
 use super::session_hibernation::{
     select_eviction_candidates, EvictionCandidate, HibernatedRuntimeSnapshot,
-    HibernatedSessionEntry, SessionHibernationConfig,
+    HibernatedSessionEntry, PendingShutdowns, SessionHibernationConfig,
 };
 
 /// 结构化 agent 会话注册表。Clone 共享底层 `Arc` 状态。
@@ -29,6 +30,8 @@ struct AgentSessionStore {
     starting: Mutex<HashSet<i64>>,
     /// 纯内存透明休眠占位：保持 `contains()` 为 `true` 并保留运行时覆盖态快照。
     hibernated: Mutex<HashMap<i64, HibernatedSessionEntry>>,
+    /// 锁外执行中的旧句柄 `shutdown()` 信号表（叶子锁，独立于 `hibernated`）。
+    pending_shutdowns: PendingShutdowns,
     hibernation: SessionHibernationConfig,
 }
 
@@ -53,6 +56,7 @@ impl Default for AgentSessionStore {
             sessions: Mutex::new(HashMap::new()),
             starting: Mutex::new(HashSet::new()),
             hibernated: Mutex::new(HashMap::new()),
+            pending_shutdowns: PendingShutdowns::default(),
             hibernation: SessionHibernationConfig::default(),
         }
     }
@@ -69,6 +73,7 @@ impl AgentSessionRegistry {
                 sessions: Mutex::new(HashMap::new()),
                 starting: Mutex::new(HashSet::new()),
                 hibernated: Mutex::new(HashMap::new()),
+                pending_shutdowns: PendingShutdowns::default(),
                 hibernation: config,
             }),
         }
@@ -264,6 +269,11 @@ impl AgentSessionRegistry {
             .and_then(|mut hibernated| hibernated.remove(&session_id))
     }
 
+    /// 若指定会话正在执行淘汰后的旧句柄 `shutdown()`，在释放注册表锁后等待其完成。
+    pub fn wait_for_hibernated_shutdown(&self, session_id: i64) {
+        self.store.pending_shutdowns.wait(session_id);
+    }
+
     /// 淘汰空闲超时及超常驻槽位上限的会话，保留休眠占位并严格锁外 `shutdown()`。
     pub fn evict_idle_and_overflow_at(
         &self,
@@ -333,7 +343,7 @@ impl AgentSessionRegistry {
                 continue;
             }
             let runtime_snapshot = record.handle.hibernation_snapshot();
-            let committed = match (self.store.sessions.lock(), self.store.hibernated.lock()) {
+            let done_guard = match (self.store.sessions.lock(), self.store.hibernated.lock()) {
                 (Ok(mut sessions), Ok(mut hibernated)) => {
                     let unchanged = sessions.get(&record.session_id).is_some_and(|entry| {
                         Arc::ptr_eq(&entry.handle, &record.handle)
@@ -350,14 +360,14 @@ impl AgentSessionRegistry {
                                 snapshot: runtime_snapshot,
                             },
                         );
-                        true
+                        Some(self.store.pending_shutdowns.begin(record.session_id))
                     } else {
-                        false
+                        None
                     }
                 }
-                _ => false,
+                _ => None,
             };
-            if committed {
+            if let Some(_done_guard) = done_guard {
                 record.handle.shutdown();
                 evicted.push(record.session_id);
             }

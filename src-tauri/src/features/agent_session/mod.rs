@@ -23,6 +23,7 @@ mod content_search;
 mod cross_project_list;
 mod grok_session_id_capture;
 mod grok_tui_archive;
+pub(crate) mod hibernation_reaper;
 mod issue_activity;
 mod issue_sessions;
 pub mod issue_sessions_commands;
@@ -69,6 +70,7 @@ mod terminal_archive_clean;
 mod terminal_archive_render;
 pub mod termination_hooks;
 mod timeline;
+pub(crate) mod transparent_wake;
 mod tui_antigravity_question;
 mod tui_antigravity_turn_sync;
 mod tui_hook_dispatch;
@@ -127,6 +129,7 @@ pub(crate) use codex_session_id_capture::resolve_codex_home;
 pub use codex_tui_archive::TuiSessionLogSource;
 #[cfg(test)]
 pub(crate) use grok_tui_archive::TuiArchiveSource;
+pub use hibernation_reaper::SessionHibernationWorkerHandle;
 #[cfg(test)]
 pub(crate) use log_path::{build_issue_archive_log_path, build_issue_archive_path};
 pub(crate) use log_path::{
@@ -161,6 +164,7 @@ pub(super) fn register_replacing(
     if let Some(previous) = registry.register(project_id, session_id, handle) {
         previous.shutdown();
     }
+    hibernation_reaper::notify_active_hibernation_workers();
 }
 
 #[cfg(test)]

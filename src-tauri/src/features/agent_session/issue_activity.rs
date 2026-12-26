@@ -1,14 +1,21 @@
 use std::path::Path;
 use std::time::Instant;
 
+use serde_json::json;
+
 use super::service::{
     agent_session_database_error, agent_session_error_to_command_error, current_epoch_millis,
-    AgentSessionService,
+    prompt_kind_literal, AgentSessionService,
 };
 use super::tui_provider_session_capture::refresh_provider_session_id_in_data_dir;
 use crate::agent::agent_event_broadcaster::AgentEventBroadcaster;
+use crate::agent::provider_factory::{
+    AgentSessionProviderFactory, DefaultAgentSessionProviderFactory,
+};
 use crate::agent::pty_session_manager::PtySessionManager;
-use crate::agent::session_handle::{AgentMessageDispatchContext, AgentSessionHandle};
+use crate::agent::session_handle::{
+    AgentMessageDispatchContext, AgentSessionError, AgentSessionHandle,
+};
 use crate::agent::session_registry::AgentSessionRegistry;
 use crate::agent::skill_prompt::extract_resolved_skill_mentions;
 use crate::agent_skill::index::{
@@ -19,6 +26,7 @@ use crate::agent_skill::service::AgentSkillService;
 use crate::db::agent_profile_repository::AgentProfileRepository;
 use crate::db::agent_session_repository::AgentSessionRepository;
 use crate::db::connection::DatabaseConfig;
+use crate::db::event_repository::EventRepository;
 use crate::db::issue_repository::IssueRepository;
 use crate::db::project_repository::ProjectRepository;
 use crate::types::agent_session::{
@@ -27,6 +35,7 @@ use crate::types::agent_session::{
 };
 use crate::types::agent_skill::AgentSkillRefreshStatus;
 use crate::types::errors::CommandError;
+use crate::types::session_event::SessionEventType;
 
 impl AgentSessionService<'_> {
     pub(super) fn touch_project_issue_activity(&self, project_id: i64) -> Result<(), CommandError> {
@@ -44,10 +53,60 @@ impl AgentSessionService<'_> {
     ) -> Result<(bool, bool), CommandError> {
         let session = self.find_project_session_record(input.project_id, input.session_id)?;
         let handle = super::commands::require_structured_handle(agent_registry, input.session_id)?;
+        self.dispatch_agent_message(input, &session, handle, agent_skills)
+    }
+
+    pub(crate) fn send_agent_message_with_wake(
+        &self,
+        input: SendAgentMessageInput,
+        data_dir: &Path,
+        agent_registry: &AgentSessionRegistry,
+        broadcaster: &AgentEventBroadcaster,
+        agent_skills: &AgentSkillIndex,
+    ) -> Result<(bool, bool), CommandError> {
+        self.send_agent_message_with_wake_and_factory(
+            input,
+            data_dir,
+            agent_registry,
+            broadcaster,
+            agent_skills,
+            &DefaultAgentSessionProviderFactory,
+        )
+    }
+
+    pub(crate) fn send_agent_message_with_wake_and_factory(
+        &self,
+        input: SendAgentMessageInput,
+        data_dir: &Path,
+        agent_registry: &AgentSessionRegistry,
+        broadcaster: &AgentEventBroadcaster,
+        agent_skills: &AgentSkillIndex,
+        factory: &dyn AgentSessionProviderFactory,
+    ) -> Result<(bool, bool), CommandError> {
+        let session = self.find_project_session_record(input.project_id, input.session_id)?;
+        let handle = super::transparent_wake::ensure_structured_handle_or_wake_with_factory(
+            self,
+            data_dir,
+            input.project_id,
+            input.session_id,
+            agent_registry,
+            broadcaster,
+            factory,
+        )?;
+        self.dispatch_agent_message(input, &session, handle, agent_skills)
+    }
+
+    fn dispatch_agent_message(
+        &self,
+        input: SendAgentMessageInput,
+        session: &AgentSessionRecord,
+        handle: std::sync::Arc<dyn AgentSessionHandle>,
+        agent_skills: &AgentSkillIndex,
+    ) -> Result<(bool, bool), CommandError> {
         let _ = self.record_follow_up_turn_source(input.session_id);
         let dispatch_context = self.resolve_message_dispatch_context(
             input.project_id,
-            &session,
+            session,
             handle.as_ref(),
             &input.message,
             agent_skills,
@@ -73,7 +132,22 @@ impl AgentSessionService<'_> {
         agent_skills: &AgentSkillIndex,
     ) -> Result<bool, CommandError> {
         let session = self.find_project_session_record(input.project_id, input.session_id)?;
-        let handle = super::commands::require_structured_handle(agent_registry, input.session_id)?;
+        let handle = match agent_registry.get(input.session_id) {
+            Some(handle) => {
+                agent_registry.touch_activity(input.session_id);
+                handle
+            }
+            None => {
+                if agent_registry.is_hibernated(input.session_id) {
+                    return Err(agent_session_error_to_command_error(
+                        AgentSessionError::NoSteerableTurn,
+                    ));
+                }
+                return Err(super::commands::no_structured_session_error(
+                    input.session_id,
+                ));
+            }
+        };
         let dispatch_context = self.resolve_message_dispatch_context(
             input.project_id,
             &session,
@@ -216,5 +290,114 @@ impl AgentSessionService<'_> {
             result.provider_session_id = refreshed_provider_session_id;
         }
         Ok((result, has_issue))
+    }
+
+    pub(super) fn inject_session_prompt_with_issue_flag_and_wake_in_data_dir(
+        data_dir: impl AsRef<Path>,
+        input: InjectAgentSessionPromptInput,
+        pty_sessions: &PtySessionManager,
+        agent_registry: &AgentSessionRegistry,
+        broadcaster: &AgentEventBroadcaster,
+    ) -> Result<(InjectAgentSessionPromptResult, bool), CommandError> {
+        let database = DatabaseConfig::new(&data_dir)
+            .open_or_migrate_with(CommandError::from, agent_session_database_error)?;
+        let service = AgentSessionService::new(
+            IssueRepository::new(&database.connection),
+            ProjectRepository::new(&database.connection),
+            AgentProfileRepository::new(&database.connection),
+            AgentSessionRepository::new(&database.connection),
+        );
+        let verified_session = service.find_project_session(input.project_id, input.session_id)?;
+        let has_issue = verified_session.issue_id.is_some();
+        let refreshed_provider_session_id = if verified_session.provider_session_id.is_some() {
+            verified_session.provider_session_id
+        } else {
+            refresh_provider_session_id_in_data_dir(
+                data_dir.as_ref(),
+                verified_session.id,
+                &verified_session.working_dir,
+                verified_session.started_at,
+            )
+        };
+        let mut result = service.inject_session_prompt_with_wake_and_factory(
+            input,
+            data_dir.as_ref(),
+            pty_sessions,
+            agent_registry,
+            broadcaster,
+            &DefaultAgentSessionProviderFactory,
+        )?;
+        if refreshed_provider_session_id.is_some() {
+            result.provider_session_id = refreshed_provider_session_id;
+        }
+        Ok((result, has_issue))
+    }
+
+    pub(crate) fn inject_session_prompt_with_wake_and_factory(
+        &self,
+        input: InjectAgentSessionPromptInput,
+        data_dir: &Path,
+        pty_sessions: &PtySessionManager,
+        agent_registry: &AgentSessionRegistry,
+        broadcaster: &AgentEventBroadcaster,
+        factory: &dyn AgentSessionProviderFactory,
+    ) -> Result<InjectAgentSessionPromptResult, CommandError> {
+        let prompt = super::validation::validate_injected_prompt(&input.prompt)?;
+        let session = self.find_project_session(input.project_id, input.session_id)?;
+        let submitted_prompt = super::service::normalize_submitted_prompt(&prompt);
+        let runtime_prompt =
+            match super::lifecycle::runtime_transport_from_raw(&session.display_mode)? {
+                super::lifecycle::RuntimeTransport::InteractiveTui => submitted_prompt,
+                super::lifecycle::RuntimeTransport::StructuredJson => prompt.clone(),
+            };
+        super::lifecycle::inject_prompt_with_wake(
+            &session.display_mode,
+            session.id,
+            &runtime_prompt,
+            super::lifecycle::InjectRuntimePorts {
+                pty: pty_sessions,
+                registry: agent_registry,
+            },
+            Some(super::lifecycle::InjectWakePorts {
+                service: self,
+                data_dir,
+                project_id: input.project_id,
+                broadcaster,
+                factory,
+            }),
+        )?;
+        self.clear_attention_after_successful_input(input.session_id)?;
+        let provider_session_id = session.provider_session_id.clone();
+        let recorded_at = current_epoch_millis()?;
+        let payload = json!({
+            "sessionId": session.id,
+            "issueId": session.issue_id,
+            "kind": prompt_kind_literal(&input.kind),
+            "prompt": prompt,
+            "submitted": true,
+            "providerSessionId": provider_session_id,
+        })
+        .to_string();
+        let transaction = self
+            .issue_repository
+            .connection()
+            .unchecked_transaction()
+            .map_err(agent_session_database_error)?;
+        EventRepository::insert_session_event_in_transaction(
+            &transaction,
+            session.id,
+            SessionEventType::SessionPromptInjected,
+            &payload,
+            recorded_at,
+        )
+        .map_err(agent_session_database_error)?;
+        transaction.commit().map_err(agent_session_database_error)?;
+        if session.issue_id.is_some() {
+            self.touch_project_issue_activity(session.project_id)?;
+        }
+        Ok(InjectAgentSessionPromptResult {
+            session_id: session.id,
+            provider_session_id,
+        })
     }
 }

@@ -8,7 +8,9 @@ mod observe;
 pub(crate) use display_mode::{
     parse_session_display_mode, runtime_transport_from_raw, RuntimeTransport, SessionDisplayMode,
 };
-pub(crate) use inject::{inject_prompt, InjectRuntimePorts};
+pub(crate) use inject::{
+    inject_prompt, inject_prompt_with_wake, InjectRuntimePorts, InjectWakePorts,
+};
 #[cfg(test)]
 pub(crate) use observe::read_timeline_for_session;
 pub(crate) use observe::read_timeline_for_session_with_bounds;
