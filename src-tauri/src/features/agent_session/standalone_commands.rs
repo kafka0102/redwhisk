@@ -5,10 +5,7 @@ use super::commands::{
     open_initialized_agent_session_database, prepare_agent_session_data_dir,
 };
 use crate::agent::provider_factory::DefaultAgentSessionProviderFactory;
-use crate::agent::pty_session_manager::PtySessionManager;
-use crate::agent::session_registry::AgentSessionRegistry;
 use crate::app_state::AppState;
-use crate::features::project_terminal::{ProjectTerminalRegistry, ProjectTerminalService};
 use crate::logging::CommandResultExt;
 use crate::types::agent_session::{
     StandaloneSessionStartProgressEvent, StartStandaloneAgentSessionInput,
@@ -77,25 +74,4 @@ fn emit_standalone_session_start_progress(
     event: &StandaloneSessionStartProgressEvent,
 ) {
     let _ = app.emit(STANDALONE_SESSION_START_PROGRESS_EVENT, event);
-}
-
-pub(super) fn shutdown_runtime_sessions(
-    pty_sessions: &PtySessionManager,
-    agent_sessions: &AgentSessionRegistry,
-    project_terminals: &ProjectTerminalRegistry,
-    session_ids: &[i64],
-) {
-    for session_id in session_ids {
-        if pty_sessions.contains(*session_id) {
-            let _ = pty_sessions.kill(*session_id);
-        }
-        if let Some(handle) = agent_sessions.unregister(*session_id) {
-            handle.shutdown();
-        }
-        ProjectTerminalService::close_temporary_terminals_for_agent_session(
-            project_terminals,
-            pty_sessions,
-            *session_id,
-        );
-    }
 }

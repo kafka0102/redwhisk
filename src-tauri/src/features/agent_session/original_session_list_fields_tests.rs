@@ -354,6 +354,7 @@ fn list_agent_sessions_in_data_dir_and_scope_compute_standalone_original_reason(
             .find(|s| s.session_id == 6)
             .unwrap()
             .original_session_unavailable_reason,
-        Some(OriginalSessionUnavailableReason::ProjectDirMissing)
+        None,
+        "list projection skips Path::is_dir(); directory checks run on demand"
     );
 }

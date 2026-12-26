@@ -1172,16 +1172,17 @@ impl<'connection> AgentSessionService<'connection> {
         })
     }
 
-    pub(super) fn reconcile_running_session_attention_for_row(
-        &self,
+    pub(super) fn reconcile_running_session_attention_for_repo(
+        repository: &AgentSessionRepository<'_>,
         row: &AgentSessionListRow,
-    ) -> Result<AgentSessionAttention, CommandError> {
+        updated_at: i64,
+    ) -> Result<(AgentSessionAttention, bool), CommandError> {
         if row.status != AgentSessionStatus::Running
             || row.attention == AgentSessionAttention::Requested
             || (row.display_mode == "json" && row.log_path.ends_with(".jsonl"))
             || !session_log_has_new_output(&row.log_path, row.last_active_at)
         {
-            return Ok(row.attention.clone());
+            return Ok((row.attention.clone(), false));
         }
 
         let snapshot =
@@ -1189,18 +1190,36 @@ impl<'connection> AgentSessionService<'connection> {
                 .map_err(agent_session_start_error)?;
 
         if !snapshot_ends_with_codex_input_prompt(&snapshot) {
-            return Ok(row.attention.clone());
+            return Ok((row.attention.clone(), false));
         }
 
-        let updated_at = current_epoch_millis()?;
-        let updated_session = self
-            .agent_session_repository
+        let updated_session = repository
             .update_attention(row.session_id, AgentSessionAttention::Requested, updated_at)
             .map_err(agent_session_database_error)?;
+        let became_requested = updated_session
+            .as_ref()
+            .is_some_and(|record| record.attention == AgentSessionAttention::Requested);
 
-        Ok(updated_session
-            .map(|record| record.attention)
-            .unwrap_or(AgentSessionAttention::Requested))
+        Ok((
+            updated_session
+                .map(|record| record.attention)
+                .unwrap_or(AgentSessionAttention::Requested),
+            became_requested,
+        ))
+    }
+
+    #[cfg(test)]
+    pub(super) fn reconcile_running_session_attention_for_row(
+        &self,
+        row: &AgentSessionListRow,
+    ) -> Result<AgentSessionAttention, CommandError> {
+        let updated_at = current_epoch_millis()?;
+        let (attention, _) = Self::reconcile_running_session_attention_for_repo(
+            &self.agent_session_repository,
+            row,
+            updated_at,
+        )?;
+        Ok(attention)
     }
 
     fn clear_attention_after_successful_input(&self, session_id: i64) -> Result<(), CommandError> {
@@ -2619,7 +2638,12 @@ impl AgentSessionService<'_> {
         .map_err(agent_session_database_error)?;
 
         transaction.commit().map_err(agent_session_database_error)?;
-        super::storage_cleanup::invalidate_prune_throttle(data_dir.as_ref(), session.project_id);
+        super::storage_cleanup::invalidate_and_prune_project_sessions(
+            &database.connection,
+            data_dir.as_ref(),
+            session.project_id,
+            terminated_at,
+        );
         let _ = crate::agent_skill::materialization::rollback_session_materialization(
             data_dir.as_ref(),
             session_id,
@@ -4151,6 +4175,21 @@ mod tests {
         }
 
         let service = test_agent_session_service(&database);
+        let initial_response = service.list_agent_sessions(1).expect("list sessions");
+        assert_eq!(initial_response.sessions.len(), 57);
+
+        let repo = AgentSessionRepository::new(&database);
+        let pruned = super::super::storage_cleanup::prune_and_cleanup_project_sessions(
+            &repo,
+            &database,
+            None,
+            1,
+            super::super::storage_cleanup::AGENT_SESSION_COMPLETED_LIST_LIMIT,
+            300,
+        )
+        .expect("prune completed sessions");
+        assert_eq!(pruned, 5);
+
         let response = service.list_agent_sessions(1).expect("list sessions");
         let ids = session_ids(&response.sessions);
 

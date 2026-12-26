@@ -15,14 +15,17 @@ use tauri::{AppHandle, Emitter};
 use super::active_time::{active_ms_between, ActiveTimeSample};
 use super::antigravity_session_id_capture::resolve_summaries_db_path;
 use super::resolve_codex_home;
+use super::service::AgentSessionService;
 use super::tui_antigravity_turn_sync::AntigravityTuiTurnSync;
 use super::tui_hook_dispatch::rebind_tui_hook_listener_if_unlinked;
 use super::tui_hook_turn::expire_recorded_silent_tui_hook_turns;
 use super::tui_session_metrics_sync::TuiSessionMetricsSync;
 use crate::agent::agent_event_broadcaster::AGENT_SESSION_LIST_CHANGED_EVENT;
+use crate::db::agent_session_cross_project_query::list_active_project_sessions_with_status;
 use crate::db::agent_session_repository::AgentSessionRepository;
 use crate::db::connection::{is_data_dir_initialized, open_initialized, DatabaseConfig};
 use crate::local_data_path::redwhisk_data_dir;
+use crate::types::agent_session::AgentSessionStatus;
 
 /// 心跳间隔：每 5 秒推进一次活跃时长。
 const ACTIVE_TIME_HEARTBEAT_INTERVAL: Duration = Duration::from_secs(5);
@@ -166,6 +169,50 @@ fn run_active_time_heartbeat_tick_in_data_dir(
         "tui_processing_duration",
         &mut emit_changed,
     );
+    reconcile_running_tui_attention_once(
+        &database.connection,
+        &repository,
+        wall_clock_ms,
+        &mut emit_changed,
+    );
+}
+
+fn reconcile_running_tui_attention_once(
+    connection: &rusqlite::Connection,
+    repository: &AgentSessionRepository<'_>,
+    wall_clock_ms: i64,
+    emit_changed: &mut impl FnMut(i64, i64, &'static str),
+) {
+    let running_rows = match list_active_project_sessions_with_status(
+        connection,
+        Some(&AgentSessionStatus::Running),
+    ) {
+        Ok(rows) => rows,
+        Err(error) => {
+            eprintln!("[agent_session] failed to list running sessions for attention: {error}");
+            return;
+        }
+    };
+    for entry in running_rows {
+        match AgentSessionService::reconcile_running_session_attention_for_repo(
+            repository,
+            &entry.row,
+            wall_clock_ms,
+        ) {
+            Ok((_, true)) => emit_changed(
+                entry.row.project_id,
+                entry.row.session_id,
+                "tui_attention_requested",
+            ),
+            Ok((_, false)) => {}
+            Err(error) => {
+                eprintln!(
+                    "[agent_session] failed to inspect attention for session {}: {error:?}",
+                    entry.row.session_id
+                );
+            }
+        }
+    }
 }
 
 fn current_sample() -> ActiveTimeSample {

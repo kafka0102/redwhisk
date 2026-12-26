@@ -61,9 +61,21 @@ fn list_agent_sessions_prunes_over_limit_disk_files_attachments_and_reclaims_pag
     );
 
     let freelist_before = create_freelist_pages(&db.connection);
+    let repo = AgentSessionRepository::new(&db.connection);
+    assert_eq!(
+        service(&db.connection)
+            .list_agent_sessions_with_order(Some(&data_dir), 1)
+            .expect("read-only list must not prune")
+            .len(),
+        53
+    );
+    let pruned_count =
+        prune_and_cleanup_project_sessions(&repo, &db.connection, Some(&data_dir), 1, 50, 1_500)
+            .expect("prune over limit");
+    assert_eq!(pruned_count, 2);
     let listed = service(&db.connection)
         .list_agent_sessions_with_order(Some(&data_dir), 1)
-        .expect("list sessions with prune");
+        .expect("list sessions after prune");
     assert_eq!(listed.len(), 51, "1 running + 50 completed must remain");
 
     for (id, log_path, rt_path, att) in &session_paths[..2] {
@@ -177,9 +189,21 @@ fn list_agent_sessions_prunes_broken_structured_standalone_sessions_and_attachme
         40,
     );
 
+    let repo = AgentSessionRepository::new(&db.connection);
+    assert_eq!(
+        service(&db.connection)
+            .list_agent_sessions_with_order(Some(&data_dir), 1)
+            .expect("read-only list must not prune broken standalone")
+            .len(),
+        4
+    );
+    let pruned_broken =
+        prune_and_cleanup_project_sessions(&repo, &db.connection, Some(&data_dir), 1, 50, 2_000)
+            .expect("prune broken standalone");
+    assert_eq!(pruned_broken, 2);
     let listed = service(&db.connection)
         .list_agent_sessions_with_order(Some(&data_dir), 1)
-        .expect("list sessions");
+        .expect("list sessions after prune");
     assert_eq!(listed.len(), 2);
     assert!(
         !broken_log.exists() && !broken_rt.exists() && !broken_att.parent().expect("att").exists()
@@ -205,7 +229,6 @@ fn list_agent_sessions_prunes_broken_structured_standalone_sessions_and_attachme
         None,
         50,
     );
-    let repo = AgentSessionRepository::new(&db.connection);
     let pruned = prune_and_cleanup_project_sessions(&repo, &db.connection, None, 1, 50, 3_000)
         .expect("prune no dir");
     assert_eq!(pruned, 1);

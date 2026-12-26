@@ -2700,19 +2700,14 @@ fn list_agent_sessions_marks_running_session_as_needing_attention_when_log_ends_
 
     assert_eq!(response.sessions.len(), 1);
     assert_eq!(response.sessions[0].session_id, session_id);
-    assert_eq!(
-        response.sessions[0].attention,
-        AgentSessionAttention::Requested
-    );
+    // Read-only list_agent_sessions must not mutate attention; reconciliation runs in heartbeat.
+    assert_eq!(response.sessions[0].attention, AgentSessionAttention::None);
 
     let refreshed_session = AgentSessionRepository::new(&database.connection)
         .find_by_id(session_id)
         .expect("find session")
         .expect("session should exist");
-    assert_eq!(
-        refreshed_session.attention,
-        AgentSessionAttention::Requested
-    );
+    assert_eq!(refreshed_session.attention, AgentSessionAttention::None);
 }
 
 #[test]
@@ -2828,9 +2823,20 @@ fn list_agent_sessions_prunes_broken_structured_standalone_sessions() {
         AgentSessionRepository::new(&database.connection),
     );
 
+    let initial_response = service
+        .list_agent_sessions(project_id)
+        .expect("read-only list sessions should succeed");
+    assert_eq!(initial_response.sessions.len(), 2);
+
+    let pruned = AgentSessionRepository::new(&database.connection)
+        .prune_broken_structured_standalone_sessions(project_id, 1_780_628_450_000)
+        .expect("prune broken standalone sessions");
+    assert_eq!(pruned.len(), 1);
+    assert_eq!(pruned[0].session_id, broken_session_id);
+
     let response = service
         .list_agent_sessions(project_id)
-        .expect("list sessions should succeed");
+        .expect("list sessions after prune should succeed");
 
     assert_eq!(response.sessions.len(), 1);
     assert_eq!(response.sessions[0].session_id, valid_session_id);
@@ -2873,8 +2879,28 @@ fn list_agent_sessions_runtime_result_reports_pruned_session_ids() {
     )
     .expect("list sessions should succeed");
 
-    assert!(result.response.sessions.is_empty());
-    assert_eq!(result.pruned_runtime_session_ids, vec![broken_session_id]);
+    assert_eq!(result.response.sessions.len(), 1);
+    assert_eq!(result.response.sessions[0].session_id, broken_session_id);
+    assert!(
+        result.pruned_runtime_session_ids.is_empty(),
+        "read-only list_agent_sessions_in_data_dir must not return runtime cleanup ids"
+    );
+
+    let pruned = AgentSessionRepository::new(&database.connection)
+        .prune_broken_structured_standalone_sessions(project_id, 1_780_628_450_000)
+        .expect("prune broken standalone sessions");
+    assert_eq!(pruned.len(), 1);
+    assert_eq!(pruned[0].session_id, broken_session_id);
+
+    let after_prune = AgentSessionService::list_agent_sessions_in_data_dir(
+        temp_dir.path(),
+        project_id,
+        &PtySessionManager::new(),
+        &agent_registry,
+    )
+    .expect("list sessions after prune should succeed");
+    assert!(after_prune.response.sessions.is_empty());
+    assert!(after_prune.pruned_runtime_session_ids.is_empty());
 }
 
 #[test]

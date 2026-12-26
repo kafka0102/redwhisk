@@ -53,7 +53,6 @@ pub async fn list_agent_sessions(
     let data_dir = prepare_agent_session_data_dir(&app, &state)?;
     let pty_sessions = state.pty_sessions.clone();
     let agent_sessions = state.agent_sessions.clone();
-    let project_terminals = state.project_terminals.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let result = AgentSessionService::list_agent_sessions_for_scope_in_initialized_data_dir(
             data_dir,
@@ -62,12 +61,6 @@ pub async fn list_agent_sessions(
             &pty_sessions,
             &agent_sessions,
         )?;
-        super::standalone_commands::shutdown_runtime_sessions(
-            &pty_sessions,
-            &agent_sessions,
-            &project_terminals,
-            &result.pruned_runtime_session_ids,
-        );
         Ok(result.response)
     })
     .await

@@ -1260,7 +1260,7 @@ fn agent_session_status_from_str(value: &str) -> rusqlite::Result<AgentSessionSt
     }
 }
 
-fn agent_session_status_to_str(value: &AgentSessionStatus) -> &'static str {
+pub(crate) fn agent_session_status_to_str(value: &AgentSessionStatus) -> &'static str {
     match value {
         AgentSessionStatus::Running => "running",
         AgentSessionStatus::Closed => "closed",

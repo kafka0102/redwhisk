@@ -2,7 +2,7 @@ use std::path::Path;
 
 use rusqlite::params;
 
-use super::log_path::is_completed_standalone_session;
+use super::log_path_lexical::is_completed_standalone_session_lexical;
 use super::service::{
     agent_session_database_error, current_epoch_millis, project_completion_capabilities,
     turn_still_running_by_grace, AgentSessionService,
@@ -22,12 +22,12 @@ use crate::types::issue::IssueStatus;
 
 pub(super) struct ListItemProjectionContext<'a> {
     pub project_name: &'a str,
-    pub repo_path: &'a str,
     pub effective_data_dir: Option<&'a Path>,
     pub can_complete_clean_for_project: bool,
     pub can_complete_agent_commit_for_project: bool,
     pub now_ms: i64,
     pub skip_completed_fs_checks: bool,
+    pub skip_latest_output_disk_read: bool,
     pub agent_registry: Option<&'a AgentSessionRegistry>,
 }
 
@@ -36,9 +36,13 @@ pub(super) fn project_agent_session_list_item(
     ctx: &ListItemProjectionContext<'_>,
 ) -> AgentSessionListItem {
     let is_session_running = row.status == AgentSessionStatus::Running;
-    let latest_output = row
-        .latest_output
-        .or_else(|| latest_output_from_session_log_for_status(&row.log_path, !is_session_running));
+    let latest_output = row.latest_output.or_else(|| {
+        if ctx.skip_latest_output_disk_read || is_session_running {
+            None
+        } else {
+            latest_output_from_session_log_for_status(&row.log_path, true)
+        }
+    });
     let can_complete_clean = ctx.can_complete_clean_for_project
         && is_session_running
         && row.issue_status == Some(IssueStatus::Review);
@@ -49,16 +53,18 @@ pub(super) fn project_agent_session_list_item(
         None
     } else {
         let is_completed_standalone = ctx.effective_data_dir.is_some_and(|dir| {
-            is_completed_standalone_session(dir, row.status.clone(), row.issue_id, &row.log_path)
+            is_completed_standalone_session_lexical(
+                dir,
+                row.status.clone(),
+                row.issue_id,
+                &row.log_path,
+            )
         });
-        super::original_session::compute_original_session_unavailable_reason(
+        super::original_session::compute_original_session_db_unavailable_reason(
             row.issue_status.as_ref(),
             is_completed_standalone,
             &row.agent_type,
             row.provider_session_id.as_deref(),
-            row.workspace_path.as_deref(),
-            &row.working_dir,
-            ctx.repo_path,
         )
     };
 
@@ -192,12 +198,12 @@ impl<'connection> AgentSessionService<'connection> {
 
         let projection_ctx = ListItemProjectionContext {
             project_name: &project.name,
-            repo_path: &project.repo_path,
             effective_data_dir,
             can_complete_clean_for_project,
             can_complete_agent_commit_for_project,
             now_ms,
             skip_completed_fs_checks: false,
+            skip_latest_output_disk_read: false,
             agent_registry: None,
         };
         let sessions = rows

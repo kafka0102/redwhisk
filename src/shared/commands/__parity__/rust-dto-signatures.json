@@ -1131,6 +1131,12 @@
         "projectId": "required"
       }
     },
+    "GetOriginalSessionAvailabilityInput": {
+      "fields": {
+        "projectId": "required",
+        "sessionId": "required"
+      }
+    },
     "GetProjectIconInput": {
       "fields": {
         "projectId": "required"
@@ -1800,6 +1806,12 @@
     "OpenProjectInput": {
       "fields": {
         "projectId": "required"
+      }
+    },
+    "OriginalSessionAvailabilityResponse": {
+      "fields": {
+        "sessionId": "required",
+        "unavailableReason": "required"
       }
     },
     "PrepareAgentCommitCompletionInput": {

@@ -256,6 +256,7 @@ pub(crate) fn run_startup_database_pipeline_with<FIsActive, FStartOutbox, FRecov
         eprintln!("[settings] builtin agent auto-seeding failed: {error:?}");
     }
     purge_startup_expired_soft_deleted_sessions(data_dir, now_ms);
+    features::agent_session::prune_active_projects_in_data_dir(data_dir, now_ms);
     LocalDataService::reclaim_incremental_pages_in_data_dir(data_dir);
 }
 
