@@ -26,7 +26,7 @@ use redwhisk_lib::types::issue_board_stage::{
 };
 use redwhisk_lib::types::project_label::{ProjectLabelScope, SaveProjectLabelInput};
 use redwhisk_lib::types::saved_agent_skill::{
-    ListSavedAgentSkillsInput, SaveSavedAgentSkillInput, SavedAgentSkillPath,
+    ListSavedAgentSkillsInput, SaveSavedAgentSkillInput, SavedAgentSkillPath, SavedAgentSkillRecord,
 };
 use redwhisk_lib::types::user_profile::UpdateUserProfileInput;
 
@@ -326,7 +326,12 @@ fn save_and_list_saved_agent_skill_round_trip() {
         })
         .expect("list saved agent skills");
 
-    assert_eq!(response.skills, vec![saved]);
+    assert_eq!(saved.ref_count, None);
+    let expected = SavedAgentSkillRecord {
+        ref_count: Some(0),
+        ..saved
+    };
+    assert_eq!(response.skills, vec![expected]);
 }
 
 #[test]

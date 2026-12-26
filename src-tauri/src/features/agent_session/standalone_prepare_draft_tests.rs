@@ -1,3 +1,4 @@
+use std::ffi::OsString;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -7,6 +8,7 @@ use rusqlite::{params, Connection};
 use tempfile::tempdir;
 
 use crate::agent::agent_event_broadcaster::AgentEventBroadcaster;
+use crate::agent::command_detector::pin_test_interactive_shell_path;
 use crate::agent::provider_factory::{
     AgentSessionProviderFactory, AgentSessionStartRequest, StartedSession,
 };
@@ -197,11 +199,45 @@ fn prepare_standalone_tui_spawn_preserves_draft_source_until_launch_commits() ->
     Ok(())
 }
 
+struct EnvGuard {
+    shell: Option<OsString>,
+    home: Option<OsString>,
+}
+
+impl EnvGuard {
+    fn set_isolated(shell: &str, home: &Path) -> Self {
+        let prev_shell = std::env::var_os("SHELL");
+        let prev_home = std::env::var_os("HOME");
+        std::env::set_var("SHELL", shell);
+        std::env::set_var("HOME", home);
+        Self {
+            shell: prev_shell,
+            home: prev_home,
+        }
+    }
+}
+
+impl Drop for EnvGuard {
+    fn drop(&mut self) {
+        match self.shell.take() {
+            Some(prev) => std::env::set_var("SHELL", prev),
+            None => std::env::remove_var("SHELL"),
+        }
+        match self.home.take() {
+            Some(prev) => std::env::set_var("HOME", prev),
+            None => std::env::remove_var("HOME"),
+        }
+    }
+}
+
 #[test]
 fn start_standalone_tui_session_deletes_draft_source_after_launch_commits() -> TestResult {
     let _pty_guard = pty_test_lock();
+    let _pin =
+        pin_test_interactive_shell_path(Some(OsString::from("/usr/bin:/bin:/usr/sbin:/sbin")));
     let pty = PtySessionManager::new();
     let temp = tempdir()?;
+    let _env = EnvGuard::set_isolated("/bin/sh", temp.path());
     let repo = temp.path().join("redwhisk");
     create_git_repo(&repo)?;
     let data_dir = temp.path().join("data");
@@ -258,8 +294,11 @@ fn start_standalone_tui_session_deletes_draft_source_after_launch_commits() -> T
 #[test]
 fn start_standalone_tui_session_preserves_draft_and_cleans_dir_on_spawn_failure() -> TestResult {
     let _pty_guard = pty_test_lock();
+    let _pin =
+        pin_test_interactive_shell_path(Some(OsString::from("/usr/bin:/bin:/usr/sbin:/sbin")));
     let pty = PtySessionManager::new();
     let temp = tempdir()?;
+    let _env = EnvGuard::set_isolated("/bin/sh", temp.path());
     let repo = temp.path().join("redwhisk");
     create_git_repo(&repo)?;
     let data_dir = temp.path().join("data");

@@ -63,7 +63,8 @@
 
 Rust 行为测试按影响范围分级执行（过滤一律通过 `bash scripts/run-cargo-filter.sh`，禁止用裸过滤零命中当作通过；`run-cargo-filter.sh` 与 `check-rust-gates.sh` 均会在收尾拦截工作区 `.redwhisk` / `src-tauri/.redwhisk` 残留）：
 
-- **单票 / 局部改动（含 `src-tauri/src/agent/<子模块>` 等叶模块修复）**：优先跑 `bash scripts/check-rust-gates.sh` + `bash scripts/run-cargo-filter.sh --changed`（可先跑 `--changed --dry-run` 秒级核对推导出的 `--lib` / `--test` 与下游 `features::*::` 切片；`src-tauri/src/*/mod.rs` 纯 `#[cfg(test)]` 模块注册变更按测试处理；PR CI [release.yml](../../.github/workflows/release.yml) 兜底全量 `--lib-all`；指定单个过滤时用 `--lib <filter>`）。
+- **单票 / 局部改动（含 `src-tauri/src/agent/<子模块>` 等叶模块修复）**：优先跑 `bash scripts/check-rust-gates.sh` + `bash scripts/run-cargo-filter.sh --changed`（多票连续系列中间票可用 `--changed --direct-only` 跳过共享层下游扇出，收尾票与独立单票须跑默认 `--changed` / `--lib-all`；可先跑 `--changed --dry-run` 秒级核对推导出的 `--lib` / `--test` 与下游 `features::*::` 切片；`src-tauri/src/*/mod.rs` 纯 `#[cfg(test)]` 模块注册变更按测试处理；PR CI [release.yml](../../.github/workflows/release.yml) 兜底全量 `--lib-all`；指定单个过滤时用 `--lib <filter>`）。
+- **新增 Rust 静态守卫入口**：词法剥离与项级 `#[cfg(test)]` 识别复用 `scripts/lib/rust_source_scan.py`，门禁清单单一事实源为 `scripts/rust-static-gates.sh`；需要完整 AST 校验时优先使用 `src-tauri/Cargo.toml` 已引入的 `syn`（范式见 `src-tauri/tests/dto_parity_export.rs`），不再手写独立 Python 词法器。
 - **底座级变更或跨多模块系列收尾**（`src-tauri/src/db/`、`src-tauri/migrations/`、`src-tauri/src/lib.rs`、`src-tauri/src/app_state.rs`、通用事件广播/状态机主循环，或跨 3+ 模块的多票系列收尾）：直接跑一次 `bash scripts/check-rust-gates.sh && bash scripts/run-cargo-filter.sh --lib-all`（不再同树态下先串联跑单模块 `--lib` 子集重复耗时；涉及集成测试目标时按目标补跑 `--test <target>` 或 `cargo test`）。
 
 Rust 全量门禁凭证与最终树态核验：

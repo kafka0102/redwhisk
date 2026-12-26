@@ -34,13 +34,13 @@ usage() {
   run-cargo-filter.sh --lib <filter> [filter2 ...] [cargo-args...] [-- <test-args...>]
   run-cargo-filter.sh --lib-all [cargo-args...]
   run-cargo-filter.sh --test <test-target> [filter] [cargo-args...] [-- <test-args...>]
-  run-cargo-filter.sh --changed [--from <ref> | --from=<ref> | --base <ref>] [--changed-tests-only] [--dry-run] [cargo-args...] [-- <test-args...>]
+  run-cargo-filter.sh --changed [--from <ref> | --from=<ref> | --base <ref>] [--changed-tests-only] [--direct-only] [--dry-run] [cargo-args...] [-- <test-args...>]
 
 聚焦模式（`--lib` / `--test`）先剥离宿主 `REDWHISK_*` 环境变量后执行单次 `cargo test ... --no-run --message-format=json-render-diagnostics` 编译，随后直调测试二进制执行 `--list` 确认每个 filter 至少命中一个测试，再执行真实测试（不支持在 `cargo-args` 中传入 `--message-format`）；`--lib` 支持空格分隔多个子串 filter（不支持 `|` 正则）。
 命中用例数超过 `${REDWHISK_CARGO_AUTO_THREAD_THRESHOLD:-20}` 且未显式传入 `--test-threads` 时，经 `gate_resolve_cargo_test_threads` 按宿主负载与跨 `frontend`/`rust` 活跃槽位自适应追加 `--test-threads`（低负载单域 `2..4`，高负载/多域 `1..2`，极端负载 `1`，可用 `REDWHISK_CARGO_TEST_THREADS` 覆盖）防止高并发 PTY/子进程超时。
 全量模式（`--lib-all`）剥离宿主 `REDWHISK_*` 环境变量后执行全量 `cargo test --lib`；
 未显式传入 `--test-threads` 时，默认同样经 `gate_resolve_cargo_test_threads` 自适应追加 `--test-threads` 防止高并发 PTY/SQLite I/O 超时抖动。
-`--changed` 模式根据 `src-tauri/` 变更自动推导全部受影响 Rust 模块与集成测试（改动 `features/<name>/...` 且存在 `tests/<name>.rs` 时同步执行 `--test <name>`；改动共享层 `git`/`agent_skill`/`db`/`agent`/`types` 非测试源码时自动反查并追加下游 `features::<name>::` 切片；`src-tauri/src/*/mod.rs` 仅含 `#[cfg(test)]` 模块注册变更按测试处理；若改到根配置/migration/`main.rs` 或 `lib.rs`/`features/mod.rs` 非纯注册/模块导出变更，则升级为单次 `--lib-all`）。非全量路径单次编译受影响目标并合并执行 `--lib` 多 filter 与各 `--test <target>` 二进制；升级 `--lib-all` 时先执行全量库测试再单次编译并执行受影响集成测试二进制。支持 `--base` 作为 `--from` 别名；传入 `--dry-run` 时仅打印推导出的 `mode`、`lib_filters` 与 `integration_tests`，不申请重型门禁锁、不编译、不执行 cargo、不写 stamp；传入 `--changed-tests-only` 时，若改动全为 Rust 测试，或非测试 `src-tauri/` 文件指纹与上次 `--lib-all` / `--changed`（当无 `--lib-all` 升级时）通过记录一致且存在派生测试切片，则仅运行变更或派生测试切片（否则安全回落完整受影响集合或 `--lib-all`）。
+`--changed` 模式根据 `src-tauri/` 变更自动推导全部受影响 Rust 模块与集成测试（改动 `features/<name>/...` 且存在 `tests/<name>.rs` 时同步执行 `--test <name>`；改动共享层 `git`/`agent_skill`/`db`/`agent`/`types` 非测试源码时自动反查并追加下游 `features::<name>::` 切片；传入 `--direct-only` 时跳过共享层下游传递扇出，仅保留直接改动模块与同名集成测试，适合多票连续系列中间票；`src-tauri/src/*/mod.rs` 仅含 `#[cfg(test)]` 模块注册变更按测试处理；若改到根配置/migration/`main.rs` 或 `lib.rs`/`features/mod.rs` 非纯注册/模块导出变更，则升级为单次 `--lib-all`）。非全量路径单次编译受影响目标并合并执行 `--lib` 多 filter 与各 `--test <target>` 二进制；升级 `--lib-all` 时先执行全量库测试再单次编译并执行受影响集成测试二进制。支持 `--base` 作为 `--from` 别名；传入 `--dry-run` 时仅打印推导出的 `mode`、`lib_filters` 与 `integration_tests`，不申请重型门禁锁、不编译、不执行 cargo、不写 stamp；传入 `--changed-tests-only` 时，若改动全为 Rust 测试，或非测试 `src-tauri/` 文件指纹与上次 `--lib-all` / `--changed`（当无 `--lib-all` 升级时）通过记录一致且存在派生测试切片，则仅运行变更或派生测试切片（否则安全回落完整受影响集合或 `--lib-all`）。
 所有模式在执行后均拦截仓库根与 `src-tauri/` 下的未隔离 `.redwhisk/` 残留目录。
 USAGE
 }
@@ -92,6 +92,7 @@ run_all_lib=0
 run_changed=0
 in_changed_mode=0
 changed_tests_only=0
+direct_only=0
 dry_run=0
 from_ref=""
 lib_all_args=()
@@ -162,6 +163,10 @@ case "${selector}" in
           ;;
         --changed-tests-only)
           changed_tests_only=1
+          shift
+          ;;
+        --direct-only)
+          direct_only=1
           shift
           ;;
         --dry-run)
@@ -1487,7 +1492,7 @@ run_changed_targets() {
     esac
   done <<< "${changed_files}"
 
-  if (( needs_all_lib == 0 )) && [[ -n "${shared_layer_files_raw}" ]]; then
+  if (( needs_all_lib == 0 && direct_only == 0 )) && [[ -n "${shared_layer_files_raw}" ]]; then
     local downstream_filters="" added_downstream_raw="" downstream_filter=""
     downstream_filters="$(discover_downstream_feature_filters "${shared_layer_files_raw}")"
     if [[ -n "${downstream_filters}" ]]; then

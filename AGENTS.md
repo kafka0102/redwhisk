@@ -28,7 +28,7 @@
 | --- | --- |
 | 前端总门禁 | `bash scripts/check-frontend-gates.sh`（常用：`--static-only` / `--related-only` / `--changed-tests-only` / `--skip-browser` / `--with-browser` / `--from <ref>`；含 Vitest JSON 防早退假绿校验，选项与并发参数见 `--help`） |
 | 聚焦单测 / 单文件覆盖率 | `pnpm exec vitest run <file>`（不用 `pnpm test -- <file>`，避免 pnpm 传递 `--` 误跑全量）/ `pnpm exec vitest related --run <prod>` / `node scripts/run-diff-mutations.mjs --tests <test>` / `bash scripts/check-changed-branch-coverage.sh --files <prod> --tests <test>` / `pnpm test:browser <file>` / `pnpm build` |
-| Rust 门禁与测试 | `bash scripts/check-rust-gates.sh` / `bash scripts/run-cargo-filter.sh --changed`（或 `--lib <f1> [f2 ...]` 空格多 filter / `--lib-all`；负载自适应 `--test-threads` 与选项见 `--help`） |
+| Rust 门禁与测试 | `bash scripts/check-rust-gates.sh` / `bash scripts/run-cargo-filter.sh --changed`（中间票可选 `--changed --direct-only`，或 `--lib <f1> [f2 ...]` 空格多 filter / `--lib-all`；负载自适应 `--test-threads` 与选项见 `--help`） |
 | 脚本测试与信号量状态 | `pnpm test:scripts --changed`（或 `--all`，不加 `--`；调用 `scripts/run-script-tests.sh` 并行执行）/ `bash scripts/check-shell-scripts.sh`（`pre-commit` 已启用）/ `bash scripts/gate-runtime.sh --status` |
 | 纯文档检查 | `node scripts/check-doc-links.mjs`（校验相对链接、现行文档代码路径、显式路径+符号归属及新增裸文件名/未导出符号；提交后复查加 `--from <ref>`） |
 | 审查 diff 索引 | `bash scripts/export-review-diff.sh --base <ref> --index-only`（只读审查获取大 diff 索引与直接调用方位置） |

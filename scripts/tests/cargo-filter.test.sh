@@ -1760,6 +1760,22 @@ grep -Fqx 'integration_tests: (none)' "${dry_run_out}" ||
   fail "共享层改动 --dry-run 不应调用 cargo 或测试二进制"
 [[ ! -f "${dry_run_repo}/.git/redwhisk-changed-rust-stamp" ]] ||
   fail "--dry-run 不应写入 changed stamp"
+
+reset_logs
+CARGO_FILTER_REPO_ROOT="${dry_run_repo}" \
+  CARGO_ROOT="${dry_run_repo}/src-tauri" \
+  CARGO_BIN="${fake_cargo}" \
+  CARGO_CALLS="${calls_file}" \
+  BIN_CALLS="${bin_calls_file}" \
+  bash "${runner}" --changed --direct-only --dry-run >"${dry_run_out}" ||
+  fail "共享层改动 --changed --direct-only --dry-run 应退出 0"
+grep -Fqx 'mode: filtered' "${dry_run_out}" ||
+  fail "--direct-only --dry-run 应输出 mode: filtered：$(cat "${dry_run_out}")"
+grep -Fqx 'lib_filters: agent::' "${dry_run_out}" ||
+  fail "--direct-only --dry-run 应跳过下游扇出仅保留 agent::：$(cat "${dry_run_out}")"
+if bash "${runner}" --lib agent:: --direct-only >/dev/null 2>&1; then
+  fail "非 --changed 模式传 --direct-only 应退出非零"
+fi
 git -C "${dry_run_repo}" checkout -q -- src-tauri/
 
 printf '[package]\nname = "demo"\nversion = "0.2.0"\n' >"${dry_run_repo}/src-tauri/Cargo.toml"

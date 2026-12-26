@@ -12,7 +12,7 @@ pub(crate) fn pty_test_lock() -> MutexGuard<'static, ()> {
 }
 
 /// 等待 PTY / shell 探针文件落盘或输出的统一超时上限（抵抗 `nice -n 10` 与并行调度抖动；成功路径轮询早退）。
-pub(crate) const PTY_PROBE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+pub(crate) const PTY_PROBE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20);
 
 /// 等待 PTY restore buffer 中出现指定 marker。
 pub(crate) fn wait_for_pty_marker(manager: &PtySessionManager, session_id: i64, marker: &[u8]) {

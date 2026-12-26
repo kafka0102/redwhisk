@@ -21,7 +21,7 @@ type DbFileIdentity = (u64, u64);
 type DbFileIdentity = (u64, Option<SystemTime>);
 
 macro_rules! bump_stat {
-    ($state:expr, $key:expr, $field:ident, $val:expr) => {{
+    ($state:ident, $key:expr, $field:ident, $val:expr) => {{
         #[cfg(test)]
         if $val > 0 {
             $state.stats.entry($key.to_path_buf()).or_default().$field += $val;
