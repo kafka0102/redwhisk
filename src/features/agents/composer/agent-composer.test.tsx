@@ -1,16 +1,4 @@
-// AgentComposer 组件测试。
-//
-// 覆盖：空态渲染、输入后发送按钮启用、Enter 发送、Shift+Enter 换行、Ctrl/Cmd+Enter 发送、
-// IME 合成中不触发快捷提交、running 状态显示取消按钮、用量条渲染、
-// 附件 chip 渲染与移除、模型 Select 选项渲染、错误内联显示。
-//
-// base-ui Select 的弹出层在 jsdom 中需交互才挂载，故选项渲染测试通过
-// SelectItem 的文本（在 content 内）配合 waitFor 断言；发送/取消等核心交互
-// 直接验证命令 mock 被调用。
-//
-// 布局契约（composer 被超长排队正文顶宽的回归）在 jsdom 无布局引擎，
-// 只能断言 CSS 声明本身，见文件末尾的 `composer 宽度契约` 用例。
-
+// AgentComposer 组件测试（覆盖输入、发送、快捷键、IME、附件、模型选择器与触发菜单）。
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import {
@@ -27,6 +15,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AgentComposer } from "./agent-composer";
 import { ComposerAttachments } from "./composer-attachments";
 import type { ComposerAttachment } from "./composer-types";
+import { clearAgentModelsCacheForTest } from "./agent-models-cache";
+import { clearAgentSlashCommandsCacheForTest } from "./agent-slash-commands-cache";
 import { clearComposerDraftCacheForTest } from "./use-agent-composer";
 import type { AgentUsage } from "../agent-stream-types";
 import { clearAgentSkillsCacheForTesting } from "../../../shared/agent-skills/use-agent-skills";
@@ -102,6 +92,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   // 草稿缓存是 module-level 单例，跨用例共享，每个用例前清空避免互相污染。
   clearComposerDraftCacheForTest();
+  clearAgentModelsCacheForTest();
+  clearAgentSlashCommandsCacheForTest();
   clearAgentSkillsCacheForTesting();
   skillCommandMocks.subscribeAgentSkillsUpdated.mockReturnValue(() => {});
   skillCommandMocks.listAgentSkills.mockResolvedValue({
@@ -1062,6 +1054,7 @@ describe("AgentComposer", () => {
 
     listAgentModelsMock.mockClear();
     listAgentProfileModelsMock.mockClear();
+    clearAgentModelsCacheForTest();
     await renderComposer({ currentModelId: "gpt-5" });
     expect(listAgentModelsMock).toHaveBeenCalledTimes(1);
 
@@ -1294,11 +1287,7 @@ describe("AgentComposer", () => {
   });
 });
 
-// 回归：超长排队追问会把 composer 撑得比窗口还宽，右侧终止按钮被
-// `.agents-session-view` 的 overflow:hidden 裁掉、点不到，用户因此无法停下来。
-// 根因是 composer 作为 grid item 的 min-width:auto 会把排队 chip 的 min-content
-// （chip 正文是 nowrap，min-content 等于整条消息宽度）顶成轨道宽度。
-// jsdom 无布局引擎，无法断言几何，故锁定 CSS 契约；几何验证见 issue 记录。
+// 回归：排队 chip nowrap 曾撑宽 composer 导致右侧终止按钮被裁切；jsdom 无布局引擎，故锁定 CSS 契约。
 describe("composer 宽度契约", () => {
   it("声明 min-width: 0，避免长排队正文顶宽 grid 轨道", () => {
     const css = readFileSync(
@@ -1408,6 +1397,15 @@ describe("AgentComposer 触发补全菜单与刷新集成", () => {
         projectId: 1,
         workspacePath: null,
       });
+    });
+    expect(skillCommandMocks.listAgentSlashCommands).not.toHaveBeenCalled();
+
+    const input = screen.getByRole("textbox", { name: "Message input" });
+    fireEvent.change(input, {
+      target: { value: "/", selectionStart: 1, selectionEnd: 1 },
+    });
+
+    await waitFor(() => {
       expect(skillCommandMocks.listAgentSlashCommands).toHaveBeenCalledWith({
         projectId: 1,
         sessionId: 10,
@@ -1558,20 +1556,22 @@ describe("AgentComposer 触发补全菜单与刷新集成", () => {
       name: "Message input",
     }) as HTMLTextAreaElement;
 
-    await waitFor(() => {
-      expect(skillCommandMocks.listAgentSlashCommands).toHaveBeenCalled();
-    });
+    expect(skillCommandMocks.listAgentSlashCommands).not.toHaveBeenCalled();
 
     fireEvent.compositionStart(input);
     fireEvent.change(input, {
       target: { value: "/re", selectionStart: 3, selectionEnd: 3 },
     });
+    expect(skillCommandMocks.listAgentSlashCommands).not.toHaveBeenCalled();
     expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
     fireEvent.keyDown(input, { key: "Enter" });
     expect(sendAgentMessageMock).not.toHaveBeenCalled();
 
     fireEvent.compositionEnd(input, {
       target: { value: "/re", selectionStart: 3, selectionEnd: 3 },
+    });
+    await waitFor(() => {
+      expect(skillCommandMocks.listAgentSlashCommands).toHaveBeenCalled();
     });
     await screen.findByRole("option", { name: /\/review/ });
 

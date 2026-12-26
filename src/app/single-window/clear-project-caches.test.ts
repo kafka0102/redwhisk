@@ -12,14 +12,25 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   deleteAgentSession,
+  listAgentModels,
   listAgentSessions,
 } from "../../features/agents/agent-session-commands";
+import { listAgentSlashCommands } from "../../features/agents/agent-slash-commands";
+import {
+  clearAgentModelsCacheForTest,
+  fetchAgentModelsCached,
+} from "../../features/agents/composer/agent-models-cache";
+import {
+  clearAgentSlashCommandsCacheForTest,
+  fetchAgentSlashCommandsCached,
+} from "../../features/agents/composer/agent-slash-commands-cache";
 import {
   clearWorkspaceFileExistenceCacheForTest,
   useWorkspaceFileExistence,
 } from "../../features/agents/message-stream/use-workspace-file-existence";
 import { sessionFileReadingPositionKey } from "../../features/agents/session-workspace/session-file-reading-position";
 import {
+  clearSessionWorkspaceCache,
   clearSessionWorkspaceCacheForTest,
   defaultWorkspaceCache,
   peekSessionWorkspaceCache,
@@ -157,10 +168,14 @@ vi.mock(
     return {
       ...actual,
       deleteAgentSession: vi.fn(),
+      listAgentModels: vi.fn(),
       listAgentSessions: vi.fn().mockResolvedValue({ sessions: [] }),
     };
   },
 );
+vi.mock("../../features/agents/agent-slash-commands", () => ({
+  listAgentSlashCommands: vi.fn(),
+}));
 vi.mock("../../shared/issues/issue-delete-command", () => ({
   deleteIssue: vi.fn(),
 }));
@@ -207,6 +222,8 @@ const readFileMock = vi.mocked(readProjectWorktreeFile);
 const readSessionDiffMock = vi.mocked(readProjectWorktreeDiff);
 const deleteCodeWorktreeMock = vi.mocked(deleteCodeWorkspaceWorktree);
 const listAgentSessionsMock = vi.mocked(listAgentSessions);
+const listAgentModelsMock = vi.mocked(listAgentModels);
+const listAgentSlashCommandsMock = vi.mocked(listAgentSlashCommands);
 const deleteAgentSessionMock = vi.mocked(deleteAgentSession);
 const deleteIssueMock = vi.mocked(deleteIssue);
 const getWorktreeStatusMock = vi.mocked(getIssueWorktreeStatus);
@@ -307,6 +324,8 @@ describe("clearProjectCaches, invalidateWorktreeWorkspaceCaches & cleanup integr
   beforeEach(() => {
     clearSessionWorkspaceCacheForTest();
     clearWorkspaceFileExistenceCacheForTest();
+    clearAgentModelsCacheForTest();
+    clearAgentSlashCommandsCacheForTest();
     resetActiveFileRefreshStateForTests();
     resetSessionChangeRefreshStateForTests();
     resetChangesWorkspaceCacheForTests();
@@ -320,6 +339,8 @@ describe("clearProjectCaches, invalidateWorktreeWorkspaceCaches & cleanup integr
     deleteCodeWorktreeMock.mockReset();
     listAgentSessionsMock.mockReset();
     listAgentSessionsMock.mockResolvedValue({ sessions: [] });
+    listAgentModelsMock.mockReset();
+    listAgentSlashCommandsMock.mockReset();
     deleteAgentSessionMock.mockReset();
     deleteIssueMock.mockReset();
     getWorktreeStatusMock.mockReset();
@@ -1412,5 +1433,55 @@ describe("clearProjectCaches, invalidateWorktreeWorkspaceCaches & cleanup integr
       ),
     );
     expect(getCachedWorkspaceChanges(1, "/wt/done")).not.toBeNull();
+  });
+
+  it("clearProjectCaches 与 clearSessionWorkspaceCache 联动清理模型与 Slash 命令缓存且保留其他作用域", async () => {
+    listAgentModelsMock.mockResolvedValue({
+      models: [],
+      isReadOnly: false,
+      capabilities: {
+        modelTypeLabel: "Codex",
+        canShowModel: false,
+        supportsModelSwitching: false,
+        supportsReasoningEffort: false,
+        supportsModes: false,
+        supportsTuiResume: false,
+      },
+    });
+    listAgentSlashCommandsMock.mockResolvedValue({
+      commands: [],
+      availability: "ready",
+    });
+
+    await fetchAgentModelsCached({ projectId: 1, sessionId: 11 });
+    await fetchAgentModelsCached({ projectId: 2, sessionId: 22 });
+    await fetchAgentSlashCommandsCached({ projectId: 1, sessionId: 11 });
+    await fetchAgentSlashCommandsCached({ projectId: 2, sessionId: 22 });
+    expect(listAgentModelsMock).toHaveBeenCalledTimes(2);
+    expect(listAgentSlashCommandsMock).toHaveBeenCalledTimes(2);
+
+    clearProjectCaches(1);
+    // project 2 仍命中缓存，project 1 已清空需重拉
+    await fetchAgentModelsCached({ projectId: 2, sessionId: 22 });
+    await fetchAgentSlashCommandsCached({ projectId: 2, sessionId: 22 });
+    expect(listAgentModelsMock).toHaveBeenCalledTimes(2);
+    expect(listAgentSlashCommandsMock).toHaveBeenCalledTimes(2);
+
+    await fetchAgentModelsCached({ projectId: 1, sessionId: 11 });
+    await fetchAgentSlashCommandsCached({ projectId: 1, sessionId: 11 });
+    expect(listAgentModelsMock).toHaveBeenCalledTimes(3);
+    expect(listAgentSlashCommandsMock).toHaveBeenCalledTimes(3);
+
+    // clearSessionWorkspaceCache(22) 清理 session 22，保留 project 1 / session 11
+    clearSessionWorkspaceCache(22);
+    await fetchAgentModelsCached({ projectId: 1, sessionId: 11 });
+    await fetchAgentSlashCommandsCached({ projectId: 1, sessionId: 11 });
+    expect(listAgentModelsMock).toHaveBeenCalledTimes(3);
+    expect(listAgentSlashCommandsMock).toHaveBeenCalledTimes(3);
+
+    await fetchAgentModelsCached({ projectId: 2, sessionId: 22 });
+    await fetchAgentSlashCommandsCached({ projectId: 2, sessionId: 22 });
+    expect(listAgentModelsMock).toHaveBeenCalledTimes(4);
+    expect(listAgentSlashCommandsMock).toHaveBeenCalledTimes(4);
   });
 });

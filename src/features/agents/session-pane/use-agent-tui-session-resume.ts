@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
-  listAgentModels,
   readAgentSessionTerminal,
   resumeAgentSession,
   type AgentSessionStatus,
   type IssueStatus,
 } from "../agent-session-commands";
+import { fetchAgentModelsCached } from "../composer/agent-models-cache";
 import {
   getCommandErrorMessage,
   type CommandError,
@@ -125,7 +125,10 @@ export function useAgentTuiSessionResume({
 
     async function maybeAutoResume(): Promise<void> {
       try {
-        const modelsResult = await listAgentModels({ projectId, sessionId });
+        const modelsResult = await fetchAgentModelsCached({
+          projectId,
+          sessionId,
+        });
         if (cancelled || disposedRef.current) {
           return;
         }

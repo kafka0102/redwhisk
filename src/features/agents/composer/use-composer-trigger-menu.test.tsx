@@ -178,22 +178,22 @@ describe("useComposerTriggerMenu", () => {
     });
   });
 
-  it("省略可选参数时使用安全默认值传给底层 hooks", () => {
+  it("省略可选参数时透传 undefined 交由底层 hooks 收口默认值", () => {
     render(<Harness agentType="codex" projectId={42} />);
 
     expect(mockUseAgentSkills).toHaveBeenCalledWith({
       agentType: "codex",
       projectId: 42,
-      workspacePath: null,
+      workspacePath: undefined,
       enabled: true,
     });
     expect(mockUseAgentSlashCommands).toHaveBeenCalledWith({
       projectId: 42,
-      sessionId: null,
-      agentProfileId: null,
+      sessionId: undefined,
+      agentProfileId: undefined,
       agentType: "codex",
-      workspacePath: null,
-      enabled: true,
+      workspacePath: undefined,
+      enabled: false,
     });
   });
 

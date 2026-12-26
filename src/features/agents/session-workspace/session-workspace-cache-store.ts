@@ -11,6 +11,8 @@ import {
   touchLruEntry,
 } from "../../../shared/workspace/lru-map";
 import { registerWorkspaceCacheCleaner } from "../../../shared/workspace/workspace-cache-invalidation";
+import { clearAgentModelsCacheForSession } from "../composer/agent-models-cache";
+import { clearAgentSlashCommandsCacheForSession } from "../composer/agent-slash-commands-cache";
 import { syncProtectedMessageStreamSessionIds } from "../message-stream/message-stream-cache";
 import { clearWorkspaceFileExistenceCacheForSession } from "../message-stream/use-workspace-file-existence";
 import { clearSessionFileReadingPositions } from "./session-file-reading-position";
@@ -107,6 +109,8 @@ function purgeSessionAuxiliaryState(sessionId: number): void {
   clearSessionFileReadingPositions(sessionId);
   clearSessionChangeRefreshStateForSession(sessionId);
   clearWorkspaceFileExistenceCacheForSession(sessionId);
+  clearAgentModelsCacheForSession(sessionId);
+  clearAgentSlashCommandsCacheForSession(sessionId);
 }
 
 function evictOverflowSessionWorkspaceCaches(

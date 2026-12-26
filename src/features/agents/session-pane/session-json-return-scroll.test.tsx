@@ -22,6 +22,8 @@ import { AgentMessageStreamView } from "../message-stream/agent-message-stream";
 import type { MessageStreamState } from "../message-stream/message-stream-types";
 import { clearAgentMessageStreamCacheForTest } from "../message-stream/use-agent-message-stream";
 import { clearWorkspaceFileExistenceCacheForTest } from "../message-stream/use-workspace-file-existence";
+import { clearAgentModelsCacheForTest } from "../composer/agent-models-cache";
+import { clearAgentSlashCommandsCacheForTest } from "../composer/agent-slash-commands-cache";
 import { clearComposerDraftCacheForTest } from "../composer/use-agent-composer";
 import { clearAgentSkillsCacheForTesting } from "../../../shared/agent-skills/use-agent-skills";
 import { I18nProvider } from "../../../shared/i18n/i18n";
@@ -282,6 +284,8 @@ const permRequest: AgentPermissionRequest = {
 
 beforeEach(() => {
   clearAgentMessageStreamCacheForTest();
+  clearAgentModelsCacheForTest();
+  clearAgentSlashCommandsCacheForTest();
   clearAgentSkillsCacheForTesting();
   clearWorkspaceFileExistenceCacheForTest();
   resetMessageStreamReturnStateCacheForTests();

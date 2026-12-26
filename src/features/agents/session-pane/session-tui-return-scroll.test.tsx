@@ -6,6 +6,7 @@ import { I18nProvider } from "../../../shared/i18n/i18n";
 import { clearTerminalViewStatesForTests } from "../../../shared/terminal/terminal-view-state";
 import { makeAgentSession } from "../../../test/agent-session-fixture";
 import type { AgentSessionListItem } from "../agent-session-commands";
+import { clearAgentModelsCacheForTest } from "../composer/agent-models-cache";
 import { useSingleWindowSessionActions } from "../single-window/use-single-window-session-actions";
 import { WorkflowMemberTabHost } from "../workflow-run/workflow-member-tab-host";
 import { AgentTuiSessionView } from "./agent-tui-session-view";
@@ -245,6 +246,7 @@ beforeEach(() => {
       y: 0,
       toJSON: () => {},
     }) as DOMRect;
+  clearAgentModelsCacheForTest();
   commandMocks.readAgentSessionTerminal.mockReset().mockResolvedValue({
     snapshot: "line\n".repeat(60),
     isActive: true,

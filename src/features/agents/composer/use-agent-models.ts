@@ -18,10 +18,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
-  listAgentModels,
   listAgentProfileModels,
   setAgentModel,
 } from "../agent-session-commands";
+import {
+  fetchAgentModelsCached,
+  primeAgentModelsCache,
+} from "./agent-models-cache";
 import { deriveDefaultModelId } from "../agent-model-utils";
 import type { AgentModel, AgentUiCapabilities } from "../agent-stream-types";
 import { getCommandErrorMessage } from "../../../shared/commands/command-error";
@@ -108,7 +111,7 @@ export function useAgentModels({
           models: nextModels,
           isReadOnly: serverReadOnly,
           capabilities: nextCapabilities,
-        } = await listAgentModels({
+        } = await fetchAgentModelsCached({
           projectId,
           sessionId,
         });
@@ -185,7 +188,12 @@ export function useAgentModels({
             })
           : undefined;
       if (!result || !Array.isArray(result.models)) {
-        result = await listAgentModels({ projectId, sessionId });
+        result = await fetchAgentModelsCached(
+          { projectId, sessionId },
+          { forceRefresh: true },
+        );
+      } else if (mountedRef.current && requestSeqRef.current === seq) {
+        primeAgentModelsCache({ projectId, sessionId }, result);
       }
       if (!mountedRef.current || requestSeqRef.current !== seq) {
         return;

@@ -21,11 +21,12 @@ import {
   writeMessageStreamReturnState,
 } from "../message-stream/message-stream-return-state";
 import { clearAgentMessageStreamCacheForTest } from "../message-stream/use-agent-message-stream";
+import { clearAgentModelsCacheForTest } from "../composer/agent-models-cache";
+import { clearAgentSlashCommandsCacheForTest } from "../composer/agent-slash-commands-cache";
 import { clearComposerDraftCacheForTest } from "../composer/use-agent-composer";
 import { clearWorkspaceFileExistenceCacheForTest } from "../message-stream/use-workspace-file-existence";
 import { clearAgentSkillsCacheForTesting } from "../../../shared/agent-skills/use-agent-skills";
 
-// vi.hoisted 让 mock 工厂与测试体共享同一份可变 listeners，便于推送事件。
 const mocks = vi.hoisted(() => ({
   listeners: [] as Array<{
     eventName: string;
@@ -159,7 +160,6 @@ const listAgentModelsMock = vi.mocked(listAgentModels);
 const listAgentProfileModelsMock = vi.mocked(listAgentProfileModels);
 
 function setupTimeline(items: AgentStreamEventEnvelope["event"][]) {
-  // readAgentTimeline 返回 AgentTimelineItem[]；测试用 user_message / assistant_message。
   readAgentTimelineMock.mockReset();
   readAgentTimelineMock.mockResolvedValue({
     items: items as never,
@@ -312,6 +312,8 @@ function withScrollLayout<T>(
 
 beforeEach(() => {
   clearAgentMessageStreamCacheForTest();
+  clearAgentModelsCacheForTest();
+  clearAgentSlashCommandsCacheForTest();
   clearAgentSkillsCacheForTesting();
   clearWorkspaceFileExistenceCacheForTest();
   resetMessageStreamReturnStateCacheForTests();
@@ -405,7 +407,6 @@ describe("AgentSessionView", () => {
       message: "测试消息",
       attachments: [],
     });
-    // 乐观插入：发送后立即在流中看到用户消息，不等后端回显。
     expect(screen.getByText("测试消息")).toBeInTheDocument();
   });
 
@@ -581,7 +582,6 @@ describe("AgentSessionView", () => {
       event: { type: "turn_started", turnId: "t1" },
     });
 
-    // turn_started 与 timeline 同序入队，按帧 flush 后才进入 running。
     expect(await screen.findByText("Thinking...")).toBeInTheDocument();
   });
 
@@ -648,7 +648,6 @@ describe("AgentSessionView", () => {
       ).toBeInTheDocument();
     });
 
-    // Claude 现在也会展示模型：canShowModel=true，会请求模型列表。
     expect(listAgentModelsMock).toHaveBeenCalledWith({
       projectId: 1,
       sessionId: 10,
@@ -699,7 +698,6 @@ describe("AgentSessionView", () => {
         issueStatus="completed"
       />,
     );
-    // 在历史 timeline 到达前撑开滚动盒子，模拟真实布局。
     const scroll = container.querySelector(
       ".agents-message-stream__scroll",
     ) as HTMLElement;
@@ -3044,6 +3042,12 @@ describe("AgentSessionView 运行中 Turn 插入门控与回落", () => {
         projectId: 1,
         workspacePath: worktreePath,
       });
+    });
+    expect(skillCommandMocks.listAgentSlashCommands).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByRole("textbox", { name: "Message input" }), {
+      target: { value: "/", selectionStart: 1, selectionEnd: 1 },
+    });
+    await waitFor(() => {
       expect(skillCommandMocks.listAgentSlashCommands).toHaveBeenCalledWith({
         projectId: 1,
         sessionId: 10,
@@ -3158,7 +3162,6 @@ describe("AgentSessionView 已完成独立 Session 只读与 resumeBeforeSend �
     setupTimeline(timelineItems);
     const onOpenFilePath = vi.fn();
 
-    // 1) isCompletedSession={true} + stat 拒绝 → 链接与 Read 路径均降级为纯文本
     const first = render(
       <AgentSessionView
         projectId={1}
@@ -3189,7 +3192,6 @@ describe("AgentSessionView 已完成独立 Session 只读与 resumeBeforeSend �
     expect(screen.getByText("done-link").tagName).toBe("SPAN");
     first.unmount();
 
-    // 2) readOnly={true} + stat 成功 → 均恢复可点击并回传 openFilePath
     clearAgentMessageStreamCacheForTest();
     clearWorkspaceFileExistenceCacheForTest();
     workspaceMocks.statProjectWorktreeFiles.mockImplementation(
@@ -3230,7 +3232,6 @@ describe("AgentSessionView 已完成独立 Session 只读与 resumeBeforeSend �
     );
     second.unmount();
 
-    // 3) 非只读运行态（默认 isReadOnly=false）→ 不触发 statProjectWorktreeFile 且直接可点
     clearAgentMessageStreamCacheForTest();
     clearWorkspaceFileExistenceCacheForTest();
     workspaceMocks.statProjectWorktreeFiles.mockReset();

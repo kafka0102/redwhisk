@@ -1,12 +1,15 @@
 import { useEffect, useMemo, useState } from "react";
 import type { AgentType } from "../../../shared/agents/agent-type";
 import { toCommandError } from "../../../shared/commands/command-error";
-import {
-  listAgentSlashCommands,
-  type AgentSlashCommand,
-  type AgentSlashCommandAvailability,
+import type {
+  AgentSlashCommand,
+  AgentSlashCommandAvailability,
 } from "../agent-slash-commands";
 import { subscribeAgentSessionStream } from "../message-stream/agent-stream-events";
+import {
+  fetchAgentSlashCommandsCached,
+  writeAgentSlashCommandsCache,
+} from "./agent-slash-commands-cache";
 
 export interface UseAgentSlashCommandsOptions {
   projectId: number | null | undefined;
@@ -71,12 +74,14 @@ export function useAgentSlashCommands({
     let receivedLiveUpdate = false;
     let unlisten: (() => void) | null = null;
 
-    void listAgentSlashCommands({
+    const scope = {
       projectId: activeProjectId,
       sessionId,
       agentProfileId,
       workspacePath,
-    })
+    };
+
+    void fetchAgentSlashCommandsCached(scope)
       .then((response) => {
         if (disposed || receivedLiveUpdate) {
           return;
@@ -113,6 +118,10 @@ export function useAgentSlashCommands({
             return;
           }
           receivedLiveUpdate = true;
+          writeAgentSlashCommandsCache(scope, {
+            commands: envelope.event.commands,
+            availability: "ready",
+          });
           setState({
             requestKey,
             commands: envelope.event.commands,

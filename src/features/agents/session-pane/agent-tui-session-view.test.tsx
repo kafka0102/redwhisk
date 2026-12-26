@@ -3,6 +3,7 @@ import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { clearAgentModelsCacheForTest } from "../composer/agent-models-cache";
 import { AgentTuiSessionView } from "./agent-tui-session-view";
 import type { TerminalTransport } from "../../terminals/terminal-types";
 
@@ -139,6 +140,7 @@ function mockSupportsTuiResume(supports: boolean) {
 
 describe("AgentTuiSessionView", () => {
   beforeEach(() => {
+    clearAgentModelsCacheForTest();
     terminalSurfaceMock.lastTransport = null;
     terminalSurfaceMock.lastTransportKey = null;
     terminalSurfaceMock.lastViewStateKey = null;

@@ -20,6 +20,8 @@ import {
 } from "../single-window/single-window-draft-view";
 import { AgentComposer } from "./agent-composer";
 import { UnifiedComposerShell } from "./unified-composer-shell";
+import { clearAgentModelsCacheForTest } from "./agent-models-cache";
+import { clearAgentSlashCommandsCacheForTest } from "./agent-slash-commands-cache";
 import { clearComposerDraftCacheForTest } from "./use-agent-composer";
 
 const dialogMocks = vi.hoisted(() => ({
@@ -151,6 +153,8 @@ beforeEach(() => {
   getLaunchProjectGitBranchesMock.mockReset();
   listVisibleEnabledAgentProfilesMock.mockReset();
   clearComposerDraftCacheForTest();
+  clearAgentModelsCacheForTest();
+  clearAgentSlashCommandsCacheForTest();
   clearAgentSkillsCacheForTesting();
   listAgentModelsMock.mockResolvedValue(DEFAULT_MODELS_RESPONSE);
   listAgentProfileModelsMock.mockResolvedValue(DEFAULT_MODELS_RESPONSE);

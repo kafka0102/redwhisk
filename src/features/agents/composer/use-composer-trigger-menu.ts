@@ -111,9 +111,9 @@ export function useComposerTriggerMenu({
   disabled = false,
   agentType,
   projectId,
-  sessionId = null,
-  agentProfileId = null,
-  workspacePath = null,
+  sessionId,
+  agentProfileId,
+  workspacePath,
 }: UseComposerTriggerMenuOptions): UseComposerTriggerMenuResult {
   const isComposingRef = useRef(false);
   const [isComposing, setIsComposing] = useState(false);
@@ -132,18 +132,13 @@ export function useComposerTriggerMenu({
     enabled: !disabled,
   });
 
-  const commandsResult = useAgentSlashCommands({
-    projectId,
-    sessionId,
-    agentProfileId,
-    agentType: agentType ?? null,
-    workspacePath,
-    enabled: !disabled,
-  });
-
   const contextKey = `${agentType ?? "none"}::${sessionId ?? "none"}::${agentProfileId ?? "none"}`;
   const [prevContextKey, setPrevContextKey] = useState(contextKey);
-  if (contextKey !== prevContextKey) {
+  const [activatedSlashContextKey, setActivatedSlashContextKey] = useState<
+    string | null
+  >(null);
+  const isContextChanged = contextKey !== prevContextKey;
+  if (isContextChanged) {
     setPrevContextKey(contextKey);
     setDismissedState(null);
   }
@@ -153,6 +148,26 @@ export function useComposerTriggerMenu({
     disabled || isComposing
       ? null
       : detectComposerTrigger(value, effectiveCursor);
+
+  const isSlashTriggeredNow = rawTrigger?.kind === "slash-command";
+  const nextActivatedSlashContextKey = isSlashTriggeredNow
+    ? contextKey
+    : isContextChanged
+      ? null
+      : activatedSlashContextKey;
+  if (nextActivatedSlashContextKey !== activatedSlashContextKey) {
+    setActivatedSlashContextKey(nextActivatedSlashContextKey);
+  }
+  const isSlashActivated = nextActivatedSlashContextKey === contextKey;
+
+  const commandsResult = useAgentSlashCommands({
+    projectId,
+    sessionId,
+    agentProfileId,
+    agentType: agentType ?? null,
+    workspacePath,
+    enabled: !disabled && isSlashActivated,
+  });
 
   const isDismissed = matchesDismissedTrigger(
     dismissedState,

@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { I18nProvider } from "../../../shared/i18n/i18n";
+import { clearAgentModelsCacheForTest } from "../composer/agent-models-cache";
 import { useAgentTuiSessionResume } from "./use-agent-tui-session-resume";
 
 const commandMocks = vi.hoisted(() => ({
@@ -61,6 +62,7 @@ function mockProbeReady() {
 
 describe("useAgentTuiSessionResume", () => {
   beforeEach(() => {
+    clearAgentModelsCacheForTest();
     commandMocks.listAgentModels.mockReset();
     commandMocks.readAgentSessionTerminal.mockReset();
     commandMocks.resumeAgentSession.mockReset();

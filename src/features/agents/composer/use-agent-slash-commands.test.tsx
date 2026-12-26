@@ -6,6 +6,7 @@ import type {
   AgentSlashCommand,
 } from "../agent-slash-commands";
 import type { AgentStreamEventEnvelope } from "../agent-stream-types";
+import { clearAgentSlashCommandsCacheForTest } from "./agent-slash-commands-cache";
 import { useAgentSlashCommands } from "./use-agent-slash-commands";
 
 const mockListAgentSlashCommands = vi.fn();
@@ -69,6 +70,7 @@ function createDeferred<T>() {
 describe("useAgentSlashCommands", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    clearAgentSlashCommandsCacheForTest();
     capturedStreamHandler = null;
   });
 
@@ -358,14 +360,13 @@ describe("useAgentSlashCommands", () => {
       ]);
     });
 
-    // Changing only agentType resets and triggers a fresh fetch; stale rejection is ignored
-    const staleReject = createDeferred<ListAgentSlashCommandsResponse>();
-    const freshSuccess = createDeferred<ListAgentSlashCommandsResponse>();
-    mockListAgentSlashCommands
-      .mockReturnValueOnce(staleReject.promise)
-      .mockReturnValueOnce(freshSuccess.promise);
+    // Changing agentType with the same cache scope resets hook state and shares in-flight dedup;
+    // changing sessionId / agentProfileId triggers a distinct fetch and discards stale rejections.
+    mockListAgentSlashCommands.mockClear();
+    const sharedDeferred = createDeferred<ListAgentSlashCommandsResponse>();
+    mockListAgentSlashCommands.mockReturnValueOnce(sharedDeferred.promise);
 
-    const sessionHook = renderHook(
+    const agentTypeHook = renderHook(
       ({ agentType }: { agentType: AgentType }) =>
         useAgentSlashCommands({
           projectId: 1,
@@ -376,7 +377,47 @@ describe("useAgentSlashCommands", () => {
       { initialProps: { agentType: "codex" as AgentType } },
     );
 
-    sessionHook.rerender({ agentType: "claude" });
+    agentTypeHook.rerender({ agentType: "claude" });
+    expect(agentTypeHook.result.current.commands).toEqual([]);
+    expect(mockListAgentSlashCommands).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      sharedDeferred.resolve({
+        commands: [makeCommand("shared-cmd")],
+        availability: "ready",
+      });
+    });
+    await waitFor(() => {
+      expect(agentTypeHook.result.current.commands.map((c) => c.name)).toEqual([
+        "shared-cmd",
+      ]);
+    });
+
+    // Distinct agentProfileId triggers a fresh fetch; stale rejection from the previous request is ignored
+    const staleReject = createDeferred<ListAgentSlashCommandsResponse>();
+    const freshSuccess = createDeferred<ListAgentSlashCommandsResponse>();
+    mockListAgentSlashCommands
+      .mockReturnValueOnce(staleReject.promise)
+      .mockReturnValueOnce(freshSuccess.promise);
+
+    const sessionHook = renderHook(
+      ({
+        agentType,
+        agentProfileId,
+      }: {
+        agentType: AgentType;
+        agentProfileId: number;
+      }) =>
+        useAgentSlashCommands({
+          projectId: 1,
+          sessionId: 89,
+          agentProfileId,
+          agentType,
+        }),
+      { initialProps: { agentType: "codex" as AgentType, agentProfileId: 5 } },
+    );
+
+    sessionHook.rerender({ agentType: "claude", agentProfileId: 6 });
     expect(sessionHook.result.current.commands).toEqual([]);
 
     await act(async () => {

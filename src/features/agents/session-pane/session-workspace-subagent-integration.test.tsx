@@ -11,6 +11,7 @@ import { I18nProvider } from "../../../shared/i18n/i18n";
 import type { AgentStreamEventEnvelope } from "../agent-stream-types";
 import { AGENT_SESSION_STREAM_EVENT } from "../message-stream/agent-stream-events";
 import type { SubagentDisplayItem } from "../message-stream/subagent-roster";
+import { clearAgentModelsCacheForTest } from "../composer/agent-models-cache";
 import { clearAgentMessageStreamCacheForTest } from "../message-stream/use-agent-message-stream";
 import { clearWorkspaceFileExistenceCacheForTest } from "../message-stream/use-workspace-file-existence";
 import {
@@ -138,6 +139,7 @@ function buildWorkspace(
 describe("SessionWorkspacePane Subagent 集成", () => {
   beforeEach(() => {
     clearAgentMessageStreamCacheForTest();
+    clearAgentModelsCacheForTest();
     clearWorkspaceFileExistenceCacheForTest();
     streamMocks.listeners = [];
     streamMocks.readAgentTimeline.mockReset();
