@@ -57,7 +57,7 @@ import { getTerminalTheme } from "./terminal-theme";
 import type { TerminalTransport } from "./terminal-types";
 import { createTerminalViewStateWriter } from "./terminal-view-state";
 import { getCommandErrorMessage } from "../../shared/commands/command-error";
-import { useI18n } from "../../shared/i18n/i18n";
+import { useAppPreferences, useI18n } from "../../shared/i18n/i18n";
 import { useWindowFocus } from "../../shared/window/use-window-focus";
 
 const TERMINAL_STATUS_MAX_BYTES = 1;
@@ -101,7 +101,8 @@ export const TerminalSurface = memo(function TerminalSurface({
   transportKey,
   viewStateKey,
 }: TerminalSurfaceProps) {
-  const { theme, contentFontSize, t } = useI18n();
+  const { t } = useI18n();
+  const { theme, contentFontSize } = useAppPreferences();
   const isWindowFocused = useWindowFocus();
   const hostRef = useRef<HTMLDivElement | null>(null);
   const terminalRef = useRef<Terminal | null>(null);

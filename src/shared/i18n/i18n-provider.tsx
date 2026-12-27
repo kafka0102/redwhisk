@@ -1,5 +1,6 @@
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useMemo,
@@ -41,6 +42,9 @@ interface I18nContextValue {
   messages: I18nMessages;
   locale: Locale;
   setLocale: (locale: Locale) => void;
+}
+
+interface AppPreferencesContextValue {
   theme: "light" | "dark";
   themePreference: ThemePreference;
   setThemePreference: (themePreference: ThemePreference) => void;
@@ -51,6 +55,34 @@ interface I18nContextValue {
 }
 
 const I18nContext = createContext<I18nContextValue | null>(null);
+const AppPreferencesContext = createContext<AppPreferencesContextValue | null>(
+  null,
+);
+
+const noop = () => {
+  // No provider: ignore in isolated renders.
+};
+
+const FALLBACK_APP_PREFERENCES: AppPreferencesContextValue = {
+  theme: "light",
+  themePreference: "light",
+  setThemePreference: noop,
+  contentFontSize: DEFAULT_CONTENT_FONT_SIZE,
+  setContentFontSize: noop,
+  notificationReminder: DEFAULT_NOTIFICATION_REMINDER,
+  setNotificationReminder: noop,
+};
+
+function createFallbackI18nValue(): I18nContextValue {
+  const t = i18next.t;
+  return {
+    t,
+    i18n: i18next,
+    messages: createMessagesProxy(t),
+    locale: i18next.language as Locale,
+    setLocale: noop,
+  };
+}
 
 export function I18nProvider({
   children,
@@ -158,113 +190,119 @@ export function I18nProvider({
     );
   }, [contentFontSize]);
 
-  const value = useMemo<I18nContextValue>(
+  const setLocale = useCallback(
+    (nextLocale: Locale) => {
+      if (fixedLocale) {
+        return;
+      }
+      setLocaleState(nextLocale);
+      try {
+        window.localStorage.setItem(LOCALE_STORAGE_KEY, nextLocale);
+      } catch {
+        // Ignore persistence failures; runtime locale still updates.
+      }
+    },
+    [fixedLocale],
+  );
+
+  const setThemePreference = useCallback(
+    (nextThemePreference: ThemePreference) => {
+      if (nextThemePreference === "system") {
+        setSystemTheme(getSystemTheme());
+      }
+      setThemePreferenceState(nextThemePreference);
+      try {
+        window.localStorage.setItem(THEME_STORAGE_KEY, nextThemePreference);
+      } catch {
+        // Ignore persistence failures; runtime state still updates.
+      }
+    },
+    [],
+  );
+
+  const setContentFontSize = useCallback(
+    (nextContentFontSize: ContentFontSize) => {
+      setContentFontSizeState(nextContentFontSize);
+      try {
+        window.localStorage.setItem(
+          CONTENT_FONT_SIZE_STORAGE_KEY,
+          String(nextContentFontSize),
+        );
+      } catch {
+        // Ignore persistence failures; runtime state still updates.
+      }
+    },
+    [],
+  );
+
+  const setNotificationReminder = useCallback(
+    (nextNotificationReminder: boolean) => {
+      setNotificationReminderState(nextNotificationReminder);
+      try {
+        window.localStorage.setItem(
+          NOTIFICATION_REMINDER_STORAGE_KEY,
+          String(nextNotificationReminder),
+        );
+      } catch {
+        // Ignore persistence failures; runtime state still updates.
+      }
+    },
+    [],
+  );
+
+  const i18nValue = useMemo<I18nContextValue>(
     () => ({
       t,
       i18n,
       messages,
       locale,
-      setLocale(nextLocale) {
-        if (fixedLocale) {
-          return;
-        }
-        setLocaleState(nextLocale);
-        try {
-          window.localStorage.setItem(LOCALE_STORAGE_KEY, nextLocale);
-        } catch {
-          // Ignore persistence failures; runtime locale still updates.
-        }
-      },
+      setLocale,
+    }),
+    [t, i18n, messages, locale, setLocale],
+  );
+
+  const preferencesValue = useMemo<AppPreferencesContextValue>(
+    () => ({
       theme,
       themePreference,
-      setThemePreference(nextThemePreference) {
-        if (nextThemePreference === "system") {
-          setSystemTheme(getSystemTheme());
-        }
-        setThemePreferenceState(nextThemePreference);
-        try {
-          window.localStorage.setItem(THEME_STORAGE_KEY, nextThemePreference);
-        } catch {
-          // Ignore persistence failures; runtime state still updates.
-        }
-      },
+      setThemePreference,
       contentFontSize,
-      setContentFontSize(nextContentFontSize) {
-        setContentFontSizeState(nextContentFontSize);
-        try {
-          window.localStorage.setItem(
-            CONTENT_FONT_SIZE_STORAGE_KEY,
-            String(nextContentFontSize),
-          );
-        } catch {
-          // Ignore persistence failures; runtime state still updates.
-        }
-      },
+      setContentFontSize,
       notificationReminder,
-      setNotificationReminder(nextNotificationReminder) {
-        setNotificationReminderState(nextNotificationReminder);
-        try {
-          window.localStorage.setItem(
-            NOTIFICATION_REMINDER_STORAGE_KEY,
-            String(nextNotificationReminder),
-          );
-        } catch {
-          // Ignore persistence failures; runtime state still updates.
-        }
-      },
+      setNotificationReminder,
     }),
     [
-      t,
-      i18n,
-      messages,
       theme,
       themePreference,
+      setThemePreference,
       contentFontSize,
+      setContentFontSize,
       notificationReminder,
-      locale,
-      fixedLocale,
+      setNotificationReminder,
     ],
   );
 
   return (
     <I18nextProvider i18n={i18next}>
-      <I18nContext.Provider value={value}>{children}</I18nContext.Provider>
+      <I18nContext.Provider value={i18nValue}>
+        <AppPreferencesContext.Provider value={preferencesValue}>
+          {children}
+        </AppPreferencesContext.Provider>
+      </I18nContext.Provider>
     </I18nextProvider>
   );
 }
 
-// eslint-disable-next-line react-refresh/only-export-components
-export function useI18n(): I18nContextValue {
-  const context = useContext(I18nContext);
-  const { t, i18n } = useTranslation();
-  const fallback = useMemo<I18nContextValue>(
-    () => ({
-      t,
-      i18n,
-      messages: createMessagesProxy(t),
-      locale: i18n.language as Locale,
-      setLocale() {
-        // No provider: ignore in isolated renders.
-      },
-      theme: "light",
-      themePreference: "light",
-      setThemePreference() {
-        // No provider: ignore in isolated renders.
-      },
-      contentFontSize: DEFAULT_CONTENT_FONT_SIZE,
-      setContentFontSize() {
-        // No provider: ignore in isolated renders.
-      },
-      notificationReminder: DEFAULT_NOTIFICATION_REMINDER,
-      setNotificationReminder() {
-        // No provider: ignore in isolated renders.
-      },
-    }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [i18n.language, t],
-  );
-  return context ?? fallback;
+function useI18n(): I18nContextValue {
+  return useContext(I18nContext) ?? createFallbackI18nValue();
 }
+
+function useAppPreferences(): AppPreferencesContextValue {
+  return useContext(AppPreferencesContext) ?? FALLBACK_APP_PREFERENCES;
+}
+
+// eslint-disable-next-line react-refresh/only-export-components
+export { useI18n, useAppPreferences };
 
 function getSystemTheme(): "light" | "dark" {
   if (!canMatchDarkScheme()) {

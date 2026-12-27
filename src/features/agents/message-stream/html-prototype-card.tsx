@@ -8,7 +8,7 @@ import {
   useState,
 } from "react";
 
-import { useI18n } from "../../../shared/i18n/i18n";
+import { useAppPreferences, useI18n } from "../../../shared/i18n/i18n";
 import { openHtmlInBrowser } from "../../../shared/workspace/open-html-in-browser";
 import { readProjectWorktreeFile } from "../../../shared/workspace/workspace-commands";
 import {
@@ -123,7 +123,8 @@ export function HtmlPrototypeFullscreenDialog({
 }
 
 export function HtmlPrototypeCard({ source }: HtmlPrototypeCardProps) {
-  const { t, theme } = useI18n();
+  const { t } = useI18n();
+  const { theme } = useAppPreferences();
   const isActive = useMessageStreamActive();
   const frameId = useId();
   const iframeRef = useRef<HTMLIFrameElement | null>(null);

@@ -9,7 +9,7 @@ import type {
 import type { AgentSessionListItem } from "../agent-session-commands";
 import { readAgentTimeline } from "../agent-session-commands";
 import { playNotificationSound } from "../../../shared/audio/notification-sound";
-import { I18nProvider, useI18n } from "../../../shared/i18n/i18n";
+import { I18nProvider, useAppPreferences } from "../../../shared/i18n/i18n";
 import { NOTIFICATION_REMINDER_STORAGE_KEY } from "../../../shared/i18n/i18n-constants";
 import { makeAgentSession } from "../../../test/agent-session-fixture";
 import { AGENT_SESSION_STREAM_EVENT } from "../message-stream/agent-stream-events";
@@ -54,7 +54,7 @@ interface ProbeProps {
 }
 
 function Probe({ projects, sessions, transport }: ProbeProps) {
-  const { notificationReminder, setNotificationReminder } = useI18n();
+  const { notificationReminder, setNotificationReminder } = useAppPreferences();
   useAgentSessionNotifications({
     projects,
     sessions,

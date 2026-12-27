@@ -6,7 +6,7 @@ import {
   type WorkflowRunStatus,
   type WorkflowRunUpdatedEvent,
 } from "../../../shared/commands/workflow-run-commands";
-import { useI18n } from "../../../shared/i18n/i18n";
+import { useAppPreferences, useI18n } from "../../../shared/i18n/i18n";
 import { useTauriEvent } from "../../../shared/tauri-event/use-tauri-event";
 import {
   evictLruEntries,
@@ -163,7 +163,8 @@ export function useAgentSessionNotifications({
   activeWorkflowRunId,
   transport = agentSessionNotificationTransport,
 }: UseAgentSessionNotificationsArgs): void {
-  const { messages, notificationReminder, t } = useI18n();
+  const { messages, t } = useI18n();
+  const { notificationReminder } = useAppPreferences();
   const notifiedKeysRef = useRef<Set<string>>(new Set());
   const lastWorkflowStatusByRunIdRef = useRef<Map<number, WorkflowRunStatus>>(
     new Map(),

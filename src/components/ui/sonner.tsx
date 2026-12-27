@@ -1,4 +1,4 @@
-import { useTheme } from "../../shared/i18n/i18n";
+import { useI18n, useTheme } from "../../shared/i18n/i18n";
 import { Toaster as Sonner, type ToasterProps } from "sonner";
 import {
   CircleCheckIcon,
@@ -9,7 +9,8 @@ import {
 } from "lucide-react";
 
 const Toaster = ({ ...props }: ToasterProps) => {
-  const { t, theme } = useTheme();
+  const { t } = useI18n();
+  const { theme } = useTheme();
 
   return (
     <Sonner

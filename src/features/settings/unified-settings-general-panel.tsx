@@ -16,7 +16,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui";
 import { cn } from "@/lib/utils";
-import { useI18n } from "../../shared/i18n/i18n";
+import { useAppPreferences, useI18n } from "../../shared/i18n/i18n";
 import {
   CONTENT_FONT_SIZE_OPTIONS,
   type ContentFontSize,
@@ -31,18 +31,15 @@ const CONTENT_FONT_SIZE_ITEMS = CONTENT_FONT_SIZE_OPTIONS.map((size) => ({
 }));
 
 export function UnifiedSettingsGeneralPanel() {
+  const { messages, locale, setLocale, t } = useI18n();
   const {
-    messages,
-    locale,
-    setLocale,
     setThemePreference,
     themePreference,
     contentFontSize,
     setContentFontSize,
     notificationReminder,
     setNotificationReminder,
-    t,
-  } = useI18n();
+  } = useAppPreferences();
 
   const headingLabel = t("settings.unified.generalSettings");
 
