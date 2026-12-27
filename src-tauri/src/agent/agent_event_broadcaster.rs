@@ -6,7 +6,8 @@
 //! `agent-session-stream-event`。
 
 use std::borrow::Cow;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -17,8 +18,9 @@ use crate::agent::broadcaster_lifecycle::{
     TurnRunningDecision,
 };
 use crate::agent::broadcaster_persistence::{
-    append_log_envelope_with_locks, invalidate_session_log_handle, persist_stream_event_to_db,
-    BroadcasterDbPool, SessionLogLocks, StreamDbPersistInput, UsageListBroadcastThrottle,
+    append_log_envelope_with_locks, collect_active_log_paths, invalidate_session_log_handle,
+    persist_stream_event_to_db, BroadcasterDbPool, SessionLogLocks, StreamDbPersistInput,
+    UsageListBroadcastThrottle,
 };
 use crate::agent::broadcaster_throttle_timer::{
     emit_throttled_stream_event, flush_throttled_on_unregister, BroadcasterThrottleTimer,
@@ -521,6 +523,10 @@ impl AgentEventBroadcaster {
 
     pub fn invalidate_log_handle(&self, session_id: i64) {
         invalidate_session_log_handle(&self.log_locks, &self.snapshot_logs, session_id);
+    }
+
+    pub fn active_log_paths(&self) -> HashSet<PathBuf> {
+        collect_active_log_paths(&self.persistence, &self.snapshot_logs)
     }
 
     pub(crate) fn append_log_envelope_locked(

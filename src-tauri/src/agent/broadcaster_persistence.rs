@@ -1,7 +1,7 @@
 //! Broadcaster 持久化、per-session 日志锁、连接复用与列表刷新收敛。
 
-use std::collections::HashMap;
-use std::path::Path;
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
 #[cfg(test)]
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use rusqlite::Connection;
 
-use crate::agent::agent_event_broadcaster::SessionCursor;
+use crate::agent::agent_event_broadcaster::{SessionCursor, SessionPersistenceState};
 use crate::agent::broadcaster_lifecycle::TurnRunningDecision;
 use crate::agent::session_log_coalesce::SnapshotLogState;
 use crate::agent::session_title_persist::persist_sanitized_title;
@@ -361,6 +361,37 @@ pub(super) fn append_log_envelope_with_locks(
     if let Ok(mut state) = state_arc.lock() {
         state.append_for_broadcaster(envelope, log_path);
     };
+}
+
+pub(super) fn collect_active_log_paths(
+    persistence: &Mutex<HashMap<i64, SessionPersistenceState>>,
+    snapshot_logs: &Mutex<HashMap<i64, Arc<Mutex<SnapshotLogState>>>>,
+) -> HashSet<PathBuf> {
+    let mut paths = HashSet::new();
+    // 严格遵守既有锁序：先 persistence，释放后再锁 snapshot_logs 克隆 Arc，最后逐个锁 state_arc。
+    if let Ok(guard) = persistence.lock() {
+        for state in guard.values() {
+            if let Some(path) = state.log_path.as_deref() {
+                if !path.trim().is_empty() {
+                    paths.insert(PathBuf::from(path));
+                }
+            }
+        }
+    }
+    let log_states: Vec<Arc<Mutex<SnapshotLogState>>> = snapshot_logs
+        .lock()
+        .map(|logs| logs.values().cloned().collect())
+        .unwrap_or_default();
+    for state_arc in log_states {
+        if let Ok(state) = state_arc.lock() {
+            if let Some(path) = state.log_path() {
+                if !path.trim().is_empty() {
+                    paths.insert(PathBuf::from(path));
+                }
+            }
+        }
+    }
+    paths
 }
 
 pub(super) fn invalidate_session_log_handle(

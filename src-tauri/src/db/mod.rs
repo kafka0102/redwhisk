@@ -1,4 +1,5 @@
 pub mod agent_profile_repository;
+pub mod agent_session_log_queries;
 pub mod agent_session_multi_repository;
 pub mod agent_session_repository;
 pub mod agent_session_standalone_repository;
@@ -7,6 +8,9 @@ pub mod agent_team_repository;
 pub(crate) mod agent_team_repository_helpers;
 pub mod app_preferences_repository;
 pub mod app_update_repository;
+pub mod backup_cleanup;
+#[cfg(test)]
+mod backup_cleanup_tests;
 pub mod completion_attempt_repository;
 pub mod connection;
 pub mod event_repository;

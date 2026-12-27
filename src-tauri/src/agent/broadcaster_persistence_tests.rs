@@ -1,11 +1,16 @@
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use super::{
-    persist_stream_event_to_db, should_broadcast_session_list_refresh, BroadcasterDbPool,
-    ListRefreshSignals, SessionLogLocks, StreamDbPersistInput, UsageListBroadcastThrottle,
+    collect_active_log_paths, persist_stream_event_to_db, should_broadcast_session_list_refresh,
+    BroadcasterDbPool, ListRefreshSignals, SessionLogLocks, StreamDbPersistInput,
+    UsageListBroadcastThrottle,
 };
+use crate::agent::agent_event_broadcaster::{AgentEventBroadcaster, SessionPersistenceState};
 use crate::agent::broadcaster_lifecycle::TurnRunningDecision;
+use crate::agent::session_log_coalesce::SnapshotLogState;
 use crate::agent::session_token_usage::SessionTokenAccumulator;
 use crate::db::connection::{mark_data_dir_initialized, reset_pool_stats_for_dir, DatabaseConfig};
 use crate::db::migrations::MigrationRunner;
@@ -336,4 +341,46 @@ fn persist_stream_event_to_db_converges_list_refresh_with_real_sqlite() {
     )
     .expect("throttled usage");
     assert!(!out6.should_refresh_list);
+}
+
+#[test]
+fn collect_active_log_paths_unions_persistence_and_snapshot_logs_and_ignores_blank() {
+    let mut persistence_map = HashMap::new();
+    let mut p1 = SessionPersistenceState::default();
+    p1.log_path = Some("/tmp/from-persistence.jsonl".to_string());
+    persistence_map.insert(1, p1);
+    let mut p2 = SessionPersistenceState::default();
+    p2.log_path = Some("   ".to_string());
+    persistence_map.insert(2, p2);
+    persistence_map.insert(3, SessionPersistenceState::default());
+
+    let mut snapshot_state = SnapshotLogState::default();
+    snapshot_state.reset_for_path("/tmp/from-snapshot.jsonl".to_string());
+    let mut blank_snapshot = SnapshotLogState::default();
+    blank_snapshot.reset_for_path("".to_string());
+
+    let mut snapshot_map = HashMap::new();
+    snapshot_map.insert(10, Arc::new(Mutex::new(snapshot_state)));
+    snapshot_map.insert(11, Arc::new(Mutex::new(blank_snapshot)));
+
+    let persistence = Mutex::new(persistence_map);
+    let snapshot_logs = Mutex::new(snapshot_map);
+    let collected = collect_active_log_paths(&persistence, &snapshot_logs);
+    assert_eq!(
+        collected,
+        HashSet::from([
+            PathBuf::from("/tmp/from-persistence.jsonl"),
+            PathBuf::from("/tmp/from-snapshot.jsonl"),
+        ])
+    );
+
+    let broadcaster = AgentEventBroadcaster::new();
+    broadcaster.register_session(42);
+    if let Ok(mut guard) = broadcaster.persistence.lock() {
+        guard.entry(42).or_default().log_path = Some("/tmp/broadcaster-persisted.jsonl".into());
+    }
+    assert_eq!(
+        broadcaster.active_log_paths(),
+        HashSet::from([PathBuf::from("/tmp/broadcaster-persisted.jsonl")])
+    );
 }

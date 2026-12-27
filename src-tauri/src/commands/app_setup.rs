@@ -84,6 +84,10 @@ pub(crate) fn configure_runtime_sinks(app_handle: &tauri::AppHandle, data_dir: &
     state
         .agent_event_broadcaster
         .set_app_handle(app_handle.clone());
+    let active_log_broadcaster = state.agent_event_broadcaster.clone();
+    features::agent_session::session_log_gc::register_active_log_paths_provider(Arc::new(
+        move || active_log_broadcaster.active_log_paths(),
+    ));
     let slash_commands = state.agent_slash_commands.clone();
     state
         .agent_event_broadcaster
@@ -179,6 +183,10 @@ pub(crate) fn run_startup_database_pipeline_with<FStartOutbox, FRecover, FSeed>(
     if let Err(error) = seed_builtin_agents(data_dir) {
         eprintln!("[settings] builtin agent auto-seeding failed: {error:?}");
     }
+    features::agent_session::session_log_gc::run_session_log_gc_in_data_dir(
+        data_dir,
+        features::agent_session::session_log_gc::SessionLogBudgetConfig::default(),
+    );
     LocalDataService::reclaim_incremental_pages_in_data_dir(data_dir);
 }
 

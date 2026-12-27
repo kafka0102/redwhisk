@@ -42,6 +42,7 @@ mod session_image_dimensions;
 mod session_image_preview;
 mod session_log_archive;
 mod session_log_assistant;
+pub mod session_log_gc;
 mod session_log_gzip;
 mod session_log_latest_output;
 mod session_log_line;
@@ -215,6 +216,10 @@ mod session_log_archive_coalesce_tests;
 mod session_log_archive_lossless_tests;
 #[cfg(test)]
 mod session_log_archive_replay_tests;
+#[cfg(test)]
+mod session_log_gc_tests;
+#[cfg(test)]
+mod session_log_gc_throttle_tests;
 #[cfg(test)]
 mod session_log_gzip_replay_tests;
 #[cfg(test)]

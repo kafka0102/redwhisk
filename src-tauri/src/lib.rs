@@ -77,6 +77,7 @@ pub fn run() {
                     terminal_log_snapshot,
                 );
                 features::agent_session::purge_legacy_replay_log_dir(&log_purge_data_dir);
+                db::backup_cleanup::cleanup_stale_sqlite_backups(&log_purge_data_dir, db::backup_cleanup::DEFAULT_MAX_SQLITE_BACKUPS);
                 features::issue::purge_expired_attachment_drafts(
                     &log_purge_data_dir,
                     std::time::SystemTime::now(),
