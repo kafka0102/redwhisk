@@ -42,6 +42,7 @@ mod session_image_dimensions;
 mod session_image_preview;
 mod session_log_archive;
 mod session_log_assistant;
+mod session_log_gzip;
 mod session_log_latest_output;
 mod session_log_line;
 mod session_log_lookup;
@@ -145,6 +146,7 @@ pub(crate) use service::agent_session_error_to_command_error;
 pub(crate) use service::spawn_agent_process;
 pub use service::AgentSessionService;
 pub(crate) use service::IssueSessionStartProgressSink;
+pub use session_log_gzip::compress_plain_archive_to_gzip_keep_source;
 pub(crate) use session_log_lookup::{
     read_assistant_texts_for_turn, read_timeline_item_at_log_offset,
 };
@@ -213,6 +215,10 @@ mod session_log_archive_coalesce_tests;
 mod session_log_archive_lossless_tests;
 #[cfg(test)]
 mod session_log_archive_replay_tests;
+#[cfg(test)]
+mod session_log_gzip_replay_tests;
+#[cfg(test)]
+mod session_log_gzip_tests;
 #[cfg(test)]
 mod session_log_latest_output_tests;
 #[cfg(test)]

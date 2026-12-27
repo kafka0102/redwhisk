@@ -2,7 +2,8 @@
 //! 补算缺失推理耗时、剔除临时审批事件、收口未结束子代理并写入标准 NDJSON。
 
 use std::fs::{self, File};
-use std::io::{BufRead, BufReader, BufWriter, Write};
+use std::io::{self, BufRead, BufReader, BufWriter, Write};
+use std::path::Path;
 
 use crate::agent::session_log_coalesce::truncate_oversize_tool_payload;
 use crate::types::agent_session_stream::{
@@ -12,6 +13,7 @@ use crate::types::errors::CommandError;
 
 use super::log_path::IssueSessionArchive;
 use super::service::agent_session_start_error;
+use super::session_log_gzip::{has_gzip_extension, with_atomic_gzip_writer, write_gzip_atomic};
 use super::timeline::{
     latest_output_from_timeline_item, merge_reasoning_timeline_item,
     structured_events_from_log_line,
@@ -27,37 +29,64 @@ pub(super) fn build_lossless_json_archive(
     runtime_log_path: &str,
     provider_session_id: Option<&str>,
 ) -> Result<IssueSessionArchive, CommandError> {
-    if runtime_log_path.trim().is_empty() {
-        fs::write(&archive_path, "").map_err(agent_session_start_error)?;
+    let target_path = Path::new(&archive_path);
+    let is_gz = has_gzip_extension(target_path);
+    let runtime_file = if runtime_log_path.trim().is_empty() {
+        None
+    } else {
+        match File::open(runtime_log_path) {
+            Ok(file) => Some(file),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+            Err(error) => return Err(agent_session_start_error(error)),
+        }
+    };
+    let Some(runtime_file) = runtime_file else {
+        let res = if is_gz {
+            write_gzip_atomic(target_path, b"")
+        } else {
+            fs::write(target_path, "")
+        };
+        res.map_err(agent_session_start_error)?;
         return Ok(empty_archive(
             session_id,
             display_mode,
             archive_path,
             runtime_log_path,
         ));
-    }
-
-    let runtime_file = match File::open(runtime_log_path) {
-        Ok(file) => file,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            fs::write(&archive_path, "").map_err(agent_session_start_error)?;
-            return Ok(empty_archive(
-                session_id,
-                display_mode,
-                archive_path,
-                runtime_log_path,
-            ));
-        }
-        Err(error) => return Err(agent_session_start_error(error)),
     };
 
-    let output_file = File::create(&archive_path).map_err(agent_session_start_error)?;
-    let mut state = LosslessArchiveWriter::new(
-        BufWriter::new(output_file),
-        project_id,
+    let run = |writer: &mut dyn Write| {
+        write_lossless_archive_stream(
+            runtime_file,
+            writer,
+            project_id,
+            session_id,
+            provider_session_id,
+        )
+    };
+    let latest_output = if is_gz {
+        with_atomic_gzip_writer(target_path, agent_session_start_error, |enc| run(enc))?
+    } else {
+        let mut out = BufWriter::new(File::create(target_path).map_err(agent_session_start_error)?);
+        run(&mut out)?
+    };
+    Ok(IssueSessionArchive {
         session_id,
-        provider_session_id,
-    );
+        display_mode: display_mode.to_string(),
+        archive_path,
+        runtime_path: runtime_log_path.to_string(),
+        latest_output,
+    })
+}
+
+fn write_lossless_archive_stream<W: Write>(
+    runtime_file: File,
+    writer: W,
+    project_id: i64,
+    session_id: i64,
+    provider_session_id: Option<&str>,
+) -> Result<Option<String>, CommandError> {
+    let mut state = LosslessArchiveWriter::new(writer, project_id, session_id, provider_session_id);
     let mut reader = BufReader::new(runtime_file);
     let mut raw_line = Vec::new();
     let mut fallback_seq = 0u64;
@@ -83,14 +112,7 @@ pub(super) fn build_lossless_json_archive(
         }
     }
 
-    let latest_output = state.finish()?;
-    Ok(IssueSessionArchive {
-        session_id,
-        display_mode: display_mode.to_string(),
-        archive_path,
-        runtime_path: runtime_log_path.to_string(),
-        latest_output,
-    })
+    state.finish()
 }
 
 fn empty_archive(
@@ -155,8 +177,8 @@ struct PendingSnapshot {
     reasoning_started_at: Option<i64>,
 }
 
-struct LosslessArchiveWriter {
-    writer: BufWriter<File>,
+struct LosslessArchiveWriter<W: Write> {
+    writer: W,
     project_id: i64,
     session_id: i64,
     parent_thread_id: Option<String>,
@@ -167,13 +189,8 @@ struct LosslessArchiveWriter {
     latest_output: Option<String>,
 }
 
-impl LosslessArchiveWriter {
-    fn new(
-        writer: BufWriter<File>,
-        project_id: i64,
-        session_id: i64,
-        provider_session_id: Option<&str>,
-    ) -> Self {
+impl<W: Write> LosslessArchiveWriter<W> {
+    fn new(writer: W, project_id: i64, session_id: i64, provider_session_id: Option<&str>) -> Self {
         Self {
             writer,
             project_id,
@@ -327,7 +344,7 @@ impl LosslessArchiveWriter {
             }
         }
         let serialized = serde_json::to_string(envelope)
-            .map_err(|error| agent_session_start_error(std::io::Error::other(error.to_string())))?;
+            .map_err(|error| agent_session_start_error(io::Error::other(error.to_string())))?;
         writeln!(self.writer, "{serialized}").map_err(agent_session_start_error)
     }
 

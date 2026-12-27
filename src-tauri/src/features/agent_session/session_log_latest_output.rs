@@ -6,10 +6,12 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::time::SystemTime;
 
-use crate::agent::pty_session_manager::read_terminal_snapshot;
 use crate::types::agent_session_stream::AgentStreamEvent;
 
 use super::service::strip_terminal_control_sequences;
+use super::session_log_gzip::{
+    is_gzip_log_path, read_terminal_snapshot_compat, scan_gzip_latest_output,
+};
 use super::timeline::{
     latest_output_from_text, latest_output_from_timeline_item, structured_events_from_log_line,
     TIMELINE_LOG_SNAPSHOT_MAX_BYTES,
@@ -146,11 +148,23 @@ pub(super) fn latest_output_from_session_log_for_status(
 }
 
 fn scan_latest_output(path: &Path) -> Option<String> {
-    match reverse_scan_structured_log(path) {
+    let outcome = if is_gzip_log_path(path) {
+        scan_gzip_latest_output(path, inspect_structured_line).map(
+            |(output, saw_structured)| match (output, saw_structured) {
+                (Some(text), _) => ReverseScanOutcome::Found(text),
+                (None, true) => ReverseScanOutcome::StructuredEmpty,
+                (None, false) => ReverseScanOutcome::NoStructuredEvents,
+            },
+        )
+    } else {
+        reverse_scan_structured_log(path)
+    };
+    match outcome {
         Ok(ReverseScanOutcome::Found(output)) => Some(output),
         Ok(ReverseScanOutcome::StructuredEmpty) | Err(_) => None,
         Ok(ReverseScanOutcome::NoStructuredEvents) => {
-            let snapshot = read_terminal_snapshot(path, TIMELINE_LOG_SNAPSHOT_MAX_BYTES).ok()?;
+            let snapshot =
+                read_terminal_snapshot_compat(path, TIMELINE_LOG_SNAPSHOT_MAX_BYTES).ok()?;
             latest_output_from_text(
                 &strip_terminal_control_sequences(&snapshot).replace('\r', "\n"),
             )

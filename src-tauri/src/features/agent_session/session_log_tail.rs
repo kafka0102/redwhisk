@@ -11,6 +11,11 @@ use std::fs::File;
 use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::Path;
 
+use super::session_log_gzip::{
+    for_each_gzip_tool_call_window_until, for_each_gzip_turn_window, has_matching_gzip_line_before,
+    is_gzip_log_path, open_session_log_reader,
+};
+
 #[cfg(test)]
 thread_local! {
     static TAIL_PEAK: Cell<usize> = const { Cell::new(0) };
@@ -95,8 +100,10 @@ pub(super) fn for_each_session_log_line_full(
     path: &Path,
     mut visit: impl FnMut(u64, &[u8]) -> io::Result<()>,
 ) -> io::Result<()> {
-    let mut file = File::open(path)?;
-    read_lines_forward(&mut file, 0, &mut visit)
+    let mut reader = open_session_log_reader(path)?;
+    let mut line = Vec::new();
+    let mut offset = 0u64;
+    read_lines_from_buf_reader(&mut reader, &mut line, &mut offset, &mut visit)
 }
 
 /// 逐行访问打开回放窗口：从文件末尾凑满 `tool_call_limit` 次主智能体的独立工具调用。
@@ -123,6 +130,15 @@ pub(super) fn for_each_session_log_line_in_tool_call_window_until(
     if tool_call_limit == 0 {
         return Ok(0);
     }
+    if is_gzip_log_path(path) {
+        return for_each_gzip_tool_call_window_until(
+            path,
+            tool_call_limit,
+            end_offset,
+            main_tool_call_id,
+            &mut visit,
+        );
+    }
     let mut seen = HashSet::<Vec<u8>>::new();
     for_each_from_rewind_until(path, end_offset, TAIL_CHUNK_START, &mut visit, |line| {
         let Some(call_id) = main_tool_call_id(line) else {
@@ -143,6 +159,9 @@ pub(super) fn has_matching_line_before(
 ) -> io::Result<bool> {
     if end_offset == 0 {
         return Ok(false);
+    }
+    if is_gzip_log_path(path) {
+        return has_matching_gzip_line_before(path, end_offset, predicate);
     }
     let mut file = File::open(path)?;
     let len = file.metadata()?.len().min(end_offset);
@@ -194,6 +213,10 @@ fn for_each_session_log_line_in_turn_window_chunked(
     mut visit: impl FnMut(u64, &[u8]) -> io::Result<()>,
 ) -> io::Result<()> {
     if turn_limit == 0 {
+        return Ok(());
+    }
+    if is_gzip_log_path(path) {
+        let _ = for_each_gzip_turn_window(path, turn_limit, line_is_turn_started, &mut visit)?;
         return Ok(());
     }
     let mut seen = 0usize;
@@ -358,14 +381,6 @@ fn find_slice(haystack: &[u8], needle: &[u8]) -> Option<usize> {
     haystack
         .windows(needle.len())
         .position(|window| window == needle)
-}
-
-fn read_lines_forward(
-    file: &mut File,
-    start: u64,
-    visit: &mut impl FnMut(u64, &[u8]) -> io::Result<()>,
-) -> io::Result<()> {
-    read_lines_forward_until(file, start, None, visit)
 }
 
 fn read_lines_forward_until(

@@ -1,13 +1,16 @@
 //! 增量时间轴有界状态缓存、文件身份校验与游标预检。
 
 use std::collections::{HashSet, VecDeque};
-use std::fs::{self, File};
-use std::io::{self, BufReader};
+use std::fs;
+use std::io;
 #[cfg(unix)]
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
+use crate::features::agent_session::session_log_gzip::{
+    is_gzip_log_path, open_session_log_reader, session_log_logical_len,
+};
 use crate::features::agent_session::session_log_line::read_session_log_line_at;
 use crate::types::agent_session::TimelineHistoryItem;
 use crate::types::agent_session_stream::{AgentPermissionRequest, AgentTimelineItem};
@@ -221,7 +224,18 @@ pub(in crate::features::agent_session) fn cursor_needs_full_replace(
     since_log_offset: Option<u64>,
 ) -> bool {
     since_log_offset.is_some_and(|cursor| {
-        fs::metadata(path).map_or(true, |m| is_cursor_invalid(path, m.len(), cursor))
+        let len = if is_gzip_log_path(path) {
+            match session_log_logical_len(path) {
+                Ok(len) => len,
+                Err(_) => return true,
+            }
+        } else {
+            match fs::metadata(path) {
+                Ok(m) => m.len(),
+                Err(_) => return true,
+            }
+        };
+        is_cursor_invalid(path, len, cursor)
     })
 }
 
@@ -238,7 +252,17 @@ pub(in crate::features::agent_session) fn preflight_cursor(
         super::record_read_stats(0, 0);
         return CursorPreflight::ResetRequired;
     }
-    let len = meta.len();
+    let len = if is_gzip_log_path(path) {
+        match session_log_logical_len(path) {
+            Ok(len) => len,
+            Err(_) => {
+                super::record_read_stats(0, 0);
+                return CursorPreflight::ResetRequired;
+            }
+        }
+    } else {
+        meta.len()
+    };
     if !is_cursor_invalid(path, len, cursor) {
         return CursorPreflight::Proceed;
     }
@@ -276,7 +300,7 @@ fn is_cursor_invalid(path: &Path, file_len: u64, cursor: u64) -> bool {
 }
 
 fn first_non_empty_line_is_structured(path: &Path) -> io::Result<bool> {
-    let mut reader = BufReader::new(File::open(path)?);
+    let mut reader = open_session_log_reader(path)?;
     let mut line = Vec::new();
     loop {
         let read = super::read_bounded_line(&mut reader, &mut line, super::MAX_LINE_BYTES)?;

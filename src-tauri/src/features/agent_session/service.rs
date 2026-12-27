@@ -2304,7 +2304,7 @@ impl AgentSessionService<'_> {
         Ok(session)
     }
 
-    fn prepare_reopened_runtime_log(
+    pub(super) fn prepare_reopened_runtime_log(
         &self,
         data_dir: &Path,
         session: &crate::types::agent_session::AgentSessionRecord,
@@ -2346,7 +2346,13 @@ impl AgentSessionService<'_> {
                 session.number,
             )?
         };
-        let archive_bytes = fs::read(&session.log_path).unwrap_or_default();
+        let archive_bytes = match super::session_log_gzip::read_session_log_to_bytes(Path::new(
+            &session.log_path,
+        )) {
+            Ok(bytes) => bytes,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+            Err(error) => return Err(agent_session_start_error(error)),
+        };
         if let Some(parent) = Path::new(&runtime_path).parent() {
             fs::create_dir_all(parent).map_err(agent_session_start_error)?;
         }
@@ -3377,7 +3383,7 @@ mod tests {
         assert!(tui
             .ends_with("session-logs/archive/project-3/archive-project-3-issue-16-session-48.log"));
         assert!(json.ends_with(
-            "session-logs/archive/project-3/archive-project-3-issue-16-session-48.jsonl"
+            "session-logs/archive/project-3/archive-project-3-issue-16-session-48.jsonl.gz"
         ));
     }
 
@@ -3500,8 +3506,14 @@ mod tests {
         );
         assert_eq!(archive.latest_output.as_deref(), Some("收尾失败"));
 
-        assert!(archive.archive_path.ends_with(".jsonl"));
-        let archived_lines = fs::read_to_string(&archive.archive_path).expect("read archive log");
+        assert!(archive.archive_path.ends_with(".jsonl.gz"));
+        let archived_lines = String::from_utf8(
+            crate::features::agent_session::session_log_gzip::read_session_log_to_bytes(Path::new(
+                &archive.archive_path,
+            ))
+            .expect("read archive log"),
+        )
+        .expect("utf8 archive log");
         assert!(archived_lines.contains("tool_call"));
         assert!(archived_lines.contains("reasoning"));
         assert!(archived_lines.contains("user_message"));

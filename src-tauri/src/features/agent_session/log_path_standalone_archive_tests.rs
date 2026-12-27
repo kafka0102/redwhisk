@@ -109,8 +109,14 @@ fn build_standalone_session_archive_supports_json_and_tui_modes() {
         temp_dir.path(),
         &json_archive.archive_path
     ));
-    assert!(json_archive.archive_path.ends_with(".jsonl"));
-    let json_body = fs::read_to_string(&json_archive.archive_path).expect("read json archive");
+    assert!(json_archive.archive_path.ends_with(".jsonl.gz"));
+    let json_body = String::from_utf8(
+        super::super::session_log_gzip::read_session_log_to_bytes(std::path::Path::new(
+            &json_archive.archive_path,
+        ))
+        .expect("read json archive"),
+    )
+    .expect("utf8 json archive");
     assert!(json_body.contains("check the log"));
     assert!(json_body.contains("check finished"));
     assert!(json_body.contains("call-1"));

@@ -270,7 +270,11 @@ fn build_tui_archive_leaves_json_claude_on_structured_log() {
     )
     .expect("build json archive");
 
-    let content = fs::read_to_string(&archive.archive_path).expect("read archive");
+    let content = String::from_utf8(
+        super::super::session_log_gzip::read_session_log_to_bytes(Path::new(&archive.archive_path))
+            .expect("read archive"),
+    )
+    .expect("utf8 archive");
     assert!(content.contains("结构化用户消息"), "{content:?}");
     assert!(!content.contains("会话记录里的问题"), "{content:?}");
 }

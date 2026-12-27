@@ -1,7 +1,7 @@
 //! 增量时间轴 `seek(cursor)` 热路径读取、有界单行解析与前缀状态预筛。
 
-use std::fs::{self, File};
-use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom};
+use std::fs;
+use std::io::{self, BufRead};
 use std::path::Path;
 
 #[path = "timeline_incremental_cache.rs"]
@@ -9,6 +9,9 @@ mod cache;
 
 use super::super::service::agent_session_start_error;
 use super::super::session_log_assistant::assistant_snapshot_meta;
+use super::super::session_log_gzip::{
+    is_gzip_log_path, open_session_log_reader_range, session_log_logical_len,
+};
 use super::super::session_log_tail::{
     for_each_session_log_line_in_tool_call_window_until, OPEN_REPLAY_TOOL_CALL_LIMIT,
 };
@@ -177,8 +180,18 @@ pub(super) fn read_structured_timeline_since_cursor(
         }
         Err(e) => return Err(agent_session_start_error(e)),
     };
-    let (file_len, id) = (meta.len(), file_identity(&meta));
-    let cached = lookup_cached_state(path, id, file_len);
+    let is_gz = is_gzip_log_path(path);
+    let file_len = if is_gz {
+        session_log_logical_len(path).map_err(agent_session_start_error)?
+    } else {
+        meta.len()
+    };
+    let id = file_identity(&meta);
+    let cached = if is_gz {
+        None
+    } else {
+        lookup_cached_state(path, id, file_len)
+    };
     if cursor == file_len {
         if let Some(entry) = cached.as_ref().filter(|e| e.scanned_offset == file_len) {
             record_read_stats(0, 0);
@@ -232,7 +245,9 @@ pub(super) fn read_structured_timeline_since_cursor(
         hydrate_assistant_snapshots(path, &mut replay.history.items)
             .map_err(agent_session_start_error)?;
     }
-    store_cached_state(path, id, file_len, state.clone());
+    if !is_gz {
+        store_cached_state(path, id, file_len, state.clone());
+    }
     Ok(Some(build_history(replay.history, state)))
 }
 
@@ -243,9 +258,8 @@ fn read_tail_from_cursor(
     replay: &mut OpenReplay,
     tail_bytes: &mut u64,
 ) -> io::Result<(u64, bool)> {
-    let mut file = File::open(path)?;
-    file.seek(SeekFrom::Start(cursor))?;
-    let mut reader = BufReader::new(file.take(file_len.saturating_sub(cursor)));
+    let mut reader =
+        open_session_log_reader_range(path, cursor, Some(file_len.saturating_sub(cursor)))?;
     let skipped = discard_line_until_newline(&mut reader)?;
     *tail_bytes += skipped;
     let (after_cursor, mut offset) = (cursor + skipped, cursor + skipped);
@@ -284,9 +298,7 @@ pub(super) fn scan_prefix_state_range(
     if limit == 0 {
         return Ok((delta, 0));
     }
-    let mut file = File::open(path)?;
-    file.seek(SeekFrom::Start(start))?;
-    let mut reader = BufReader::new(file.take(limit));
+    let mut reader = open_session_log_reader_range(path, start, Some(limit))?;
     let (mut line, mut bytes) = (Vec::new(), 0u64);
     loop {
         let read = read_bounded_line(&mut reader, &mut line, MAX_LINE_BYTES)?;

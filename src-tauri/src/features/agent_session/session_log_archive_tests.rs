@@ -56,8 +56,12 @@ fn json_archive_scans_every_turn_and_keeps_the_last_assistant_text() {
         codex_source(Some(PROVIDER_SESSION_ID)),
     )
     .expect("build archive");
-    assert!(archive.archive_path.ends_with(".jsonl"));
-    let archived = fs::read_to_string(&archive.archive_path).expect("read archive");
+    assert!(archive.archive_path.ends_with(".jsonl.gz"));
+    let archived = String::from_utf8(
+        super::super::session_log_gzip::read_session_log_to_bytes(Path::new(&archive.archive_path))
+            .expect("read archive"),
+    )
+    .expect("utf8 archive");
     assert!(archived.contains("问-0"));
     assert!(archived.contains("问-59"));
     assert!(archived.contains("最终正文"));
@@ -123,8 +127,12 @@ fn json_archive_keeps_distinct_message_ids_and_errors() {
         codex_source(None),
     )
     .expect("archive");
-    assert!(archive.archive_path.ends_with(".jsonl"));
-    let archived = fs::read_to_string(&archive.archive_path).expect("read");
+    assert!(archive.archive_path.ends_with(".jsonl.gz"));
+    let archived = String::from_utf8(
+        super::super::session_log_gzip::read_session_log_to_bytes(Path::new(&archive.archive_path))
+            .expect("read"),
+    )
+    .expect("utf8");
     assert!(archived.contains("甲"));
     assert!(archived.contains("乙"));
     assert!(archived.contains("出错"));
@@ -181,7 +189,7 @@ fn json_archive_uses_jsonl_extension_and_keeps_tui_as_log() {
     .expect("issue json archive");
     let expected_issue_json = temp_dir
         .path()
-        .join("session-logs/archive/project-2/archive-project-2-issue-14-session-3.jsonl");
+        .join("session-logs/archive/project-2/archive-project-2-issue-14-session-3.jsonl.gz");
     assert_eq!(
         issue_json.archive_path,
         expected_issue_json.to_string_lossy()
@@ -203,7 +211,7 @@ fn json_archive_uses_jsonl_extension_and_keeps_tui_as_log() {
     .expect("standalone json archive");
     let expected_standalone_json = temp_dir
         .path()
-        .join("session-logs/archive/project-2/archive-project-2-standalone-session-4.jsonl");
+        .join("session-logs/archive/project-2/archive-project-2-standalone-session-4.jsonl.gz");
     assert_eq!(
         standalone_json.archive_path,
         expected_standalone_json.to_string_lossy()
@@ -256,8 +264,11 @@ fn json_archive_empty_or_missing_runtime_writes_empty_file_and_none_latest_outpu
     .expect("missing runtime archive");
     assert_eq!(missing_archive.latest_output, None);
     assert_eq!(
-        fs::read_to_string(&missing_archive.archive_path).expect("read"),
-        ""
+        super::super::session_log_gzip::read_session_log_to_bytes(Path::new(
+            &missing_archive.archive_path
+        ))
+        .expect("read"),
+        b""
     );
 
     let corrupt_only = temp_dir.path().join("corrupt.jsonl");
@@ -275,8 +286,11 @@ fn json_archive_empty_or_missing_runtime_writes_empty_file_and_none_latest_outpu
     .expect("corrupt runtime archive");
     assert_eq!(corrupt_archive.latest_output, None);
     assert_eq!(
-        fs::read_to_string(&corrupt_archive.archive_path).expect("read"),
-        ""
+        super::super::session_log_gzip::read_session_log_to_bytes(Path::new(
+            &corrupt_archive.archive_path
+        ))
+        .expect("read"),
+        b""
     );
 }
 

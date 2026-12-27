@@ -251,11 +251,14 @@ fn build_archive(events: &[AgentStreamEventEnvelope]) -> Vec<AgentStreamEventEnv
         source,
     )
     .expect("build archive");
-    fs::read_to_string(&archive.archive_path)
-        .expect("read archive")
-        .lines()
-        .map(|line| serde_json::from_str(line).expect("parse archive event"))
-        .collect()
+    String::from_utf8(
+        super::session_log_gzip::read_session_log_to_bytes(Path::new(&archive.archive_path))
+            .expect("read archive"),
+    )
+    .expect("utf8 archive")
+    .lines()
+    .map(|line| serde_json::from_str(line).expect("parse archive event"))
+    .collect()
 }
 
 fn reasoning(

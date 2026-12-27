@@ -205,7 +205,11 @@ fn json_archive_preserves_events_metadata_truncates_tools_backfills_reasoning_fi
     .expect("build archive");
     assert_eq!(archive.latest_output.as_deref(), Some("Context compacted"));
 
-    let archived = fs::read_to_string(&archive.archive_path).expect("read archive");
+    let archived = String::from_utf8(
+        super::session_log_gzip::read_session_log_to_bytes(Path::new(&archive.archive_path))
+            .expect("read archive"),
+    )
+    .expect("utf8 archive");
     assert!(!archived.contains("permission_requested"));
     assert!(!archived.contains("permission_resolved"));
 

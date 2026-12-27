@@ -13,6 +13,7 @@ use crate::types::errors::CommandError;
 
 use super::super::service::agent_session_start_error;
 use super::super::session_log_assistant::assistant_snapshot_meta;
+use super::super::session_log_gzip::{is_gzip_log_path, session_log_decompressed_len_exceeds};
 use super::super::session_log_line::read_session_log_line_at;
 use super::super::session_log_tail::{
     for_each_session_log_line_full, for_each_session_log_line_in_tool_call_window_until,
@@ -50,10 +51,22 @@ pub(crate) fn read_structured_timeline_log_with_archive_threshold(
         return read_structured_timeline_since_cursor(path, cursor);
     }
     let file_meta = fs::metadata(path).ok();
-    let use_full_archive = is_archive_log
-        && file_meta
+    let is_gz = is_gzip_log_path(path);
+    let use_full_archive = if !is_archive_log {
+        false
+    } else if is_gz {
+        match session_log_decompressed_len_exceeds(path, archive_window_threshold) {
+            Ok(exceeds) => !exceeds,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                return Ok(Some(StructuredTimelineHistory::default()));
+            }
+            Err(error) => return Err(agent_session_start_error(error)),
+        }
+    } else {
+        file_meta
             .as_ref()
-            .is_none_or(|meta| meta.len() <= archive_window_threshold);
+            .is_none_or(|meta| meta.len() <= archive_window_threshold)
+    };
     let mut replay = OpenReplay::default();
     let window_start = if use_full_archive {
         for_each_session_log_line_full(path, |offset, line| replay.apply_line(offset, line))
@@ -88,8 +101,10 @@ pub(crate) fn read_structured_timeline_log_with_archive_threshold(
         TimelineState::default()
     };
     replay.delta.apply_into(&mut merged_state);
-    if let Some(meta) = file_meta.as_ref() {
-        record_full_or_window_state(path, meta, merged_state.clone());
+    if !is_gz {
+        if let Some(meta) = file_meta.as_ref() {
+            record_full_or_window_state(path, meta, merged_state.clone());
+        }
     }
     if window_start > 0 {
         let has_earlier = has_renderable_timeline_before(path, window_start)

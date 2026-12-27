@@ -36,6 +36,11 @@ pub(crate) fn close_running_subagents_in_log(
     )
 }
 
+fn is_immutable_session_log_path(log_path: &str, path: &Path) -> bool {
+    super::super::log_path::is_archive_session_log_path_segment(log_path)
+        || super::super::session_log_gzip::is_gzip_log_path(path)
+}
+
 pub(crate) fn close_running_subagents_in_log_with_broadcaster(
     log_path: &str,
     session_thread_id: Option<&str>,
@@ -47,7 +52,7 @@ pub(crate) fn close_running_subagents_in_log_with_broadcaster(
         return Ok(Vec::new());
     }
     let path = Path::new(log_path);
-    if !path.exists() {
+    if !path.exists() || is_immutable_session_log_path(log_path, path) {
         return Ok(Vec::new());
     }
     let session_thread_id = session_thread_id.map(str::trim).filter(|id| !id.is_empty());
@@ -153,7 +158,7 @@ pub(crate) fn close_running_subagents_from_items_in_log_with_broadcaster(
         return Ok(running);
     }
     let path = Path::new(log_path);
-    if !path.exists() {
+    if !path.exists() || is_immutable_session_log_path(log_path, path) {
         return Ok(Vec::new());
     }
     append_ended_subagent_rosters(path, &running, project_id, session_id, broadcaster)?;
