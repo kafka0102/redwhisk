@@ -36,7 +36,10 @@ pub(crate) fn build_prompt_blocks(
         return Err(DeepSeekStreamingError::Protocol(IMAGE_UNSUPPORTED.into()));
     }
 
-    let mut blocks = vec![json!({ "type": "text", "text": text })];
+    let mut blocks = Vec::new();
+    if !text.trim().is_empty() || attachments.is_empty() {
+        blocks.push(json!({ "type": "text", "text": text }));
+    }
     for attachment in attachments {
         if let Some(mime) = supported_image_mime(&attachment.path) {
             blocks.push(image_block(attachment, mime)?);
@@ -82,4 +85,52 @@ fn image_block(
         "mimeType": mime,
         "data": data,
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::types::agent_session::AgentAttachmentKind;
+
+    #[test]
+    fn omits_empty_text_block_when_attachments_present_and_keeps_it_when_empty() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let pdf = temp.path().join("doc.pdf");
+        fs::write(&pdf, b"%PDF").expect("pdf");
+        let blocks = build_prompt_blocks(
+            "   ",
+            &[AgentMessageAttachment {
+                path: pdf.to_string_lossy().into_owned(),
+                display_name: "doc.pdf".into(),
+                kind: AgentAttachmentKind::Pdf,
+            }],
+            false,
+        )
+        .expect("blocks");
+        assert_eq!(
+            blocks,
+            vec![json!({ "type": "text", "text": format!("doc.pdf: {}", pdf.display()) })]
+        );
+
+        let empty = build_prompt_blocks("", &[], false).expect("empty fallback");
+        assert_eq!(empty, vec![json!({ "type": "text", "text": "" })]);
+
+        let non_empty = build_prompt_blocks(
+            "read",
+            &[AgentMessageAttachment {
+                path: pdf.to_string_lossy().into_owned(),
+                display_name: "doc.pdf".into(),
+                kind: AgentAttachmentKind::Pdf,
+            }],
+            false,
+        )
+        .expect("non-empty blocks");
+        assert_eq!(
+            non_empty,
+            vec![
+                json!({ "type": "text", "text": "read" }),
+                json!({ "type": "text", "text": format!("doc.pdf: {}", pdf.display()) }),
+            ]
+        );
+    }
 }

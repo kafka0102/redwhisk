@@ -609,7 +609,10 @@ pub(super) fn build_turn_input(text: String, attachments: &[AgentMessageAttachme
         return TurnInput::Text(text);
     }
     use crate::types::agent_session::AgentAttachmentKind;
-    let mut blocks = vec![text_user_input(&text)];
+    let mut blocks = Vec::new();
+    if !text.trim().is_empty() {
+        blocks.push(text_user_input(&text));
+    }
     for attachment in attachments {
         match attachment.kind {
             AgentAttachmentKind::Image if !attachment.path.trim().is_empty() => {
@@ -617,8 +620,10 @@ pub(super) fn build_turn_input(text: String, attachments: &[AgentMessageAttachme
             }
             _ => {
                 blocks.push(text_user_input(&format!(
-                    "[附件] {}: {}",
-                    attachment.display_name, attachment.path
+                    "{}{}: {}",
+                    super::user_message_item::ATTACHMENT_TEXT_PREFIX,
+                    attachment.display_name,
+                    attachment.path
                 )));
             }
         }

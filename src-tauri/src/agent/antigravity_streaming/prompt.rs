@@ -12,8 +12,21 @@ use serde_json::{json, Value};
 
 use crate::agent::antigravity_streaming::transport::AntigravityStreamingError;
 use crate::types::agent_session::AgentMessageAttachment;
+use crate::types::agent_session_stream::AgentTimelineItem;
 
 const IMAGE_UNSUPPORTED_ERROR: &str = "image input is not supported by this connection";
+
+pub(super) fn user_message_timeline_item(
+    text: String,
+    message_id: String,
+    attachments: Vec<AgentMessageAttachment>,
+) -> AgentTimelineItem {
+    AgentTimelineItem::UserMessage {
+        text,
+        message_id: Some(message_id),
+        attachments,
+    }
+}
 
 /// 仅当 `initialize` 结果显式声明 `/agentCapabilities/promptCapabilities/image == true`
 /// 时才认为对端支持图片多模态输入。
@@ -40,7 +53,10 @@ pub fn build_prompt_blocks(
         ));
     }
 
-    let mut blocks = vec![json!({ "type": "text", "text": text })];
+    let mut blocks = Vec::new();
+    if !text.trim().is_empty() || attachments.is_empty() {
+        blocks.push(json!({ "type": "text", "text": text }));
+    }
     for attachment in attachments {
         if let Some(mime) = supported_image_mime(&attachment.path) {
             blocks.push(image_block(attachment, mime)?);
@@ -229,5 +245,26 @@ mod tests {
         assert!(error
             .to_string()
             .contains("failed to read image attachment"));
+    }
+
+    #[test]
+    fn omits_empty_text_block_when_attachments_present_and_keeps_it_when_empty() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let pdf = temp.path().join("report.pdf");
+        fs::write(&pdf, b"%PDF").expect("pdf");
+
+        let with_att = build_prompt_blocks(
+            "   ",
+            &[attachment(&pdf, "report.pdf", AgentAttachmentKind::Pdf)],
+            false,
+        )
+        .expect("blocks with attachment");
+        assert_eq!(
+            with_att,
+            vec![json!({ "type": "text", "text": format!("report.pdf: {}", pdf.display()) })]
+        );
+
+        let without_att = build_prompt_blocks("", &[], false).expect("empty fallback");
+        assert_eq!(without_att, vec![json!({ "type": "text", "text": "" })]);
     }
 }

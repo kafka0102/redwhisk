@@ -21,6 +21,7 @@ mod subagent_activity;
 pub mod thread_item;
 mod title_event;
 pub mod transport;
+mod user_message_item;
 
 pub use client::CodexAppServerClient;
 pub use session::{CodexSessionConfig, CodexSessionHandle};

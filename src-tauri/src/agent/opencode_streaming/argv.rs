@@ -41,7 +41,11 @@ pub fn append_attachment_paths(text: &str, attachments: &[AgentMessageAttachment
     if attachments.is_empty() {
         return text.to_string();
     }
-    let mut lines = vec![text.to_string(), String::new(), "Attachments:".to_string()];
+    let mut lines = if text.trim().is_empty() {
+        vec!["Attachments:".to_string()]
+    } else {
+        vec![text.to_string(), String::new(), "Attachments:".to_string()]
+    };
     for attachment in attachments {
         lines.push(format!(
             "- {}: {}",
@@ -90,5 +94,21 @@ mod tests {
     #[test]
     fn append_attachment_paths_keeps_plain_text() {
         assert_eq!(append_attachment_paths("hi", &[]), "hi");
+    }
+
+    #[test]
+    fn append_attachment_paths_omits_leading_blank_lines_when_text_is_empty() {
+        use crate::types::agent_session::AgentAttachmentKind;
+
+        let attachments = vec![AgentMessageAttachment {
+            path: "/tmp/spec.pdf".into(),
+            display_name: "spec.pdf".into(),
+            kind: AgentAttachmentKind::Pdf,
+        }];
+        let empty = append_attachment_paths("   ", &attachments);
+        assert!(empty.starts_with("Attachments:\n- spec.pdf: /tmp/spec.pdf\n"));
+
+        let non_empty = append_attachment_paths("review", &attachments);
+        assert!(non_empty.starts_with("review\n\nAttachments:\n- spec.pdf: /tmp/spec.pdf\n"));
     }
 }

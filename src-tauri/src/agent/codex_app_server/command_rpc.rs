@@ -289,6 +289,35 @@ mod tests {
         assert_eq!(parse_codex_slash_command("/review/foo"), None);
         assert_eq!(parse_codex_slash_command("/unknown"), None);
     }
+
+    #[test]
+    fn build_turn_input_with_skills_skips_empty_text_when_attachments_present() {
+        let attachments = vec![AgentMessageAttachment {
+            path: "/tmp/shot.png".into(),
+            display_name: "shot.png".into(),
+            kind: AgentAttachmentKind::Image,
+        }];
+        let skills = vec![ResolvedSkillMention {
+            name: "tdd".into(),
+            path: "/repo/.agents/skills/tdd/SKILL.md".into(),
+            disable_model_invocation: false,
+        }];
+
+        let without_skill = match build_turn_input_with_skills("".into(), &attachments, &[]) {
+            TurnInput::Blocks(b) => b,
+            TurnInput::Text(_) => panic!("expected TurnInput::Blocks"),
+        };
+        assert_eq!(without_skill.len(), 1);
+        assert_eq!(without_skill[0]["type"], "localImage");
+
+        let with_skill = match build_turn_input_with_skills("   ".into(), &attachments, &skills) {
+            TurnInput::Blocks(b) => b,
+            TurnInput::Text(_) => panic!("expected TurnInput::Blocks"),
+        };
+        assert_eq!(with_skill.len(), 2);
+        assert_eq!(with_skill[0]["type"], "localImage");
+        assert_eq!(with_skill[1]["type"], "skill");
+    }
 }
 
 #[cfg(test)]

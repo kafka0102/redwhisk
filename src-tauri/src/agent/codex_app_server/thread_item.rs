@@ -24,11 +24,14 @@ pub fn map_thread_item(item: &Value, include_user_message: bool) -> Option<Agent
     let item_type = normalize_thread_item_type(raw_type);
 
     match item_type {
-        "userMessage" if include_user_message => Some(AgentTimelineItem::UserMessage {
-            text: extract_user_text(item).unwrap_or_default(),
-            message_id: str_field(item, "id"),
-            attachments: Vec::new(),
-        }),
+        "userMessage" if include_user_message => {
+            let (text, attachments) = super::user_message_item::extract_user_message_parts(item);
+            Some(AgentTimelineItem::UserMessage {
+                text,
+                message_id: str_field(item, "id"),
+                attachments,
+            })
+        }
         "userMessage" => None,
         "agentMessage" => {
             let text = str_field(item, "text").unwrap_or_default();
@@ -428,21 +431,6 @@ fn regex_lite(value: &str) -> String {
         }
     }
     trimmed.to_string()
-}
-
-fn extract_user_text(item: &Value) -> Option<String> {
-    let content = item.get("content")?;
-    let array = content.as_array()?;
-    let parts: Vec<&str> = array
-        .iter()
-        .filter(|entry| entry.get("type").and_then(Value::as_str) == Some("text"))
-        .filter_map(|entry| entry.get("text").and_then(Value::as_str))
-        .collect();
-    if parts.is_empty() {
-        None
-    } else {
-        Some(parts.join("\n"))
-    }
 }
 
 fn normalize_plan_text(text: String) -> String {

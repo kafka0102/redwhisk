@@ -199,7 +199,7 @@ impl DeepSeekSessionHandle {
                 AgentTimelineItem::UserMessage {
                     text: display_text,
                     message_id: Some(format!("user-{local_turn_id}")),
-                    attachments: Vec::new(),
+                    attachments,
                 },
             );
             let insert_at = turn_events.len().saturating_sub(1);

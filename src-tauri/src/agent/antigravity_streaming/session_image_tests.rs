@@ -8,7 +8,7 @@ use super::session::AntigravitySessionHandle;
 use super::session_test_support::{base_config, turn_completed_count, wait_until, write_script};
 use crate::agent::session_handle::{AgentSessionError, AgentSessionHandle};
 use crate::types::agent_session::{AgentAttachmentKind, AgentMessageAttachment};
-use crate::types::agent_session_stream::AgentStreamEvent;
+use crate::types::agent_session_stream::{AgentStreamEvent, AgentTimelineItem};
 
 fn image_acp_script(image_cap: bool) -> String {
     format!(
@@ -80,6 +80,94 @@ fn image_attachment_sends_base64_image_block_when_supported() {
     assert!(traffic.contains("\"mimeType\":\"image/png\""), "{traffic}");
     assert!(traffic.contains("\"data\":\"iVBORw0KGgo=\""), "{traffic}");
     assert!(traffic.contains("notes.txt:"), "{traffic}");
+    let emitted = event_log.lock().expect("events");
+    let user_messages: Vec<(String, Vec<AgentMessageAttachment>)> = emitted
+        .iter()
+        .filter_map(|event| match event {
+            AgentStreamEvent::Timeline {
+                item:
+                    AgentTimelineItem::UserMessage {
+                        text, attachments, ..
+                    },
+                ..
+            } => Some((text.clone(), attachments.clone())),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        user_messages,
+        vec![(
+            "inspect screenshot".to_string(),
+            vec![
+                AgentMessageAttachment {
+                    path: png_path.to_string_lossy().into_owned(),
+                    display_name: "shot.png".to_string(),
+                    kind: AgentAttachmentKind::Image,
+                },
+                AgentMessageAttachment {
+                    path: txt_path.to_string_lossy().into_owned(),
+                    display_name: "notes.txt".to_string(),
+                    kind: AgentAttachmentKind::Text,
+                },
+            ],
+        )]
+    );
+    drop(emitted);
+    handle.shutdown();
+}
+
+#[test]
+fn empty_text_with_image_attachment_omits_empty_text_block_and_emits_attachments() {
+    let temp = tempfile::tempdir().expect("temp");
+    let png_path = temp.path().join("only.png");
+    fs::write(&png_path, b"\x89PNG\r\n\x1a\n").expect("write png");
+    let attachment = AgentMessageAttachment {
+        path: png_path.to_string_lossy().into_owned(),
+        display_name: "only.png".to_string(),
+        kind: AgentAttachmentKind::Image,
+    };
+
+    let log_path = temp.path().join("img-empty.log");
+    let binary = write_script(
+        temp.path(),
+        "fake-img-empty.sh",
+        &image_acp_script(true).replace("__LOG__", &log_path.to_string_lossy()),
+    );
+    let event_log = Arc::new(Mutex::new(Vec::<AgentStreamEvent>::new()));
+    let handle =
+        AntigravitySessionHandle::start(base_config(&binary, temp.path(), Arc::clone(&event_log)))
+            .expect("start");
+
+    AgentSessionHandle::send_message(&handle, "   ".to_string(), vec![attachment.clone()])
+        .expect("send image only");
+
+    wait_until(Duration::from_secs(5), &event_log, |events| {
+        turn_completed_count(events) >= 1
+    });
+
+    let prompt_req: serde_json::Value = fs::read_to_string(&log_path)
+        .expect("log")
+        .lines()
+        .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+        .find(|value| value["method"] == "session/prompt")
+        .expect("session/prompt request");
+    let blocks = prompt_req["params"]["prompt"].as_array().expect("blocks");
+    assert_eq!(blocks.len(), 1);
+    assert_eq!(blocks[0]["type"], "image");
+
+    let emitted = event_log.lock().expect("events");
+    let user_attachments: Vec<Vec<AgentMessageAttachment>> = emitted
+        .iter()
+        .filter_map(|event| match event {
+            AgentStreamEvent::Timeline {
+                item: AgentTimelineItem::UserMessage { attachments, .. },
+                ..
+            } => Some(attachments.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(user_attachments, vec![vec![attachment]]);
+    drop(emitted);
     handle.shutdown();
 }
 

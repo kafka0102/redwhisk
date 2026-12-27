@@ -9,9 +9,7 @@ use super::session::{
     ClaudeSessionHandle,
 };
 use super::transport::{ClaudeStreamingError, ClaudeTransport};
-use super::user_input::{
-    build_stream_json_user_event, build_stream_json_user_event_from_parts, has_image_attachment,
-};
+use super::user_input::{build_stream_json_user_event, build_stream_json_user_event_from_parts};
 use crate::agent::skill_prompt::{scan_resolved_skill_spans, ResolvedSkillMention};
 use crate::types::agent_session::AgentMessageAttachment;
 use crate::types::agent_session_stream::AgentStreamEvent;
@@ -120,7 +118,7 @@ pub fn build_claude_wire_payload(
             })
         }
         None => {
-            let use_stream_json_input = has_image_attachment(attachments);
+            let use_stream_json_input = !attachments.is_empty();
             let stream_json_event = if use_stream_json_input {
                 Some(build_stream_json_user_event(text, attachments)?)
             } else {
@@ -170,7 +168,10 @@ pub(super) fn send_message_with_context(
     }
 
     let turn_id = handle.reset_turn_for_new_message()?;
-    let user_event = timeline_event(&turn_id, user_message_timeline_item(&turn_id, text));
+    let user_event = timeline_event(
+        &turn_id,
+        user_message_timeline_item(&turn_id, text, attachments),
+    );
     #[cfg(test)]
     if let Ok(mut log) = handle.emitted_events.lock() {
         log.push(user_event.clone());

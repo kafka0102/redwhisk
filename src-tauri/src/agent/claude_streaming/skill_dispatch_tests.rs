@@ -11,15 +11,22 @@ use crate::agent::provider_spawn::ProviderSpawnOverrides;
 use crate::agent::session_handle::{
     AgentMessageDispatchContext, AgentSessionHandle, ResolvedSkillMention,
 };
+use crate::types::agent_session::{AgentAttachmentKind, AgentMessageAttachment};
 use crate::types::agent_session_stream::{AgentStreamEvent, AgentTimelineItem};
 
-#[test]
-fn send_message_with_context_uses_stream_json_closes_stdin_and_keeps_raw_user_bubble() {
-    let temp = tempdir().expect("temp");
-    let argv_log = temp.path().join("claude-argv.log");
-    let stdin_log = temp.path().join("claude-stdin.log");
-    let done_flag = temp.path().join("claude-stdin.eof");
-    let script_path = temp.path().join("mock-claude.sh");
+fn spawn_mock_claude_handle(
+    temp: &tempfile::TempDir,
+    prefix: &str,
+) -> (
+    ClaudeSessionHandle,
+    std::path::PathBuf,
+    std::path::PathBuf,
+    std::path::PathBuf,
+) {
+    let argv_log = temp.path().join(format!("{prefix}-argv.log"));
+    let stdin_log = temp.path().join(format!("{prefix}-stdin.log"));
+    let done_flag = temp.path().join(format!("{prefix}-stdin.eof"));
+    let script_path = temp.path().join(format!("{prefix}-mock-claude.sh"));
     let script = format!(
         r#"#!/bin/sh
 printf '%s\n' "$*" > "{}"
@@ -49,6 +56,13 @@ printf '%s\n' '{{"type":"result","subtype":"success","is_error":false,"session_i
         spawn_overrides: ProviderSpawnOverrides::default(),
     })
     .expect("start claude handle");
+    (handle, argv_log, stdin_log, done_flag)
+}
+
+#[test]
+fn send_message_with_context_uses_stream_json_closes_stdin_and_keeps_raw_user_bubble() {
+    let temp = tempdir().expect("temp");
+    let (handle, argv_log, stdin_log, done_flag) = spawn_mock_claude_handle(&temp, "claude");
 
     let raw_text = "First run $alpha then $beta arg1".to_string();
     let ctx = AgentMessageDispatchContext {
@@ -110,6 +124,127 @@ printf '%s\n' '{{"type":"result","subtype":"success","is_error":false,"session_i
         })
         .collect();
     assert_eq!(user_texts, vec![raw_text.as_str()]);
+    drop(emitted);
+    handle.shutdown();
+}
+
+#[test]
+fn non_image_attachment_without_skill_uses_stream_json_and_emits_attachments() {
+    let temp = tempdir().expect("temp");
+    let (handle, argv_log, stdin_log, done_flag) = spawn_mock_claude_handle(&temp, "claude-pdf");
+    let attachments = vec![AgentMessageAttachment {
+        path: "/tmp/spec.pdf".into(),
+        display_name: "spec.pdf".into(),
+        kind: AgentAttachmentKind::Pdf,
+    }];
+
+    let h: &dyn AgentSessionHandle = &handle;
+    h.send_message_with_context(
+        "review attached pdf".into(),
+        attachments.clone(),
+        AgentMessageDispatchContext::default(),
+    )
+    .expect("send pdf without skill");
+
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !done_flag.exists() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(
+        done_flag.exists(),
+        "claude stdin must be closed when sending non-image attachment without skill"
+    );
+
+    let argv = fs::read_to_string(&argv_log).expect("argv");
+    assert!(argv.contains("--input-format stream-json"), "argv: {argv}");
+
+    let stdin_raw = fs::read_to_string(&stdin_log).expect("stdin");
+    let event: Value = serde_json::from_str(stdin_raw.trim()).expect("valid json line");
+    let blocks = event["message"]["content"]
+        .as_array()
+        .expect("content blocks");
+    assert_eq!(blocks.len(), 2);
+    assert_eq!(blocks[0]["text"], "review attached pdf");
+    assert!(blocks[1]["text"]
+        .as_str()
+        .unwrap()
+        .contains("/tmp/spec.pdf"));
+
+    let emitted = handle.emitted_events.lock().expect("emitted");
+    let user_messages: Vec<(String, Vec<AgentMessageAttachment>)> = emitted
+        .iter()
+        .filter_map(|e| match e {
+            AgentStreamEvent::Timeline {
+                item:
+                    AgentTimelineItem::UserMessage {
+                        text, attachments, ..
+                    },
+                ..
+            } => Some((text.clone(), attachments.clone())),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        user_messages,
+        vec![("review attached pdf".into(), attachments)]
+    );
+    drop(emitted);
+    handle.shutdown();
+}
+
+#[test]
+fn empty_text_with_non_image_attachment_without_skill_omits_empty_text_block() {
+    let temp = tempdir().expect("temp");
+    let (handle, argv_log, stdin_log, done_flag) = spawn_mock_claude_handle(&temp, "claude-empty");
+    let attachments = vec![AgentMessageAttachment {
+        path: "/tmp/notes.txt".into(),
+        display_name: "notes.txt".into(),
+        kind: AgentAttachmentKind::Text,
+    }];
+
+    let h: &dyn AgentSessionHandle = &handle;
+    h.send_message_with_context(
+        "   ".into(),
+        attachments.clone(),
+        AgentMessageDispatchContext::default(),
+    )
+    .expect("send empty text with attachment");
+
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !done_flag.exists() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(done_flag.exists(), "claude stdin must reach EOF");
+
+    let argv = fs::read_to_string(&argv_log).expect("argv");
+    assert!(argv.contains("--input-format stream-json"), "argv: {argv}");
+
+    let stdin_raw = fs::read_to_string(&stdin_log).expect("stdin");
+    let event: Value = serde_json::from_str(stdin_raw.trim()).expect("valid json line");
+    let blocks = event["message"]["content"]
+        .as_array()
+        .expect("content blocks");
+    assert_eq!(blocks.len(), 1);
+    assert!(blocks[0]["text"]
+        .as_str()
+        .unwrap()
+        .contains("/tmp/notes.txt"));
+
+    let emitted = handle.emitted_events.lock().expect("emitted");
+    let user_messages: Vec<(String, Vec<AgentMessageAttachment>)> = emitted
+        .iter()
+        .filter_map(|e| match e {
+            AgentStreamEvent::Timeline {
+                item:
+                    AgentTimelineItem::UserMessage {
+                        text, attachments, ..
+                    },
+                ..
+            } => Some((text.clone(), attachments.clone())),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(user_messages, vec![("   ".into(), attachments)]);
     drop(emitted);
     handle.shutdown();
 }

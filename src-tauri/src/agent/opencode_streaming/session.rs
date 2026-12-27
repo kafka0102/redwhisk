@@ -163,7 +163,7 @@ impl OpenCodeSessionHandle {
             AgentTimelineItem::UserMessage {
                 text: display_text,
                 message_id: Some(format!("user-{turn_id}")),
-                attachments: Vec::new(),
+                attachments,
             },
         );
         #[cfg(test)]

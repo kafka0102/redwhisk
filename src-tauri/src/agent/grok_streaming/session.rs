@@ -426,6 +426,10 @@ mod permission_tests;
 mod steer_tests;
 
 #[cfg(test)]
+#[path = "session_steer_attachments_tests.rs"]
+mod steer_attachments_tests;
+
+#[cfg(test)]
 #[path = "session_steer_cancel_race_tests.rs"]
 mod steer_cancel_race_tests;
 

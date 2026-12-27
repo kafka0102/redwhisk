@@ -103,6 +103,9 @@ mod session_subagent_lifecycle_tests;
 mod session_steer_tests;
 
 #[cfg(test)]
+mod session_steer_attachments_tests;
+
+#[cfg(test)]
 mod session_skill_prompt_tests;
 
 #[cfg(test)]

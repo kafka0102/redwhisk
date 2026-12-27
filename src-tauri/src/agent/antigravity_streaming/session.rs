@@ -231,6 +231,7 @@ impl AntigravitySessionHandle {
             &transport,
             prompt,
             display_text,
+            attachments,
             &local_turn_id,
         )?;
 

@@ -1330,11 +1330,12 @@ pub(super) fn timeline_event(
 pub(super) fn user_message_timeline_item(
     turn_id: &Option<String>,
     text: String,
+    attachments: Vec<AgentMessageAttachment>,
 ) -> AgentTimelineItem {
     AgentTimelineItem::UserMessage {
         text,
         message_id: turn_id.as_ref().map(|id| format!("user-{id}")),
-        attachments: Vec::new(),
+        attachments,
     }
 }
 
@@ -2245,14 +2246,14 @@ pub(super) mod tests {
 
     #[test]
     fn user_message_timeline_item_uses_stable_turn_scoped_message_id() {
-        let item = user_message_timeline_item(&Some("t1".into()), "hello".into());
+        let item = user_message_timeline_item(&Some("t1".into()), "hello".into(), Vec::new());
         assert!(matches!(
             item,
             AgentTimelineItem::UserMessage {
                 text,
                 message_id: Some(message_id),
-                ..
-            } if text == "hello" && message_id == "user-t1"
+                attachments,
+            } if text == "hello" && message_id == "user-t1" && attachments.is_empty()
         ));
     }
 

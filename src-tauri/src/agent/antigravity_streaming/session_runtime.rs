@@ -11,7 +11,9 @@ use crate::agent::antigravity_streaming::detached_continuation::{
     detached_turn_id, observe_parent_notification_lifecycle,
 };
 use crate::agent::antigravity_streaming::pending_question::cancel_question_before_image_prompt;
-use crate::agent::antigravity_streaming::prompt::build_prompt_blocks;
+use crate::agent::antigravity_streaming::prompt::{
+    build_prompt_blocks, user_message_timeline_item,
+};
 use crate::agent::antigravity_streaming::session::AntigravitySessionConfig;
 use crate::agent::antigravity_streaming::session_control::apply_catalog_notification;
 pub(super) use crate::agent::antigravity_streaming::session_emitter::{
@@ -31,9 +33,7 @@ use crate::agent::antigravity_streaming::transport::{
 };
 use crate::agent::session_handle::AgentSessionError;
 use crate::types::agent_session::AgentMessageAttachment;
-use crate::types::agent_session_stream::{
-    AgentStreamEvent, AgentTimelineItem, SubagentRosterStatus,
-};
+use crate::types::agent_session_stream::{AgentStreamEvent, SubagentRosterStatus};
 
 pub(super) const SESSION_PROMPT_METHOD: &str = "session/prompt";
 const SESSION_CANCEL_METHOD: &str = "session/cancel";
@@ -111,6 +111,7 @@ pub(super) fn begin_prompt_turn_runtime(
     transport: &AntigravityStreamingTransport,
     prompt: Vec<Value>,
     display_text: String,
+    attachments: Vec<AgentMessageAttachment>,
     local_turn_id: &str,
 ) -> Result<(PendingRpcResponse, u64), AntigravityStreamingError> {
     emitter
@@ -159,11 +160,11 @@ pub(super) fn begin_prompt_turn_runtime(
             let prompt_gen = guard.mapper.active_prompt_gen();
             events.push(timeline_event(
                 Some(local_turn_id.to_string()),
-                AgentTimelineItem::UserMessage {
-                    text: display_text,
-                    message_id: Some(format!("user-{local_turn_id}")),
-                    attachments: Vec::new(),
-                },
+                user_message_timeline_item(
+                    display_text,
+                    format!("user-{local_turn_id}"),
+                    attachments,
+                ),
             ));
             events.push(started);
             (
@@ -258,11 +259,11 @@ pub(super) fn steer_active_turn_runtime(
             let (next_gen, mut events) = guard.mapper.begin_steer_at(now);
             events.push(timeline_event(
                 Some(local_turn_id.clone()),
-                AgentTimelineItem::UserMessage {
-                    text: display_text,
-                    message_id: Some(format!("user-{local_turn_id}-steer-{next_gen}")),
-                    attachments: Vec::new(),
-                },
+                user_message_timeline_item(
+                    display_text,
+                    format!("user-{local_turn_id}-steer-{next_gen}"),
+                    attachments,
+                ),
             ));
             (
                 events,
