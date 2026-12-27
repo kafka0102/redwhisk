@@ -1,17 +1,16 @@
 use std::collections::HashMap;
 
-use crate::types::agent_session_stream::{AgentStreamEvent, AgentTimelineItem, SnapshotText};
+use crate::types::agent_session_delta::{AgentTimelineDelta, AgentTimelineDeltaKind};
+use crate::types::agent_session_stream::{AgentStreamEvent, AgentTimelineItem};
 
 #[derive(Debug, Clone)]
 struct PendingReasoning {
-    text: SnapshotText,
+    utf16_len: usize,
     started_at: i64,
-    turn_id: Option<String>,
-    seq: u64,
 }
 
 /// 按 `(session_id, subagent_id)` 跟踪尚无 `duration_ms` 的实时 `Reasoning` 快照，
-/// 在同来源收到后续非 `Reasoning` 时间线条目或主会话轮次生命周期事件时前置补发已结算快照。
+/// 在同来源收到后续非 `Reasoning` 时间线条目或主会话轮次生命周期事件时前置补发空增量结算事件。
 #[derive(Debug, Default)]
 pub(crate) struct ReasoningDurationTracker {
     pending: HashMap<i64, HashMap<Option<String>, PendingReasoning>>,
@@ -32,9 +31,8 @@ impl ReasoningDurationTracker {
                         duration_ms,
                         subagent_id,
                     },
-                turn_id,
-                seq,
                 timestamp,
+                ..
             } => {
                 if duration_ms.is_some() {
                     self.remove_pending(session_id, subagent_id);
@@ -43,14 +41,32 @@ impl ReasoningDurationTracker {
                     self.upsert_pending(
                         session_id,
                         subagent_id.clone(),
-                        text.clone(),
-                        turn_id.clone(),
-                        *seq,
+                        text.as_str().encode_utf16().count(),
                         effective_ts,
                     );
                 }
                 vec![event]
             }
+            AgentStreamEvent::TimelineDelta(delta) => match delta.kind {
+                AgentTimelineDeltaKind::Reasoning => {
+                    if delta.duration_ms.is_some() {
+                        self.remove_pending(session_id, &delta.subagent_id);
+                    } else {
+                        let utf16_len = delta.base_utf16_len + delta.delta.encode_utf16().count();
+                        self.upsert_pending(
+                            session_id,
+                            delta.subagent_id.clone(),
+                            utf16_len,
+                            now_ms,
+                        );
+                    }
+                    vec![event]
+                }
+                AgentTimelineDeltaKind::AssistantMessage => {
+                    let source = delta.subagent_id.clone();
+                    self.flush_with_event(session_id, source, now_ms, event)
+                }
+            },
             AgentStreamEvent::Timeline {
                 item: AgentTimelineItem::SubagentRoster { .. },
                 ..
@@ -88,26 +104,20 @@ impl ReasoningDurationTracker {
         &mut self,
         session_id: i64,
         subagent_id: Option<String>,
-        text: SnapshotText,
-        turn_id: Option<String>,
-        seq: u64,
+        utf16_len: usize,
         effective_ts: i64,
     ) {
         let session_map = self.pending.entry(session_id).or_default();
         if let Some(existing) = session_map.get_mut(&subagent_id) {
-            existing.text = text;
-            existing.turn_id = turn_id;
-            existing.seq = seq;
+            existing.utf16_len = utf16_len;
             return;
         }
         if effective_ts > 0 {
             session_map.insert(
                 subagent_id,
                 PendingReasoning {
-                    text,
+                    utf16_len,
                     started_at: effective_ts,
-                    turn_id,
-                    seq,
                 },
             );
         }
@@ -139,16 +149,14 @@ impl ReasoningDurationTracker {
         if end_timestamp <= pending.started_at {
             return vec![event];
         }
-        let settled = AgentStreamEvent::Timeline {
-            item: AgentTimelineItem::Reasoning {
-                text: pending.text,
-                duration_ms: Some((end_timestamp - pending.started_at) as u64),
-                subagent_id,
-            },
-            turn_id: pending.turn_id,
-            seq: pending.seq,
-            timestamp: end_timestamp,
-        };
+        let settled = AgentStreamEvent::TimelineDelta(AgentTimelineDelta {
+            kind: AgentTimelineDeltaKind::Reasoning,
+            message_id: None,
+            subagent_id,
+            delta: String::new(),
+            base_utf16_len: pending.utf16_len,
+            duration_ms: Some((end_timestamp - pending.started_at) as u64),
+        });
         vec![settled, event]
     }
 }

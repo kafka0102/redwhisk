@@ -34,10 +34,11 @@ RUST_PRECOMMIT_GATE_SPECS=(
   "check-rust-event-emit.sh|--cached"
   "check-migration-schema.sh|--cached"
   "check-rust-dto-parity.sh|--cached"
+  "check-rust-session-lease-bypass.sh|--cached"
   "check-rust-db-query-guards.sh|--cached"
   "check-rust-db-pool-bypass.sh|--cached"
   "check-rust-prod-safety.sh|--cached"
   "check-rust-test-env-lock.sh|--cached"
   "check-rust-test-sleep.sh|--cached"
-  "check-rust-file-size.sh|"
+  "check-rust-file-size.sh|--cached"
 )

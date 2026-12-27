@@ -18,11 +18,11 @@ interface RustSig {
 
 const rust = rustRaw as RustSig;
 // 用 import.meta.url 解析 ESM 下的当前文件目录；tsconfig 已加入 "node" 类型。
-// here = src/shared/commands/__parity__/；向上三级到 src/，再自动发现 *-commands.ts。
+// here = src/shared/commands/__parity__/；向上三级到 src/，再自动发现 *-commands.ts 与 *-events.ts。
 const here = path.dirname(fileURLToPath(import.meta.url));
 const srcDir = path.resolve(here, "../../..");
 const EXPLICIT_NON_COMMAND_DTO_FILES: readonly string[] = [
-  // 以下 2 个文件未被任何 *-commands.ts 直接或传递导入，需显式登记纳入 parity 范围。
+  // 以下 2 个文件未被任何 *-commands.ts / *-events.ts 直接或传递导入，需显式登记纳入 parity 范围。
   "features/issues/issue-delete-input.ts",
   "features/issues/issue-completion/closeout-action.ts",
 ];
@@ -132,7 +132,8 @@ function collectCommandFilesRecursive(
       collectCommandFilesRecursive(fullPath, discovered);
     } else if (
       entry.isFile() &&
-      entry.name.endsWith("-commands.ts") &&
+      (entry.name.endsWith("-commands.ts") ||
+        entry.name.endsWith("-events.ts")) &&
       !/\.(test|spec|d)\.ts$/.test(entry.name)
     ) {
       discovered.add(fullPath);
@@ -222,8 +223,8 @@ describe("DTO parity（Rust 跨边界 → TS mirror）", () => {
   });
 });
 
-describe("discoverTsCommandFiles（自动发现 *-commands.ts）", () => {
-  it("递归收集 *-commands.ts、合并显式补充并排除测试与普通模块", () => {
+describe("discoverTsCommandFiles（自动发现 *-commands.ts 与 *-events.ts）", () => {
+  it("递归收集 *-commands.ts 与 *-events.ts、合并显式补充并排除测试与普通模块", () => {
     const tmpRoot = fs.mkdtempSync(
       path.join(os.tmpdir(), "redwhisk-dto-parity-"),
     );
@@ -234,17 +235,25 @@ describe("discoverTsCommandFiles（自动发现 *-commands.ts）", () => {
       fs.mkdirSync(extraDir, { recursive: true });
 
       const discoveredCmd = path.join(deepDir, "alpha-commands.ts");
+      const discoveredEvents = path.join(deepDir, "alpha-events.ts");
       const testCmd = path.join(deepDir, "alpha-commands.test.ts");
+      const testEvents = path.join(deepDir, "alpha-events.test.ts");
       const specCmd = path.join(deepDir, "alpha-commands.spec.ts");
+      const specEvents = path.join(deepDir, "alpha-events.spec.ts");
       const dtsCmd = path.join(deepDir, "alpha-commands.d.ts");
+      const dtsEvents = path.join(deepDir, "alpha-events.d.ts");
       const plainModule = path.join(deepDir, "helpers.ts");
       const explicitFile = path.join(extraDir, "custom-dto.ts");
 
       for (const f of [
         discoveredCmd,
+        discoveredEvents,
         testCmd,
+        testEvents,
         specCmd,
+        specEvents,
         dtsCmd,
+        dtsEvents,
         plainModule,
         explicitFile,
       ]) {
@@ -255,7 +264,9 @@ describe("discoverTsCommandFiles（自动发现 *-commands.ts）", () => {
         "shared/types/custom-dto.ts",
       ]);
 
-      expect(result).toEqual([discoveredCmd, explicitFile].sort());
+      expect(result).toEqual(
+        [discoveredCmd, discoveredEvents, explicitFile].sort(),
+      );
       expect(() =>
         discoverTsCommandFiles(tmpRoot, ["shared/types/missing-dto.ts"]),
       ).toThrow(/missing-dto\.ts/);
@@ -319,6 +330,9 @@ describe("discoverTsCommandFiles（自动发现 *-commands.ts）", () => {
     expect(tsFiles).toContain(
       path.join(srcDir, "features/agents/agent-stream-types.ts"),
     );
+    expect(tsFiles).toContain(
+      path.join(srcDir, "features/agents/agent-control-events.ts"),
+    );
   });
 });
 
@@ -343,6 +357,45 @@ describe("extractAllTsSignatures / extractTsSignatures", () => {
         structs: { Sample: { fields: { id: "required", note: "optional" } } },
         enums: {},
       });
+    } finally {
+      fs.rmSync(tmpRoot, { recursive: true, force: true });
+    }
+  });
+
+  it("判别 union 混合内联字面量、命名 interface、type alias 与交叉类型并排除缺 type 字面量的 union", () => {
+    const tmpRoot = fs.mkdtempSync(
+      path.join(os.tmpdir(), "redwhisk-dto-discriminated-"),
+    );
+    try {
+      const sampleFile = path.join(tmpRoot, "events.ts");
+      fs.writeFileSync(
+        sampleFile,
+        [
+          "interface BasePayload { seq: number }",
+          'export interface NamedEvent { type: "named_event"; id: string }',
+          'export type AliasEvent = { type: "alias_event"; count: number };',
+          'export type MixedEvent = { type: "inline_event" } | NamedEvent | AliasEvent | (BasePayload & { type: "intersect_event" });',
+          "interface MissingTag { id: string }",
+          "interface NonLiteralTag { type: string }",
+          'interface OptionalTag { type?: "optional_event" }',
+          'export type MissingTagUnion = { type: "ok" } | MissingTag;',
+          'export type NonLiteralTagUnion = { type: "ok" } | NonLiteralTag;',
+          'export type OptionalTagUnion = { type: "ok" } | OptionalTag;',
+        ].join("\n"),
+        "utf8",
+      );
+      const sig = extractTsSignatures(sampleFile);
+      expect(sig.enums.MixedEvent).toEqual({
+        variants: [
+          "inline_event",
+          "named_event",
+          "alias_event",
+          "intersect_event",
+        ],
+      });
+      expect(sig.enums.MissingTagUnion).toBeUndefined();
+      expect(sig.enums.NonLiteralTagUnion).toBeUndefined();
+      expect(sig.enums.OptionalTagUnion).toBeUndefined();
     } finally {
       fs.rmSync(tmpRoot, { recursive: true, force: true });
     }

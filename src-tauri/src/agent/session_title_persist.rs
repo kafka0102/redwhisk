@@ -8,6 +8,7 @@ pub(crate) fn should_refresh_session_list_for_stream_event(event: &AgentStreamEv
     !matches!(
         event,
         AgentStreamEvent::Timeline { .. }
+            | AgentStreamEvent::TimelineDelta(_)
             | AgentStreamEvent::SessionTitleUpdated { .. }
             | AgentStreamEvent::UsageUpdated { .. }
             | AgentStreamEvent::ThreadStarted { .. }

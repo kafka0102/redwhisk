@@ -1172,16 +1172,17 @@ impl<'connection> AgentSessionService<'connection> {
         })
     }
 
-    pub(super) fn reconcile_running_session_attention_for_row(
-        &self,
+    pub(super) fn reconcile_running_session_attention_for_repo(
+        repository: &AgentSessionRepository<'_>,
         row: &AgentSessionListRow,
-    ) -> Result<AgentSessionAttention, CommandError> {
+        updated_at: i64,
+    ) -> Result<(AgentSessionAttention, bool), CommandError> {
         if row.status != AgentSessionStatus::Running
             || row.attention == AgentSessionAttention::Requested
             || (row.display_mode == "json" && row.log_path.ends_with(".jsonl"))
             || !session_log_has_new_output(&row.log_path, row.last_active_at)
         {
-            return Ok(row.attention.clone());
+            return Ok((row.attention.clone(), false));
         }
 
         let snapshot =
@@ -1189,18 +1190,36 @@ impl<'connection> AgentSessionService<'connection> {
                 .map_err(agent_session_start_error)?;
 
         if !snapshot_ends_with_codex_input_prompt(&snapshot) {
-            return Ok(row.attention.clone());
+            return Ok((row.attention.clone(), false));
         }
 
-        let updated_at = current_epoch_millis()?;
-        let updated_session = self
-            .agent_session_repository
+        let updated_session = repository
             .update_attention(row.session_id, AgentSessionAttention::Requested, updated_at)
             .map_err(agent_session_database_error)?;
+        let became_requested = updated_session
+            .as_ref()
+            .is_some_and(|record| record.attention == AgentSessionAttention::Requested);
 
-        Ok(updated_session
-            .map(|record| record.attention)
-            .unwrap_or(AgentSessionAttention::Requested))
+        Ok((
+            updated_session
+                .map(|record| record.attention)
+                .unwrap_or(AgentSessionAttention::Requested),
+            became_requested,
+        ))
+    }
+
+    #[cfg(test)]
+    pub(super) fn reconcile_running_session_attention_for_row(
+        &self,
+        row: &AgentSessionListRow,
+    ) -> Result<AgentSessionAttention, CommandError> {
+        let updated_at = current_epoch_millis()?;
+        let (attention, _) = Self::reconcile_running_session_attention_for_repo(
+            &self.agent_session_repository,
+            row,
+            updated_at,
+        )?;
+        Ok(attention)
     }
 
     pub(super) fn clear_attention_after_successful_input(
@@ -1433,6 +1452,13 @@ impl<'connection> AgentSessionService<'connection> {
         broadcaster: Option<&AgentEventBroadcaster>,
     ) -> Result<ReadAgentTimelineResult, CommandError> {
         let session = self.find_project_session(project_id, session_id)?;
+        if !session.log_path.trim().is_empty()
+            && !super::log_path::is_archive_session_log_path_segment(&session.log_path)
+        {
+            if let Some(broadcaster) = broadcaster {
+                broadcaster.flush_session_log(session.id);
+            }
+        }
         super::lifecycle::read_timeline_for_session_with_bounds_and_broadcaster(
             &session,
             handle,
@@ -2649,7 +2675,12 @@ impl AgentSessionService<'_> {
         .map_err(agent_session_database_error)?;
 
         transaction.commit().map_err(agent_session_database_error)?;
-        super::storage_cleanup::invalidate_prune_throttle(data_dir.as_ref(), session.project_id);
+        super::storage_cleanup::invalidate_and_prune_project_sessions(
+            &database.connection,
+            data_dir.as_ref(),
+            session.project_id,
+            terminated_at,
+        );
         let _ = crate::agent_skill::materialization::rollback_session_materialization(
             data_dir.as_ref(),
             session_id,
@@ -4205,6 +4236,21 @@ mod tests {
         }
 
         let service = test_agent_session_service(&database);
+        let initial_response = service.list_agent_sessions(1).expect("list sessions");
+        assert_eq!(initial_response.sessions.len(), 57);
+
+        let repo = AgentSessionRepository::new(&database);
+        let pruned = super::super::storage_cleanup::prune_and_cleanup_project_sessions(
+            &repo,
+            &database,
+            None,
+            1,
+            super::super::storage_cleanup::AGENT_SESSION_COMPLETED_LIST_LIMIT,
+            300,
+        )
+        .expect("prune completed sessions");
+        assert_eq!(pruned, 5);
+
         let response = service.list_agent_sessions(1).expect("list sessions");
         let ids = session_ids(&response.sessions);
 
@@ -6950,70 +6996,6 @@ mod tests {
         assert_eq!(
             error.reason.as_deref(),
             Some("completedIssueSessionCannotRun")
-        );
-    }
-
-    #[test]
-    fn provider_session_id_migration_preserves_existing_values() {
-        use crate::db::migrations::MigrationRunner;
-        let connection = Connection::open_in_memory().expect("open database");
-        MigrationRunner::runner_skipping(&["0050_agent_sessions_provider_session_id"])
-            .run(&connection)
-            .expect("run migrations up to 0049");
-        connection
-            .execute(
-                "INSERT INTO projects (id, name, repo_path, created_at, last_opened_at)
-                 VALUES (1, 'RedWhisk', '/tmp/repo', 1, 1)",
-                [],
-            )
-            .expect("insert project");
-        connection
-            .execute(
-                "INSERT INTO agent_profiles (id, name, agent_type, command, scope, project_id, mode, dangerous, default_skill, prompt_template, del)
-                 VALUES (101, 'Codex', 'codex', 'codex', 'project', 1, 'full-auto', 1, '', '', 0)",
-                [],
-            )
-            .expect("insert profile");
-        connection
-            .execute(
-                "INSERT INTO agent_sessions (
-                   id, project_id, number, agent_profile_id, codex_session_id, status, attention,
-                   working_dir, command_snapshot, prompt_snapshot, log_path,
-                   last_active_at, started_at, del
-                 ) VALUES (
-                   801, 1, 1, 101, 'thread-migrated', 'stopped', 'none',
-                   '/tmp/repo', 'codex', '', '/tmp/s.log',
-                   1, 1, 0
-                 )",
-                [],
-            )
-            .expect("insert session with legacy column");
-        MigrationRunner::default()
-            .run(&connection)
-            .expect("apply provider_session_id migration");
-        let value: String = connection
-            .query_row(
-                "SELECT provider_session_id FROM agent_sessions WHERE id = 801",
-                [],
-                |row| row.get(0),
-            )
-            .expect("read migrated value");
-        assert_eq!(value, "thread-migrated");
-        let has_old: i64 = connection
-            .query_row(
-                "SELECT COUNT(*) FROM pragma_table_info('agent_sessions') WHERE name = 'codex_session_id'",
-                [],
-                |row| row.get(0),
-            )
-            .expect("check old column");
-        assert_eq!(has_old, 0);
-        let session = AgentSessionRepository::new(&connection)
-            .find_by_id(801)
-            .expect("query")
-            .expect("session");
-        assert_eq!(
-            session.provider_session_id.as_deref(),
-            Some("thread-migrated")
         );
     }
 

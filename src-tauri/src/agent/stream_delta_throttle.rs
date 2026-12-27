@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
+use crate::types::agent_session_delta::{AgentTimelineDelta, AgentTimelineDeltaKind};
 use crate::types::agent_session_stream::{AgentStreamEvent, AgentTimelineItem};
 
 pub(crate) const DEFAULT_STREAM_DELTA_THROTTLE_INTERVAL: Duration = Duration::from_millis(80);
@@ -72,7 +73,9 @@ impl StreamDeltaThrottler {
             Some(last) if now.saturating_duration_since(last) < self.interval => {
                 let due_at = last + self.interval;
                 if let Some(entry) = state.pending.iter_mut().find(|entry| entry.key == key) {
-                    entry.event = event;
+                    if let Some(flushed_prev) = merge_or_replace_pending(entry, event) {
+                        out.push(flushed_prev);
+                    }
                 } else {
                     state
                         .pending
@@ -189,7 +192,52 @@ fn throttle_key(event: &AgentStreamEvent) -> Option<ThrottleKey> {
         } => Some(ThrottleKey::Reasoning {
             subagent_id: subagent_id.clone(),
         }),
+        AgentStreamEvent::TimelineDelta(AgentTimelineDelta {
+            kind: AgentTimelineDeltaKind::AssistantMessage,
+            message_id: Some(message_id),
+            subagent_id,
+            ..
+        }) => Some(ThrottleKey::Assistant {
+            message_id: message_id.clone(),
+            subagent_id: subagent_id.clone(),
+        }),
+        AgentStreamEvent::TimelineDelta(AgentTimelineDelta {
+            kind: AgentTimelineDeltaKind::Reasoning,
+            duration_ms: None,
+            subagent_id,
+            ..
+        }) => Some(ThrottleKey::Reasoning {
+            subagent_id: subagent_id.clone(),
+        }),
         _ => None,
+    }
+}
+
+fn merge_or_replace_pending(
+    entry: &mut PendingThrottleEntry,
+    incoming: AgentStreamEvent,
+) -> Option<AgentStreamEvent> {
+    match (&mut entry.event, incoming) {
+        (AgentStreamEvent::TimelineDelta(prev), AgentStreamEvent::TimelineDelta(next)) => {
+            let expected_base = prev.base_utf16_len + prev.delta.encode_utf16().count();
+            if next.base_utf16_len == expected_base {
+                prev.delta.push_str(&next.delta);
+                if next.duration_ms.is_some() {
+                    prev.duration_ms = next.duration_ms;
+                }
+                None
+            } else {
+                Some(std::mem::replace(
+                    &mut entry.event,
+                    AgentStreamEvent::TimelineDelta(next),
+                ))
+            }
+        }
+        (AgentStreamEvent::Timeline { .. }, next @ AgentStreamEvent::Timeline { .. }) => {
+            entry.event = next;
+            None
+        }
+        (slot, next) => Some(std::mem::replace(slot, next)),
     }
 }
 

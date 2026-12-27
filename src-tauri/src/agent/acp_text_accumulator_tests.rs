@@ -1,13 +1,20 @@
 use std::time::{Duration, Instant};
 
-use super::{AcpPushOutcome, AcpTextAccumulator, DEFAULT_ACP_TEXT_FLUSH_INTERVAL};
+use super::{AcpPushOutcome, AcpTextAccumulator, AcpTextDelta, DEFAULT_ACP_TEXT_FLUSH_INTERVAL};
 
 fn ms(value: u64) -> Duration {
     Duration::from_millis(value)
 }
 
+fn delta(base_utf16_len: usize, text: &str) -> AcpTextDelta {
+    AcpTextDelta {
+        base_utf16_len,
+        delta: text.to_string(),
+    }
+}
+
 #[test]
-fn leading_edge_emits_first_chunk_buffers_window_and_flushes_at_deadline() {
+fn leading_edge_emits_first_chunk_buffers_window_and_flushes_only_delta_at_deadline() {
     assert_eq!(DEFAULT_ACP_TEXT_FLUSH_INTERVAL, ms(80));
     let mut acc = AcpTextAccumulator::new();
     let t0 = Instant::now();
@@ -15,7 +22,7 @@ fn leading_edge_emits_first_chunk_buffers_window_and_flushes_at_deadline() {
     assert_eq!(
         acc.push("m1", "a", t0),
         AcpPushOutcome {
-            emit: vec![("m1", "a".to_string())],
+            emit: vec![("m1", delta(0, "a"))],
             next_due: None,
         }
     );
@@ -25,26 +32,55 @@ fn leading_edge_emits_first_chunk_buffers_window_and_flushes_at_deadline() {
         assert!(out.emit.is_empty());
         assert_eq!(out.next_due, Some(t0 + ms(80)));
     }
-    let expected = format!("a{}", "b".repeat(500));
+    let buffered_tail = "b".repeat(500);
+    let expected = format!("a{buffered_tail}");
     assert_eq!(acc.text(&"m1"), Some(expected.as_str()));
     assert_eq!(acc.next_deadline(), Some(t0 + ms(80)));
 
     assert_eq!(acc.flush_due(t0 + ms(79)), (Vec::new(), Some(t0 + ms(80))));
     assert_eq!(
         acc.flush_due(t0 + ms(80)),
-        (vec![("m1", expected.clone())], None)
+        (vec![("m1", delta(1, &buffered_tail))], None)
     );
     assert_eq!(acc.flush_due(t0 + ms(80)), (Vec::new(), None));
     assert_eq!(acc.next_deadline(), None);
 
-    let after = format!("{expected}z");
     assert_eq!(
         acc.push("m1", "z", t0 + ms(160)),
         AcpPushOutcome {
-            emit: vec![("m1", after)],
+            emit: vec![("m1", delta(501, "z"))],
             next_due: None,
         }
     );
+    let after = format!("{expected}z");
+    assert_eq!(acc.text(&"m1"), Some(after.as_str()));
+}
+
+#[test]
+fn utf16_base_offset_tracks_cjk_and_surrogate_pair_emoji() {
+    let mut acc = AcpTextAccumulator::new();
+    let t0 = Instant::now();
+
+    // "你好😀" is 10 UTF-8 bytes but 4 UTF-16 code units (1 + 1 + 2).
+    assert_eq!(
+        acc.push("m1", "你好😀", t0).emit,
+        vec![("m1", delta(0, "你好😀"))]
+    );
+    assert!(acc.push("m1", "世界", t0 + ms(10)).emit.is_empty());
+    assert!(acc.push("m1", "🚀!", t0 + ms(20)).emit.is_empty());
+
+    assert_eq!(
+        acc.flush_due(t0 + ms(80)).0,
+        vec![("m1", delta(4, "世界🚀!"))]
+    );
+    assert_eq!(acc.text(&"m1"), Some("你好😀世界🚀!"));
+
+    // 4 + 2 + 2 + 1 = 9 UTF-16 code units (NOT 21 UTF-8 bytes).
+    assert_eq!(
+        acc.push("m1", "终", t0 + ms(170)).emit,
+        vec![("m1", delta(9, "终"))]
+    );
+    assert_eq!(acc.text(&"m1"), Some("你好😀世界🚀!终"));
 }
 
 #[test]
@@ -76,19 +112,19 @@ fn empty_delta_never_emits_or_disturbs_pending_deadline() {
 }
 
 #[test]
-fn switching_keys_flushes_dirty_previous_key_before_emitting_new_key() {
+fn switching_keys_flushes_dirty_previous_delta_before_emitting_new_key() {
     let mut acc = AcpTextAccumulator::new();
     let t0 = Instant::now();
 
-    assert_eq!(acc.push("m1", "A", t0).emit, vec![("m1", "A".to_string())]);
+    assert_eq!(acc.push("m1", "A", t0).emit, vec![("m1", delta(0, "A"))]);
     assert!(acc.push("m1", "B", t0 + ms(10)).emit.is_empty());
 
-    // 切换到新键 m2：先刷出 m1 脏缓冲，再以 leading-edge 发射 m2 首帧
+    // 切换到新键 m2：先刷出 m1 脏增量切片，再以 leading-edge 发射 m2 首帧
     let switched = acc.push("m2", "X", t0 + ms(20));
     assert_eq!(
         switched,
         AcpPushOutcome {
-            emit: vec![("m1", "AB".to_string()), ("m2", "X".to_string())],
+            emit: vec![("m1", delta(1, "B")), ("m2", delta(0, "X"))],
             next_due: None,
         }
     );
@@ -99,10 +135,11 @@ fn switching_keys_flushes_dirty_previous_key_before_emitting_new_key() {
     assert_eq!(
         switched_back,
         AcpPushOutcome {
-            emit: vec![("m2", "XY".to_string())],
+            emit: vec![("m2", delta(1, "Y"))],
             next_due: Some(t0 + ms(100)),
         }
     );
+    assert_eq!(acc.flush_all(t0 + ms(50)), vec![("m1", delta(2, "C"))]);
 }
 
 #[test]
@@ -116,7 +153,7 @@ fn flush_due_respects_boundary_and_flush_all_is_idempotent() {
     assert_eq!(acc.flush_due(t0 + ms(49)), (Vec::new(), Some(t0 + ms(50))));
     assert_eq!(
         acc.flush_due(t0 + ms(50)),
-        (vec![("k1", "1a".to_string())], None)
+        (vec![("k1", delta(1, "a"))], None)
     );
     assert_eq!(acc.flush_due(t0 + ms(50)), (Vec::new(), None));
 
@@ -124,13 +161,14 @@ fn flush_due_respects_boundary_and_flush_all_is_idempotent() {
     acc.clear();
     assert_eq!(acc.push("k1", "p", t0).emit.len(), 1);
     assert!(acc.push("k1", "q", t0 + ms(10)).emit.is_empty());
-    assert_eq!(acc.flush_all(t0 + ms(20)), vec![("k1", "pq".to_string())]);
+    assert_eq!(acc.flush_all(t0 + ms(20)), vec![("k1", delta(1, "q"))]);
     assert!(acc.flush_all(t0 + ms(20)).is_empty());
 
     // flush_all 把 last_emit_at 推到 t0+20ms，因此 t0+30ms 再推处于 50ms 窗口内被缓冲
     let follow = acc.push("k1", "r", t0 + ms(30));
     assert!(follow.emit.is_empty());
     assert_eq!(follow.next_due, Some(t0 + ms(70)));
+    assert_eq!(acc.flush_all(t0 + ms(70)), vec![("k1", delta(2, "r"))]);
 }
 
 #[test]
@@ -147,7 +185,7 @@ fn clear_and_clear_key_reset_text_and_window_state() {
     assert_eq!(acc.next_deadline(), None);
     assert_eq!(
         acc.push("k1", "fresh", t0 + ms(15)).emit,
-        vec![("k1", "fresh".to_string())]
+        vec![("k1", delta(0, "fresh"))]
     );
 
     acc.push("k1", "2", t0 + ms(20));

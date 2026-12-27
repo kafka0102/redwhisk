@@ -15,18 +15,35 @@ use crate::db::connection::{
 
 use super::log_path::remove_session_attachments_dir;
 
+pub(crate) const AGENT_SESSION_COMPLETED_LIST_LIMIT: usize = 50;
 const SESSION_LOG_DIR_NAME: &str = "session-logs";
 const ALL_SESSION_LOG_BUCKETS: &[&str] = &["runtime", "archive", "replay"];
 const PRUNE_THROTTLE_INTERVAL: Duration = Duration::from_secs(30);
 
 static PRUNE_THROTTLE_MAP: OnceLock<Mutex<HashMap<(PathBuf, i64), Instant>>> = OnceLock::new();
+static CANONICAL_DATA_DIR_CACHE: OnceLock<Mutex<HashMap<PathBuf, PathBuf>>> = OnceLock::new();
 
 fn prune_throttle_map() -> &'static Mutex<HashMap<(PathBuf, i64), Instant>> {
     PRUNE_THROTTLE_MAP.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
+fn canonical_data_dir_cache() -> &'static Mutex<HashMap<PathBuf, PathBuf>> {
+    CANONICAL_DATA_DIR_CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
 fn normalize_throttle_dir(data_dir: &Path) -> PathBuf {
-    resolve_safe_path(data_dir).unwrap_or_else(|| data_dir.to_path_buf())
+    if let Ok(guard) = canonical_data_dir_cache().lock() {
+        if let Some(cached) = guard.get(data_dir) {
+            return cached.clone();
+        }
+    }
+    let Some(resolved) = resolve_safe_path(data_dir) else {
+        return data_dir.to_path_buf();
+    };
+    if let Ok(mut guard) = canonical_data_dir_cache().lock() {
+        guard.insert(data_dir.to_path_buf(), resolved.clone());
+    }
+    resolved
 }
 
 fn should_skip_throttled_prune(data_dir: Option<&Path>, project_id: i64, now: Instant) -> bool {
@@ -233,6 +250,58 @@ pub(crate) fn prune_and_cleanup_project_sessions(
     }
     record_prune_executed(data_dir, project_id, now);
     Ok(total_pruned)
+}
+
+pub(crate) fn invalidate_and_prune_project_sessions(
+    connection: &Connection,
+    data_dir: &Path,
+    project_id: i64,
+    deleted_at: i64,
+) {
+    invalidate_prune_throttle(data_dir, project_id);
+    let repo = AgentSessionRepository::new(connection);
+    if let Err(error) = prune_and_cleanup_project_sessions(
+        &repo,
+        connection,
+        Some(data_dir),
+        project_id,
+        AGENT_SESSION_COMPLETED_LIST_LIMIT,
+        deleted_at,
+    ) {
+        eprintln!("[agent_session] failed to prune sessions for project {project_id}: {error:?}");
+    }
+}
+
+pub(crate) fn prune_active_projects_in_data_dir(data_dir: &Path, deleted_at: i64) {
+    let config = crate::db::connection::DatabaseConfig::new(data_dir);
+    let Ok(database) = crate::db::connection::open_initialized(&config) else {
+        return;
+    };
+    let projects = match crate::db::project_repository::ProjectRepository::new(&database.connection)
+        .list_recent()
+    {
+        Ok(projects) => projects,
+        Err(error) => {
+            eprintln!("[startup] failed to list active projects for session prune: {error}");
+            return;
+        }
+    };
+    let repo = AgentSessionRepository::new(&database.connection);
+    for project in projects {
+        if let Err(error) = prune_and_cleanup_project_sessions(
+            &repo,
+            &database.connection,
+            Some(data_dir),
+            project.id,
+            AGENT_SESSION_COMPLETED_LIST_LIMIT,
+            deleted_at,
+        ) {
+            eprintln!(
+                "[startup] failed to prune sessions for project {}: {error}",
+                project.id
+            );
+        }
+    }
 }
 
 pub(crate) fn cleanup_completed_session_storage(

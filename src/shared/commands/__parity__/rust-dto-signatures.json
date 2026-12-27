@@ -128,6 +128,15 @@
         "teamName": "required"
       }
     },
+    "AgentSessionControlEventEnvelope": {
+      "fields": {
+        "epoch": "required",
+        "event": "required",
+        "projectId": "required",
+        "seq": "required",
+        "sessionId": "required"
+      }
+    },
     "AgentSessionListItem": {
       "fields": {
         "agentProfileId": "required",
@@ -291,6 +300,16 @@
         "name": "required",
         "runCount": "optional",
         "updatedAt": "required"
+      }
+    },
+    "AgentTimelineDelta": {
+      "fields": {
+        "baseUtf16Len": "required",
+        "delta": "required",
+        "durationMs": "optional",
+        "kind": "required",
+        "messageId": "optional",
+        "subagentId": "optional"
       }
     },
     "AgentUiCapabilities": {
@@ -1131,6 +1150,12 @@
         "projectId": "required"
       }
     },
+    "GetOriginalSessionAvailabilityInput": {
+      "fields": {
+        "projectId": "required",
+        "sessionId": "required"
+      }
+    },
     "GetProjectIconInput": {
       "fields": {
         "projectId": "required"
@@ -1800,6 +1825,12 @@
     "OpenProjectInput": {
       "fields": {
         "projectId": "required"
+      }
+    },
+    "OriginalSessionAvailabilityResponse": {
+      "fields": {
+        "sessionId": "required",
+        "unavailableReason": "required"
       }
     },
     "PrepareAgentCommitCompletionInput": {
@@ -3837,6 +3868,15 @@
         "requested"
       ]
     },
+    "AgentSessionControlEvent": {
+      "rename": "snake_case",
+      "variants": [
+        "permission_requested",
+        "permission_resolved",
+        "turn_completed",
+        "turn_failed"
+      ]
+    },
     "AgentSessionKind": {
       "rename": "snake_case",
       "variants": [
@@ -3905,6 +3945,7 @@
         "turn_failed",
         "turn_canceled",
         "timeline",
+        "timeline_delta",
         "usage_updated",
         "permission_requested",
         "permission_resolved",
@@ -3913,6 +3954,13 @@
         "effort_changed",
         "session_title_updated",
         "available_commands_updated"
+      ]
+    },
+    "AgentTimelineDeltaKind": {
+      "rename": "snake_case",
+      "variants": [
+        "assistant_message",
+        "reasoning"
       ]
     },
     "AgentTimelineItem": {

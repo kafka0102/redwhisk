@@ -1,5 +1,6 @@
 use rusqlite::{params, Connection, OptionalExtension, Transaction};
 
+use crate::db::agent_session_maintenance_repository::AgentSessionMaintenanceRepository;
 use crate::db::issue_session_query::{AGENT_SESSION_LIST_SELECT_SQL, PRIMARY_SESSION_ORDER_SQL};
 use crate::db::worktree_refcount_repository::WorktreeRefcountRepository;
 use crate::types::agent_profile::AgentType;
@@ -261,16 +262,20 @@ impl<'connection> AgentSessionRepository<'connection> {
         project_id: i64,
         status: Option<&AgentSessionStatus>,
     ) -> rusqlite::Result<Vec<AgentSessionListRow>> {
-        let status_clause = if status.is_some() {
-            "AND agent_sessions.status = ?2"
+        let (status_clause, order_clause) = if status.is_some() {
+            ("AND agent_sessions.status = ?2", "")
         } else {
-            ""
+            (
+                "",
+                "ORDER BY agent_sessions.list_inserted_at DESC, agent_sessions.id DESC",
+            )
         };
         let sql = format!(
             "{AGENT_SESSION_LIST_SELECT_SQL}
              WHERE agent_sessions.project_id = ?1
                AND agent_sessions.del = 0
-               {status_clause}"
+               {status_clause}
+               {order_clause}"
         );
         let mut statement = self.connection.prepare(&sql)?;
         let rows = match status {
@@ -289,40 +294,36 @@ impl<'connection> AgentSessionRepository<'connection> {
         keep_completed_count: usize,
         deleted_at: i64,
     ) -> rusqlite::Result<Vec<PrunedSessionDiskTarget>> {
-        let mut statement = self.connection.prepare(
-            "UPDATE agent_sessions
-             SET del = 1,
-                 last_active_at = MAX(last_active_at + 1, ?3)
-             WHERE del = 0
-               AND id IN (
-               SELECT agent_sessions.id
-               FROM agent_sessions
-               LEFT JOIN issues
-                 ON issues.id = agent_sessions.issue_id
-                AND issues.project_id = agent_sessions.project_id
-                AND issues.del = 0
-               WHERE agent_sessions.project_id = ?1
-                 AND agent_sessions.del = 0
-                 AND (
-                   issues.status = 'completed'
-                   OR (
-                     agent_sessions.issue_id IS NULL
-                     AND agent_sessions.status IN ('closed', 'crashed', 'stopped')
-                   )
+        let tx = self.connection.unchecked_transaction()?;
+        let targets = {
+            let mut stmt = tx.prepare(
+                "UPDATE agent_sessions
+                 SET del = 1, deleted_at = COALESCE(deleted_at, ?3),
+                     status = CASE WHEN status = 'running' THEN 'closed' ELSE status END,
+                     is_turn_running = 0, turn_started_at = NULL, turn_ended_at = NULL,
+                     closed_at = CASE WHEN status = 'running' THEN COALESCE(closed_at, ?3) ELSE closed_at END,
+                     last_active_at = MAX(last_active_at + 1, ?3)
+                 WHERE del = 0 AND id IN (
+                   SELECT agent_sessions.id FROM agent_sessions
+                   LEFT JOIN issues ON issues.id = agent_sessions.issue_id AND issues.project_id = agent_sessions.project_id AND issues.del = 0
+                   WHERE agent_sessions.project_id = ?1 AND agent_sessions.del = 0
+                     AND (issues.status = 'completed' OR (agent_sessions.issue_id IS NULL AND agent_sessions.status IN ('closed', 'crashed', 'stopped')))
+                   ORDER BY COALESCE(agent_sessions.list_inserted_at, agent_sessions.started_at) DESC, agent_sessions.id DESC
+                   LIMIT -1 OFFSET ?2
                  )
-               ORDER BY COALESCE(agent_sessions.list_inserted_at, agent_sessions.started_at) DESC,
-                        agent_sessions.id DESC
-               LIMIT -1 OFFSET ?2
-             )
-             RETURNING id, log_path, runtime_log_path",
-        )?;
-        let targets = statement
-            .query_map(
-                params![project_id, keep_completed_count as i64, deleted_at],
-                pruned_session_disk_target_from_row,
-            )?
-            .collect();
-        targets
+                 RETURNING id, log_path, runtime_log_path",
+            )?;
+            let rows = stmt
+                .query_map(
+                    params![project_id, keep_completed_count as i64, deleted_at],
+                    pruned_session_disk_target_from_row,
+                )?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            rows
+        };
+        release_pruned_leases(&tx, &targets, deleted_at)?;
+        tx.commit()?;
+        Ok(targets)
     }
 
     pub fn prune_broken_structured_standalone_sessions(
@@ -330,39 +331,40 @@ impl<'connection> AgentSessionRepository<'connection> {
         project_id: i64,
         deleted_at: i64,
     ) -> rusqlite::Result<Vec<PrunedSessionDiskTarget>> {
-        let mut statement = self.connection.prepare(
-            "UPDATE agent_sessions
-             SET del = 1,
-                 last_active_at = MAX(last_active_at + 1, ?2)
-             WHERE project_id = ?1
-               AND issue_id IS NULL
-               AND del = 0
-               AND status IN ('stopped', 'crashed', 'closed')
-               AND log_path LIKE '%structured-project-%'
-               AND COALESCE(TRIM(provider_session_id), '') = ''
-             RETURNING id, log_path, runtime_log_path",
-        )?;
-        let targets = statement
-            .query_map(
-                params![project_id, deleted_at],
-                pruned_session_disk_target_from_row,
-            )?
-            .collect();
-        targets
+        let tx = self.connection.unchecked_transaction()?;
+        let targets = {
+            let mut stmt = tx.prepare(
+                "UPDATE agent_sessions
+                 SET del = 1, deleted_at = COALESCE(deleted_at, ?2),
+                     status = CASE WHEN status = 'running' THEN 'closed' ELSE status END,
+                     is_turn_running = 0, turn_started_at = NULL, turn_ended_at = NULL,
+                     closed_at = CASE WHEN status = 'running' THEN COALESCE(closed_at, ?2) ELSE closed_at END,
+                     last_active_at = MAX(last_active_at + 1, ?2)
+                 WHERE project_id = ?1 AND issue_id IS NULL AND del = 0
+                   AND status IN ('stopped', 'crashed', 'closed')
+                   AND log_path LIKE '%structured-project-%'
+                   AND COALESCE(TRIM(provider_session_id), '') = ''
+                 RETURNING id, log_path, runtime_log_path",
+            )?;
+            let rows = stmt
+                .query_map(
+                    params![project_id, deleted_at],
+                    pruned_session_disk_target_from_row,
+                )?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            rows
+        };
+        release_pruned_leases(&tx, &targets, deleted_at)?;
+        tx.commit()?;
+        Ok(targets)
     }
 
     pub fn find_runtime_log_path_for_cleanup(
         &self,
         session_id: i64,
     ) -> rusqlite::Result<Option<String>> {
-        self.connection
-            .query_row(
-                "SELECT runtime_log_path FROM agent_sessions WHERE id = ?1",
-                params![session_id],
-                |row| row.get::<_, Option<String>>(0),
-            )
-            .optional()
-            .map(|opt| opt.flatten())
+        AgentSessionMaintenanceRepository::new(self.connection)
+            .find_runtime_log_path_for_cleanup(session_id)
     }
 
     pub fn list_runtime_cleanup_candidates(
@@ -370,7 +372,8 @@ impl<'connection> AgentSessionRepository<'connection> {
         project_id: i64,
         session_ids: &[i64],
     ) -> rusqlite::Result<Vec<i64>> {
-        self.list_runtime_cleanup_candidates_for_projects(&[project_id], session_ids)
+        AgentSessionMaintenanceRepository::new(self.connection)
+            .list_runtime_cleanup_candidates_for_projects(&[project_id], session_ids)
     }
 
     pub fn list_runtime_cleanup_candidates_for_projects(
@@ -378,40 +381,8 @@ impl<'connection> AgentSessionRepository<'connection> {
         project_ids: &[i64],
         session_ids: &[i64],
     ) -> rusqlite::Result<Vec<i64>> {
-        if project_ids.is_empty() || session_ids.is_empty() {
-            return Ok(Vec::new());
-        }
-        let running_status = agent_session_status_to_str(&AgentSessionStatus::Running);
-        let mut by_id: std::collections::HashMap<i64, (i64, String, i64)> =
-            std::collections::HashMap::with_capacity(session_ids.len());
-        for chunk in session_ids.chunks(500) {
-            let placeholders = vec!["?"; chunk.len()].join(", ");
-            let sql = format!(
-                "SELECT id, project_id, status, del FROM agent_sessions WHERE id IN ({placeholders})"
-            );
-            let mut statement = self.connection.prepare(&sql)?;
-            let rows = statement.query_map(rusqlite::params_from_iter(chunk.iter()), |row| {
-                Ok((row.get(0)?, (row.get(1)?, row.get(2)?, row.get(3)?)))
-            })?;
-            for entry in rows {
-                let (id, meta) = entry?;
-                by_id.insert(id, meta);
-            }
-        }
-        let mut cleanup_ids = Vec::new();
-        for session_id in session_ids {
-            match by_id.get(session_id) {
-                Some((row_project_id, status, del))
-                    if project_ids.contains(row_project_id)
-                        && (*del != 0 || status != running_status) =>
-                {
-                    cleanup_ids.push(*session_id);
-                }
-                None => cleanup_ids.push(*session_id),
-                _ => {}
-            }
-        }
-        Ok(cleanup_ids)
+        AgentSessionMaintenanceRepository::new(self.connection)
+            .list_runtime_cleanup_candidates_for_projects(project_ids, session_ids)
     }
 
     pub fn list_running_by_project_id(
@@ -1099,12 +1070,14 @@ impl<'connection> AgentSessionRepository<'connection> {
     ) -> rusqlite::Result<bool> {
         let changed = transaction.execute(
             "UPDATE agent_sessions
-             SET del = 1,
+             SET del = 1, deleted_at = COALESCE(deleted_at, ?1),
+                 status = CASE WHEN status = 'running' THEN 'closed' ELSE status END,
+                 is_turn_running = 0, turn_started_at = NULL, turn_ended_at = NULL,
+                 closed_at = CASE WHEN status = 'running' THEN COALESCE(closed_at, ?1) ELSE closed_at END,
                  last_active_at = MAX(last_active_at + 1, ?1)
              WHERE id = ?2 AND del = 0",
             params![deleted_at, session_id],
         )?;
-
         if changed > 0 {
             WorktreeRefcountRepository::release_lease_for_session_in_transaction(
                 transaction,
@@ -1112,7 +1085,6 @@ impl<'connection> AgentSessionRepository<'connection> {
                 deleted_at,
             )?;
         }
-
         Ok(changed > 0)
     }
 
@@ -1263,6 +1235,21 @@ fn pruned_session_disk_target_from_row(
     })
 }
 
+fn release_pruned_leases(
+    transaction: &Transaction<'_>,
+    targets: &[PrunedSessionDiskTarget],
+    deleted_at: i64,
+) -> rusqlite::Result<()> {
+    for target in targets {
+        WorktreeRefcountRepository::release_lease_for_session_in_transaction(
+            transaction,
+            target.session_id,
+            deleted_at,
+        )?;
+    }
+    Ok(())
+}
+
 fn agent_session_status_from_str(value: &str) -> rusqlite::Result<AgentSessionStatus> {
     match value {
         "running" => Ok(AgentSessionStatus::Running),
@@ -1273,7 +1260,7 @@ fn agent_session_status_from_str(value: &str) -> rusqlite::Result<AgentSessionSt
     }
 }
 
-fn agent_session_status_to_str(value: &AgentSessionStatus) -> &'static str {
+pub(crate) fn agent_session_status_to_str(value: &AgentSessionStatus) -> &'static str {
     match value {
         AgentSessionStatus::Running => "running",
         AgentSessionStatus::Closed => "closed",

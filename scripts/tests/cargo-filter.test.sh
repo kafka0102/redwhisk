@@ -1810,4 +1810,47 @@ grep -Fqx 'lib_filters: agent::pty_keepalive_tests::' "${dry_run_out}" ||
 [[ ! -s "${calls_file}" && ! -s "${bin_calls_file}" ]] ||
   fail "纯测试改动 --dry-run 不应调用 cargo 或测试二进制"
 
+echo "==> 聚焦命中 5 项（<=20）：低负载不追加 --test-threads，高负载（load1m>=2*ncpu）自动降至门槛 1 并追加 --test-threads=1"
+focus5_cases="features::focus::c1,features::focus::c2,features::focus::c3,features::focus::c4,features::focus::c5"
+reset_logs
+env -u REDWHISK_CARGO_AUTO_THREAD_THRESHOLD -u REDWHISK_CARGO_TEST_THREADS \
+  REDWHISK_GATE_LOAD_1M=1.0 \
+  REDWHISK_GATE_CPU_COUNT=10 \
+  CARGO_BIN="${fake_cargo}" \
+  CARGO_CALLS="${calls_file}" \
+  BIN_CALLS="${bin_calls_file}" \
+  FAKE_TEST_CASES="${focus5_cases}" \
+  bash "${runner}" --lib features::focus:: >/dev/null
+[[ "$(tail -n 1 "${bin_calls_file}")" == "LIB features::focus::" ]] ||
+  fail "低负载命中 5 项不应追加 --test-threads：$(cat "${bin_calls_file}")"
+
+reset_logs
+env -u REDWHISK_CARGO_AUTO_THREAD_THRESHOLD -u REDWHISK_CARGO_TEST_THREADS \
+  REDWHISK_GATE_LOAD_1M=30 \
+  REDWHISK_GATE_CPU_COUNT=10 \
+  CARGO_BIN="${fake_cargo}" \
+  CARGO_CALLS="${calls_file}" \
+  BIN_CALLS="${bin_calls_file}" \
+  FAKE_TEST_CASES="${focus5_cases}" \
+  bash "${runner}" --lib features::focus:: >/dev/null
+[[ "$(tail -n 1 "${bin_calls_file}")" == "LIB features::focus:: --test-threads=1" ]] ||
+  fail "高负载 load=30/ncpu=10 命中 5 项应自动追加 --test-threads=1：$(cat "${bin_calls_file}")"
+
+reset_logs
+env -u REDWHISK_CARGO_TEST_THREADS \
+  REDWHISK_CARGO_AUTO_THREAD_THRESHOLD=20 \
+  REDWHISK_GATE_LOAD_1M=30 \
+  REDWHISK_GATE_CPU_COUNT=10 \
+  CARGO_BIN="${fake_cargo}" \
+  CARGO_CALLS="${calls_file}" \
+  BIN_CALLS="${bin_calls_file}" \
+  FAKE_TEST_CASES="${focus5_cases}" \
+  bash "${runner}" --lib features::focus:: >/dev/null
+[[ "$(tail -n 1 "${bin_calls_file}")" == "LIB features::focus::" ]] ||
+  fail "显式 REDWHISK_CARGO_AUTO_THREAD_THRESHOLD=20 时高负载命中 5 项不应追加 --test-threads：$(cat "${bin_calls_file}")"
+
+help_cargo_out="$(bash "${runner}" --help)"
+[[ "${help_cargo_out}" == *"默认 1800"* ]] ||
+  fail "run-cargo-filter.sh --help 缺少默认 1800 秒锁超时说明"
+
 echo "PASS: Rust 测试包装器（单次编译直调二进制、多目标合并与并发信号量）全部通过"

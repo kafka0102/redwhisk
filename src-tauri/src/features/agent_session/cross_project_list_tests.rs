@@ -169,7 +169,10 @@ fn list_agent_sessions_for_scope_none_aggregates_active_projects_excludes_remove
         names,
         vec![("Beta", 2), ("Beta", 2), ("Alpha", 1), ("Alpha", 1)]
     );
-    assert_eq!(result.pruned_runtime_session_ids, vec![19]);
+    assert!(
+        result.pruned_runtime_session_ids.is_empty(),
+        "read-only list_agent_sessions must not return runtime cleanup ids"
+    );
 
     let running_only =
         filter_sessions_by_status(result.response, Some(AgentSessionStatus::Running));

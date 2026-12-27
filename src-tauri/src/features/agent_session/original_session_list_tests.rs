@@ -134,14 +134,8 @@ fn list_agent_sessions_computes_original_session_unavailable_reason_matrix() {
     );
     assert_eq!(find(&p1, 7).original_session_unavailable_reason, None);
     assert_eq!(find(&p1, 8).original_session_unavailable_reason, None);
-    assert_eq!(
-        find(&p1, 9).original_session_unavailable_reason,
-        Some(OriginalSessionUnavailableReason::WorkspaceMissingUnsupportedAgent)
-    );
-    assert_eq!(
-        find(&p1, 10).original_session_unavailable_reason,
-        Some(OriginalSessionUnavailableReason::WorkspaceMissingUnsupportedAgent)
-    );
+    assert_eq!(find(&p1, 9).original_session_unavailable_reason, None);
+    assert_eq!(find(&p1, 10).original_session_unavailable_reason, None);
     for fallback_ok in [11, 12, 13] {
         assert_eq!(
             find(&p1, fallback_ok).original_session_unavailable_reason,
@@ -149,10 +143,7 @@ fn list_agent_sessions_computes_original_session_unavailable_reason_matrix() {
         );
     }
     assert_eq!(find(&p1, 11).provider_session_id.as_deref(), Some("c-1"));
-    assert_eq!(
-        find(&p2, 14).original_session_unavailable_reason,
-        Some(OriginalSessionUnavailableReason::ProjectDirMissing)
-    );
+    assert_eq!(find(&p2, 14).original_session_unavailable_reason, None);
 }
 
 #[test]

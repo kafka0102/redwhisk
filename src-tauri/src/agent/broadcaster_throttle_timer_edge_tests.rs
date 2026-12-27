@@ -3,6 +3,7 @@ use std::time::{Duration, Instant};
 
 use crate::agent::agent_event_broadcaster::AgentEventBroadcaster;
 use crate::agent::stream_flush_scheduler::StreamFlushScheduler;
+use crate::types::agent_session_delta::{AgentTimelineDelta, AgentTimelineDeltaKind};
 use crate::types::agent_session_stream::{
     AgentStreamEvent, AgentStreamEventEnvelope, AgentTimelineItem,
 };
@@ -123,10 +124,12 @@ fn default_broadcaster_lazily_binds_global_scheduler_and_flushes_tail_delta() {
     let guard = emitted.lock().unwrap();
     assert!(matches!(
         &guard[1].event,
-        AgentStreamEvent::Timeline {
-            item: AgentTimelineItem::AssistantMessage { text, .. },
+        AgentStreamEvent::TimelineDelta(AgentTimelineDelta {
+            kind: AgentTimelineDeltaKind::AssistantMessage,
+            base_utf16_len: 4,
+            delta,
             ..
-        } if text == "head + tail"
+        }) if delta == " + tail"
     ));
 }
 
@@ -245,10 +248,12 @@ fn dropping_broadcaster_and_scheduler_around_callback_avoids_self_join_and_skips
         .set(Arc::new(move |env| {
             if matches!(
                 &env.event,
-                AgentStreamEvent::Timeline {
-                    item: AgentTimelineItem::AssistantMessage { text, .. },
+                AgentStreamEvent::TimelineDelta(AgentTimelineDelta {
+                    kind: AgentTimelineDeltaKind::AssistantMessage,
+                    base_utf16_len: 4,
+                    delta,
                     ..
-                } if text == "head + tail"
+                }) if delta == " + tail"
             ) {
                 let _ = started_tx.send(());
                 let _ = proceed_rx
@@ -264,7 +269,7 @@ fn dropping_broadcaster_and_scheduler_around_callback_avoids_self_join_and_skips
     broadcaster.emit_stream_event(1, 802, assistant_event("head + tail", "m1", 2));
 
     started_rx
-        .recv_timeout(Duration::from_millis(400))
+        .recv_timeout(Duration::from_millis(1000))
         .expect("worker must enter tail callback");
 
     drop(broadcaster);

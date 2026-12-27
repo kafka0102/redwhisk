@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use super::session::{DeepSeekSessionConfig, DeepSeekSessionHandle};
 use crate::agent::agent_event_broadcaster::AgentEventBroadcaster;
 use crate::agent::provider_spawn::ProviderSpawnOverrides;
+use crate::types::agent_session_delta::{AgentTimelineDelta, AgentTimelineDeltaKind};
 use crate::types::agent_session_stream::{AgentStreamEvent, AgentTimelineItem};
 
 const FAKE_ACP: &str = r#"#!/usr/bin/env bash
@@ -177,20 +178,57 @@ done
 }
 
 fn timeline_texts(events: &[AgentStreamEvent], kind: &str) -> Vec<String> {
-    events
-        .iter()
-        .filter_map(|event| match event {
-            AgentStreamEvent::Timeline { item, .. } => match (kind, item) {
-                ("user", AgentTimelineItem::UserMessage { text, .. }) => Some(text.clone()),
-                ("assistant", AgentTimelineItem::AssistantMessage { text, .. }) => {
-                    Some(text.to_string())
-                }
-                ("reasoning", AgentTimelineItem::Reasoning { text, .. }) => Some(text.to_string()),
-                _ => None,
-            },
-            _ => None,
-        })
-        .collect()
+    let mut out = Vec::new();
+    let mut current = String::new();
+    for event in events {
+        match (kind, event) {
+            (
+                "user",
+                AgentStreamEvent::Timeline {
+                    item: AgentTimelineItem::UserMessage { text, .. },
+                    ..
+                },
+            ) => out.push(text.clone()),
+            (
+                "assistant",
+                AgentStreamEvent::Timeline {
+                    item: AgentTimelineItem::AssistantMessage { text, .. },
+                    ..
+                },
+            )
+            | (
+                "reasoning",
+                AgentStreamEvent::Timeline {
+                    item: AgentTimelineItem::Reasoning { text, .. },
+                    ..
+                },
+            ) => {
+                current = text.to_string();
+                out.push(current.clone());
+            }
+            (
+                "assistant",
+                AgentStreamEvent::TimelineDelta(AgentTimelineDelta {
+                    kind: AgentTimelineDeltaKind::AssistantMessage,
+                    delta,
+                    ..
+                }),
+            )
+            | (
+                "reasoning",
+                AgentStreamEvent::TimelineDelta(AgentTimelineDelta {
+                    kind: AgentTimelineDeltaKind::Reasoning,
+                    delta,
+                    ..
+                }),
+            ) => {
+                current.push_str(delta);
+                out.push(current.clone());
+            }
+            _ => {}
+        }
+    }
+    out
 }
 
 fn assistant_message_ids(events: &[AgentStreamEvent]) -> Vec<String> {
@@ -229,7 +267,9 @@ fn turn_started_before_completed(events: &[AgentStreamEvent]) -> bool {
     }
 }
 
-fn wait_for_turn_completed(events: &Arc<Mutex<Vec<AgentStreamEvent>>>) -> Vec<AgentStreamEvent> {
+pub(super) fn wait_for_turn_completed(
+    events: &Arc<Mutex<Vec<AgentStreamEvent>>>,
+) -> Vec<AgentStreamEvent> {
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
         let current = events.lock().expect("event log").clone();
@@ -243,7 +283,7 @@ fn wait_for_turn_completed(events: &Arc<Mutex<Vec<AgentStreamEvent>>>) -> Vec<Ag
     }
 }
 
-fn write_fake_dsh(dir: &Path) -> (PathBuf, PathBuf) {
+pub(super) fn write_fake_dsh(dir: &Path) -> (PathBuf, PathBuf) {
     let log_path = dir.join("acp.log");
     let script_path = dir.join("fake-dsh.sh");
     let script = FAKE_ACP.replace("__LOG__", &log_path.to_string_lossy());
@@ -424,67 +464,4 @@ fn deepseek_backfill_early_commands_preserves_live_update_and_backfills_when_abs
             .name,
         "cmd-early"
     );
-}
-
-#[test]
-fn send_message_with_empty_text_and_attachment_omits_empty_block_and_emits_attachments() {
-    use crate::agent::session_handle::AgentSessionHandle;
-    use crate::types::agent_session::{AgentAttachmentKind, AgentMessageAttachment};
-    use serde_json::Value;
-
-    let temp = tempfile::tempdir().expect("temp");
-    let (binary, log) = write_fake_dsh(temp.path());
-    let pdf = temp.path().join("spec.pdf");
-    fs::write(&pdf, b"%PDF").expect("write pdf");
-    let attachment = AgentMessageAttachment {
-        path: pdf.to_string_lossy().into_owned(),
-        display_name: "spec.pdf".into(),
-        kind: AgentAttachmentKind::Pdf,
-    };
-
-    let event_log = Arc::new(Mutex::new(Vec::<AgentStreamEvent>::new()));
-    let handle = DeepSeekSessionHandle::start(DeepSeekSessionConfig {
-        project_id: 7,
-        session_id: 10,
-        binary: binary.to_string_lossy().into_owned(),
-        cwd: temp.path().to_string_lossy().into_owned(),
-        dangerous: false,
-        mode_id: None,
-        resume_session_id: None,
-        broadcaster: AgentEventBroadcaster::new(),
-        spawn_overrides: ProviderSpawnOverrides::default(),
-        event_log: Arc::clone(&event_log),
-    })
-    .expect("start");
-
-    let h: &dyn AgentSessionHandle = &handle;
-    h.send_message("  ".into(), vec![attachment.clone()])
-        .expect("send with attachment");
-
-    let events = wait_for_turn_completed(&event_log);
-    let user_messages: Vec<(String, Vec<AgentMessageAttachment>)> = events
-        .iter()
-        .filter_map(|event| match event {
-            AgentStreamEvent::Timeline {
-                item:
-                    AgentTimelineItem::UserMessage {
-                        text, attachments, ..
-                    },
-                ..
-            } => Some((text.clone(), attachments.clone())),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(user_messages, vec![("  ".into(), vec![attachment])]);
-
-    let prompt_req: Value = fs::read_to_string(&log)
-        .expect("log")
-        .lines()
-        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
-        .find(|value| value["method"] == "session/prompt")
-        .expect("session/prompt");
-    let blocks = prompt_req["params"]["prompt"].as_array().expect("blocks");
-    assert_eq!(blocks.len(), 1);
-    assert_eq!(blocks[0]["text"], format!("spec.pdf: {}", pdf.display()));
-    handle.shutdown();
 }

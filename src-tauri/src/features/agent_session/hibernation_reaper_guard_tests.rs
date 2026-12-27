@@ -414,8 +414,11 @@ fn sweep_hibernation_once_fails_closed_when_turn_in_progress_query_errors() {
     let conn = setup_file_db(temp.path());
     let wd = temp.path().to_string_lossy().to_string();
     seed_running_session(&conn, 9801, Some("thr-9801"), &wd);
-    conn.execute_batch("ALTER TABLE agent_sessions DROP COLUMN is_turn_running;")
-        .expect("drop is_turn_running to force query Err");
+    conn.execute_batch(
+        "DROP INDEX IF EXISTS idx_agent_sessions_running_json_turn;
+         ALTER TABLE agent_sessions DROP COLUMN is_turn_running;",
+    )
+    .expect("drop is_turn_running to force query Err");
     let repo = AgentSessionRepository::new(&conn);
     assert!(
         repo.find_by_id(9801)

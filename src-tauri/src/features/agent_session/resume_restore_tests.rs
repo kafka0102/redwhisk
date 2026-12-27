@@ -277,3 +277,67 @@ fn grok_profile(connection: &Connection) -> crate::db::agent_profile_repository:
         .expect("query profile")
         .expect("profile exists")
 }
+
+#[test]
+fn provider_session_id_migration_preserves_existing_values() {
+    use crate::db::migrations::MigrationRunner;
+    let connection = Connection::open_in_memory().expect("open database");
+    MigrationRunner::runner_skipping(&["0050_agent_sessions_provider_session_id"])
+        .run(&connection)
+        .expect("run migrations up to 0049");
+    connection
+        .execute(
+            "INSERT INTO projects (id, name, repo_path, created_at, last_opened_at)
+             VALUES (1, 'RedWhisk', '/tmp/repo', 1, 1)",
+            [],
+        )
+        .expect("insert project");
+    connection
+        .execute(
+            "INSERT INTO agent_profiles (id, name, agent_type, command, scope, project_id, mode, dangerous, default_skill, prompt_template, del)
+             VALUES (101, 'Codex', 'codex', 'codex', 'project', 1, 'full-auto', 1, '', '', 0)",
+            [],
+        )
+        .expect("insert profile");
+    connection
+        .execute(
+            "INSERT INTO agent_sessions (
+               id, project_id, number, agent_profile_id, codex_session_id, status, attention,
+               working_dir, command_snapshot, prompt_snapshot, log_path,
+               last_active_at, started_at, del
+             ) VALUES (
+               801, 1, 1, 101, 'thread-migrated', 'stopped', 'none',
+               '/tmp/repo', 'codex', '', '/tmp/s.log',
+               1, 1, 0
+             )",
+            [],
+        )
+        .expect("insert session with legacy column");
+    MigrationRunner::default()
+        .run(&connection)
+        .expect("apply provider_session_id migration");
+    let value: String = connection
+        .query_row(
+            "SELECT provider_session_id FROM agent_sessions WHERE id = 801",
+            [],
+            |row| row.get(0),
+        )
+        .expect("read migrated value");
+    assert_eq!(value, "thread-migrated");
+    let has_old: i64 = connection
+        .query_row(
+            "SELECT COUNT(*) FROM pragma_table_info('agent_sessions') WHERE name = 'codex_session_id'",
+            [],
+            |row| row.get(0),
+        )
+        .expect("check old column");
+    assert_eq!(has_old, 0);
+    let session = AgentSessionRepository::new(&connection)
+        .find_by_id(801)
+        .expect("query")
+        .expect("session");
+    assert_eq!(
+        session.provider_session_id.as_deref(),
+        Some("thread-migrated")
+    );
+}

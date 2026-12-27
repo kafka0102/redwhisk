@@ -34,6 +34,7 @@ import {
   runOverflowCatchup,
 } from "./replay-agent-timeline";
 import { createStreamEventFlusher } from "./stream-event-flusher";
+import { useDeltaResync } from "./use-delta-resync";
 import { useLoadEarlierTimeline } from "./use-load-earlier-timeline";
 import {
   clearSubscriptionStale,
@@ -364,6 +365,29 @@ export function useAgentMessageStream({
     () => lastKnownLogOffsetRef.current,
     [],
   );
+  const setResyncReplaying = useCallback(
+    (value: boolean) => {
+      replayingRef.current = value;
+      syncIsSyncing();
+    },
+    [syncIsSyncing],
+  );
+  const formatStreamError = useCallback(
+    (error: unknown) => getCommandErrorMessage(error, t),
+    [t],
+  );
+  useDeltaResync({
+    projectId,
+    sessionId,
+    readOnly,
+    isActive,
+    needsDeltaResync: state.needsDeltaResync === true,
+    dispatch,
+    advanceLogOffset,
+    getFallbackOffset,
+    setReplaying: setResyncReplaying,
+    formatError: formatStreamError,
+  });
   const loadEarlier = useLoadEarlierTimeline({
     projectId,
     sessionId,

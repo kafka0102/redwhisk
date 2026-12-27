@@ -11,35 +11,65 @@ use crate::agent::agent_event_broadcaster::AgentEventBroadcaster;
 use crate::agent::provider_spawn::ProviderSpawnOverrides;
 use crate::agent::session_handle::AgentSessionHandle;
 use crate::types::agent_session::AgentPermissionDecision;
+use crate::types::agent_session_delta::{AgentTimelineDelta, AgentTimelineDeltaKind};
 use crate::types::agent_session_stream::{
     AgentStreamEvent, AgentStreamEventEnvelope, AgentTimelineItem,
 };
 
 fn assistant_texts(envs: &[AgentStreamEventEnvelope]) -> Vec<String> {
-    envs.iter()
-        .filter_map(|env| match &env.event {
+    let mut out = Vec::new();
+    let mut cur = String::new();
+    for env in envs {
+        match &env.event {
             AgentStreamEvent::Timeline {
                 item: AgentTimelineItem::AssistantMessage { text, .. },
                 ..
-            } => Some(text.to_string()),
-            _ => None,
-        })
-        .collect()
+            } => {
+                cur = text.to_string();
+                out.push(cur.clone());
+            }
+            AgentStreamEvent::TimelineDelta(AgentTimelineDelta {
+                kind: AgentTimelineDeltaKind::AssistantMessage,
+                delta,
+                ..
+            }) => {
+                cur.push_str(delta);
+                out.push(cur.clone());
+            }
+            _ => {}
+        }
+    }
+    out
 }
 
 fn reasoning_entries(envs: &[AgentStreamEventEnvelope]) -> Vec<(String, Option<u64>)> {
-    envs.iter()
-        .filter_map(|env| match &env.event {
+    let mut out = Vec::new();
+    let mut cur = String::new();
+    for env in envs {
+        match &env.event {
             AgentStreamEvent::Timeline {
                 item:
                     AgentTimelineItem::Reasoning {
                         text, duration_ms, ..
                     },
                 ..
-            } => Some((text.to_string(), *duration_ms)),
-            _ => None,
-        })
-        .collect()
+            } => {
+                cur = text.to_string();
+                out.push((cur.clone(), *duration_ms));
+            }
+            AgentStreamEvent::TimelineDelta(AgentTimelineDelta {
+                kind: AgentTimelineDeltaKind::Reasoning,
+                delta,
+                duration_ms,
+                ..
+            }) => {
+                cur.push_str(delta);
+                out.push((cur.clone(), *duration_ms));
+            }
+            _ => {}
+        }
+    }
+    out
 }
 
 fn install_sink_and_log(

@@ -2,9 +2,10 @@ use std::sync::{Arc, Barrier, Mutex};
 use std::time::{Duration, Instant};
 
 use super::{AcpFlushState, AcpSessionEmitter};
-use crate::agent::acp_text_accumulator::AcpTextAccumulator;
+use crate::agent::acp_text_accumulator::{AcpTextAccumulator, AcpTextDelta};
 use crate::agent::agent_event_broadcaster::AgentEventBroadcaster;
 use crate::agent::stream_flush_scheduler::StreamFlushScheduler;
+use crate::types::agent_session_delta::{AgentTimelineDelta, AgentTimelineDeltaKind};
 use crate::types::agent_session_stream::{
     AgentStreamEvent, AgentStreamEventEnvelope, AgentTimelineItem,
 };
@@ -56,18 +57,31 @@ impl AcpFlushState for FakeFlushState {
     }
 }
 
-fn into_events(items: Vec<(String, String)>) -> Vec<AgentStreamEvent> {
+fn into_events(items: Vec<(String, AcpTextDelta)>) -> Vec<AgentStreamEvent> {
     items
         .into_iter()
-        .map(|(id, text)| AgentStreamEvent::Timeline {
-            item: AgentTimelineItem::AssistantMessage {
-                text: text.into(),
-                message_id: Some(id),
-                subagent_id: None,
-            },
-            turn_id: Some("t-1".into()),
-            seq: 0,
-            timestamp: 0,
+        .map(|(id, chunk)| {
+            if chunk.base_utf16_len == 0 {
+                AgentStreamEvent::Timeline {
+                    item: AgentTimelineItem::AssistantMessage {
+                        text: chunk.delta.into(),
+                        message_id: Some(id),
+                        subagent_id: None,
+                    },
+                    turn_id: Some("t-1".into()),
+                    seq: 0,
+                    timestamp: 0,
+                }
+            } else {
+                AgentStreamEvent::TimelineDelta(AgentTimelineDelta {
+                    kind: AgentTimelineDeltaKind::AssistantMessage,
+                    message_id: Some(id),
+                    subagent_id: None,
+                    delta: chunk.delta,
+                    base_utf16_len: chunk.base_utf16_len,
+                    duration_ms: None,
+                })
+            }
         })
         .collect()
 }
@@ -133,10 +147,12 @@ fn timer_flushes_due_events_and_reschedules_when_next_due_present() {
     let log_guard = event_log.lock().unwrap();
     assert!(matches!(
         &log_guard[3],
-        AgentStreamEvent::Timeline {
-            item: AgentTimelineItem::AssistantMessage { text, .. },
+        AgentStreamEvent::TimelineDelta(AgentTimelineDelta {
+            kind: AgentTimelineDeltaKind::AssistantMessage,
+            delta,
+            base_utf16_len: 7,
             ..
-        } if text.as_ref() == "second-tail2"
+        }) if delta == "tail2"
     ));
     drop(log_guard);
 
@@ -261,10 +277,12 @@ fn concurrent_run_and_emit_and_timer_flush_preserve_order_without_backflow() {
         assert_eq!(completed_idx + 1, log.len(), "终态后不得倒灌尾帧: {log:?}");
         assert!(log[..completed_idx].iter().any(|e| matches!(
             e,
-            AgentStreamEvent::Timeline {
-                item: AgentTimelineItem::AssistantMessage { text, .. },
+            AgentStreamEvent::TimelineDelta(AgentTimelineDelta {
+                kind: AgentTimelineDeltaKind::AssistantMessage,
+                delta,
+                base_utf16_len: 5,
                 ..
-            } if text.as_ref() == "part1+tail"
+            }) if delta == "+tail"
         )));
     }
     assert!(!sink.lock().unwrap().is_empty());

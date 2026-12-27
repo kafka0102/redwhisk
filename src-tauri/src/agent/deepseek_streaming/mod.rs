@@ -47,3 +47,7 @@ mod session_throttle_tests;
 #[cfg(test)]
 #[path = "session_hibernation_tests.rs"]
 mod session_hibernation_tests;
+
+#[cfg(test)]
+#[path = "session_attachment_tests.rs"]
+mod session_attachment_tests;

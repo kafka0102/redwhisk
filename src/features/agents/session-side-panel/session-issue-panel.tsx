@@ -12,6 +12,7 @@ import {
 import { isSessionCompleted } from "../agent-session-completed";
 import { ExpandableText } from "../expandable-text";
 import { SessionSkillReceiptsSection } from "./session-skill-receipts-section";
+import { useOriginalSessionAvailability } from "./use-original-session-availability";
 import type {
   AgentSessionListItem,
   OriginalSessionUnavailableReason,
@@ -254,10 +255,11 @@ export function SessionIssuePanel({
   }, [copyScopeKey, t, trimmedProviderSessionId]);
 
   const isCompletedSession = isSessionCompleted(session);
-  const unavailableReason =
-    isCompletedSession && session != null
-      ? (session.originalSessionUnavailableReason ?? null)
-      : null;
+  const unavailableReason = useOriginalSessionAvailability({
+    projectId,
+    session,
+    isCompletedSession,
+  });
   const unavailableHint = unavailableReason
     ? t(ORIGINAL_SESSION_UNAVAILABLE_REASON_KEYS[unavailableReason])
     : null;
@@ -352,10 +354,7 @@ export function SessionIssuePanel({
           {isCompletedSession && session ? (
             <Button
               className="session-issue-panel__action"
-              disabled={
-                session.originalSessionUnavailableReason != null ||
-                isOpeningOriginalSession
-              }
+              disabled={unavailableReason != null || isOpeningOriginalSession}
               size="sm"
               type="button"
               variant="secondary"

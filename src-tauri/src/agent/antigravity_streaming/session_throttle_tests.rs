@@ -20,36 +20,65 @@ use crate::agent::acp_session_flush::{AcpFlushState, AcpSessionEmitter};
 use crate::agent::agent_event_broadcaster::AgentEventBroadcaster;
 use crate::agent::provider_spawn::ProviderSpawnOverrides;
 use crate::agent::session_handle::AgentSessionHandle;
+use crate::types::agent_session_delta::{AgentTimelineDelta, AgentTimelineDeltaKind};
 use crate::types::agent_session_stream::{
     AgentStreamEvent, AgentStreamEventEnvelope, AgentTimelineItem,
 };
 
 fn assistant_items(events: &[AgentStreamEvent]) -> Vec<String> {
-    events
-        .iter()
-        .filter_map(|e| match e {
+    let mut out = Vec::new();
+    let mut cur = String::new();
+    for e in events {
+        match e {
             AgentStreamEvent::Timeline {
                 item: AgentTimelineItem::AssistantMessage { text, .. },
                 ..
-            } => Some(text.to_string()),
-            _ => None,
-        })
-        .collect()
+            } => {
+                cur = text.to_string();
+                out.push(cur.clone());
+            }
+            AgentStreamEvent::TimelineDelta(AgentTimelineDelta {
+                kind: AgentTimelineDeltaKind::AssistantMessage,
+                delta,
+                ..
+            }) => {
+                cur.push_str(delta);
+                out.push(cur.clone());
+            }
+            _ => {}
+        }
+    }
+    out
 }
 
 fn sink_reasoning_items(envs: &[AgentStreamEventEnvelope]) -> Vec<(String, Option<u64>)> {
-    envs.iter()
-        .filter_map(|env| match &env.event {
+    let mut out = Vec::new();
+    let mut cur = String::new();
+    for env in envs {
+        match &env.event {
             AgentStreamEvent::Timeline {
                 item:
                     AgentTimelineItem::Reasoning {
                         text, duration_ms, ..
                     },
                 ..
-            } => Some((text.to_string(), *duration_ms)),
-            _ => None,
-        })
-        .collect()
+            } => {
+                cur = text.to_string();
+                out.push((cur.clone(), *duration_ms));
+            }
+            AgentStreamEvent::TimelineDelta(AgentTimelineDelta {
+                kind: AgentTimelineDeltaKind::Reasoning,
+                delta,
+                duration_ms,
+                ..
+            }) => {
+                cur.push_str(delta);
+                out.push((cur.clone(), *duration_ms));
+            }
+            _ => {}
+        }
+    }
+    out
 }
 
 #[test]
@@ -152,7 +181,7 @@ fn detached_active_refreshes_last_activity_at_when_chunk_is_throttled() {
         let at_chunk = guard.detached.last_activity_at().expect("activity set");
 
         let (due_events, _) = guard.flush_due_events(t0 + Duration::from_millis(85));
-        assert_eq!(assistant_items(&due_events), vec!["head+buffered-tail"]);
+        assert_eq!(assistant_items(&due_events), vec!["+buffered-tail"]);
         let at_flush = guard
             .detached
             .last_activity_at()

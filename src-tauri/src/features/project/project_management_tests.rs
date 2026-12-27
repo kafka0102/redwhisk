@@ -379,7 +379,61 @@ fn project_management_reconciles_ghost_running_session_and_terminates_idle_runti
 
     assert_eq!(idle_handle.shutdown_count(), 1);
     assert!(!state.agent_sessions.contains(602));
+    let db = DatabaseConfig::new(data_dir.path())
+        .open()
+        .expect("open db");
+    let converged: (String, i64, Option<i64>) = db
+        .connection
+        .query_row(
+            "SELECT status, is_turn_running, closed_at FROM agent_sessions WHERE id = 602",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .expect("read converged session 602");
+    assert_eq!(converged.0, "stopped");
+    assert_eq!(converged.1, 0);
+    assert!(converged.2.is_some());
     let removed_err = ProjectService::project_summary_in_data_dir(data_dir.path(), project_id)
         .expect_err("project should be removed");
     assert_eq!(removed_err.code, CommandErrorCode::ProjectNotFound);
+}
+
+#[test]
+fn remove_project_from_list_stops_remaining_running_sessions_for_project_only() {
+    let data_dir = TempDir::new().expect("data dir");
+    let repos_dir = TempDir::new().expect("repos dir");
+    let removed_pid = create_test_project(data_dir.path(), repos_dir.path(), "to-remove");
+    let other_pid = create_test_project(data_dir.path(), repos_dir.path(), "other");
+    seed_agent_profile_for_project(data_dir.path(), removed_pid, 201);
+    seed_agent_profile_for_project(data_dir.path(), other_pid, 202);
+    seed_agent_session_turn_state(data_dir.path(), 701, removed_pid, 201, "running", true);
+    seed_agent_session_turn_state(data_dir.path(), 702, other_pid, 202, "running", true);
+
+    ProjectService::remove_project_from_list_in_data_dir(data_dir.path(), removed_pid)
+        .expect("remove project");
+
+    let db = DatabaseConfig::new(data_dir.path())
+        .open()
+        .expect("open db");
+    let removed_row: (String, i64, Option<i64>) = db
+        .connection
+        .query_row(
+            "SELECT status, is_turn_running, closed_at FROM agent_sessions WHERE id = 701",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .expect("removed row");
+    assert_eq!(removed_row.0, "stopped");
+    assert_eq!(removed_row.1, 0);
+    assert!(removed_row.2.is_some());
+
+    let other_row: (String, i64) = db
+        .connection
+        .query_row(
+            "SELECT status, is_turn_running FROM agent_sessions WHERE id = 702",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .expect("other row");
+    assert_eq!(other_row, ("running".to_string(), 1));
 }

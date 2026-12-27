@@ -141,7 +141,7 @@ pub(crate) fn list_due_link_ids(conn: &Connection, now_ms: i64) -> Result<Vec<i6
     let mut stmt = conn
         .prepare(
             "SELECT DISTINCT link_id FROM issue_sync_outbox
-             WHERE status IN ('pending', 'failed') AND next_attempt_at <= ?1
+             WHERE (status = 'pending' OR status = 'failed') AND next_attempt_at <= ?1
              ORDER BY link_id ASC",
         )
         .map_err(issue_database_error)?;
@@ -162,7 +162,7 @@ fn list_due_items_for_link(
             "SELECT id, issue_id, link_id, op, payload_json, idempotency_key, coalesce_key,
                     status, attempts, next_attempt_at, last_error, created_at, updated_at
              FROM issue_sync_outbox
-             WHERE link_id = ?1 AND status IN ('pending', 'failed') AND next_attempt_at <= ?2
+             WHERE link_id = ?1 AND (status = 'pending' OR status = 'failed') AND next_attempt_at <= ?2
              ORDER BY next_attempt_at ASC, id ASC",
         )
         .map_err(issue_database_error)?;

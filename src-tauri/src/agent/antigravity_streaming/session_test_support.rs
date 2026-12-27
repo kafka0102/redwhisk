@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use super::session::AntigravitySessionConfig;
 use crate::agent::agent_event_broadcaster::AgentEventBroadcaster;
 use crate::agent::provider_spawn::ProviderSpawnOverrides;
+use crate::types::agent_session_delta::{AgentTimelineDelta, AgentTimelineDeltaKind};
 use crate::types::agent_session_stream::{
     AgentStreamEvent, AgentStreamEventEnvelope, AgentTimelineItem,
 };
@@ -37,15 +38,29 @@ pub(super) fn install_sink_and_log(
 }
 
 pub(super) fn sink_assistant_items(envs: &[AgentStreamEventEnvelope]) -> Vec<String> {
-    envs.iter()
-        .filter_map(|env| match &env.event {
+    let mut out = Vec::new();
+    let mut last = String::new();
+    for env in envs {
+        match &env.event {
             AgentStreamEvent::Timeline {
                 item: AgentTimelineItem::AssistantMessage { text, .. },
                 ..
-            } => Some(text.to_string()),
-            _ => None,
-        })
-        .collect()
+            } => {
+                last = text.to_string();
+                out.push(last.clone());
+            }
+            AgentStreamEvent::TimelineDelta(AgentTimelineDelta {
+                kind: AgentTimelineDeltaKind::AssistantMessage,
+                delta,
+                ..
+            }) => {
+                last.push_str(delta);
+                out.push(last.clone());
+            }
+            _ => {}
+        }
+    }
+    out
 }
 
 pub(super) fn assert_sink_envelopes_valid(
@@ -140,20 +155,57 @@ pub(super) fn turn_completed_count(events: &[AgentStreamEvent]) -> usize {
 }
 
 pub(super) fn timeline_texts(events: &[AgentStreamEvent], kind: &str) -> Vec<String> {
-    events
-        .iter()
-        .filter_map(|event| match event {
-            AgentStreamEvent::Timeline { item, .. } => match (kind, item) {
-                ("user", AgentTimelineItem::UserMessage { text, .. }) => Some(text.clone()),
-                ("assistant", AgentTimelineItem::AssistantMessage { text, .. }) => {
-                    Some(text.to_string())
-                }
-                ("reasoning", AgentTimelineItem::Reasoning { text, .. }) => Some(text.to_string()),
-                _ => None,
-            },
-            _ => None,
-        })
-        .collect()
+    let mut out = Vec::new();
+    let mut current = String::new();
+    for event in events {
+        match (kind, event) {
+            (
+                "user",
+                AgentStreamEvent::Timeline {
+                    item: AgentTimelineItem::UserMessage { text, .. },
+                    ..
+                },
+            ) => out.push(text.clone()),
+            (
+                "assistant",
+                AgentStreamEvent::Timeline {
+                    item: AgentTimelineItem::AssistantMessage { text, .. },
+                    ..
+                },
+            )
+            | (
+                "reasoning",
+                AgentStreamEvent::Timeline {
+                    item: AgentTimelineItem::Reasoning { text, .. },
+                    ..
+                },
+            ) => {
+                current = text.to_string();
+                out.push(current.clone());
+            }
+            (
+                "assistant",
+                AgentStreamEvent::TimelineDelta(AgentTimelineDelta {
+                    kind: AgentTimelineDeltaKind::AssistantMessage,
+                    delta,
+                    ..
+                }),
+            )
+            | (
+                "reasoning",
+                AgentStreamEvent::TimelineDelta(AgentTimelineDelta {
+                    kind: AgentTimelineDeltaKind::Reasoning,
+                    delta,
+                    ..
+                }),
+            ) => {
+                current.push_str(delta);
+                out.push(current.clone());
+            }
+            _ => {}
+        }
+    }
+    out
 }
 
 pub(super) fn assert_process_gone(pid_file: &Path) {

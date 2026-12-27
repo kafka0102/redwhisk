@@ -1,4 +1,5 @@
 use super::ReasoningDurationTracker;
+use crate::types::agent_session_delta::{AgentTimelineDelta, AgentTimelineDeltaKind};
 use crate::types::agent_session_stream::{
     AgentMode, AgentPermissionAction, AgentPermissionRequest, AgentStreamEvent, AgentTimelineItem,
     AgentUsage, CompactionStatus, PermissionBehavior, PermissionKind, SubagentRosterStatus,
@@ -53,30 +54,25 @@ fn assert_settled(
     expected_text: &str,
     expected_dur: u64,
     expected_sub: Option<&str>,
-    expected_turn: Option<&str>,
-    expected_seq: u64,
-    expected_ts: i64,
+    _expected_turn: Option<&str>,
+    _expected_seq: u64,
+    _expected_ts: i64,
 ) {
     match ev {
-        AgentStreamEvent::Timeline {
-            item:
-                AgentTimelineItem::Reasoning {
-                    text,
-                    duration_ms,
-                    subagent_id,
-                },
-            turn_id,
-            seq,
-            timestamp,
-        } => {
-            assert_eq!(text.as_str(), expected_text);
+        AgentStreamEvent::TimelineDelta(AgentTimelineDelta {
+            kind: AgentTimelineDeltaKind::Reasoning,
+            message_id: None,
+            subagent_id,
+            delta,
+            base_utf16_len,
+            duration_ms,
+        }) => {
+            assert!(delta.is_empty());
+            assert_eq!(*base_utf16_len, expected_text.encode_utf16().count());
             assert_eq!(*duration_ms, Some(expected_dur));
             assert_eq!(subagent_id.as_deref(), expected_sub);
-            assert_eq!(turn_id.as_deref(), expected_turn);
-            assert_eq!(*seq, expected_seq);
-            assert_eq!(*timestamp, expected_ts);
         }
-        other => panic!("expected settled Reasoning event, got {other:?}"),
+        other => panic!("expected settled Reasoning delta event, got {other:?}"),
     }
 }
 

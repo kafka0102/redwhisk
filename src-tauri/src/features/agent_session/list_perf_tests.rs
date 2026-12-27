@@ -173,7 +173,22 @@ fn reconcile_running_session_attention_for_row_reads_row_without_find_by_id_for_
         .iter()
         .find(|s| s.session_id == 21)
         .expect("compat session");
-    assert_eq!(compat_item.attention, AgentSessionAttention::Requested);
+    assert_eq!(
+        compat_item.attention,
+        AgentSessionAttention::None,
+        "read-only list_agent_sessions must not mutate attention"
+    );
+    let compat_row = AgentSessionRepository::new(&db.connection)
+        .list_by_project_id(1)
+        .expect("list rows")
+        .into_iter()
+        .find(|r| r.session_id == 21)
+        .expect("compat row");
+    assert_eq!(
+        svc.reconcile_running_session_attention_for_row(&compat_row)
+            .expect("reconcile compat row directly"),
+        AgentSessionAttention::Requested
+    );
 
     // 锁住 `row.attention == Requested` 早退门控：即使 log_path 指向目录（读盘会报错），已 Requested 时也不读盘。
     row.attention = AgentSessionAttention::Requested;
@@ -225,10 +240,22 @@ fn prune_and_cleanup_project_sessions_throttles_30s_per_project_and_invalidates(
     }
 
     let svc = service(&db.connection);
-    let first = svc
+    let repo = AgentSessionRepository::new(&db.connection);
+    let first_list = svc
         .list_agent_sessions_with_order(Some(&data_dir), 1)
-        .expect("first list");
-    assert_eq!(first.len(), 50, "first call must prune down to 50");
+        .expect("read-only list must not prune");
+    assert_eq!(first_list.len(), 52);
+
+    let first_pruned = super::storage_cleanup::prune_and_cleanup_project_sessions(
+        &repo,
+        &db.connection,
+        Some(&data_dir),
+        1,
+        50,
+        2_000,
+    )
+    .expect("first prune");
+    assert_eq!(first_pruned, 2, "first prune must trim down to 50");
 
     for i in 101..=102_i64 {
         let log_path = logs_dir.join(format!("s-{i}.jsonl"));
@@ -246,24 +273,40 @@ fn prune_and_cleanup_project_sessions_throttles_30s_per_project_and_invalidates(
         );
     }
 
-    let second = svc
-        .list_agent_sessions_with_order(Some(&data_dir), 1)
-        .expect("second list inside throttle window");
+    let second_pruned = super::storage_cleanup::prune_and_cleanup_project_sessions(
+        &repo,
+        &db.connection,
+        Some(&data_dir),
+        1,
+        50,
+        3_000,
+    )
+    .expect("second prune inside throttle window");
     assert_eq!(
-        second.len(),
-        52,
+        second_pruned, 0,
         "second call within 30s must skip write prune"
     );
 
     invalidate_prune_throttle(&data_dir, 1);
 
-    let third = svc
-        .list_agent_sessions_with_order(Some(&data_dir), 1)
-        .expect("third list after throttle invalidation");
-    assert_eq!(
-        third.len(),
+    let third_pruned = super::storage_cleanup::prune_and_cleanup_project_sessions(
+        &repo,
+        &db.connection,
+        Some(&data_dir),
+        1,
         50,
-        "list after invalidate_prune_throttle must prune immediately"
+        4_000,
+    )
+    .expect("third prune after throttle invalidation");
+    assert_eq!(
+        third_pruned, 2,
+        "prune after invalidate_prune_throttle must prune immediately"
+    );
+    assert_eq!(
+        svc.list_agent_sessions_with_order(Some(&data_dir), 1)
+            .expect("list after prune")
+            .len(),
+        50
     );
 }
 

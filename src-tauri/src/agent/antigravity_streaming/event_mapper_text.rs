@@ -2,7 +2,9 @@ use std::time::Instant;
 
 use serde_json::Value;
 
+use crate::agent::acp_text_accumulator::AcpTextDelta;
 use crate::agent::session_token_usage::SessionTokenUsage;
+use crate::types::agent_session_delta::{AgentTimelineDelta, AgentTimelineDeltaKind};
 use crate::types::agent_session_stream::{AgentStreamEvent, AgentTimelineItem};
 
 use super::{chunk_id, AntigravityStreamMapper};
@@ -76,41 +78,58 @@ impl AntigravityStreamMapper {
 
     pub(super) fn into_timeline_events(
         &mut self,
-        items: Vec<(AntigravityTextKey, String)>,
+        items: Vec<(AntigravityTextKey, AcpTextDelta)>,
     ) -> Vec<AgentStreamEvent> {
         let mut events = Vec::with_capacity(items.len());
-        for (key, text) in items {
-            let item = match key {
-                AntigravityTextKey::MainMessage { message_id } => {
-                    AgentTimelineItem::AssistantMessage {
-                        text: text.into(),
-                        message_id: Some(message_id),
-                        subagent_id: None,
-                    }
+        for (key, chunk) in items {
+            let (kind, message_id, subagent_id) = match key {
+                AntigravityTextKey::MainMessage { message_id } => (
+                    AgentTimelineDeltaKind::AssistantMessage,
+                    Some(message_id),
+                    None,
+                ),
+                AntigravityTextKey::MainThought { .. } => {
+                    (AgentTimelineDeltaKind::Reasoning, None, None)
                 }
-                AntigravityTextKey::MainThought { .. } => AgentTimelineItem::Reasoning {
-                    text: text.into(),
-                    duration_ms: None,
-                    subagent_id: None,
-                },
                 AntigravityTextKey::ChildMessage {
                     child_id,
                     message_id,
-                } => AgentTimelineItem::AssistantMessage {
-                    text: text.into(),
-                    message_id: Some(message_id),
-                    subagent_id: Some(child_id),
-                },
+                } => (
+                    AgentTimelineDeltaKind::AssistantMessage,
+                    Some(message_id),
+                    Some(child_id),
+                ),
                 AntigravityTextKey::ChildImplicitThought { child_id, .. }
                 | AntigravityTextKey::ChildExplicitThought { child_id, .. } => {
-                    AgentTimelineItem::Reasoning {
-                        text: text.into(),
-                        duration_ms: None,
-                        subagent_id: Some(child_id),
-                    }
+                    (AgentTimelineDeltaKind::Reasoning, None, Some(child_id))
                 }
             };
-            events.push(self.timeline(item));
+            if chunk.base_utf16_len == 0 {
+                let item = match kind {
+                    AgentTimelineDeltaKind::AssistantMessage => {
+                        AgentTimelineItem::AssistantMessage {
+                            text: chunk.delta.into(),
+                            message_id,
+                            subagent_id,
+                        }
+                    }
+                    AgentTimelineDeltaKind::Reasoning => AgentTimelineItem::Reasoning {
+                        text: chunk.delta.into(),
+                        duration_ms: None,
+                        subagent_id,
+                    },
+                };
+                events.push(self.timeline(item));
+            } else {
+                events.push(AgentStreamEvent::TimelineDelta(AgentTimelineDelta {
+                    kind,
+                    message_id,
+                    subagent_id,
+                    delta: chunk.delta,
+                    base_utf16_len: chunk.base_utf16_len,
+                    duration_ms: None,
+                }));
+            }
         }
         events
     }

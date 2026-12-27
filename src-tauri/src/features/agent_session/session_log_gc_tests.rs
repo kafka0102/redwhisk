@@ -462,6 +462,8 @@ fn startup_pipeline_runs_session_log_gc_after_seed() {
     run_startup_database_pipeline_with(
         &local_data,
         &data_dir,
+        |_| false,
+        0,
         || {},
         || {},
         |_| {

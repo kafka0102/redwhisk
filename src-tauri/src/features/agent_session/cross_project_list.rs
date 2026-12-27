@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::path::Path;
 
 use rusqlite::Connection;
@@ -5,6 +6,10 @@ use rusqlite::Connection;
 use crate::agent::pty_session_manager::PtySessionManager;
 use crate::agent::session_registry::AgentSessionRegistry;
 use crate::db::agent_profile_repository::AgentProfileRepository;
+use crate::db::agent_session_cross_project_query::{
+    list_active_project_sessions_with_status, list_monitored_agent_sessions_global,
+    CrossProjectSessionListRow,
+};
 use crate::db::agent_session_repository::AgentSessionRepository;
 use crate::db::connection::DatabaseConfig;
 use crate::db::issue_repository::IssueRepository;
@@ -13,6 +18,7 @@ use crate::types::agent_session::{
     AgentSessionListItem, AgentSessionListResponse, AgentSessionStatus,
 };
 use crate::types::errors::CommandError;
+use crate::types::issue::IssueStatus;
 
 use super::commands::open_initialized_agent_session_database;
 use super::service::{
@@ -20,7 +26,46 @@ use super::service::{
     AgentSessionRuntimeListResult, AgentSessionService,
 };
 
-const AGENT_SESSION_COMPLETED_LIST_LIMIT: usize = 50;
+const MONITORED_RECENT_SESSION_LIMIT: usize = 3;
+
+fn project_cross_project_rows(
+    entries: Vec<CrossProjectSessionListRow>,
+    effective_data_dir: Option<&Path>,
+    now_ms: i64,
+    skip_completed_fs_checks: bool,
+    skip_latest_output_disk_read: bool,
+    agent_registry: Option<&AgentSessionRegistry>,
+) -> Vec<AgentSessionListItem> {
+    let mut capabilities_by_project: HashMap<i64, (bool, bool)> = HashMap::new();
+    entries
+        .into_iter()
+        .map(|entry| {
+            let needs_completion_caps = entry.row.status == AgentSessionStatus::Running
+                && entry.row.issue_status == Some(IssueStatus::Review);
+            let (can_complete_clean_for_project, can_complete_agent_commit_for_project) =
+                if needs_completion_caps {
+                    *capabilities_by_project
+                        .entry(entry.row.project_id)
+                        .or_insert_with(|| {
+                            project_completion_capabilities(&entry.project_repo_path)
+                        })
+                } else {
+                    (false, false)
+                };
+            let projection_ctx = super::issue_sessions::ListItemProjectionContext {
+                project_name: &entry.project_name,
+                effective_data_dir,
+                can_complete_clean_for_project,
+                can_complete_agent_commit_for_project,
+                now_ms,
+                skip_completed_fs_checks,
+                skip_latest_output_disk_read,
+                agent_registry,
+            };
+            super::issue_sessions::project_agent_session_list_item(entry.row, &projection_ctx)
+        })
+        .collect()
+}
 
 impl AgentSessionService<'_> {
     pub(super) fn list_agent_sessions_in_dir(
@@ -78,31 +123,21 @@ impl AgentSessionService<'_> {
         let effective_data_dir = data_dir.or(inferred_dir);
         let project = self.project_by_id(project_id)?;
         let is_running_only = matches!(status, Some(AgentSessionStatus::Running));
-        let (can_complete_clean_for_project, can_complete_agent_commit_for_project) =
-            project_completion_capabilities(&project.repo_path);
-
-        if !is_running_only {
-            super::storage_cleanup::prune_and_cleanup_project_sessions(
-                &self.agent_session_repository,
-                self.issue_repository.connection(),
-                effective_data_dir,
-                project_id,
-                AGENT_SESSION_COMPLETED_LIST_LIMIT,
-                current_epoch_millis()?,
-            )
-            .map_err(agent_session_database_error)?;
-        }
-
         let mut rows = self
             .agent_session_repository
             .list_by_project_id_with_status(project_id, status)
             .map_err(agent_session_database_error)?;
 
-        for row in rows.iter_mut() {
-            if row.status == AgentSessionStatus::Running {
-                row.attention = self.reconcile_running_session_attention_for_row(row)?;
-            }
-        }
+        let has_running_review = rows.iter().any(|row| {
+            row.status == AgentSessionStatus::Running
+                && row.issue_status == Some(IssueStatus::Review)
+        });
+        let (can_complete_clean_for_project, can_complete_agent_commit_for_project) =
+            if has_running_review {
+                project_completion_capabilities(&project.repo_path)
+            } else {
+                (false, false)
+            };
 
         rows.sort_by(|left, right| {
             right
@@ -115,12 +150,12 @@ impl AgentSessionService<'_> {
 
         let projection_ctx = super::issue_sessions::ListItemProjectionContext {
             project_name: &project.name,
-            repo_path: &project.repo_path,
             effective_data_dir,
             can_complete_clean_for_project,
             can_complete_agent_commit_for_project,
             now_ms: now,
             skip_completed_fs_checks: is_running_only,
+            skip_latest_output_disk_read: false,
             agent_registry,
         };
 
@@ -142,7 +177,7 @@ impl AgentSessionService<'_> {
         data_dir: &Path,
         project_id: i64,
         status: Option<AgentSessionStatus>,
-        pty_sessions: &PtySessionManager,
+        _pty_sessions: &PtySessionManager,
         agent_registry: &AgentSessionRegistry,
     ) -> Result<AgentSessionRuntimeListResult, CommandError> {
         let service = AgentSessionService::new(
@@ -151,69 +186,37 @@ impl AgentSessionService<'_> {
             AgentProfileRepository::new(connection),
             AgentSessionRepository::new(connection),
         );
-        service.reconcile_unrecoverable_running_sessions(
-            project_id,
-            pty_sessions,
-            agent_registry,
-        )?;
-
         let response = service.list_agent_sessions_in_dir_for_status_with_registry(
             Some(data_dir),
             project_id,
             status.as_ref(),
             Some(agent_registry),
         )?;
-        let pruned_runtime_session_ids =
-            service.runtime_session_ids_to_cleanup(project_id, &agent_registry.session_ids())?;
 
         Ok(AgentSessionRuntimeListResult {
             response,
-            pruned_runtime_session_ids,
+            pruned_runtime_session_ids: Vec::new(),
         })
     }
 
     pub(super) fn list_monitored_agent_sessions_on_connection(
         connection: &Connection,
         data_dir: &Path,
-        pty_sessions: &PtySessionManager,
+        _pty_sessions: &PtySessionManager,
         agent_registry: &AgentSessionRegistry,
     ) -> Result<AgentSessionListResponse, CommandError> {
-        let service = AgentSessionService::new(
-            IssueRepository::new(connection),
-            ProjectRepository::new(connection),
-            AgentProfileRepository::new(connection),
-            AgentSessionRepository::new(connection),
+        let entries =
+            list_monitored_agent_sessions_global(connection, MONITORED_RECENT_SESSION_LIMIT)
+                .map_err(agent_session_database_error)?;
+        let now_ms = current_epoch_millis()?;
+        let sessions = project_cross_project_rows(
+            entries,
+            Some(data_dir),
+            now_ms,
+            true,
+            true,
+            Some(agent_registry),
         );
-        let projects = service
-            .project_repository
-            .list_recent()
-            .map_err(agent_session_database_error)?;
-        let mut sessions = Vec::new();
-
-        for project in projects {
-            service.reconcile_unrecoverable_running_sessions(
-                project.id,
-                pty_sessions,
-                agent_registry,
-            )?;
-            sessions.extend(
-                service
-                    .list_agent_sessions_in_dir_for_status_with_registry(
-                        Some(data_dir),
-                        project.id,
-                        None,
-                        Some(agent_registry),
-                    )?
-                    .sessions,
-            );
-        }
-
-        sessions.sort_by(|left, right| {
-            right
-                .last_active_at
-                .cmp(&left.last_active_at)
-                .then_with(|| right.session_id.cmp(&left.session_id))
-        });
 
         Ok(AgentSessionListResponse { sessions })
     }
@@ -253,9 +256,9 @@ impl AgentSessionService<'_> {
         )
     }
 
-    /// 按作用域查询 Agent Session 列表并同步运行态状态：
+    /// 按作用域只读查询 Agent Session 列表：
     /// - `Some(project_id)` 复用单项目逻辑，项目不存在时返回 `ProjectNotFound`；
-    /// - `None` 聚合全部未移除项目，并按 `list_inserted_at DESC, session_id DESC` 全局排序。
+    /// - `None` 通过单条 SQL 聚合全部未移除项目（含 `hidden_in_all = 1`），并按 `list_inserted_at DESC, session_id DESC` 全局排序。
     pub fn list_agent_sessions_for_scope_in_data_dir(
         data_dir: impl AsRef<Path>,
         project_id: Option<i64>,
@@ -291,7 +294,7 @@ impl AgentSessionService<'_> {
         )
     }
 
-    fn list_agent_sessions_for_scope_on_connection(
+    pub(super) fn list_agent_sessions_for_scope_on_connection(
         connection: &Connection,
         data_dir: &Path,
         project_id: Option<i64>,
@@ -310,57 +313,22 @@ impl AgentSessionService<'_> {
             );
         }
 
-        let service = AgentSessionService::new(
-            IssueRepository::new(connection),
-            ProjectRepository::new(connection),
-            AgentProfileRepository::new(connection),
-            AgentSessionRepository::new(connection),
+        let is_running_only = matches!(status, Some(AgentSessionStatus::Running));
+        let entries = list_active_project_sessions_with_status(connection, status.as_ref())
+            .map_err(agent_session_database_error)?;
+        let now_ms = current_epoch_millis()?;
+        let sessions = project_cross_project_rows(
+            entries,
+            Some(data_dir),
+            now_ms,
+            is_running_only,
+            false,
+            Some(agent_registry),
         );
-        let projects = service
-            .project_repository
-            .list_recent()
-            .map_err(agent_session_database_error)?;
-        let registered_session_ids = agent_registry.session_ids();
-
-        let mut project_ids = Vec::with_capacity(projects.len());
-        let mut ordered_sessions: Vec<(i64, AgentSessionListItem)> = Vec::new();
-
-        for project in projects {
-            project_ids.push(project.id);
-            service.reconcile_unrecoverable_running_sessions(
-                project.id,
-                pty_sessions,
-                agent_registry,
-            )?;
-            ordered_sessions.extend(
-                service.list_agent_sessions_with_order_for_status_with_registry(
-                    Some(data_dir),
-                    project.id,
-                    status.as_ref(),
-                    Some(agent_registry),
-                )?,
-            );
-        }
-
-        let mut pruned_runtime_session_ids = service
-            .agent_session_repository
-            .list_runtime_cleanup_candidates_for_projects(&project_ids, &registered_session_ids)
-            .map_err(agent_session_database_error)?;
-
-        ordered_sessions.sort_by(|left, right| {
-            right
-                .0
-                .cmp(&left.0)
-                .then_with(|| right.1.session_id.cmp(&left.1.session_id))
-        });
-        pruned_runtime_session_ids.sort_unstable();
-        pruned_runtime_session_ids.dedup();
-
-        let sessions = ordered_sessions.into_iter().map(|(_, item)| item).collect();
 
         Ok(AgentSessionRuntimeListResult {
             response: AgentSessionListResponse { sessions },
-            pruned_runtime_session_ids,
+            pruned_runtime_session_ids: Vec::new(),
         })
     }
 }

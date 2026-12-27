@@ -5,7 +5,32 @@
 //! 不启真实 grok、不依赖网络与凭据。
 
 use super::*;
+use crate::types::agent_session_delta::AgentTimelineDeltaKind;
 use crate::types::agent_session_stream::{AgentStreamEvent, AgentTimelineItem, ToolCallStatus};
+
+pub(super) fn assistant_items(events: &[AgentStreamEvent]) -> Vec<(Option<String>, String)> {
+    let mut out: Vec<(Option<String>, String)> = Vec::new();
+    for event in events {
+        if let AgentStreamEvent::Timeline {
+            item:
+                AgentTimelineItem::AssistantMessage {
+                    text, message_id, ..
+                },
+            ..
+        } = event
+        {
+            out.push((message_id.clone(), text.to_string()));
+        } else if let AgentStreamEvent::TimelineDelta(d) = event {
+            if d.kind == AgentTimelineDeltaKind::AssistantMessage {
+                match out.iter_mut().rev().find(|(id, _)| *id == d.message_id) {
+                    Some((_, s)) => s.push_str(&d.delta),
+                    None => out.push((d.message_id.clone(), d.delta.clone())),
+                }
+            }
+        }
+    }
+    out
+}
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};

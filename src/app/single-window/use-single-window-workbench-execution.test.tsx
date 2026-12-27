@@ -17,8 +17,10 @@ import {
   type AgentSessionListItem,
 } from "../../features/agents/agent-session-commands";
 import { AGENT_SESSION_LIST_CHANGED_EVENT } from "../../features/agents/agent-session-events";
-import type { AgentStreamEventEnvelope } from "../../features/agents/agent-stream-types";
-import { AGENT_SESSION_STREAM_EVENT } from "../../features/agents/message-stream/agent-stream-events";
+import {
+  AGENT_SESSION_CONTROL_EVENT,
+  type AgentSessionControlEventEnvelope,
+} from "../../features/agents/agent-control-events";
 import { OPEN_AGENT_SESSION_EVENT } from "../../features/agents/session-notifications/session-monitor-commands";
 import { countExecutionSessions } from "../../features/agents/single-window/execution-attention";
 import { listProjectChangeRequests } from "../../features/issues/change-request-commands";
@@ -196,7 +198,7 @@ function emitTauriEvent(eventName: string, payload: unknown) {
 }
 
 function emitPermissionRequested(sessionId: number, projectId = 1) {
-  const envelope: AgentStreamEventEnvelope = {
+  const envelope: AgentSessionControlEventEnvelope = {
     projectId,
     sessionId,
     seq: 1,
@@ -212,7 +214,7 @@ function emitPermissionRequested(sessionId: number, projectId = 1) {
       },
     },
   };
-  emitTauriEvent(AGENT_SESSION_STREAM_EVENT, envelope);
+  emitTauriEvent(AGENT_SESSION_CONTROL_EVENT, envelope);
 }
 
 describe("useSingleWindowWorkbench & SingleWindowWorkbenchApp 执行链路隔离测试", () => {
@@ -333,7 +335,7 @@ describe("useSingleWindowWorkbench & SingleWindowWorkbenchApp 执行链路隔离
     await waitFor(() => {
       expect(
         tauriEventMocks.listeners.some(
-          (item) => item.eventName === AGENT_SESSION_STREAM_EVENT,
+          (item) => item.eventName === AGENT_SESSION_CONTROL_EVENT,
         ),
       ).toBe(true);
     });
@@ -369,7 +371,7 @@ describe("useSingleWindowWorkbench & SingleWindowWorkbenchApp 执行链路隔离
     );
 
     act(() => {
-      emitTauriEvent(AGENT_SESSION_STREAM_EVENT, {
+      emitTauriEvent(AGENT_SESSION_CONTROL_EVENT, {
         projectId: 1,
         sessionId: 102,
         seq: 2,
@@ -377,7 +379,6 @@ describe("useSingleWindowWorkbench & SingleWindowWorkbenchApp 执行链路隔离
         event: {
           type: "permission_resolved",
           requestId: "req-102",
-          resolution: "approved",
         },
       });
     });
@@ -397,7 +398,7 @@ describe("useSingleWindowWorkbench & SingleWindowWorkbenchApp 执行链路隔离
     await waitFor(() => {
       expect(
         tauriEventMocks.listeners.some(
-          (item) => item.eventName === AGENT_SESSION_STREAM_EVENT,
+          (item) => item.eventName === AGENT_SESSION_CONTROL_EVENT,
         ),
       ).toBe(true);
       expect(
@@ -441,7 +442,7 @@ describe("useSingleWindowWorkbench & SingleWindowWorkbenchApp 执行链路隔离
     );
 
     act(() => {
-      emitTauriEvent(AGENT_SESSION_STREAM_EVENT, {
+      emitTauriEvent(AGENT_SESSION_CONTROL_EVENT, {
         projectId: 1,
         sessionId: 102,
         seq: 2,
@@ -449,7 +450,6 @@ describe("useSingleWindowWorkbench & SingleWindowWorkbenchApp 执行链路隔离
         event: {
           type: "permission_resolved",
           requestId: "req-102",
-          resolution: "approved",
         },
       });
     });
@@ -526,7 +526,7 @@ describe("useSingleWindowWorkbench & SingleWindowWorkbenchApp 执行链路隔离
       expect(result.current.allSessions.length).toBeGreaterThan(0);
       expect(
         tauriEventMocks.listeners.some(
-          (item) => item.eventName === AGENT_SESSION_STREAM_EVENT,
+          (item) => item.eventName === AGENT_SESSION_CONTROL_EVENT,
         ),
       ).toBe(true);
       expect(
@@ -651,7 +651,7 @@ describe("useSingleWindowWorkbench & SingleWindowWorkbenchApp 执行链路隔离
     await waitFor(() => {
       expect(
         tauriEventMocks.listeners.some(
-          (item) => item.eventName === AGENT_SESSION_STREAM_EVENT,
+          (item) => item.eventName === AGENT_SESSION_CONTROL_EVENT,
         ),
       ).toBe(true);
     });
@@ -1053,7 +1053,7 @@ describe("useSingleWindowWorkbench & SingleWindowWorkbenchApp 执行链路隔离
     );
 
     act(() => {
-      emitTauriEvent(AGENT_SESSION_STREAM_EVENT, {
+      emitTauriEvent(AGENT_SESSION_CONTROL_EVENT, {
         projectId: 1,
         sessionId: 101,
         seq: 2,
@@ -1061,7 +1061,6 @@ describe("useSingleWindowWorkbench & SingleWindowWorkbenchApp 执行链路隔离
         event: {
           type: "permission_resolved",
           requestId: "req-101",
-          resolution: "approved",
         },
       });
     });
@@ -1198,7 +1197,7 @@ describe("useSingleWindowWorkbench & SingleWindowWorkbenchApp 执行链路隔离
     await waitFor(() => {
       expect(
         tauriEventMocks.listeners.some(
-          (item) => item.eventName === AGENT_SESSION_STREAM_EVENT,
+          (item) => item.eventName === AGENT_SESSION_CONTROL_EVENT,
         ),
       ).toBe(true);
     });
@@ -1231,7 +1230,7 @@ describe("useSingleWindowWorkbench & SingleWindowWorkbenchApp 执行链路隔离
     await waitFor(() => {
       expect(
         tauriEventMocks.listeners.some(
-          (item) => item.eventName === AGENT_SESSION_STREAM_EVENT,
+          (item) => item.eventName === AGENT_SESSION_CONTROL_EVENT,
         ),
       ).toBe(true);
     });

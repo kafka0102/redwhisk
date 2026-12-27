@@ -3,7 +3,7 @@
 # 规范: docs/architecture-design/backend-large-file-splitting-rules.md
 # 阈值（沿用 ADR 0013）: 常规 500 / 编排主文件 800 / 硬上限 1000
 # 白名单是棘轮：条目登记行数是上限，长过登记值即违规。
-# 默认、--from、--files 按 rustfmt --edition 2021 之后的行数计。挤在同一行不能压低行数。
+# 默认、--cached、--from、--files 按 rustfmt --edition 2021 之后的行数计。挤在同一行不能压低行数。
 # --all 只数原文，供维护白名单，不作为提交门禁。
 set -uo pipefail
 
@@ -100,6 +100,20 @@ measured_lines() {
   printf '%s\n' "$(printf '%s' "$formatted" | tr -d '[:space:]')"
 }
 
+measured_cached_lines() {
+  local rel="$1" formatted rc
+  if ! command -v rustfmt >/dev/null 2>&1; then
+    echo "未找到 rustfmt，无法按格式化后的行数计算。" >&2
+    return 1
+  fi
+  formatted="$(git -C "$REPO_ROOT" show ":${rel}" | rustfmt --edition 2021 --config skip_children=true --emit stdout | wc -l)"
+  rc=$?
+  if (( rc != 0 )); then
+    return "${rc}"
+  fi
+  printf '%s\n' "$(printf '%s' "$formatted" | tr -d '[:space:]')"
+}
+
 file_lines() {
   local f="$1"
   if [[ "$FORMAT_COUNTS" == 1 ]]; then
@@ -136,18 +150,30 @@ VIOL=0
 # 检查单个文件并打印报告；违规则 VIOL++
 report_file() {
   local f="$1" rel lines raw cls registered thr note
-  rel="$(relpath "$f")"
-  [[ "$rel" == *.rs ]] || return 0
-  [[ -f "$f" ]] || return 0
-  raw="$(wc -l < "$f" | tr -d '[:space:]')"
-  if [[ "$FORMAT_COUNTS" == 1 ]]; then
-    if ! lines="$(file_lines "$f")"; then
+  if [[ "$mode" == "cached" ]]; then
+    rel="$f"
+    [[ "$rel" == *.rs ]] || return 0
+    git -C "$REPO_ROOT" cat-file -e ":${rel}" 2>/dev/null || return 0
+    raw="$(git -C "$REPO_ROOT" show ":${rel}" | wc -l | tr -d '[:space:]')"
+    if ! lines="$(measured_cached_lines "$rel")"; then
       printf '  [VIOLATION] %s: rustfmt --edition 2021 失败，不能用原文行数通过\n' "$rel"
       VIOL=$((VIOL+1))
       return 0
     fi
   else
-    lines="$raw"
+    rel="$(relpath "$f")"
+    [[ "$rel" == *.rs ]] || return 0
+    [[ -f "$f" ]] || return 0
+    raw="$(wc -l < "$f" | tr -d '[:space:]')"
+    if [[ "$FORMAT_COUNTS" == 1 ]]; then
+      if ! lines="$(file_lines "$f")"; then
+        printf '  [VIOLATION] %s: rustfmt --edition 2021 失败，不能用原文行数通过\n' "$rel"
+        VIOL=$((VIOL+1))
+        return 0
+      fi
+    else
+      lines="$raw"
+    fi
   fi
   if [[ "$lines" == "$raw" ]]; then
     note="$lines"
@@ -244,6 +270,10 @@ check_allowlist_no_new_files() {
 }
 
 collect_changed_rust_files() {
+  if [[ "$mode" == "cached" ]]; then
+    git -C "$REPO_ROOT" diff --cached --name-only --diff-filter=ACMR -- src-tauri/src 2>/dev/null || true
+    return
+  fi
   if [[ -n "$FROM_REF" ]]; then
     git -C "$REPO_ROOT" diff --name-only "$FROM_REF" HEAD -- src-tauri/src 2>/dev/null || true
     return
@@ -300,11 +330,12 @@ usage() {
   cat <<'USAGE'
 用法:
   check-rust-file-size.sh                     检查本次 git 改动触及的 .rs 文件（门禁默认）
+  check-rust-file-size.sh --cached            检查暂存区触及的 .rs 文件（按暂存 blob 计行，pre-commit 用）
   check-rust-file-size.sh --from <ref>        检查 <ref>..HEAD 之间改动触及的 .rs 文件
   check-rust-file-size.sh --files f1 f2 ..    检查指定文件（测试用）
   check-rust-file-size.sh --all               扫描全仓原文行数，打印报告（不阻断，不跑 rustfmt）
   check-rust-file-size.sh --all --names-only  仅打印超阈值路径（维护白名单用）
-  默认、--from、--files 按 rustfmt --edition 2021 之后的行数计。挤在同一行不能压低行数。
+  默认、--cached、--from、--files 按 rustfmt --edition 2021 之后的行数计。挤在同一行不能压低行数。
 环境变量:
   RFS_ROOT       仓库根路径（默认脚本上级目录）
   RFS_ALLOWLIST  白名单路径（默认 scripts/rust-file-size-allowlist.txt）
@@ -318,6 +349,7 @@ files=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --all) mode=all; shift;;
+    --cached) mode=cached; shift;;
     --files) mode=files; shift;;
     --from)
       FROM_REF="${2:-}"
@@ -354,6 +386,24 @@ case "$mode" in
     FORMAT_COUNTS=1
     for f in "${files[@]+"${files[@]}"}"; do report_file "$f"; done
     check_allowlist_no_new_files
+    ;;
+  cached)
+    changed="$(collect_changed_rust_files | sort -u)"
+    cached_rs_count=0
+    FORMAT_COUNTS=1
+    if [[ -n "$changed" ]]; then
+      while IFS= read -r rel; do
+        [[ "$rel" == *.rs ]] || continue
+        cached_rs_count=$((cached_rs_count + 1))
+        report_file "$rel"
+      done <<< "$changed"
+    fi
+    if (( cached_rs_count > 0 )) || git -C "$REPO_ROOT" diff --cached --name-only -- scripts/rust-file-size-allowlist.txt 2>/dev/null | grep -q .; then
+      check_allowlist_no_new_files
+    fi
+    if (( cached_rs_count == 0 && VIOL == 0 )); then
+      exit 0
+    fi
     ;;
   git)
     if [[ -n "$FROM_REF" ]]; then

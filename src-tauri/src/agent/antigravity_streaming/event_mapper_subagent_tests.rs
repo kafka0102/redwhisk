@@ -129,12 +129,9 @@ fn routes_child_session_by_registered_or_non_parent_session_id_without_polluting
         }),
         t0 + std::time::Duration::from_millis(80),
     );
-    assert!(matches!(
-        parent_next.as_slice(),
-        [AgentStreamEvent::Timeline {
-            item: AgentTimelineItem::AssistantMessage { text, subagent_id: None, .. }, ..
-        }] if text == "Parent start. Parent end."
-    ));
+    assert!(
+        matches!(parent_next.as_slice(), [AgentStreamEvent::TimelineDelta(d)] if d.kind == crate::types::agent_session_delta::AgentTimelineDeltaKind::AssistantMessage && d.subagent_id.is_none() && d.base_utf16_len == "Parent start. ".encode_utf16().count() && d.delta == "Parent end.")
+    );
 }
 
 #[test]
@@ -194,12 +191,9 @@ fn segments_child_messages_and_thoughts_across_tools_and_respects_explicit_messa
             item: AgentTimelineItem::AssistantMessage { text, message_id: Some(id), subagent_id: Some(sid) }, ..
         }] if text == "Step1" && id == "antigravity-msg-child-a-0" && sid == "child-a"
     ));
-    assert!(matches!(
-        m2.as_slice(),
-        [AgentStreamEvent::Timeline {
-            item: AgentTimelineItem::AssistantMessage { text, message_id: Some(id), .. }, ..
-        }] if text == "Step1!" && id == "antigravity-msg-child-a-0"
-    ));
+    assert!(
+        matches!(m2.as_slice(), [AgentStreamEvent::TimelineDelta(d)] if d.kind == crate::types::agent_session_delta::AgentTimelineDeltaKind::AssistantMessage && d.delta == "!" && d.base_utf16_len == 5 && d.message_id.as_deref() == Some("antigravity-msg-child-a-0"))
+    );
 
     let _ = mapper.on_notification(
         METHOD_SESSION_UPDATE,
@@ -239,11 +233,9 @@ fn segments_child_messages_and_thoughts_across_tools_and_respects_explicit_messa
         [AgentStreamEvent::Timeline { item: AgentTimelineItem::Reasoning { text, subagent_id: Some(sid), .. }, .. }]
             if text == "Think 1 " && sid == "child-a"
     ));
-    assert!(matches!(
-        th2.as_slice(),
-        [AgentStreamEvent::Timeline { item: AgentTimelineItem::Reasoning { text, .. }, .. }]
-            if text == "Think 1 done"
-    ));
+    assert!(
+        matches!(th2.as_slice(), [AgentStreamEvent::TimelineDelta(d)] if d.kind == crate::types::agent_session_delta::AgentTimelineDeltaKind::Reasoning && d.base_utf16_len == 8 && d.delta == "done")
+    );
 
     let m4 = mapper.on_notification(METHOD_SESSION_UPDATE, &msg_chunk("Step3"));
     assert!(matches!(
@@ -298,8 +290,11 @@ fn segments_child_messages_and_thoughts_across_tools_and_respects_explicit_messa
     ));
     assert!(matches!(
         exp2.as_slice(),
-        [AgentStreamEvent::Timeline { item: AgentTimelineItem::AssistantMessage { text, message_id: Some(id), .. }, .. }]
-            if text == "Part A Part B" && id == "explicit-42"
+        [AgentStreamEvent::TimelineDelta(d)]
+            if d.kind == crate::types::agent_session_delta::AgentTimelineDeltaKind::AssistantMessage
+            && d.base_utf16_len == 7
+            && d.delta == "Part B"
+            && d.message_id.as_deref() == Some("explicit-42")
     ));
 }
 

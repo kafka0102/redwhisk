@@ -131,7 +131,7 @@ pub(crate) fn assignee_logins(value: &str) -> Vec<String> {
         .collect()
 }
 
-pub(super) fn first_board_assignee(value: &str) -> Option<IssueBoardAssignee> {
+pub(in crate::features::issue) fn first_board_assignee(value: &str) -> Option<IssueBoardAssignee> {
     let Ok(Value::Array(items)) = serde_json::from_str(value) else {
         return None;
     };

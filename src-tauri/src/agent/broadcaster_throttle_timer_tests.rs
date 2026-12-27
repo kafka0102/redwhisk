@@ -4,6 +4,7 @@ use std::time::{Duration, Instant};
 use super::on_timer_flush;
 use crate::agent::agent_event_broadcaster::AgentEventBroadcaster;
 use crate::agent::stream_flush_scheduler::StreamFlushScheduler;
+use crate::types::agent_session_delta::{AgentTimelineDelta, AgentTimelineDeltaKind};
 use crate::types::agent_session_stream::{
     AgentStreamEvent, AgentStreamEventEnvelope, AgentTimelineItem, ToolCallDetail, ToolCallStatus,
 };
@@ -54,27 +55,32 @@ fn completed_tool_call_event(timestamp: i64) -> AgentStreamEvent {
     }
 }
 
-fn is_assistant_text(event: &AgentStreamEvent, expected: &str) -> bool {
+fn is_assistant_delta(
+    event: &AgentStreamEvent,
+    expected_base: usize,
+    expected_delta: &str,
+) -> bool {
     matches!(
         event,
-        AgentStreamEvent::Timeline {
-            item: AgentTimelineItem::AssistantMessage { text, .. },
+        AgentStreamEvent::TimelineDelta(AgentTimelineDelta {
+            kind: AgentTimelineDeltaKind::AssistantMessage,
+            base_utf16_len,
+            delta,
             ..
-        } if text.as_str() == expected
+        }) if *base_utf16_len == expected_base && delta == expected_delta
     )
 }
 
-fn is_settled_reasoning(event: &AgentStreamEvent, expected: &str, expected_ms: u64) -> bool {
+fn is_settled_reasoning(event: &AgentStreamEvent, expected_base: usize, expected_ms: u64) -> bool {
     matches!(
         event,
-        AgentStreamEvent::Timeline {
-            item: AgentTimelineItem::Reasoning {
-                text,
-                duration_ms: Some(ms),
-                ..
-            },
+        AgentStreamEvent::TimelineDelta(AgentTimelineDelta {
+            kind: AgentTimelineDeltaKind::Reasoning,
+            delta,
+            base_utf16_len,
+            duration_ms: Some(ms),
             ..
-        } if text.as_str() == expected && *ms == expected_ms
+        }) if delta.is_empty() && *base_utf16_len == expected_base && *ms == expected_ms
     )
 }
 
@@ -153,7 +159,7 @@ fn tail_assistant_delta_is_flushed_to_sink_and_log_after_throttle_window() {
     let guard = emitted.lock().unwrap();
     assert_eq!(guard[1].seq, 2);
     assert!(guard[1].log_offset.is_some());
-    assert!(is_assistant_text(&guard[1].event, &tail));
+    assert!(is_assistant_delta(&guard[1].event, 5, &tail[5..]));
     assert!(std::fs::read_to_string(&log_path)
         .expect("read disk log")
         .contains(&tail));
@@ -184,7 +190,7 @@ fn reasoning_tail_followed_by_tool_call_settles_full_text_without_zombie_pending
         assert!(
             events[..tool_idx].iter().any(|env| is_settled_reasoning(
                 &env.event,
-                "step 1 + step 2 tail",
+                "step 1 + step 2 tail".encode_utf16().count(),
                 1_750
             )),
             "settled reasoning must contain tail text before ToolCall"
@@ -280,12 +286,26 @@ fn multi_session_staggered_tails_reschedule_and_skip_unregistered_session() {
     assert!(
         wait_until(Duration::from_millis(450), || {
             let guard = emitted.lock().unwrap();
-            let ok_201 = guard
-                .iter()
-                .any(|e| e.session_id == 201 && is_assistant_text(&e.event, "s201-tail"));
-            let ok_202 = guard
-                .iter()
-                .any(|e| e.session_id == 202 && is_assistant_text(&e.event, "s202-tail"));
+            let ok_201 = guard.iter().any(|e| {
+                e.session_id == 201
+                    && matches!(
+                        &e.event,
+                        AgentStreamEvent::Timeline {
+                            item: AgentTimelineItem::AssistantMessage { text, .. },
+                            ..
+                        } if text.as_ref() == "s201-tail"
+                    )
+            });
+            let ok_202 = guard.iter().any(|e| {
+                e.session_id == 202
+                    && matches!(
+                        &e.event,
+                        AgentStreamEvent::Timeline {
+                            item: AgentTimelineItem::AssistantMessage { text, .. },
+                            ..
+                        } if text.as_ref() == "s202-tail"
+                    )
+            });
             ok_201 && ok_202
         }),
         "staggered sessions 201 and 202 must both flush via rescheduled timer"
@@ -370,6 +390,10 @@ fn concurrent_tool_call_and_timer_flush_preserve_order_without_zombie_reasoning(
         assert_eq!(tool_idx + 1, session_events.len());
         assert!(session_events[..tool_idx]
             .iter()
-            .any(|e| is_settled_reasoning(&e.event, "part-1 + tail", 1_500)));
+            .any(|e| is_settled_reasoning(
+                &e.event,
+                "part-1 + tail".encode_utf16().count(),
+                1_500
+            )));
     }
 }

@@ -14,12 +14,14 @@ import {
 } from "../../../shared/workspace/lru-map";
 import { readAgentTimeline } from "../agent-session-commands";
 import type { AgentSessionListItem } from "../agent-session-commands";
+import {
+  AGENT_SESSION_CONTROL_EVENT,
+  type AgentSessionControlEventEnvelope,
+} from "../agent-control-events";
 import type {
-  AgentStreamEventEnvelope,
   AgentTimelineItem,
   TimelineHistoryItem,
 } from "../agent-stream-types";
-import { AGENT_SESSION_STREAM_EVENT } from "../message-stream/agent-stream-events";
 import {
   createAgentSessionNotificationIntent,
   type AgentSessionNotificationIntent,
@@ -248,8 +250,8 @@ export function useAgentSessionNotifications({
     projectsByIdRef.current = nextProjectsById;
   }, [projects]);
 
-  useTauriEvent<AgentStreamEventEnvelope>(
-    AGENT_SESSION_STREAM_EVENT,
+  useTauriEvent<AgentSessionControlEventEnvelope>(
+    AGENT_SESSION_CONTROL_EVENT,
     (envelope) => {
       const sessionMeta = sessionMetaByIdRef.current.get(envelope.sessionId);
       if (

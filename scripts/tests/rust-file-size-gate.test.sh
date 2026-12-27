@@ -236,4 +236,47 @@ out_near="$(run_gate "${near_limit}")" || fail "450 行文件应退出 0：${out
 [[ "${out_near}" == *"[near-limit]"* ]] || fail "450 行文件应输出 [near-limit]：${out_near}"
 [[ "${out_near}" == *"距阈值仅剩 50 行"* ]] || fail "缺少剩余行数说明：${out_near}"
 
+echo "==> --cached 按暂存 blob 计行：忽略未暂存/未跟踪超限文件，拦截已暂存超限文件，无暂存 Rust 改动不报空转告警"
+cached_repo="${tmp_dir}/rfs-cached-repo"
+cached_allowlist="${tmp_dir}/rfs-cached-allowlist.txt"
+: >"${cached_allowlist}"
+mkdir -p "${cached_repo}/src-tauri/src"
+printf 'pub fn base() {}\n' >"${cached_repo}/src-tauri/src/lib.rs"
+git -C "${cached_repo}" init -q
+git -C "${cached_repo}" config user.email "redwhisk@example.test"
+git -C "${cached_repo}" config user.name "RedWhisk Test"
+git -C "${cached_repo}" add .
+git -C "${cached_repo}" -c commit.gpgsign=false commit -q -m "init"
+
+# 未暂存的 README 改动 + 未跟踪/未暂存的超限 .rs 文件 -> --cached 应安静通过且无 [告警]
+printf 'pub fn untracked() {}\n' >"${cached_repo}/src-tauri/src/untracked_big.rs"
+i=1
+while [[ "${i}" -le 505 ]]; do
+  printf 'pub fn u_%s() {}\n' "${i}" >>"${cached_repo}/src-tauri/src/untracked_big.rs"
+  printf 'pub fn w_%s() {}\n' "${i}" >>"${cached_repo}/src-tauri/src/lib.rs"
+  i=$((i + 1))
+done
+printf '# note\n' >"${cached_repo}/README.md"
+git -C "${cached_repo}" add README.md
+
+out_cached_clean="$(
+  RFS_ROOT="${cached_repo}" RFS_ALLOWLIST="${cached_allowlist}" \
+    bash "${gate}" --cached 2>&1
+)" || fail "--cached 应忽略未暂存/未跟踪超限文件：${out_cached_clean}"
+if [[ "${out_cached_clean}" == *"[告警]"* || "${out_cached_clean}" == *"untracked_big.rs"* || "${out_cached_clean}" == *"lib.rs"* ]]; then
+  fail "--cached 不应告警或扫描未暂存/未跟踪 Rust 文件：${out_cached_clean}"
+fi
+
+# 已暂存超限文件，即使工作区已回改至 1 行，--cached 仍须按暂存 blob 拦截
+git -C "${cached_repo}" add src-tauri/src/lib.rs
+printf 'pub fn shrunk_unstaged() {}\n' >"${cached_repo}/src-tauri/src/lib.rs"
+if out_cached_over="$(
+  RFS_ROOT="${cached_repo}" RFS_ALLOWLIST="${cached_allowlist}" \
+    bash "${gate}" --cached 2>&1
+)"; then
+  fail "--cached 应按暂存 blob 拦截超限 lib.rs：${out_cached_over}"
+fi
+[[ "${out_cached_over}" == *"src-tauri/src/lib.rs"* && "${out_cached_over}" == *"阈值"* ]] ||
+  fail "--cached 超限报错缺少路径或阈值：${out_cached_over}"
+
 echo "PASS: Rust 文件大小白名单棘轮行为符合预期"

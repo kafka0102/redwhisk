@@ -11,8 +11,14 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use tauri::{AppHandle, Emitter};
+use tauri::AppHandle;
 
+use crate::agent::broadcaster_control_events::{
+    emit_stream_and_control, AgentSessionListChangedPayload,
+};
+pub use crate::agent::broadcaster_control_events::{
+    AGENT_SESSION_CONTROL_EVENT, AGENT_SESSION_LIST_CHANGED_EVENT, AGENT_SESSION_STREAM_EVENT,
+};
 use crate::agent::broadcaster_lifecycle::{
     turn_running_from_stream_event, AgentTurnLifecycleEvent, AgentTurnLifecycleRegistry,
     TurnRunningDecision,
@@ -22,9 +28,15 @@ use crate::agent::broadcaster_persistence::{
     persist_stream_event_to_db, BroadcasterDbPool, SessionLogLocks, StreamDbPersistInput,
     UsageListBroadcastThrottle,
 };
+use crate::agent::broadcaster_text_delta::{
+    flush_session_snapshot_log, persist_and_prepare_wire_event, take_split_event,
+    BroadcasterTextDelta,
+};
 use crate::agent::broadcaster_throttle_timer::{
     emit_throttled_stream_event, flush_throttled_on_unregister, BroadcasterThrottleTimer,
 };
+use crate::agent::broadcaster_turn_grace::BroadcasterTurnGrace;
+pub use crate::agent::broadcaster_turn_grace::TURN_GRACE_MS;
 use crate::agent::reasoning_duration::ReasoningDurationTracker;
 use crate::agent::session_log_coalesce::SnapshotLogState;
 use crate::agent::session_title_persist::{
@@ -39,22 +51,7 @@ use crate::types::agent_profile::AgentType;
 use crate::types::agent_session_stream::{AgentStreamEvent, AgentStreamEventEnvelope};
 use crate::types::agent_slash_command::AgentSlashCommand;
 
-/// 结构化 Agent 事件流的 Tauri event 名。
-pub const AGENT_SESSION_STREAM_EVENT: &str = "agent-session-stream-event";
-pub const AGENT_SESSION_LIST_CHANGED_EVENT: &str = "agent-session-list-changed";
 const LATEST_OUTPUT_UPDATE_INTERVAL: Duration = Duration::from_millis(750);
-/// turn 正常完成后保留 "running" 展示的 grace 时长；过期后由延迟任务收尾。
-pub const TURN_GRACE_MS: i64 = 3000;
-/// grace 收尾延迟任务的额外缓冲，确保越过 grace 边界后再执行 CAS。
-const TURN_GRACE_FINALIZE_BUFFER_MS: u64 = 1000;
-
-#[derive(Clone, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-struct AgentSessionListChangedPayload {
-    project_id: i64,
-    session_id: Option<i64>,
-    reason: &'static str,
-}
 
 /// 单个 session 的游标状态。
 #[derive(Debug, Clone)]
@@ -92,6 +89,7 @@ pub struct AgentEventBroadcaster {
     pub(super) persistence: Arc<Mutex<HashMap<i64, SessionPersistenceState>>>,
     snapshot_logs: Arc<Mutex<HashMap<i64, Arc<Mutex<SnapshotLogState>>>>>,
     reasoning_durations: Arc<Mutex<ReasoningDurationTracker>>,
+    text_deltas: Arc<Mutex<BroadcasterTextDelta>>,
     pub(super) delta_throttler: Arc<Mutex<StreamDeltaThrottler>>,
     session_agent_types: Arc<Mutex<HashMap<i64, AgentType>>>,
     log_locks: Arc<SessionLogLocks>,
@@ -102,6 +100,7 @@ pub struct AgentEventBroadcaster {
     turn_lifecycle_hooks: AgentTurnLifecycleRegistry,
     stream_event_hooks: Arc<Mutex<Vec<StreamEventHook>>>,
     pub(super) throttle_timer: BroadcasterThrottleTimer,
+    pub(super) turn_grace: BroadcasterTurnGrace,
 }
 
 impl AgentEventBroadcaster {
@@ -111,6 +110,10 @@ impl AgentEventBroadcaster {
 
     pub(crate) fn with_scheduler(scheduler: Arc<StreamFlushScheduler>) -> Self {
         let broadcaster = Self::default();
+        broadcaster.turn_grace.bind_scheduler(&scheduler);
+        broadcaster
+            .turn_grace
+            .bind_broadcaster_target(&broadcaster.app_handle, &broadcaster.db_pool);
         broadcaster
             .throttle_timer
             .bind_scheduler(&broadcaster, scheduler);
@@ -208,6 +211,9 @@ impl AgentEventBroadcaster {
         if let Ok(mut durations) = self.reasoning_durations.lock() {
             durations.clear_session(session_id);
         }
+        if let Ok(mut text_deltas) = self.text_deltas.lock() {
+            text_deltas.clear_session(session_id);
+        }
         if let Ok(mut throttler) = self.delta_throttler.lock() {
             throttler.clear_session(session_id);
             self.throttle_timer
@@ -220,6 +226,7 @@ impl AgentEventBroadcaster {
 
     /// 注销 session，清理游标。
     pub fn unregister_session(&self, session_id: i64) {
+        self.turn_grace.cancel(session_id);
         {
             let emit_lock = self.throttle_timer.emit_locks.lock_for(session_id);
             let _emit_guard = emit_lock.lock();
@@ -253,12 +260,32 @@ impl AgentEventBroadcaster {
             if let Ok(mut durations) = self.reasoning_durations.lock() {
                 durations.clear_session(session_id);
             }
+            if let Ok(mut text_deltas) = self.text_deltas.lock() {
+                text_deltas.clear_session(session_id);
+            }
             self.log_locks.remove(session_id);
             if let Ok(mut throttle) = self.usage_list_throttle.lock() {
                 throttle.remove(session_id);
             }
         }
         self.throttle_timer.emit_locks.prune_dead();
+    }
+
+    /// Flush any buffered `< 16 KiB` JSONL snapshot tail for `session_id` before replay.
+    pub fn flush_session_log(&self, session_id: i64) {
+        let emit_lock = self.throttle_timer.emit_locks.lock_for(session_id);
+        let _emit_guard = emit_lock.lock();
+        let fallback_path = self
+            .persistence
+            .lock()
+            .ok()
+            .and_then(|m| m.get(&session_id).and_then(|s| s.log_path.clone()));
+        flush_session_snapshot_log(
+            &self.log_locks,
+            &self.snapshot_logs,
+            fallback_path,
+            session_id,
+        );
     }
 
     pub(super) fn has_emit_target(&self) -> bool {
@@ -334,62 +361,26 @@ impl AgentEventBroadcaster {
     }
 
     pub(super) fn emit_prepared_stream_event(&self, pid: i64, sid: i64, event: AgentStreamEvent) {
-        let is_commands_update = matches!(event, AgentStreamEvent::AvailableCommandsUpdated { .. });
-        let mut envelope = self.prepare_broadcast_envelope(pid, sid, event);
-        let should_refresh_list = !is_commands_update
-            && (self.persist_stream_event(&mut envelope)
-                || should_refresh_session_list_for_stream_event(&envelope.event));
+        let skip_list = matches!(event, AgentStreamEvent::AvailableCommandsUpdated { .. });
+        let split = take_split_event(&self.text_deltas, sid, event);
+        let (wire_envelope, should_refresh_list) = persist_and_prepare_wire_event(
+            split,
+            skip_list,
+            |ev| self.prepare_broadcast_envelope(pid, sid, ev),
+            |env| self.persist_stream_event(env),
+            should_refresh_session_list_for_stream_event,
+        );
         #[cfg(test)]
-        self.throttle_timer.emit_to_test_sink(&envelope);
+        self.throttle_timer.emit_to_test_sink(&wire_envelope);
         let Some(app_handle) = self.app_handle.get() else {
             return;
         };
-        // 广播失败只忽略：前端可经 read_agent_timeline 补历史，不应阻塞 Agent 执行。
-        let _ = app_handle.emit(AGENT_SESSION_STREAM_EVENT, envelope);
-        if should_refresh_list {
-            let _ = app_handle.emit(
-                AGENT_SESSION_LIST_CHANGED_EVENT,
-                AgentSessionListChangedPayload {
-                    project_id: pid,
-                    session_id: Some(sid),
-                    reason: "session_stream_updated",
-                },
-            );
-        }
-    }
-
-    /// grace 收尾：turn 正常完成进入 grace 后，由延迟任务在 GRACE_MS 过后调用。
-    /// 用 CAS 仅在 turn 仍是预期结束态时置 `is_turn_running=0`，命中则广播
-    /// list 刷新，让前端拿到 `is_turn_running=false`（解锁 composer / 停止 card 转圈）。
-    fn finalize_turn_after_grace(
-        &self,
-        project_id: i64,
-        session_id: i64,
-        expected_turn_ended_at: i64,
-    ) {
-        let Some(app_handle) = self.app_handle.get() else {
-            return;
-        };
-        let Ok(data_dir) = redwhisk_data_dir(app_handle) else {
-            return;
-        };
-        let finalized = self
-            .db_pool
-            .with_connection(&data_dir, |conn| {
-                AgentSessionRepository::new(conn)
-                    .finalize_turn_after_grace(session_id, expected_turn_ended_at)
-            })
-            .unwrap_or(false);
-        if finalized {
-            let _ = app_handle.emit(
-                AGENT_SESSION_LIST_CHANGED_EVENT,
-                AgentSessionListChangedPayload {
-                    project_id,
-                    session_id: Some(session_id),
-                    reason: "turn_grace_finalized",
-                },
-            );
-        }
+        let list_payload = should_refresh_list.then_some(AgentSessionListChangedPayload {
+            project_id: pid,
+            session_id: Some(sid),
+            reason: "session_stream_updated",
+        });
+        emit_stream_and_control(app_handle, &wire_envelope, list_payload);
     }
 
     fn advance_cursor(&self, session_id: i64) -> (u64, String) {
@@ -413,6 +404,13 @@ impl AgentEventBroadcaster {
         };
 
         self.append_log_envelope_locked(envelope, &log_path);
+        let decision = turn_running_from_stream_event(&envelope.event);
+        if matches!(
+            decision,
+            TurnRunningDecision::Running | TurnRunningDecision::EndedImmediately
+        ) {
+            self.turn_grace.cancel(envelope.session_id);
+        }
         let Some(app_handle) = self.app_handle.get() else {
             return false;
         };
@@ -422,7 +420,6 @@ impl AgentEventBroadcaster {
             .as_ref()
             .map(|_| self.should_update_latest_output(envelope.session_id, &envelope.event))
             .unwrap_or(false);
-        let decision = turn_running_from_stream_event(&envelope.event);
         // ThreadStarted 携带 agent 会话标识（Codex threadId / Claude session_id）。
         // Claude 首轮 send_message 在后台异步产生 session_id，无法在启动路径同步
         // 回填 DB；此处作为统一回流入口，把会话标识写入 provider_session_id 列，
@@ -500,22 +497,23 @@ impl AgentEventBroadcaster {
             }
         }
         if matches!(decision, TurnRunningDecision::EndedWithGrace) {
-            let broadcaster = self.clone();
-            let project_id = envelope.project_id;
-            let session_id = envelope.session_id;
-            std::thread::spawn(move || {
-                std::thread::sleep(Duration::from_millis(
-                    (TURN_GRACE_MS as u64) + TURN_GRACE_FINALIZE_BUFFER_MS,
-                ));
-                broadcaster.finalize_turn_after_grace(project_id, session_id, updated_at);
-            });
+            self.turn_grace
+                .bind_broadcaster_target(&self.app_handle, &self.db_pool);
+            self.turn_grace.schedule(
+                envelope.session_id,
+                envelope.project_id,
+                updated_at,
+                Instant::now(),
+            );
             if let (Some(handler), Some(turn_id)) =
                 (self.turn_completed_handler.get(), turn_completed_turn_id)
             {
                 let handler = Arc::clone(handler);
                 let session_id = envelope.session_id;
                 let turn_source = output.turn_source.unwrap_or_default();
-                std::thread::spawn(move || handler(session_id, turn_source, turn_id));
+                let _ = tauri::async_runtime::spawn_blocking(move || {
+                    handler(session_id, turn_source, turn_id);
+                });
             }
         }
         output.should_refresh_list
@@ -571,7 +569,10 @@ impl AgentEventBroadcaster {
 
     fn should_update_latest_output(&self, session_id: i64, event: &AgentStreamEvent) -> bool {
         let now = SystemTime::now();
-        let is_important = !matches!(event, AgentStreamEvent::Timeline { .. });
+        let is_important = !matches!(
+            event,
+            AgentStreamEvent::Timeline { .. } | AgentStreamEvent::TimelineDelta(_)
+        );
         let Ok(mut persistence) = self.persistence.lock() else {
             return true;
         };
@@ -591,7 +592,7 @@ impl AgentEventBroadcaster {
     }
 }
 
-fn latest_output_from_stream_event(event: &AgentStreamEvent) -> Option<String> {
+pub(super) fn latest_output_from_stream_event(event: &AgentStreamEvent) -> Option<String> {
     let text = match event {
         AgentStreamEvent::Timeline { item, .. } => latest_output_from_timeline_item(item),
         AgentStreamEvent::TurnFailed { error, .. } => Some(error.as_str()),

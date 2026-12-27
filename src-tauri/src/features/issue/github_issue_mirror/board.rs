@@ -1,19 +1,30 @@
+#[cfg(test)]
 use std::collections::HashMap;
 #[cfg(test)]
 use std::path::Path;
 
+#[cfg(test)]
 use rusqlite::Connection;
 
+#[cfg(test)]
 use crate::db::issue_external_ref_repository::IssueExternalRefRepository;
+#[cfg(test)]
 use crate::db::issue_repository::IssueRepository;
+#[cfg(test)]
 use crate::db::project_repository::ProjectRepository;
 #[cfg(test)]
 use crate::features::issue::archive::open_issue_database;
+#[cfg(test)]
 use crate::features::issue::service::IssueService;
+#[cfg(test)]
 use crate::types::errors::CommandError;
+#[cfg(test)]
 use crate::types::issue::{IssueListResponse, IssueRecord, IssueStatus};
-pub use crate::types::issue_mirror::{IssueBoardListResponse, IssueBoardRecord};
+pub use crate::types::issue_mirror::IssueBoardListResponse;
+#[cfg(test)]
+pub use crate::types::issue_mirror::IssueBoardRecord;
 
+#[cfg(test)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BoardIssueView {
     pub id: i64,
@@ -50,6 +61,7 @@ pub fn list_board_issues(
         .collect())
 }
 
+#[cfg(test)]
 pub(crate) fn enrich_issue_list_on_connection(
     connection: &Connection,
     response: IssueListResponse,
@@ -153,6 +165,7 @@ pub fn load_issue_board(
     )
 }
 
+#[cfg(test)]
 pub(crate) fn load_issue_board_on_connection(
     connection: &Connection,
     project_id: i64,
@@ -197,6 +210,7 @@ pub(crate) fn load_issue_board_on_connection(
     enrich_issue_list_on_connection(connection, response)
 }
 
+#[cfg(test)]
 fn canonical_source_filter(source_filter: &str) -> &'static str {
     match source_filter.trim() {
         "local" => "local",
@@ -205,6 +219,7 @@ fn canonical_source_filter(source_filter: &str) -> &'static str {
     }
 }
 
+#[cfg(test)]
 fn issue_source_mode(connection: &Connection, project_id: i64) -> Result<String, CommandError> {
     connection
         .query_row(
@@ -225,6 +240,7 @@ fn issue_source_mode(connection: &Connection, project_id: i64) -> Result<String,
         })
 }
 
+#[cfg(test)]
 fn board_record(
     issue: IssueRecord,
     view: &BoardIssueView,
@@ -248,6 +264,7 @@ fn board_record(
     }
 }
 
+#[cfg(test)]
 fn view_from(
     issue: &IssueRecord,
     projection: Option<&crate::db::issue_external_ref_repository::IssueMirrorProjection>,
@@ -284,6 +301,7 @@ fn view_from(
     }
 }
 
+#[cfg(test)]
 fn projection_map(
     connection: &Connection,
     project_id: i64,
@@ -307,6 +325,7 @@ fn projection_map(
     Ok(rows.into_iter().collect())
 }
 
+#[cfg(test)]
 pub(crate) fn latest_pull_request_urls(
     connection: &Connection,
     project_id: i64,
@@ -347,6 +366,7 @@ pub(crate) fn latest_pull_request_urls(
     Ok(urls)
 }
 
+#[cfg(test)]
 fn pull_request_query_error(error: rusqlite::Error) -> CommandError {
     CommandError::new(
         crate::types::errors::CommandErrorCode::IssuePersistenceFailed,

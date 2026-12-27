@@ -11,20 +11,35 @@ use crate::agent::provider_spawn::ProviderSpawnOverrides;
 use crate::agent::session_handle::AgentSessionHandle;
 use crate::features::agent_session::read_timeline_item_at_log_offset;
 use crate::types::agent_session::AgentPermissionDecision;
+use crate::types::agent_session_delta::{AgentTimelineDelta, AgentTimelineDeltaKind};
 use crate::types::agent_session_stream::{
     AgentStreamEvent, AgentStreamEventEnvelope, AgentTimelineItem,
 };
 
 fn assistant_texts(envs: &[AgentStreamEventEnvelope]) -> Vec<String> {
-    envs.iter()
-        .filter_map(|env| match &env.event {
+    let mut out = Vec::new();
+    let mut cur = String::new();
+    for env in envs {
+        match &env.event {
             AgentStreamEvent::Timeline {
                 item: AgentTimelineItem::AssistantMessage { text, .. },
                 ..
-            } => Some(text.to_string()),
-            _ => None,
-        })
-        .collect()
+            } => {
+                cur = text.to_string();
+                out.push(cur.clone());
+            }
+            AgentStreamEvent::TimelineDelta(AgentTimelineDelta {
+                kind: AgentTimelineDeltaKind::AssistantMessage,
+                delta,
+                ..
+            }) => {
+                cur.push_str(delta);
+                out.push(cur.clone());
+            }
+            _ => {}
+        }
+    }
+    out
 }
 
 fn install_sink_and_log(
@@ -226,10 +241,12 @@ for raw in sys.stdin:
         .find(|env| {
             matches!(
                 &env.event,
-                AgentStreamEvent::Timeline {
-                    item: AgentTimelineItem::AssistantMessage { text, .. },
+                AgentStreamEvent::TimelineDelta(AgentTimelineDelta {
+                    kind: AgentTimelineDeltaKind::AssistantMessage,
+                    base_utf16_len: 5,
+                    delta,
                     ..
-                } if text.as_ref() == "head-tail"
+                }) if delta == "tail"
             )
         })
         .expect("test_sink tail envelope");

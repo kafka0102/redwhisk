@@ -8,8 +8,8 @@ use tempfile::{tempdir, TempDir};
 use super::service::AgentSessionService;
 use super::standalone_complete_test_support::{default_complete_input, seed_standalone_session};
 use super::storage_cleanup::{
-    invalidate_prune_throttle, is_resolve_safe_path_none, record_throttled_prune_at,
-    should_skip_throttled_prune_at,
+    invalidate_prune_throttle, is_resolve_safe_path_none, prune_and_cleanup_project_sessions,
+    record_throttled_prune_at, should_skip_throttled_prune_at,
 };
 use super::tui_start_tests::{open_db, seed_project_issue_profile, service};
 use crate::agent::pty_session_manager::{PtyExitStatus, PtySessionManager};
@@ -146,23 +146,48 @@ fn prune_throttle_handles_parent_dir_fallback_for_dotdot_data_dir() {
     seed_closed_json_sessions(&db.connection, &data_dir, 1, 1..=52, 1_000);
     let svc = service(&db.connection);
 
-    let first = svc
-        .list_agent_sessions_with_order(Some(&dotdot_data_dir), 1)
-        .expect("first prune with dotdot path");
-    assert_eq!(first.len(), 50);
+    let repo = AgentSessionRepository::new(&db.connection);
+    let first = prune_and_cleanup_project_sessions(
+        &repo,
+        &db.connection,
+        Some(&dotdot_data_dir),
+        1,
+        50,
+        2_000,
+    )
+    .expect("first prune with dotdot path");
+    assert_eq!(first, 2);
 
     seed_closed_json_sessions(&db.connection, &data_dir, 1, 101..=102, 2_000);
-    let second = svc
-        .list_agent_sessions_with_order(Some(&dotdot_data_dir), 1)
-        .expect("second call within 30s must skip prune");
-    assert_eq!(second.len(), 52);
+    let second = prune_and_cleanup_project_sessions(
+        &repo,
+        &db.connection,
+        Some(&dotdot_data_dir),
+        1,
+        50,
+        3_000,
+    )
+    .expect("second call within 30s must skip prune");
+    assert_eq!(second, 0);
 
     invalidate_prune_throttle(&dotdot_data_dir, 1);
 
-    let third = svc
-        .list_agent_sessions_with_order(Some(&dotdot_data_dir), 1)
-        .expect("third call after invalidation must prune");
-    assert_eq!(third.len(), 50);
+    let third = prune_and_cleanup_project_sessions(
+        &repo,
+        &db.connection,
+        Some(&dotdot_data_dir),
+        1,
+        50,
+        4_000,
+    )
+    .expect("third call after invalidation must prune");
+    assert_eq!(third, 2);
+    assert_eq!(
+        svc.list_agent_sessions_with_order(Some(&dotdot_data_dir), 1)
+            .expect("list after prune")
+            .len(),
+        50
+    );
 }
 
 #[test]
@@ -180,25 +205,23 @@ fn prune_throttle_isolates_by_project_id_and_expires_after_30s() {
     seed_closed_json_sessions(&db.connection, &data_dir, 2, 1001..=1052, 1_000);
 
     let svc = service(&db.connection);
+    let repo = AgentSessionRepository::new(&db.connection);
     assert_eq!(
-        svc.list_agent_sessions_with_order(Some(&data_dir), 1)
-            .expect("project 1 first")
-            .len(),
-        50
+        prune_and_cleanup_project_sessions(&repo, &db.connection, Some(&data_dir), 1, 50, 2_000)
+            .expect("project 1 first"),
+        2
     );
 
     seed_closed_json_sessions(&db.connection, &data_dir, 1, 101..=102, 2_000);
     assert_eq!(
-        svc.list_agent_sessions_with_order(Some(&data_dir), 1)
-            .expect("project 1 throttled")
-            .len(),
-        52
+        prune_and_cleanup_project_sessions(&repo, &db.connection, Some(&data_dir), 1, 50, 3_000)
+            .expect("project 1 throttled"),
+        0
     );
     assert_eq!(
-        svc.list_agent_sessions_with_order(Some(&data_dir), 2)
-            .expect("project 2 must not be throttled by project 1")
-            .len(),
-        50
+        prune_and_cleanup_project_sessions(&repo, &db.connection, Some(&data_dir), 2, 50, 3_000)
+            .expect("project 2 must not be throttled by project 1"),
+        2
     );
 
     let base = Instant::now();
@@ -226,11 +249,40 @@ fn prune_throttle_isolates_by_project_id_and_expires_after_30s() {
 
     if let Some(expired_at) = Instant::now().checked_sub(Duration::from_secs(30)) {
         record_throttled_prune_at(Some(&data_dir), 1, expired_at);
-        let p1_after_ttl = svc
-            .list_agent_sessions_with_order(Some(&data_dir), 1)
-            .expect("project 1 after 30s ttl must prune again");
-        assert_eq!(p1_after_ttl.len(), 50);
+        let p1_after_ttl = prune_and_cleanup_project_sessions(
+            &repo,
+            &db.connection,
+            Some(&data_dir),
+            1,
+            50,
+            4_000,
+        )
+        .expect("project 1 after 30s ttl must prune again");
+        assert_eq!(p1_after_ttl, 2);
+        assert_eq!(
+            svc.list_agent_sessions_with_order(Some(&data_dir), 1)
+                .expect("project 1 count after ttl prune")
+                .len(),
+            50
+        );
     }
+}
+
+fn assert_prune_throttle_active(connection: &Connection, data_dir: &Path, expected_len: usize) {
+    let repo = AgentSessionRepository::new(connection);
+    assert_eq!(
+        prune_and_cleanup_project_sessions(&repo, connection, Some(data_dir), 1, 50, 2_500)
+            .expect("throttled prune must skip"),
+        0
+    );
+    assert_eq!(
+        service(connection)
+            .list_agent_sessions(1)
+            .expect("list while throttled")
+            .sessions
+            .len(),
+        expected_len
+    );
 }
 
 #[test]
@@ -243,6 +295,9 @@ fn record_session_termination_invalidates_prune_throttle() {
     assert_eq!(svc.list_agent_sessions(1).expect("warm").sessions.len(), 51);
 
     seed_closed_json_sessions(&db.connection, &data_dir, 1, 101..=102, 2_000);
+    record_throttled_prune_at(Some(&data_dir), 1, Instant::now());
+    assert_prune_throttle_active(&db.connection, &data_dir, 53);
+
     AgentSessionService::record_session_termination_in_data_dir(
         &data_dir,
         900,
@@ -285,6 +340,9 @@ fn complete_standalone_agent_session_invalidates_prune_throttle() {
     assert_eq!(svc.list_agent_sessions(1).expect("warm").sessions.len(), 51);
 
     seed_closed_json_sessions(&db.connection, &data_dir, 1, 101..=102, 2_000);
+    record_throttled_prune_at(Some(&data_dir), 1, Instant::now());
+    assert_prune_throttle_active(&db.connection, &data_dir, 53);
+
     svc.complete_standalone_agent_session(
         &data_dir,
         default_complete_input(901),
@@ -310,6 +368,9 @@ fn delete_standalone_session_invalidates_prune_throttle() {
     assert_eq!(svc.list_agent_sessions(1).expect("warm").sessions.len(), 51);
 
     seed_closed_json_sessions(&db.connection, &data_dir, 1, 101..=102, 2_000);
+    record_throttled_prune_at(Some(&data_dir), 1, Instant::now());
+    assert_prune_throttle_active(&db.connection, &data_dir, 53);
+
     svc.delete_standalone_session_with_all_runtimes(
         DeleteAgentSessionInput {
             project_id: 1,

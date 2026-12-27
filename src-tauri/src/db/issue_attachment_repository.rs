@@ -146,7 +146,9 @@ fn find_by_id_on_connection(
         .optional()
 }
 
-fn issue_attachment_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<IssueAttachmentRecord> {
+pub(super) fn issue_attachment_from_row(
+    row: &rusqlite::Row<'_>,
+) -> rusqlite::Result<IssueAttachmentRecord> {
     Ok(IssueAttachmentRecord {
         id: row.get(0)?,
         issue_id: row.get(1)?,

@@ -136,6 +136,7 @@ impl BroadcasterThrottleTimer {
                 #[cfg(test)]
                 test_sink: Arc::clone(&self.test_sink),
             };
+            cb_broadcaster.turn_grace = broadcaster.turn_grace.clone_weak();
             let _ = callback_target.set(cb_broadcaster);
             TimerBinding {
                 scheduler: SchedulerHandle::Strong(scheduler),

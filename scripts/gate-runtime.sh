@@ -184,6 +184,7 @@ acquire_heavy_gate_lock() {
   local wait_start=""
   local last_log="0"
   local entered_wait="0"
+  local waiter_file=""
   local lock_rc=0
 
   if command -v python3 >/dev/null 2>&1; then
@@ -204,22 +205,27 @@ acquire_heavy_gate_lock() {
           GATE_LOCK_LABEL="${label}" \
           GATE_LOCK_DOMAIN="${domain:-shared}" \
           GATE_LOCK_HEARTBEAT="${REDWHISK_GATE_LOCK_HEARTBEAT_SECS:-15}" \
-          GATE_LOCK_TIMEOUT="${REDWHISK_GATE_LOCK_TIMEOUT_SECS:-600}" \
+          GATE_LOCK_TIMEOUT="${REDWHISK_GATE_LOCK_TIMEOUT_SECS:-1800}" \
           GATE_LOCK_ON_TIMEOUT="${REDWHISK_GATE_LOCK_ON_TIMEOUT:-fail}" \
           GATE_LOCK_WAIT_START="${wait_start}" \
           GATE_LOCK_LAST_LOG="${last_log}" \
           GATE_LOCK_ENTERED_WAIT="${entered_wait}" \
+          GATE_LOCK_WAITER_FILE="${waiter_file}" \
           python3 - <<'PY'
 import errno
 import fcntl
 import json
 import os
+import re
+import signal
 import subprocess
 import sys
 import time
 
 LOCK_FD = 9
+WAITER_RE = re.compile(r"^(\d+)-(\d+)\.waiter$")
 base_lock = os.environ["GATE_LOCK_BASE"]
+queue_dir = f"{base_lock}.queue"
 current_slot = int(os.environ["GATE_LOCK_SLOT"])
 max_slots = int(os.environ["GATE_LOCK_MAX_SLOTS"])
 meta_path = os.environ["GATE_LOCK_META"]
@@ -234,9 +240,9 @@ except ValueError:
     heartbeat = 15.0
 
 try:
-    timeout = float(os.environ.get("GATE_LOCK_TIMEOUT", "600"))
+    timeout = float(os.environ.get("GATE_LOCK_TIMEOUT", "1800"))
 except ValueError:
-    timeout = 600.0
+    timeout = 1800.0
 
 raw_on_timeout = os.environ.get("GATE_LOCK_ON_TIMEOUT", "fail").strip().lower()
 if raw_on_timeout in ("fail", "proceed"):
@@ -308,6 +314,69 @@ def read_meta_for_slot(idx):
     return {}
 
 
+waiter_path = os.environ.get("GATE_LOCK_WAITER_FILE", "").strip()
+waiter_name = os.path.basename(waiter_path) if waiter_path else ""
+keep_waiter = False
+
+
+def _on_term(_signum, _frame):
+    raise SystemExit(143)
+
+
+signal.signal(signal.SIGTERM, _on_term)
+
+
+def read_children_summary(pid):
+    if not isinstance(pid, int) or pid <= 0:
+        return ""
+    try:
+        pg = subprocess.run(
+            ["pgrep", "-P", str(pid)],
+            capture_output=True,
+            text=True,
+            timeout=2,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    if pg.returncode == 1:
+        return "children=none"
+    if pg.returncode != 0:
+        return ""
+    child_pids = [tok for tok in pg.stdout.split() if tok.isdigit()]
+    if not child_pids:
+        return "children=none"
+    try:
+        cp = subprocess.run(
+            ["ps", "-o", "comm=,pcpu=", "-p", ",".join(child_pids)],
+            capture_output=True,
+            text=True,
+            timeout=2,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    entries = []
+    for raw_line in cp.stdout.splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        parts = line.rsplit(None, 1)
+        if len(parts) == 2:
+            name = os.path.basename(parts[0].strip()) or parts[0].strip()
+            entries.append(f"{name}({parts[1]}%)")
+        else:
+            name = os.path.basename(line) or line
+            entries.append(name)
+    if not entries:
+        return "children=none"
+    if len(entries) > 5:
+        shown = ",".join(entries[:5]) + f",+{len(entries) - 5}"
+    else:
+        shown = ",".join(entries)
+    return f"children={shown}"
+
+
 def read_ps_summary(pid):
     if not isinstance(pid, int) or pid <= 0:
         return ""
@@ -323,8 +392,73 @@ def read_ps_summary(pid):
         return ""
     fields = proc.stdout.strip().split()
     if len(fields) >= 3:
-        return f"ps={fields[0]} {fields[1]}% etime={fields[2]}"
+        summary = f"ps={fields[0]} {fields[1]}% etime={fields[2]}"
+        children = read_children_summary(pid)
+        if children:
+            summary = f"{summary} {children}"
+        return summary
     return ""
+
+
+def cleanup_and_list_waiters():
+    if not os.path.isdir(queue_dir):
+        return []
+    try:
+        names = os.listdir(queue_dir)
+    except OSError:
+        return []
+    alive = []
+    for name in names:
+        match = WAITER_RE.match(name)
+        if not match:
+            continue
+        epoch_ns = int(match.group(1))
+        pid = int(match.group(2))
+        if not is_pid_alive(pid):
+            try:
+                os.unlink(os.path.join(queue_dir, name))
+            except OSError:
+                pass
+            continue
+        alive.append((epoch_ns, pid, name))
+    alive.sort()
+    return alive
+
+
+def ensure_waiter_registered():
+    global waiter_path, waiter_name
+    if waiter_path and os.path.exists(waiter_path):
+        return
+    try:
+        os.makedirs(queue_dir, exist_ok=True)
+    except OSError:
+        return
+    ts = time.time_ns()
+    for offset in range(100):
+        candidate_name = f"{ts + offset}-{my_pid}.waiter"
+        candidate_path = os.path.join(queue_dir, candidate_name)
+        try:
+            fd = os.open(candidate_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o666)
+            try:
+                os.write(fd, f"{my_pid}\n".encode("ascii"))
+            finally:
+                os.close(fd)
+            waiter_path = candidate_path
+            waiter_name = candidate_name
+            return
+        except FileExistsError:
+            continue
+        except OSError:
+            return
+
+
+def my_queue_rank(alive_waiters):
+    if not waiter_name:
+        return None
+    for idx, (_ts, _pid, name) in enumerate(alive_waiters):
+        if name == waiter_name:
+            return idx
+    return None
 
 
 def read_load1m_summary():
@@ -396,24 +530,51 @@ def find_free_other_slot():
 
 
 try:
-    while True:
-        try:
-            fcntl.flock(LOCK_FD, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            break
-        except OSError as exc:
-            if exc.errno not in (errno.EACCES, errno.EAGAIN):
-                raise
+    try:
+        while True:
+            alive_waiters = cleanup_and_list_waiters()
+            if waiter_name:
+                rank = my_queue_rank(alive_waiters)
+                if rank is None:
+                    ensure_waiter_registered()
+                    alive_waiters = cleanup_and_list_waiters()
+                    rank = my_queue_rank(alive_waiters)
+                can_try_lock = rank is None or rank < max_slots
+            elif len(alive_waiters) >= max_slots:
+                ensure_waiter_registered()
+                alive_waiters = cleanup_and_list_waiters()
+                rank = my_queue_rank(alive_waiters)
+                can_try_lock = rank is None or rank < max_slots
+            else:
+                can_try_lock = True
+
+            locked = False
+            if can_try_lock:
+                try:
+                    fcntl.flock(LOCK_FD, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    locked = True
+                except OSError as exc:
+                    if exc.errno not in (errno.EACCES, errno.EAGAIN):
+                        raise
+
+            if locked:
+                break
+
+            ensure_waiter_registered()
             if wait_start is None:
                 wait_start = time.monotonic()
 
-            free_slot = find_free_other_slot()
-            if free_slot is not None:
-                sys.stdout.write(f"SWITCH:{free_slot}\n")
-                sys.stdout.write(f"WAIT_START:{wait_start}\n")
-                sys.stdout.write(f"LAST_LOG:{last_log}\n")
-                sys.stdout.write(f"ENTERED_WAIT:{1 if entered_wait else 0}\n")
-                sys.stdout.flush()
-                sys.exit(11)
+            if can_try_lock:
+                free_slot = find_free_other_slot()
+                if free_slot is not None:
+                    keep_waiter = True
+                    sys.stdout.write(f"SWITCH:{free_slot}\n")
+                    sys.stdout.write(f"WAIT_START:{wait_start}\n")
+                    sys.stdout.write(f"LAST_LOG:{last_log}\n")
+                    sys.stdout.write(f"ENTERED_WAIT:{1 if entered_wait else 0}\n")
+                    sys.stdout.write(f"WAITER_FILE:{waiter_path}\n")
+                    sys.stdout.flush()
+                    sys.exit(11)
 
             entered_wait = True
             now = time.monotonic()
@@ -448,34 +609,40 @@ try:
                 last_log = now
             time.sleep(0.2)
 
-    tmp_meta = f"{meta_path}.{my_pid}.tmp"
-    payload = {
-        "pid": my_pid,
-        "worktree": worktree,
-        "label": label,
-        "domain": domain,
-        "slot": current_slot,
-        "max_slots": max_slots,
-        "started_at": int(time.time()),
-    }
-    try:
-        with open(tmp_meta, "w", encoding="utf-8") as fh:
-            json.dump(payload, fh, ensure_ascii=False)
-        os.replace(tmp_meta, meta_path)
-    except OSError:
+        tmp_meta = f"{meta_path}.{my_pid}.tmp"
+        payload = {
+            "pid": my_pid,
+            "worktree": worktree,
+            "label": label,
+            "domain": domain,
+            "slot": current_slot,
+            "max_slots": max_slots,
+            "started_at": int(time.time()),
+        }
         try:
-            os.unlink(tmp_meta)
+            with open(tmp_meta, "w", encoding="utf-8") as fh:
+                json.dump(payload, fh, ensure_ascii=False)
+            os.replace(tmp_meta, meta_path)
+        except OSError:
+            try:
+                os.unlink(tmp_meta)
+            except OSError:
+                pass
+
+        if entered_wait and wait_start is not None:
+            waited = int(time.monotonic() - wait_start)
+            sys.stderr.write(
+                f"==> [heavy-gate-lock] 已获取重型门禁锁（槽位 {current_slot}/{max_slots}，等待 {waited}s，当前任务：{worktree} / {label}）\n"
+            )
+            sys.stderr.flush()
+    except KeyboardInterrupt:
+        sys.exit(130)
+finally:
+    if not keep_waiter and waiter_path:
+        try:
+            os.unlink(waiter_path)
         except OSError:
             pass
-
-    if entered_wait and wait_start is not None:
-        waited = int(time.monotonic() - wait_start)
-        sys.stderr.write(
-            f"==> [heavy-gate-lock] 已获取重型门禁锁（槽位 {current_slot}/{max_slots}，等待 {waited}s，当前任务：{worktree} / {label}）\n"
-        )
-        sys.stderr.flush()
-except KeyboardInterrupt:
-    sys.exit(130)
 PY
       )"
       lock_rc=$?
@@ -492,6 +659,7 @@ PY
             WAIT_START:*) wait_start="${py_line#WAIT_START:}" ;;
             LAST_LOG:*) last_log="${py_line#LAST_LOG:}" ;;
             ENTERED_WAIT:*) entered_wait="${py_line#ENTERED_WAIT:}" ;;
+            WAITER_FILE:*) waiter_file="${py_line#WAITER_FILE:}" ;;
           esac
         done <<< "${py_out}"
         if [[ "${next_slot}" =~ ^[1-9][0-9]*$ ]]; then
@@ -500,6 +668,9 @@ PY
         continue
       elif (( lock_rc == 125 )); then
         exec 9>&-
+        if [[ -n "${waiter_file}" ]]; then
+          rm -f "${waiter_file}" 2>/dev/null || true
+        fi
         _REDWHISK_GATE_LOCK_OWNED=0
         _REDWHISK_GATE_LOCK_BASE=""
         _REDWHISK_GATE_LOCK_FILE=""
@@ -507,6 +678,9 @@ PY
         return 0
       else
         exec 9>&-
+        if [[ -n "${waiter_file}" ]]; then
+          rm -f "${waiter_file}" 2>/dev/null || true
+        fi
         return "${lock_rc}"
       fi
     done
@@ -830,6 +1004,36 @@ gate_resolve_cargo_test_threads() {
   fi
 }
 
+gate_is_high_load() {
+  if [[ "${GITHUB_ACTIONS:-}" == "true" ]]; then
+    return 1
+  fi
+  if ! command -v python3 >/dev/null 2>&1; then
+    return 1
+  fi
+  local ncpu
+  ncpu="$(gate_resolve_cpu_count)"
+  GATE_HIGH_LOAD_NCPU="${ncpu}" python3 - <<'PY'
+import os
+import sys
+
+ncpu = int(os.environ.get("GATE_HIGH_LOAD_NCPU", "4"))
+raw_load = os.environ.get("REDWHISK_GATE_LOAD_1M", "").strip()
+if raw_load:
+    try:
+        load_1m = float(raw_load)
+    except ValueError:
+        load_1m = 0.0
+else:
+    try:
+        load_1m = os.getloadavg()[0]
+    except OSError:
+        load_1m = 0.0
+
+sys.exit(0 if load_1m >= ncpu * 2 else 1)
+PY
+}
+
 gate_check_load_pressure() {
   local _repo_root="${1:-$(pwd)}"
   local label="${2:-gate}"
@@ -947,6 +1151,9 @@ gate_runtime_usage() {
 用法:
   gate-runtime.sh --status [repo_root]   查看跨 worktree 重型门禁多槽信号量当前占用态与宿主负载
   gate-runtime.sh -h | --help            显示帮助信息
+
+常用环境变量:
+  REDWHISK_GATE_LOCK_TIMEOUT_SECS=<n>    等锁上限秒数（默认 1800，设 0 无限等待）
 
 作为库使用时请执行：source scripts/gate-runtime.sh
 USAGE
@@ -1072,6 +1279,57 @@ def probe_slot_locked(base_lock, idx):
         os.close(fd)
 
 
+def read_children_summary(pid):
+    if not isinstance(pid, int) or pid <= 0:
+        return ""
+    try:
+        pg = subprocess.run(
+            ["pgrep", "-P", str(pid)],
+            capture_output=True,
+            text=True,
+            timeout=2,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    if pg.returncode == 1:
+        return "children=none"
+    if pg.returncode != 0:
+        return ""
+    child_pids = [tok for tok in pg.stdout.split() if tok.isdigit()]
+    if not child_pids:
+        return "children=none"
+    try:
+        cp = subprocess.run(
+            ["ps", "-o", "comm=,pcpu=", "-p", ",".join(child_pids)],
+            capture_output=True,
+            text=True,
+            timeout=2,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    entries = []
+    for raw_line in cp.stdout.splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        parts = line.rsplit(None, 1)
+        if len(parts) == 2:
+            name = os.path.basename(parts[0].strip()) or parts[0].strip()
+            entries.append(f"{name}({parts[1]}%)")
+        else:
+            name = os.path.basename(line) or line
+            entries.append(name)
+    if not entries:
+        return "children=none"
+    if len(entries) > 5:
+        shown = ",".join(entries[:5]) + f",+{len(entries) - 5}"
+    else:
+        shown = ",".join(entries)
+    return f"children={shown}"
+
+
 def read_ps_summary(pid):
     if not isinstance(pid, int) or pid <= 0:
         return ""
@@ -1087,7 +1345,11 @@ def read_ps_summary(pid):
         return ""
     fields = proc.stdout.strip().split()
     if len(fields) >= 3:
-        return f"ps={fields[0]} {fields[1]}% etime={fields[2]}"
+        summary = f"ps={fields[0]} {fields[1]}% etime={fields[2]}"
+        children = read_children_summary(pid)
+        if children:
+            summary = f"{summary} {children}"
+        return summary
     return ""
 
 

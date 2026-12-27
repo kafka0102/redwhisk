@@ -23,7 +23,7 @@ use local_data_service::LocalDataService;
 use logging::Logger;
 use tauri::Manager;
 
-const MAIN_WINDOW_LABEL: &str = "main";
+pub(crate) const MAIN_WINDOW_LABEL: &str = "main";
 
 fn ensure_resizable_window_with<F>(window_label: &str, apply_resizable: F) -> bool
 where
@@ -264,6 +264,7 @@ pub fn run() {
             features::agent_session::commands::set_agent_session_attention,
             features::agent_session::commands::inject_agent_session_prompt,
             features::agent_session::commands::resume_agent_session,
+            features::agent_session::original_session_commands::get_original_session_availability,
             features::agent_session::original_session_commands::open_original_agent_session,
             features::agent_session::commands::switch_agent_session_display_mode,
             features::agent_session::commands::delete_agent_session,

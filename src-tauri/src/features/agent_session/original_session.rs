@@ -14,6 +14,9 @@ use crate::types::agent_session_original::{
 };
 use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
 use crate::types::issue::IssueStatus;
+use crate::types::original_session::{
+    GetOriginalSessionAvailabilityInput, OriginalSessionAvailabilityResponse,
+};
 
 use super::service::{
     agent_session_database_error, backfill_missing_tui_provider_session_id, preferred_session_cwd,
@@ -27,15 +30,12 @@ pub(super) struct OriginalSessionLaunchSpec {
     pub(super) extra_env: Vec<(String, String)>,
 }
 
-/// 纯判定已完成 Issue 或已完成归档独立会话是否允许在临时终端打开原始会话；非完成态固定返回 `None`。
-pub(super) fn compute_original_session_unavailable_reason(
+/// Pure DB rule check without filesystem `is_dir()` calls, safe for session list projection.
+pub(super) fn compute_original_session_db_unavailable_reason(
     issue_status: Option<&IssueStatus>,
     is_completed_standalone: bool,
     agent_type: &AgentType,
     provider_session_id: Option<&str>,
-    workspace_path: Option<&str>,
-    working_dir: &str,
-    project_repo_path: &str,
 ) -> Option<OriginalSessionUnavailableReason> {
     if issue_status != Some(&IssueStatus::Completed) && !is_completed_standalone {
         return None;
@@ -54,10 +54,79 @@ pub(super) fn compute_original_session_unavailable_reason(
         return Some(OriginalSessionUnavailableReason::MissingSessionId);
     }
 
+    None
+}
+
+/// 纯判定已完成 Issue 或已完成归档独立会话是否允许在临时终端打开原始会话；非完成态固定返回 `None`。
+pub(super) fn compute_original_session_unavailable_reason(
+    issue_status: Option<&IssueStatus>,
+    is_completed_standalone: bool,
+    agent_type: &AgentType,
+    provider_session_id: Option<&str>,
+    workspace_path: Option<&str>,
+    working_dir: &str,
+    project_repo_path: &str,
+) -> Option<OriginalSessionUnavailableReason> {
+    if issue_status != Some(&IssueStatus::Completed) && !is_completed_standalone {
+        return None;
+    }
+
+    if let Some(reason) = compute_original_session_db_unavailable_reason(
+        issue_status,
+        is_completed_standalone,
+        agent_type,
+        provider_session_id,
+    ) {
+        return Some(reason);
+    }
+
     let preferred_cwd = workspace_path
         .filter(|value| !value.trim().is_empty())
         .unwrap_or(working_dir);
     resolve_original_session_working_dir(agent_type, preferred_cwd, project_repo_path).err()
+}
+
+pub(super) fn get_original_session_availability(
+    service: &AgentSessionService<'_>,
+    data_dir: &Path,
+    input: GetOriginalSessionAvailabilityInput,
+) -> Result<OriginalSessionAvailabilityResponse, CommandError> {
+    let project = service.project_by_id(input.project_id)?;
+    let session = service.find_project_session(input.project_id, input.session_id)?;
+    let issue_status = match session.issue_id {
+        Some(issue_id) => service
+            .issue_repository
+            .find_by_id(issue_id)
+            .map_err(agent_session_database_error)?
+            .map(|issue| issue.status),
+        None => None,
+    };
+    let is_completed_standalone = super::log_path::is_completed_standalone_session(
+        data_dir,
+        session.status.clone(),
+        session.issue_id,
+        &session.log_path,
+    );
+    let profile = service
+        .agent_profile_repository
+        .find_profile_by_id(session.agent_profile_id)
+        .map_err(agent_session_database_error)?
+        .ok_or_else(|| profile_not_found_error(session.agent_profile_id))?;
+
+    let unavailable_reason = compute_original_session_unavailable_reason(
+        issue_status.as_ref(),
+        is_completed_standalone,
+        &profile.agent_type,
+        session.provider_session_id.as_deref(),
+        session.workspace_path.as_deref(),
+        &session.working_dir,
+        &project.repo_path,
+    );
+
+    Ok(OriginalSessionAvailabilityResponse {
+        session_id: session.id,
+        unavailable_reason,
+    })
 }
 
 pub(super) fn resolve_original_session_working_dir(

@@ -32,6 +32,7 @@ mod launch_preference;
 pub mod launch_preference_commands;
 pub(crate) mod lifecycle;
 mod log_path;
+mod log_path_lexical;
 mod multi_session_launch;
 mod opencode_session_id_capture;
 mod opencode_tui_archive;
@@ -154,8 +155,12 @@ pub(crate) use session_log_lookup::{
 pub use storage_cleanup::cleanup_replaced_runtime_log;
 pub(crate) use storage_cleanup::{
     cleanup_backlog_session_storage, cleanup_completed_session_storage,
+    cleanup_pruned_sessions_disk_storage, prune_active_projects_in_data_dir,
     remove_managed_session_log_file,
 };
+pub(crate) use timeline::close_running_subagents_in_log;
+#[cfg(test)]
+pub(crate) use timeline::read_timeline_from_log_path_since;
 pub(crate) use tui_provider_session_capture::prepare_tui_archive_source_with_backfill;
 
 pub(super) fn register_replacing(
@@ -176,6 +181,8 @@ mod claude_tui_archive_tests;
 mod claude_tui_launch_tests;
 #[cfg(test)]
 mod claude_tui_session_id_tests;
+#[cfg(test)]
+mod cross_project_list_readonly_tests;
 #[cfg(test)]
 mod cross_project_list_tests;
 #[cfg(test)]

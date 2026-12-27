@@ -26,7 +26,7 @@
 #   - 第 5–6 项重型阶段自动获取 `<git-common-dir>/redwhisk-heavy-gate-frontend.lock` 分域多槽并发信号量（槽位 1..N，默认按核数自适应 `min(3, max(1, ncpu / 8))`，与 `run-cargo-filter.sh` 的 `...-rust.lock` 分域并发互不阻塞；设为 `REDWHISK_GATE_LOCK_SCOPE=shared` 可回退跨域共享池），兼顾多 worktree 并发吞吐并防止资源过载；第 5a 项改动分支覆盖率快检在取锁前执行，避免快失败阻塞排队。
 #   - 第 5 项全部单元测试调用统一附加 `--reporter=json --outputFile=<tmp.json>` 并校验 JSON 报告（存在、合法、`success === true`、零失败用例且全量文件数不低于 `src/` 实际单元测试文件数），防止 Vitest/Node 异常早退却退出 0 导致静默假绿。
 #   - typecheck / Vitest / browser / build 默认以 `nice -n 10` 执行，保持桌面与前台应用响应。
-#   - 环境变量开关：REDWHISK_GATE_NO_LOCK=1（跳过排队信号量）、REDWHISK_GATE_LOCK_SCOPE=shared（合并前后端信号量池）、REDWHISK_GATE_MAX_CONCURRENCY（覆盖信号量并发槽位数，设 1 严格串行）、REDWHISK_GATE_LOCK_TIMEOUT_SECS（等锁上限秒数，默认 600，设 0 无限等待）、REDWHISK_GATE_LOCK_ON_TIMEOUT=fail|proceed（超时退出 124 或降级无锁继续，默认 fail）、REDWHISK_GATE_NO_TYPE_ONLY_FAST_PATH=1（禁用纯类型 TS 改动快车道）、REDWHISK_CARGO_BUILD_JOBS（覆盖 Rust 重型命令本地 CARGO_BUILD_JOBS 上限，0/auto/unlimited 不限）、REDWHISK_GATE_NICE（默认 10，设 0 关闭降权）、REDWHISK_GATE_QOS=background（macOS E-core 后台调度）、REDWHISK_TYPECHECK_NO_INCREMENTAL=1（禁用 tsc 增量缓存）、VITEST_MAX_WORKERS（覆盖默认 worker 上限）。
+#   - 环境变量开关：REDWHISK_GATE_NO_LOCK=1（跳过排队信号量）、REDWHISK_GATE_LOCK_SCOPE=shared（合并前后端信号量池）、REDWHISK_GATE_MAX_CONCURRENCY（覆盖信号量并发槽位数，设 1 严格串行）、REDWHISK_GATE_LOCK_TIMEOUT_SECS（等锁上限秒数，默认 1800，设 0 无限等待）、REDWHISK_GATE_LOCK_ON_TIMEOUT=fail|proceed（超时退出 124 或降级无锁继续，默认 fail）、REDWHISK_GATE_NO_TYPE_ONLY_FAST_PATH=1（禁用纯类型 TS 改动快车道）、REDWHISK_CARGO_BUILD_JOBS（覆盖 Rust 重型命令本地 CARGO_BUILD_JOBS 上限，0/auto/unlimited 不限）、REDWHISK_GATE_NICE（默认 10，设 0 关闭降权）、REDWHISK_GATE_QOS=background（macOS E-core 后台调度）、REDWHISK_TYPECHECK_NO_INCREMENTAL=1（禁用 tsc 增量缓存）、VITEST_MAX_WORKERS（覆盖默认 worker 上限）。
 #
 # 用法:
 #   bash scripts/check-frontend-gates.sh                      常规前端改动（按改动文件自动补齐 browser / build）
@@ -139,7 +139,7 @@ usage() {
   - REDWHISK_GATE_NO_TYPE_ONLY_FAST_PATH=1     禁用纯类型 TS 改动快车道（强制跑全量单测）
   - REDWHISK_GATE_LOCK_SCOPE=shared            合并 frontend 与 rust 重型信号量池为共享池（默认分域互不阻塞）
   - REDWHISK_GATE_MAX_CONCURRENCY=<n>          重型信号量最大并发槽位数（默认按核数自适应 min(3, max(1, ncpu/8))，设 1 严格串行）
-  - REDWHISK_GATE_LOCK_TIMEOUT_SECS=<n>        等锁上限秒数（默认 600，设 0 无限等待）
+  - REDWHISK_GATE_LOCK_TIMEOUT_SECS=<n>        等锁上限秒数（默认 1800，设 0 无限等待）
   - REDWHISK_GATE_LOCK_ON_TIMEOUT=<mode>       等锁超时策略：fail（默认，退出 124）或 proceed（降级无锁继续）
   - REDWHISK_CARGO_BUILD_JOBS=<n|auto>         覆盖 Rust 重型命令本地 CARGO_BUILD_JOBS 上限（0/auto/unlimited 表示不限）
   - REDWHISK_GATE_NICE=<n>                     重型子进程 nice 增量（默认 10，设 0 关闭）
@@ -736,6 +736,55 @@ print_pending_gate_summary() {
     items="$(printf '%s\n' "${fe_checklist_output:-}" | grep -E '^[[:space:]]*(- (src/|index\.html:)|\[[0-9]+/[0-9]+\] )' || true)"
     count="$(printf '%s\n' "${headers}" | wc -l | tr -d '[:space:]')"
     printf '\n==> 待锁门控摘要（共 %s 项，交审前请逐条核对删掉即红测试）\n%s\n' "${count}" "${items}"
+  fi
+
+  local check_mutation_stamp=0
+  if (( !static_only )); then
+    check_mutation_stamp=1
+  else
+    local summary_changed_paths summary_path
+    summary_changed_paths="$(list_changed_paths)"
+    if [[ -n "${summary_changed_paths}" ]]; then
+      while IFS= read -r summary_path; do
+        [[ -n "${summary_path}" ]] || continue
+        if is_prod_ts_file "${summary_path}"; then
+          check_mutation_stamp=1
+          break
+        fi
+      done <<< "${summary_changed_paths}"
+    fi
+  fi
+  if (( check_mutation_stamp )); then
+    local mutation_git_dir mutation_stamp_file mutation_stamp_json mutation_warn
+    mutation_git_dir="$(git rev-parse --git-dir 2>/dev/null || true)"
+    mutation_stamp_file="${mutation_git_dir}/redwhisk-mutation-stamp.json"
+    if [[ -n "${mutation_git_dir}" && -f "${mutation_stamp_file}" && -f "${SCRIPT_DIR}/run-diff-mutations.mjs" ]]; then
+      mutation_stamp_json="$(node "${SCRIPT_DIR}/run-diff-mutations.mjs" --print-stamp --json 2>/dev/null || true)"
+      if [[ -n "${mutation_stamp_json}" ]]; then
+        mutation_warn="$(
+          node - "${mutation_stamp_json}" <<'NODE'
+try {
+  const data = JSON.parse(process.argv[2] ?? "");
+  if (
+    data &&
+    typeof data === "object" &&
+    data.found === true &&
+    (data.prodMatch !== true ||
+      data.complete !== true ||
+      Number(data.survived ?? 0) > 0)
+  ) {
+    process.stdout.write("1");
+  }
+} catch {
+  // 凭证解析失败不阻断门禁退出码
+}
+NODE
+        )"
+        if [[ "${mutation_warn}" == "1" ]]; then
+          printf '\n[告警] 变异自证凭证已过期或仍有幸存项，交审前请重跑 run-diff-mutations.mjs\n'
+        fi
+      fi
+    fi
   fi
 }
 

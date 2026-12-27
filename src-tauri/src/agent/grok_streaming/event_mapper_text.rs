@@ -1,5 +1,7 @@
 use std::time::Instant;
 
+use crate::agent::acp_text_accumulator::AcpTextDelta;
+use crate::types::agent_session_delta::{AgentTimelineDelta, AgentTimelineDeltaKind};
 use crate::types::agent_session_stream::{AgentStreamEvent, AgentTimelineItem};
 
 use super::GrokStreamMapper;
@@ -79,11 +81,47 @@ impl GrokStreamMapper {
 
     fn push_flushed_items(
         &self,
-        items: Vec<(GrokTextKey, String)>,
+        items: Vec<(GrokTextKey, AcpTextDelta)>,
         events: &mut Vec<AgentStreamEvent>,
     ) {
-        for (key, text) in items {
-            events.push(self.timeline(self.timeline_item_for_key(key, text)));
+        for (key, chunk) in items {
+            if chunk.base_utf16_len == 0 {
+                events.push(self.timeline(self.timeline_item_for_key(key, chunk.delta)));
+            } else {
+                let (kind, message_id, subagent_id) = self.delta_target_for_key(key);
+                events.push(AgentStreamEvent::TimelineDelta(AgentTimelineDelta {
+                    kind,
+                    message_id,
+                    subagent_id,
+                    delta: chunk.delta,
+                    base_utf16_len: chunk.base_utf16_len,
+                    duration_ms: None,
+                }));
+            }
+        }
+    }
+
+    fn delta_target_for_key(
+        &self,
+        key: GrokTextKey,
+    ) -> (AgentTimelineDeltaKind, Option<String>, Option<String>) {
+        match key {
+            GrokTextKey::MainAssistant { steer_segment } => (
+                AgentTimelineDeltaKind::AssistantMessage,
+                Some(self.main_message_id(steer_segment)),
+                None,
+            ),
+            GrokTextKey::MainReasoning { .. } => (AgentTimelineDeltaKind::Reasoning, None, None),
+            GrokTextKey::ChildAssistant(child_session_id) => (
+                AgentTimelineDeltaKind::AssistantMessage,
+                Some(format!("grok-msg-{child_session_id}")),
+                Some(child_session_id),
+            ),
+            GrokTextKey::ChildReasoning(child_session_id) => (
+                AgentTimelineDeltaKind::Reasoning,
+                None,
+                Some(child_session_id),
+            ),
         }
     }
 

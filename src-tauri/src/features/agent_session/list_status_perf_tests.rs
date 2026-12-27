@@ -185,13 +185,14 @@ fn status_running_reconciles_but_skips_prune_and_fs_metadata_checks() {
         &pty,
         &registry,
     );
-    assert_eq!(session_ids(&running.response.sessions), vec![54]);
-    assert_eq!(
-        running.response.sessions[0].original_session_unavailable_reason,
-        None
-    );
-    assert_eq!(read_log_read_metrics().file_opens, 1);
-    assert_eq!(session_status(&db.connection, 53), "stopped");
+    assert_eq!(session_ids(&running.response.sessions), vec![54, 53]);
+    assert!(running
+        .response
+        .sessions
+        .iter()
+        .all(|s| s.original_session_unavailable_reason.is_none()));
+    assert_eq!(read_log_read_metrics().file_opens, 0);
+    assert_eq!(session_status(&db.connection, 53), "running");
     assert_eq!(
         count_rows(
             &db.connection,
@@ -202,7 +203,7 @@ fn status_running_reconciles_but_skips_prune_and_fs_metadata_checks() {
 
     invalidate_prune_throttle(dir.path(), 1);
     let all = list_scope(dir.path(), Some(1), None, &pty, &registry);
-    assert_eq!(count_rows(&db.connection, "project_id = 1 AND del = 0"), 50);
+    assert_eq!(count_rows(&db.connection, "project_id = 1 AND del = 0"), 54);
     let s54 = all
         .response
         .sessions
@@ -261,9 +262,12 @@ fn cross_project_scope_filters_running_and_batch_cleans_runtime_ids() {
         &pty,
         &registry,
     );
-    assert_eq!(session_ids(&running.response.sessions), vec![301, 202, 101]);
-    assert_eq!(running.pruned_runtime_session_ids, vec![102, 103, 9999]);
-    assert_eq!(session_status(&db.connection, 201), "stopped");
+    assert_eq!(
+        session_ids(&running.response.sessions),
+        vec![301, 201, 202, 101]
+    );
+    assert!(running.pruned_runtime_session_ids.is_empty());
+    assert_eq!(session_status(&db.connection, 201), "running");
 
     let all = list_scope(dir.path(), None, None, &pty, &registry);
     assert_eq!(

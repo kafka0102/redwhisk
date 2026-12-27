@@ -10,7 +10,8 @@ use std::time::Instant;
 use serde_json::Value;
 
 use crate::agent::acp_commands::parse_acp_available_commands_update;
-use crate::agent::acp_text_accumulator::AcpTextAccumulator;
+use crate::agent::acp_text_accumulator::{AcpTextAccumulator, AcpTextDelta};
+use crate::types::agent_session_delta::{AgentTimelineDelta, AgentTimelineDeltaKind};
 use crate::types::agent_session_stream::{
     AgentStreamEvent, AgentTimelineItem, ToolCallDetail, ToolCallStatus,
 };
@@ -275,24 +276,47 @@ impl DeepSeekStreamMapper {
 
     fn into_timeline_events(
         &mut self,
-        items: Vec<(DeepSeekTextKey, String)>,
+        items: Vec<(DeepSeekTextKey, AcpTextDelta)>,
     ) -> Vec<AgentStreamEvent> {
         let mut events = Vec::with_capacity(items.len());
-        for (key, text) in items {
-            let item = match key {
-                DeepSeekTextKey::Message(id) => AgentTimelineItem::AssistantMessage {
-                    text: text.into(),
-                    message_id: Some(id),
-                    subagent_id: None,
-                },
-                DeepSeekTextKey::Thought(_) => AgentTimelineItem::Reasoning {
-                    text: text.into(),
-                    // 已提交块不是进行中的推理。duration 表示这块已经结束，避免前端停在「正在思考」。
-                    duration_ms: self.committed_thought_duration_ms(),
-                    subagent_id: None,
-                },
+        for (key, chunk) in items {
+            let (kind, message_id, duration_ms) = match key {
+                DeepSeekTextKey::Message(id) => {
+                    (AgentTimelineDeltaKind::AssistantMessage, Some(id), None)
+                }
+                DeepSeekTextKey::Thought(_) => (
+                    AgentTimelineDeltaKind::Reasoning,
+                    None,
+                    self.committed_thought_duration_ms(),
+                ),
             };
-            events.push(self.timeline(item));
+            if chunk.base_utf16_len == 0 {
+                let item = match kind {
+                    AgentTimelineDeltaKind::AssistantMessage => {
+                        AgentTimelineItem::AssistantMessage {
+                            text: chunk.delta.into(),
+                            message_id,
+                            subagent_id: None,
+                        }
+                    }
+                    AgentTimelineDeltaKind::Reasoning => AgentTimelineItem::Reasoning {
+                        text: chunk.delta.into(),
+                        // 已提交块不是进行中的推理。duration 表示这块已经结束，避免前端停在「正在思考」。
+                        duration_ms,
+                        subagent_id: None,
+                    },
+                };
+                events.push(self.timeline(item));
+            } else {
+                events.push(AgentStreamEvent::TimelineDelta(AgentTimelineDelta {
+                    kind,
+                    message_id,
+                    subagent_id: None,
+                    delta: chunk.delta,
+                    base_utf16_len: chunk.base_utf16_len,
+                    duration_ms,
+                }));
+            }
         }
         events
     }
