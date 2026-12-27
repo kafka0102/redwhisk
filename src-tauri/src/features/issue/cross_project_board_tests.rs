@@ -354,7 +354,7 @@ fn source_filter_is_passed_to_every_project() {
 }
 
 #[test]
-fn none_reconciles_unrecoverable_running_sessions_for_every_project() {
+fn none_does_not_reconcile_running_sessions_on_read() {
     let temp = tempdir().expect("tempdir");
     let database = open_migrated_db(temp.path());
     let conn = &database.connection;
@@ -398,7 +398,7 @@ fn none_reconciles_unrecoverable_running_sessions_for_every_project() {
         .expect("query")
         .collect::<Result<_, _>>()
         .expect("collect");
-    assert_eq!(statuses, vec!["stopped", "stopped"]);
+    assert_eq!(statuses, vec!["running", "running"]);
 }
 
 #[test]

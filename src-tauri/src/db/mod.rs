@@ -13,6 +13,7 @@ pub mod completion_attempt_repository;
 pub mod connection;
 pub mod event_repository;
 pub mod issue_attachment_repository;
+pub(crate) mod issue_board_batch_query;
 pub mod issue_comment_repository;
 pub mod issue_completion_flow_repository;
 mod issue_completion_writeback_migration;

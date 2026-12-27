@@ -269,7 +269,7 @@ pub struct ProjectLabelRow {
     pub del: i64,
 }
 
-fn project_label_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ProjectLabelRow> {
+pub(super) fn project_label_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ProjectLabelRow> {
     Ok(ProjectLabelRow {
         id: row.get(0)?,
         name: row.get(1)?,
