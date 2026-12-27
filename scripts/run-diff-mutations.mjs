@@ -1,14 +1,17 @@
 #!/usr/bin/env node
-// 基于 scripts/check-diff-gate-checklist.mjs --scope frontend --json 的确定性单点变异自证 CLI。
-// 对每条可变异项（compound-gate / optional-default / optional-prop-wiring / optional-call / effect-guard / fallback-chain）
+// 基于 scripts/check-diff-gate-checklist.mjs --scope <frontend|rust> --json 的确定性单点变异自证 CLI。
+// 对每条可变异项（前端 compound-gate / optional-default / optional-prop-wiring / optional-call / effect-guard / fallback-chain；
+// Rust compound-gate / .unwrap_or(bool) fallback-chain）
 // 临时就地变异 -> 运行聚焦单测 -> 在 finally（及中断信号）中按原始 Buffer 逐字节还原。
 //
-// 完成后写入按树态指纹绑定的逐项凭证（默认 `<git-dir>/redwhisk-mutation-stamp.json`），供审查只读复用（--print-stamp）
+// 完成后写入按树态指纹绑定的逐项凭证（前端默认 `<git-dir>/redwhisk-mutation-stamp.json`，
+// Rust 默认 `<git-dir>/redwhisk-rust-mutation-stamp.json`），供审查只读复用（--print-stamp）
 // 与调试期增量重跑幸存项（--rerun-survived / --only）。
 //
 // 用法:
-//   node scripts/run-diff-mutations.mjs --tests <t1> [t2 ...] [--cached | --from <ref> | --base <ref> | --files f1 ...] [--rerun-survived | --only <file[:line]> ...] [--dry-run] [--json]
-//   node scripts/run-diff-mutations.mjs --print-stamp [--json]
+//   node scripts/run-diff-mutations.mjs [--scope frontend] --tests <t1> [t2 ...] [--cached | --from <ref> | --base <ref> | --files f1 ...] [--rerun-survived | --only <file[:line]> ...] [--dry-run] [--json]
+//   node scripts/run-diff-mutations.mjs --scope rust --cargo-filter <f1> [f2 ...] [--cached | --from <ref> | --base <ref> | --files f1 ...] [--rerun-survived | --only <file[:line]> ...] [--dry-run] [--json]
+//   node scripts/run-diff-mutations.mjs [--scope <frontend|rust>] --print-stamp [--json]
 
 import { execFileSync, spawnSync } from "node:child_process";
 import crypto from "node:crypto";
@@ -22,16 +25,21 @@ const REPO_ROOT = process.env.DIFF_MUTATIONS_REPO_ROOT
   ? path.resolve(process.env.DIFF_MUTATIONS_REPO_ROOT)
   : path.resolve(SCRIPT_DIR, "..");
 
+const VALID_SCOPES = new Set(["frontend", "rust"]);
+
 function printHelp() {
   console.log(
     [
       "用法:",
-      "  node scripts/run-diff-mutations.mjs [--tests <t1> [t2 ...] | --auto-tests] [--cached | --from <ref> | --base <ref> | --files f1 ...] [--rerun-survived | --only <file[:line]> ...] [--dry-run] [--json]",
-      "  node scripts/run-diff-mutations.mjs --print-stamp [--json]",
+      "  node scripts/run-diff-mutations.mjs [--scope frontend] [--tests <t1> [t2 ...] | --auto-tests] [--cached | --from <ref> | --base <ref> | --files f1 ...] [--rerun-survived | --only <file[:line]> ...] [--dry-run] [--json]",
+      "  node scripts/run-diff-mutations.mjs --scope rust --cargo-filter <f1> [f2 ...] [--cached | --from <ref> | --base <ref> | --files f1 ...] [--rerun-survived | --only <file[:line]> ...] [--dry-run] [--json]",
+      "  node scripts/run-diff-mutations.mjs [--scope <frontend|rust>] --print-stamp [--json]",
       "",
       "选项:",
-      "  --tests <t1> [t2 ...]     聚焦单测文件路径（支持空格或逗号分隔；非 --dry-run / --print-stamp / --auto-tests 时必填）",
-      "  --auto-tests              自动合并上次凭证测试、当前 diff 变更单测与同目录/共享跨目录引用单测（可与 --tests 取并集）",
+      "  --scope <frontend|rust>   选择变异范围（默认 frontend；rust 使用独立凭证 redwhisk-rust-mutation-stamp.json）",
+      "  --tests <t1> [t2 ...]     前端聚焦单测文件路径（支持空格或逗号分隔；frontend 非 --dry-run / --print-stamp / --auto-tests 时必填）",
+      "  --cargo-filter <f1> ...   Rust --lib 测试过滤名（支持空格或逗号分隔；rust 非 --dry-run / --print-stamp 时必填）",
+      "  --auto-tests              自动合并上次凭证测试、当前 diff 变更单测与同目录/共享跨目录引用单测（仅 frontend，可与 --tests 取并集）",
       "  --cached                  仅变异暂存区 diff 检出项",
       "  --from / --base <ref>     变异 <ref>..HEAD diff 检出项",
       "  --files <f1> [f2 ...]     变异显式指定的生产文件",
@@ -45,7 +53,7 @@ function printHelp() {
       "环境变量:",
       "  DIFF_MUTATIONS_REPO_ROOT  覆盖目标仓库根目录（测试用）",
       "  DIFF_MUTATIONS_TEST_CMD   覆盖单测命令（通过 sh -c 执行，测试用）",
-      "  DIFF_MUTATIONS_STAMP_FILE      覆盖变异凭证 JSON 路径（默认 <git-dir>/redwhisk-mutation-stamp.json）",
+      "  DIFF_MUTATIONS_STAMP_FILE      覆盖变异凭证 JSON 路径（默认 frontend: <git-dir>/redwhisk-mutation-stamp.json；rust: <git-dir>/redwhisk-rust-mutation-stamp.json）",
       "  DIFF_MUTATIONS_NO_EQUIV_FILTER 设 1 关闭等价变异静态过滤（默认过滤 typeof number 与纯判空 = null）",
     ].join("\n"),
   );
@@ -60,8 +68,10 @@ function appendSplitItems(target, raw) {
 
 function parseArgs(argv) {
   const tests = [];
+  const cargoFilters = [];
   const files = [];
   const onlySpecs = [];
+  let scope = "frontend";
   let mode = "worktree";
   let fromRef = "";
   let dryRun = false;
@@ -72,7 +82,12 @@ function parseArgs(argv) {
 
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
-    if (arg === "--tests") {
+    if (arg === "--scope") {
+      scope = argv[i + 1] ?? "";
+      i += 1;
+    } else if (arg.startsWith("--scope=")) {
+      scope = arg.slice("--scope=".length);
+    } else if (arg === "--tests") {
       for (let j = i + 1; j < argv.length; j += 1) {
         if (argv[j].startsWith("-")) break;
         appendSplitItems(tests, argv[j]);
@@ -80,6 +95,14 @@ function parseArgs(argv) {
       }
     } else if (arg.startsWith("--tests=")) {
       appendSplitItems(tests, arg.slice("--tests=".length));
+    } else if (arg === "--cargo-filter") {
+      for (let j = i + 1; j < argv.length; j += 1) {
+        if (argv[j].startsWith("-")) break;
+        appendSplitItems(cargoFilters, argv[j]);
+        i = j;
+      }
+    } else if (arg.startsWith("--cargo-filter=")) {
+      appendSplitItems(cargoFilters, arg.slice("--cargo-filter=".length));
     } else if (arg === "--files") {
       mode = "files";
       for (let j = i + 1; j < argv.length; j += 1) {
@@ -123,9 +146,14 @@ function parseArgs(argv) {
     }
   }
 
+  if (!VALID_SCOPES.has(scope)) {
+    console.error(`错误: --scope 仅支持 frontend 或 rust，收到 "${scope}"`);
+    process.exit(2);
+  }
   if (
     printStamp &&
     (tests.length > 0 ||
+      cargoFilters.length > 0 ||
       dryRun ||
       rerunSurvived ||
       autoTests ||
@@ -133,7 +161,7 @@ function parseArgs(argv) {
       mode !== "worktree")
   ) {
     console.error(
-      "参数冲突: --print-stamp 不能与 --tests / --auto-tests / --dry-run / --rerun-survived / --only / --cached / --from / --files 同时使用",
+      "参数冲突: --print-stamp 不能与 --tests / --cargo-filter / --auto-tests / --dry-run / --rerun-survived / --only / --cached / --from / --files 同时使用",
     );
     process.exit(2);
   }
@@ -141,8 +169,20 @@ function parseArgs(argv) {
     console.error("参数冲突: --rerun-survived 不能与 --only 同时使用");
     process.exit(2);
   }
-  if (!printStamp && !dryRun && !autoTests && tests.length === 0) {
+  if (scope === "frontend" && cargoFilters.length > 0) {
+    console.error("参数冲突: --cargo-filter 仅适用于 --scope rust");
+    process.exit(2);
+  }
+  if (scope === "rust" && (tests.length > 0 || autoTests)) {
+    console.error("参数冲突: --scope rust 请使用 --cargo-filter，不能与 --tests / --auto-tests 同时使用");
+    process.exit(2);
+  }
+  if (scope === "frontend" && !printStamp && !dryRun && !autoTests && tests.length === 0) {
     console.error("错误: 非 --dry-run / --print-stamp / --auto-tests 模式下必须通过 --tests 指定聚焦单测文件");
+    process.exit(2);
+  }
+  if (scope === "rust" && !printStamp && !dryRun && cargoFilters.length === 0) {
+    console.error("错误: --scope rust 非 --dry-run / --print-stamp 模式下必须通过 --cargo-filter 指定过滤名");
     process.exit(2);
   }
   if (mode === "from" && !fromRef) {
@@ -155,7 +195,9 @@ function parseArgs(argv) {
   }
 
   return {
+    scope,
     tests,
+    cargoFilters,
     files,
     onlySpecs,
     mode,
@@ -181,13 +223,17 @@ function runGit(args, { allowFailure = false } = {}) {
   }
 }
 
-function resolveStampPath() {
+function resolveStampPath(scope = "frontend") {
   const override = process.env.DIFF_MUTATIONS_STAMP_FILE?.trim() ?? "";
   if (override) return path.resolve(override);
   const gitDir = runGit(["rev-parse", "--git-dir"], { allowFailure: true }).trim();
   if (!gitDir) return null;
   const absGitDir = path.isAbsolute(gitDir) ? gitDir : path.resolve(REPO_ROOT, gitDir);
-  return path.join(absGitDir, "redwhisk-mutation-stamp.json");
+  const fileName =
+    scope === "rust"
+      ? "redwhisk-rust-mutation-stamp.json"
+      : "redwhisk-mutation-stamp.json";
+  return path.join(absGitDir, fileName);
 }
 
 function readStampFile(stampPath) {
@@ -303,7 +349,7 @@ function matchesOnlySpec(mutation, parsedSpecs) {
 }
 
 function handlePrintStamp(opts) {
-  const stampPath = resolveStampPath();
+  const stampPath = resolveStampPath(opts.scope);
   const stamp = readStampFile(stampPath);
   const headSha = runGit(["rev-parse", "HEAD"], { allowFailure: true }).trim() || "NO_HEAD";
   if (!stamp) {
@@ -312,6 +358,7 @@ function handlePrintStamp(opts) {
         JSON.stringify(
           {
             found: false,
+            scope: opts.scope,
             stampPath,
             treeMatch: false,
             prodMatch: false,
@@ -387,7 +434,7 @@ function handlePrintStamp(opts) {
 }
 
 function loadChecklist(opts) {
-  const args = [CHECKLIST_SCRIPT, "--scope", "frontend", "--json"];
+  const args = [CHECKLIST_SCRIPT, "--scope", opts.scope, "--json"];
   if (opts.mode === "cached") {
     args.push("--cached");
   } else if (opts.mode === "from") {
@@ -785,6 +832,32 @@ function buildMutationPlan(checklist) {
     const { text } = readSource(relPath);
 
     for (const item of fileEntry.findings ?? []) {
+      if (Array.isArray(item.mutations) && item.mutations.length > 0) {
+        for (const mut of item.mutations) {
+          if (!isValidRange(mut.start, mut.end, text.length)) {
+            skipped.push({
+              file: relPath,
+              line: item.line,
+              kind: item.kind,
+              reason: "invalid-mutation-range",
+            });
+            continue;
+          }
+          const m = {
+            file: relPath,
+            line: item.line,
+            kind: item.kind,
+            label: mut.label,
+            start: mut.start,
+            end: mut.end,
+            replacement: String(mut.replacement),
+          };
+          m.id = mut.id || mutationIdOf(m);
+          mutations.push(m);
+        }
+        continue;
+      }
+
       const meta = item.meta ?? null;
       if (item.kind === "compound-gate" && meta && Array.isArray(meta.clauses)) {
         const replacement = meta.operator === "&&" ? "(true)" : "(false)";
@@ -1000,7 +1073,7 @@ function buildMutationPlan(checklist) {
   return { mutations, skipped, sourceCache };
 }
 
-function runFocusedTests(tests) {
+function runFocusedTests(opts) {
   const customCmd = process.env.DIFF_MUTATIONS_TEST_CMD?.trim() ?? "";
   if (customCmd) {
     const proc = spawnSync("sh", ["-c", customCmd], {
@@ -1011,9 +1084,19 @@ function runFocusedTests(tests) {
     });
     return { status: proc.status ?? 1, stdout: proc.stdout ?? "", stderr: proc.stderr ?? "" };
   }
+  if (opts.scope === "rust") {
+    const cargoScript = path.join(SCRIPT_DIR, "run-cargo-filter.sh");
+    const proc = spawnSync("bash", [cargoScript, "--lib", ...opts.cargoFilters], {
+      cwd: REPO_ROOT,
+      env: process.env,
+      encoding: "utf8",
+      maxBuffer: 20 * 1024 * 1024,
+    });
+    return { status: proc.status ?? 1, stdout: proc.stdout ?? "", stderr: proc.stderr ?? "" };
+  }
   const proc = spawnSync(
     "pnpm",
-    ["exec", "vitest", "run", "--bail=1", ...tests],
+    ["exec", "vitest", "run", "--bail=1", ...opts.tests],
     {
       cwd: REPO_ROOT,
       env: { ...process.env, CI: "true" },
@@ -1069,20 +1152,20 @@ function partitionTestsForFile(prodFile, allTests) {
   return { primary, secondary };
 }
 
-function runFocusedTestsForMutation(prodFile, allTests) {
+function runFocusedTestsForMutation(prodFile, opts) {
   const customCmd = process.env.DIFF_MUTATIONS_TEST_CMD?.trim() ?? "";
-  if (customCmd || allTests.length <= 1) {
-    return runFocusedTests(allTests);
+  if (opts.scope === "rust" || customCmd || opts.tests.length <= 1) {
+    return runFocusedTests(opts);
   }
-  const { primary, secondary } = partitionTestsForFile(prodFile, allTests);
+  const { primary, secondary } = partitionTestsForFile(prodFile, opts.tests);
   if (primary.length === 0 || secondary.length === 0) {
-    return runFocusedTests(allTests);
+    return runFocusedTests(opts);
   }
-  const firstRun = runFocusedTests(primary);
+  const firstRun = runFocusedTests({ ...opts, tests: primary });
   if (firstRun.status !== 0) {
     return firstRun;
   }
-  return runFocusedTests(secondary);
+  return runFocusedTests({ ...opts, tests: secondary });
 }
 
 function escapeRegex(raw) {
@@ -1216,6 +1299,32 @@ function isSameStringList(a, b) {
   return sa.every((v, i) => v === sb[i]);
 }
 
+function buildStampPayload(opts, headSha, treeFingerprint, prodFingerprint, skipped, results) {
+  const killed = results.filter((r) => r.status === "KILLED").length;
+  const survived = results.filter((r) => r.status === "SURVIVED").length;
+  const payload = {
+    version: 1,
+    scope: opts.scope,
+    head: headSha,
+    mode: opts.mode,
+    fromRef: opts.fromRef,
+    treeFingerprint,
+    prodFingerprint,
+    updatedAt: new Date().toISOString(),
+    complete: true,
+    tests: opts.tests,
+    total: results.length,
+    killed,
+    survived,
+    skipped,
+    results,
+  };
+  if (opts.scope === "rust") {
+    payload.cargoFilters = opts.cargoFilters;
+  }
+  return payload;
+}
+
 function main() {
   const opts = parseArgs(process.argv.slice(2));
   if (opts.printStamp) {
@@ -1225,7 +1334,7 @@ function main() {
 
   const checklist = loadChecklist(opts);
   const { mutations, skipped, sourceCache } = buildMutationPlan(checklist);
-  const stampPath = resolveStampPath();
+  const stampPath = resolveStampPath(opts.scope);
   const headSha = runGit(["rev-parse", "HEAD"], { allowFailure: true }).trim() || "NO_HEAD";
   const treeFingerprint = computeTreeFingerprint(opts.mode, opts.fromRef, headSha);
   const prodFingerprint = computeProdFingerprint(sourceCache);
@@ -1301,6 +1410,7 @@ function main() {
   } else if (opts.rerunSurvived) {
     const canReuse =
       prevStamp &&
+      (prevStamp.scope ?? "frontend") === opts.scope &&
       prevStamp.mode === opts.mode &&
       (prevStamp.fromRef ?? "") === opts.fromRef &&
       prevStamp.prodFingerprint === prodFingerprint &&
@@ -1333,22 +1443,10 @@ function main() {
 
   if (mutations.length === 0) {
     if (shouldWriteStamp) {
-      writeStampFile(stampPath, {
-        version: 1,
-        head: headSha,
-        mode: opts.mode,
-        fromRef: opts.fromRef,
-        treeFingerprint,
-        prodFingerprint,
-        updatedAt: new Date().toISOString(),
-        complete: true,
-        tests: opts.tests,
-        total: 0,
-        killed: 0,
-        survived: 0,
-        skipped,
-        results: [],
-      });
+      writeStampFile(
+        stampPath,
+        buildStampPayload(opts, headSha, treeFingerprint, prodFingerprint, skipped, []),
+      );
     }
     if (opts.json) {
       console.log(
@@ -1374,9 +1472,12 @@ function main() {
   }
 
   if (reusedAll) {
-    const testsChanged = !isSameStringList(prevStamp.tests, opts.tests);
+    const testsChanged =
+      opts.scope === "rust"
+        ? !isSameStringList(prevStamp.cargoFilters, opts.cargoFilters)
+        : !isSameStringList(prevStamp.tests, opts.tests);
     if (testsChanged) {
-      const baseline = runFocusedTests(opts.tests);
+      const baseline = runFocusedTests(opts);
       if (baseline.status !== 0) {
         if (baseline.stdout) process.stderr.write(baseline.stdout);
         if (baseline.stderr) process.stderr.write(baseline.stderr);
@@ -1386,22 +1487,10 @@ function main() {
     }
     const mergedResults = mutations.map((m) => carriedKilledById.get(m.id));
     if (shouldWriteStamp) {
-      writeStampFile(stampPath, {
-        version: 1,
-        head: headSha,
-        mode: opts.mode,
-        fromRef: opts.fromRef,
-        treeFingerprint,
-        prodFingerprint,
-        updatedAt: new Date().toISOString(),
-        complete: true,
-        tests: opts.tests,
-        total: mergedResults.length,
-        killed: mergedResults.length,
-        survived: 0,
-        skipped,
-        results: mergedResults,
-      });
+      writeStampFile(
+        stampPath,
+        buildStampPayload(opts, headSha, treeFingerprint, prodFingerprint, skipped, mergedResults),
+      );
     }
     if (opts.json) {
       console.log(
@@ -1450,7 +1539,7 @@ function main() {
     process.exit(0);
   }
 
-  const baseline = runFocusedTests(opts.tests);
+  const baseline = runFocusedTests(opts);
   if (baseline.status !== 0) {
     if (baseline.stdout) process.stderr.write(baseline.stdout);
     if (baseline.stderr) process.stderr.write(baseline.stderr);
@@ -1485,7 +1574,7 @@ function main() {
       let status = "SURVIVED";
       try {
         fs.writeFileSync(entry.absPath, mutatedText, "utf8");
-        const run = runFocusedTestsForMutation(m.file, opts.tests);
+        const run = runFocusedTestsForMutation(m.file, opts);
         if (run.status !== 0) {
           status = "KILLED";
         }
@@ -1525,22 +1614,10 @@ function main() {
   const survived = survivors.length;
 
   if (shouldWriteStamp) {
-    writeStampFile(stampPath, {
-      version: 1,
-      head: headSha,
-      mode: opts.mode,
-      fromRef: opts.fromRef,
-      treeFingerprint,
-      prodFingerprint,
-      updatedAt: new Date().toISOString(),
-      complete: true,
-      tests: opts.tests,
-      total: finalResults.length,
-      killed,
-      survived,
-      skipped,
-      results: finalResults,
-    });
+    writeStampFile(
+      stampPath,
+      buildStampPayload(opts, headSha, treeFingerprint, prodFingerprint, skipped, finalResults),
+    );
   }
 
   if (opts.json) {

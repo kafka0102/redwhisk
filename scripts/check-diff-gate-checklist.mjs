@@ -1921,7 +1921,7 @@ function inspectHtmlFile(relPath, changedLines) {
   return findings;
 }
 
-function maskRustNonCode(source) {
+function maskRustNonCode(source, commentRanges = null) {
   const out = [];
   const len = source.length;
   let i = 0;
@@ -1932,17 +1932,20 @@ function maskRustNonCode(source) {
 
     // 行注释
     if (ch === "/" && next === "/") {
+      const start = i;
       out.push("  ");
       i += 2;
       while (i < len && source[i] !== "\n") {
         out.push(" ");
         i += 1;
       }
+      if (commentRanges) commentRanges.push([start, i]);
       continue;
     }
 
     // 可嵌套块注释
     if (ch === "/" && next === "*") {
+      const start = i;
       let depth = 1;
       out.push("  ");
       i += 2;
@@ -1960,6 +1963,7 @@ function maskRustNonCode(source) {
           i += 1;
         }
       }
+      if (commentRanges) commentRanges.push([start, i]);
       continue;
     }
 
@@ -1976,6 +1980,10 @@ function maskRustNonCode(source) {
         j += 1;
       }
       if (j < len && source[j] === '"') {
+        const startChar = ch;
+        let closed = false;
+        out.push(startChar);
+        i += 1;
         while (i <= j) {
           out.push(" ");
           i += 1;
@@ -1990,14 +1998,18 @@ function maskRustNonCode(source) {
               matchHashes += 1;
             }
             if (matchHashes === hashes) {
-              out.push(" ");
               for (let k = 0; k < hashes; k += 1) out.push(" ");
+              out.push('"');
               i += 1 + hashes;
+              closed = true;
               break;
             }
           }
           out.push(source[i] === "\n" ? "\n" : " ");
           i += 1;
+        }
+        if (!closed) {
+          // 保持原有长度（已按字符 push）
         }
         continue;
       }
@@ -2009,10 +2021,10 @@ function maskRustNonCode(source) {
       ((ch === "b" || ch === "c") && next === '"' && !/[A-Za-z0-9_]/.test(prev))
     ) {
       if (ch !== '"') {
-        out.push("  ");
+        out.push(ch, '"');
         i += 2;
       } else {
-        out.push(" ");
+        out.push('"');
         i += 1;
       }
       while (i < len) {
@@ -2022,7 +2034,7 @@ function maskRustNonCode(source) {
           continue;
         }
         const cur = source[i];
-        out.push(cur === "\n" ? "\n" : " ");
+        out.push(cur === "\n" ? "\n" : cur === '"' ? '"' : " ");
         i += 1;
         if (cur === '"') break;
       }
@@ -2042,10 +2054,10 @@ function maskRustNonCode(source) {
           j += 1;
         }
         if (j < len && source[j] === "'") {
-          while (i <= j) {
-            out.push(" ");
-            i += 1;
-          }
+          out.push("'");
+          for (let k = i + 1; k < j; k += 1) out.push(" ");
+          out.push("'");
+          i = j + 1;
           continue;
         }
       } else if (
@@ -2054,7 +2066,7 @@ function maskRustNonCode(source) {
         next !== "\n" &&
         source[i + 2] === "'"
       ) {
-        out.push("   ");
+        out.push("' '");
         i += 3;
         continue;
       }
@@ -2139,7 +2151,7 @@ function isRustBinaryLogicalOp(masked, opPos) {
   while (p >= 0 && /\s/.test(masked[p])) p -= 1;
   if (p < 0) return false;
   const ch = masked[p];
-  if (!/[A-Za-z0-9_)\]?]/.test(ch)) return false;
+  if (!/[A-Za-z0-9_)\]?"']/.test(ch)) return false;
   if (/[A-Za-z0-9_]/.test(ch)) {
     let start = p;
     while (start > 0 && /[A-Za-z0-9_]/.test(masked[start - 1])) start -= 1;
@@ -2626,10 +2638,251 @@ function maskRustLockPoisoningRecovery(masked) {
   return chars.join("");
 }
 
+function findRustBalancedParenEnd(text, openParenIdx) {
+  if (text[openParenIdx] !== "(") return -1;
+  let depth = 1;
+  let cursor = openParenIdx + 1;
+  while (cursor < text.length && depth > 0) {
+    if (text[cursor] === "(") depth += 1;
+    else if (text[cursor] === ")") depth -= 1;
+    cursor += 1;
+  }
+  return depth === 0 ? cursor - 1 : -1;
+}
+
+function maskRustSpanPreservingNewlines(chars, start, end) {
+  for (let idx = start; idx <= end; idx += 1) {
+    if (chars[idx] !== "\n") chars[idx] = " ";
+  }
+}
+
+function maskRustUnreachableStdFallbacks(masked) {
+  const chars = masked.split("");
+
+  // 1. duration_since([std::time::]UNIX_EPOCH)[.ok()|.map(...)]*.unwrap_or[_default|_else](...)
+  const durationRe =
+    /duration_since\s*\(\s*(?:std::time::)?UNIX_EPOCH\s*\)/gs;
+  for (const match of masked.matchAll(durationRe)) {
+    let cursor = (match.index ?? 0) + match[0].length;
+    while (cursor < masked.length) {
+      const rest = masked.slice(cursor);
+      const chainMatch = rest.match(/^\s*\.\s*(?:ok|map)\s*\(/s);
+      if (!chainMatch) break;
+      const openIdx = cursor + chainMatch[0].length - 1;
+      const closeIdx = findRustBalancedParenEnd(masked, openIdx);
+      if (closeIdx === -1) {
+        cursor = -1;
+        break;
+      }
+      cursor = closeIdx + 1;
+    }
+    if (cursor < 0) continue;
+    const unwrapMatch = masked
+      .slice(cursor)
+      .match(/^\s*(\.unwrap_or(?:_default|_else)?\s*\()/s);
+    if (!unwrapMatch) continue;
+    const unwrapStart = cursor + unwrapMatch[0].length - unwrapMatch[1].length;
+    const openIdx = cursor + unwrapMatch[0].length - 1;
+    const closeIdx = findRustBalancedParenEnd(masked, openIdx);
+    if (closeIdx === -1) continue;
+    maskRustSpanPreservingNewlines(chars, unwrapStart, closeIdx);
+  }
+
+  // 2. <int>::try_from(...).unwrap_or(...)
+  const intTryFromRe =
+    /\b(?:i8|i16|i32|i64|i128|isize|u8|u16|u32|u64|u128|usize)::try_from\s*\(/gs;
+  for (const match of masked.matchAll(intTryFromRe)) {
+    const openIdx = (match.index ?? 0) + match[0].length - 1;
+    const tryCloseIdx = findRustBalancedParenEnd(masked, openIdx);
+    if (tryCloseIdx === -1) continue;
+    const afterTry = tryCloseIdx + 1;
+    const unwrapMatch = masked.slice(afterTry).match(/^\s*(\.unwrap_or\s*\()/s);
+    if (!unwrapMatch) continue;
+    const unwrapStart =
+      afterTry + unwrapMatch[0].length - unwrapMatch[1].length;
+    const unwrapOpenIdx = afterTry + unwrapMatch[0].length - 1;
+    const unwrapCloseIdx = findRustBalancedParenEnd(masked, unwrapOpenIdx);
+    if (unwrapCloseIdx === -1) continue;
+    maskRustSpanPreservingNewlines(chars, unwrapStart, unwrapCloseIdx);
+  }
+
+  return chars.join("");
+}
+
+function isInsideRustMacroCall(masked, pos) {
+  let paren = 0;
+  let bracket = 0;
+  let brace = 0;
+  const floor = Math.max(0, pos - 4096);
+  for (let i = pos - 1; i >= floor; i -= 1) {
+    const ch = masked[i];
+    if (ch === ")") paren += 1;
+    else if (ch === "]") bracket += 1;
+    else if (ch === "}") brace += 1;
+    else if (ch === "(" || ch === "[" || ch === "{") {
+      if (ch === "(" && paren > 0) {
+        paren -= 1;
+        continue;
+      }
+      if (ch === "[" && bracket > 0) {
+        bracket -= 1;
+        continue;
+      }
+      if (ch === "{" && brace > 0) {
+        brace -= 1;
+        continue;
+      }
+      let j = i - 1;
+      while (j >= 0 && /\s/.test(masked[j])) j -= 1;
+      if (j >= 1 && masked[j] === "!" && /[A-Za-z0-9_]/.test(masked[j - 1])) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+function hasBalancedRustDelimiters(maskedExpr) {
+  let paren = 0;
+  let bracket = 0;
+  let brace = 0;
+  for (let i = 0; i < maskedExpr.length; i += 1) {
+    const ch = maskedExpr[i];
+    if (ch === "(") paren += 1;
+    else if (ch === ")") {
+      paren -= 1;
+      if (paren < 0) return false;
+    } else if (ch === "[") bracket += 1;
+    else if (ch === "]") {
+      bracket -= 1;
+      if (bracket < 0) return false;
+    } else if (ch === "{") brace += 1;
+    else if (ch === "}") {
+      brace -= 1;
+      if (brace < 0) return false;
+    }
+  }
+  return paren === 0 && bracket === 0 && brace === 0;
+}
+
+function isInRustLetChainHeader(masked, exprStart) {
+  let i = exprStart - 1;
+  while (i >= 0 && /\s/.test(masked[i])) i -= 1;
+  if (i < 0 || masked[i] !== "=") return false;
+  let j = i - 1;
+  while (j >= 0 && masked[j] !== ";" && masked[j] !== "{" && masked[j] !== "}") {
+    j -= 1;
+  }
+  const stmtPrefix = masked.slice(j + 1, i);
+  return /^\s*(?:if|while)\s+let\b/.test(stmtPrefix);
+}
+
+function buildRustCompoundGateMutations(
+  relPath,
+  startLine,
+  rawSource,
+  masked,
+  commentRanges,
+  exprStart,
+  exprEnd,
+) {
+  if (isInsideRustMacroCall(masked, exprStart)) return null;
+  if (isInRustLetChainHeader(masked, exprStart)) return null;
+  const maskedExpr = masked.slice(exprStart, exprEnd);
+  const orSegs = splitTopLevelRustSegments(maskedExpr, "||");
+  const andSegs = splitTopLevelRustSegments(maskedExpr, "&&");
+  let operator = null;
+  let rawSegs = null;
+  if (orSegs.length >= 2) {
+    operator = "||";
+    rawSegs = orSegs;
+  } else if (andSegs.length >= 2) {
+    operator = "&&";
+    rawSegs = andSegs;
+  } else {
+    return null;
+  }
+  const replacement = operator === "&&" ? "true" : "false";
+  const mutations = [];
+  for (let idx = 0; idx < rawSegs.length; idx += 1) {
+    const trimmed = trimSliceRange(
+      maskedExpr,
+      rawSegs[idx].start,
+      rawSegs[idx].end,
+    );
+    const absStart = exprStart + trimmed.start;
+    const absEnd = exprStart + trimmed.end;
+    if (absStart >= absEnd) return null;
+    if (/\s/.test(masked[absStart]) || /\s/.test(masked[absEnd - 1])) {
+      return null;
+    }
+    if (commentRanges.some(([cs, ce]) => cs < absEnd && ce > absStart)) {
+      return null;
+    }
+    const clauseMasked = masked.slice(absStart, absEnd);
+    const clauseRaw = rawSource.slice(absStart, absEnd);
+    if (!hasBalancedRustDelimiters(clauseMasked)) return null;
+    if (/\blet\s+/.test(clauseMasked)) return null;
+    if (/^\|(?!\|)/.test(clauseMasked)) return null;
+    if (/^\s*(?:&&|\|\|)|(?:&&|\|\|)\s*$/.test(clauseMasked)) return null;
+    const clauseText = compactSnippet(clauseRaw, 64);
+    const label = `compound-gate [${idx + 1}/${rawSegs.length}] (${operator}) "${clauseText}" -> ${replacement}`;
+    mutations.push({
+      id: `${relPath}:${startLine}:compound-gate:${label}`,
+      label,
+      start: absStart,
+      end: absEnd,
+      replacement,
+    });
+  }
+  return mutations.length >= 2 ? mutations : null;
+}
+
+function buildRustFallbackMutations(
+  relPath,
+  line,
+  rawSource,
+  fallbackMasked,
+  lineOffsets,
+) {
+  const lineStart = lineOffsets[line - 1];
+  const lineEnd =
+    line < lineOffsets.length ? lineOffsets[line] : fallbackMasked.length;
+  const searchEnd = Math.min(fallbackMasked.length, lineEnd + 128);
+  const slice = fallbackMasked.slice(lineStart, searchEnd);
+  const boolUnwrapRe = /\.unwrap_or\s*\(\s*(false|true)\s*\)/g;
+  const matches = [];
+  for (const m of slice.matchAll(boolUnwrapRe)) {
+    const relIdx = m.index ?? 0;
+    if (relIdx >= lineEnd - lineStart) break;
+    const argText = m[1];
+    const absMatchStart = lineStart + relIdx;
+    const argStart = absMatchStart + m[0].lastIndexOf(argText);
+    const argEnd = argStart + argText.length;
+    if (rawSource.slice(argStart, argEnd) !== argText) continue;
+    matches.push({ argText, argStart, argEnd });
+  }
+  if (matches.length === 0) return null;
+  return matches.map((entry, idx) => {
+    const replacement = entry.argText === "false" ? "true" : "false";
+    const prefix =
+      matches.length > 1 ? `[${idx + 1}/${matches.length}] ` : "";
+    const label = `fallback-chain ${prefix}".unwrap_or(${entry.argText})" -> ".unwrap_or(${replacement})"`;
+    return {
+      id: `${relPath}:${line}:fallback-chain:${label}`,
+      label,
+      start: entry.argStart,
+      end: entry.argEnd,
+      replacement,
+    };
+  });
+}
+
 function inspectRustFile(relPath, changedLines) {
   const fullPath = path.join(REPO_ROOT, relPath);
   const rawSource = fs.readFileSync(fullPath, "utf8");
-  const masked = maskRustNonCode(rawSource);
+  const commentRanges = [];
+  const masked = maskRustNonCode(rawSource, commentRanges);
   const rawLines = rawSource.split("\n");
   const maskedLines = masked.split("\n");
   const lineOffsets = buildLineOffsets(masked);
@@ -2637,22 +2890,42 @@ function inspectRustFile(relPath, changedLines) {
 
   const findings = [];
   const seenKeys = new Set();
-  function addFinding(kind, line, snippet, subClauses = null) {
+  function addFinding(kind, line, snippet, subClauses = null, mutations = null) {
     if (cfgTestLines.has(line)) return;
     const key = `${kind}:${line}`;
     if (seenKeys.has(key)) return;
     seenKeys.add(key);
-    findings.push({ kind, line, snippet, subClauses, meta: null });
+    const finding = { kind, line, snippet, subClauses, meta: null };
+    if (Array.isArray(mutations) && mutations.length > 0) {
+      finding.mutations = mutations;
+    }
+    findings.push(finding);
   }
 
   // 1. 回退链与表达式级二元 && / || 门控扫描
   const fallbackRe =
     /\.(?:unwrap_or|unwrap_or_else|or_else|unwrap_or_default)\s*\(/;
-  const fallbackMaskedLines = maskRustLockPoisoningRecovery(masked).split("\n");
+  const fallbackMasked = maskRustUnreachableStdFallbacks(
+    maskRustLockPoisoningRecovery(masked),
+  );
+  const fallbackMaskedLines = fallbackMasked.split("\n");
   for (let ln = 1; ln <= maskedLines.length; ln += 1) {
     if (cfgTestLines.has(ln) || !isLineTouched(changedLines, ln, ln)) continue;
     if (fallbackRe.test(fallbackMaskedLines[ln - 1])) {
-      addFinding("fallback-chain", ln, compactSnippet(rawLines[ln - 1]));
+      const mutations = buildRustFallbackMutations(
+        relPath,
+        ln,
+        rawSource,
+        fallbackMasked,
+        lineOffsets,
+      );
+      addFinding(
+        "fallback-chain",
+        ln,
+        compactSnippet(rawLines[ln - 1]),
+        null,
+        mutations,
+      );
     }
   }
 
@@ -2714,11 +2987,21 @@ function inspectRustFile(relPath, changedLines) {
     const maskedExpr = masked.slice(exprStart, exprEnd);
     const subClauses = splitRustLogicalSubClauses(rawExpr, maskedExpr);
     if (subClauses) {
+      const mutations = buildRustCompoundGateMutations(
+        relPath,
+        startLine,
+        rawSource,
+        masked,
+        commentRanges,
+        exprStart,
+        exprEnd,
+      );
       addFinding(
         "compound-gate",
         startLine,
         compactSnippet(rawExpr),
         subClauses,
+        mutations,
       );
     }
     inspectRustVacuousOrRedundancy(

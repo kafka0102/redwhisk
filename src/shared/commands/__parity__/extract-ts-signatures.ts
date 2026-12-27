@@ -47,33 +47,44 @@ function collectUnionVariants(node: ts.TypeAliasDeclaration): string[] | null {
  * 判别 union（discriminated union）的 tag 字面量集合。
  *
  * 对应 Rust 的 `#[serde(tag = "type", rename_all = "snake_case")]` enum：
- * 每个 union member 是 `{ type: "thread_started"; ... }` 形式的 type literal。
- * 返回所有 member 的 `type` 字段字面量；若任一 member 没有 `type: <stringLiteral>`
+ * 每个 union member 可为 `{ type: "thread_started"; ... }` 形式的 type literal，
+ * 或命名 interface / type alias / 交叉类型。
+ * 返回所有 member 的 `type` 字段字面量；若任一 member 没有必需的 `type: <stringLiteral>`
  * 属性则返回 null（视为非判别 union，不当作 enum）。
  */
 function collectDiscriminatedUnionVariants(
   node: ts.TypeAliasDeclaration,
+  checker: ts.TypeChecker,
 ): string[] | null {
   if (!node.type || !ts.isUnionTypeNode(node.type)) {
     return null;
   }
   const variants: string[] = [];
   for (const member of node.type.types) {
-    if (!ts.isTypeLiteralNode(member)) {
-      return null;
-    }
     let tag: string | null = null;
-    for (const m of member.members) {
-      if (
-        ts.isPropertySignature(m) &&
-        m.name &&
-        ts.isIdentifier(m.name) &&
-        m.name.text === "type" &&
-        m.type &&
-        ts.isLiteralTypeNode(m.type) &&
-        ts.isStringLiteral(m.type.literal)
-      ) {
-        tag = m.type.literal.text;
+    if (ts.isTypeLiteralNode(member)) {
+      for (const m of member.members) {
+        if (
+          ts.isPropertySignature(m) &&
+          m.name &&
+          ts.isIdentifier(m.name) &&
+          m.name.text === "type" &&
+          m.questionToken === undefined &&
+          m.type &&
+          ts.isLiteralTypeNode(m.type) &&
+          ts.isStringLiteral(m.type.literal)
+        ) {
+          tag = m.type.literal.text;
+        }
+      }
+    } else {
+      const memberType = checker.getTypeAtLocation(member);
+      const typeProp = memberType.getProperty("type");
+      if (typeProp && (typeProp.flags & ts.SymbolFlags.Optional) === 0) {
+        const propType = checker.getTypeOfSymbolAtLocation(typeProp, member);
+        if (propType.isStringLiteral()) {
+          tag = propType.value;
+        }
       }
     }
     if (tag === null) {
@@ -96,9 +107,10 @@ function extractSignaturesFromSourceFile(
         fields: collectInterfaceFields(node, checker),
       };
     } else if (ts.isTypeAliasDeclaration(node)) {
-      // 先按字面量 union 解析（"a" | "b"）；否则尝试判别 union（{type: "a"} | {type: "b"}）。
+      // 先按字面量 union 解析（"a" | "b"）；否则尝试判别 union（{type: "a"} | NamedEvent）。
       const variants =
-        collectUnionVariants(node) ?? collectDiscriminatedUnionVariants(node);
+        collectUnionVariants(node) ??
+        collectDiscriminatedUnionVariants(node, checker);
       if (variants) {
         enums[node.name.text] = { variants };
       }

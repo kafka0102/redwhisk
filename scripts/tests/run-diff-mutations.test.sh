@@ -553,4 +553,138 @@ secondary_calls="$(wc -l <"${route_log}" | tr -d '[:space:]')"
 grep -Eq 'vitest run --bail=1 src/route/other\.test\.ts$' "${route_log}" ||
   fail "primary 放过时应补跑 secondary：$(cat "${route_log}")"
 
+echo "==> 7. --scope rust 参数校验、--dry-run、KILLED/SURVIVED、字节级还原、独立 stamp 与 --rerun-survived"
+rust_repo="${tmp_dir}/rust-repo"
+mkdir -p "${rust_repo}/src-tauri/src" "${rust_repo}/scripts"
+cp "${repo_root}/scripts/check-diff-gate-checklist.mjs" "${rust_repo}/scripts/"
+git -C "${rust_repo}" init -q
+git -C "${rust_repo}" config user.email "test@example.com"
+git -C "${rust_repo}" config user.name "Test"
+printf 'pub fn base() -> bool { true }\n' >"${rust_repo}/src-tauri/src/lib.rs"
+git -C "${rust_repo}" add src-tauri
+git -C "${rust_repo}" commit -q -m "init rust repo"
+
+cat >"${rust_repo}/src-tauri/src/gate.rs" <<'RS'
+// 含中文注释确保逐字节还原
+pub fn allow(a: bool, b: bool, fallback: Option<bool>, count: Option<i32>) -> bool {
+    let _n = count.unwrap_or(0);
+    let gate = a || b;
+    if gate { return true; }
+    fallback.unwrap_or(false)
+}
+RS
+rust_before="${tmp_dir}/rust-gate.before"
+cp "${rust_repo}/src-tauri/src/gate.rs" "${rust_before}"
+
+# 参数冲突校验
+set +e
+DIFF_MUTATIONS_REPO_ROOT="${rust_repo}" node "${script}" --scope invalid --dry-run >/dev/null 2>&1
+rc_bad_scope=$?
+DIFF_MUTATIONS_REPO_ROOT="${rust_repo}" node "${script}" --scope frontend --cargo-filter gate::tests >/dev/null 2>&1
+rc_fe_cargo=$?
+DIFF_MUTATIONS_REPO_ROOT="${rust_repo}" node "${script}" --scope rust --tests src/a.test.ts >/dev/null 2>&1
+rc_rs_tests=$?
+DIFF_MUTATIONS_REPO_ROOT="${rust_repo}" node "${script}" --scope rust >/dev/null 2>&1
+rc_rs_missing=$?
+DIFF_MUTATIONS_REPO_ROOT="${rust_repo}" node "${script}" --scope rust --print-stamp --cargo-filter gate::tests >/dev/null 2>&1
+rc_rs_print_conflict=$?
+set -e
+[[ "${rc_bad_scope}" == "2" ]] || fail "非法 --scope 应退出 2，实际 ${rc_bad_scope}"
+[[ "${rc_fe_cargo}" == "2" ]] || fail "frontend 传 --cargo-filter 应退出 2，实际 ${rc_fe_cargo}"
+[[ "${rc_rs_tests}" == "2" ]] || fail "rust 传 --tests 应退出 2，实际 ${rc_rs_tests}"
+[[ "${rc_rs_missing}" == "2" ]] || fail "rust 缺 --cargo-filter 应退出 2，实际 ${rc_rs_missing}"
+[[ "${rc_rs_print_conflict}" == "2" ]] || fail "rust --print-stamp 与 --cargo-filter 冲突应退出 2，实际 ${rc_rs_print_conflict}"
+
+rust_dry="$(DIFF_MUTATIONS_REPO_ROOT="${rust_repo}" node "${script}" --scope rust --dry-run --json)" ||
+  fail "rust --dry-run --json 应退出 0：${rust_dry}"
+node - "${rust_dry}" <<'NODE'
+import assert from "node:assert/strict";
+const d = JSON.parse(process.argv[2]);
+assert.equal(d.dryRun, true);
+assert.equal(d.total, 3, `预期 2 compound-gate(||) + 1 unwrap_or(false) = 3，实际: ${JSON.stringify(d)}`);
+assert.ok(d.mutations.some((m) => m.kind === "fallback-chain" && m.replacement === "true"));
+assert.ok(d.mutations.some((m) => m.kind === "compound-gate" && m.replacement === "false"));
+assert.ok(d.skipped.some((s) => s.kind === "fallback-chain" && s.reason === "no-mutation-meta"));
+NODE
+
+# 预先写入前端 stamp，确认 rust 写入独立 redwhisk-rust-mutation-stamp.json 不覆盖前端凭证
+printf '{"scope":"frontend","sentinel":"keep"}\n' >"${rust_repo}/.git/redwhisk-mutation-stamp.json"
+rust_log="${tmp_dir}/rust-mut.log"
+: >"${rust_log}"
+
+# 首轮弱测试：仅拦截 compound-gate（false || / || false），放过 unwrap_or(true)
+rust_weak_cmd="echo run >> '${rust_log}'; node --input-type=module -e 'import { readFileSync } from \"node:fs\"; const s = readFileSync(\"src-tauri/src/gate.rs\", \"utf8\"); if (!s.includes(\"let gate = a || b;\")) process.exit(1);'"
+set +e
+rust_weak_out="$(
+  DIFF_MUTATIONS_REPO_ROOT="${rust_repo}" \
+    DIFF_MUTATIONS_TEST_CMD="${rust_weak_cmd}" \
+    node "${script}" --scope rust --cargo-filter gate::tests --json
+)"
+rust_weak_rc=$?
+set -e
+[[ "${rust_weak_rc}" == "1" ]] || fail "rust 存在 SURVIVED 时应退出 1，实际 ${rust_weak_rc}：${rust_weak_out}"
+cmp -s "${rust_before}" "${rust_repo}/src-tauri/src/gate.rs" || fail "rust 弱测试完成后未逐字节还原 gate.rs"
+grep -Fq '"sentinel":"keep"' "${rust_repo}/.git/redwhisk-mutation-stamp.json" ||
+  fail "rust 变异不应覆盖前端 redwhisk-mutation-stamp.json"
+[[ -f "${rust_repo}/.git/redwhisk-rust-mutation-stamp.json" ]] ||
+  fail "rust 变异应写入独立 redwhisk-rust-mutation-stamp.json"
+
+rust_stamp_view="$(
+  DIFF_MUTATIONS_REPO_ROOT="${rust_repo}" \
+    node "${script}" --scope rust --print-stamp --json
+)" || fail "rust --print-stamp 应退出 0：${rust_stamp_view}"
+node - "${rust_stamp_view}" <<'NODE'
+import assert from "node:assert/strict";
+const d = JSON.parse(process.argv[2]);
+assert.equal(d.found, true);
+assert.equal(d.scope, "rust");
+assert.equal(d.treeMatch, true);
+assert.equal(d.prodMatch, true);
+assert.deepEqual(d.cargoFilters, ["gate::tests"]);
+assert.equal(d.killed, 2);
+assert.equal(d.survived, 1);
+assert.equal(d.results.find((r) => r.status === "SURVIVED").kind, "fallback-chain");
+NODE
+
+# --rerun-survived 仅重跑 1 个 SURVIVED 项（+1 基线 = 2 次调用）
+: >"${rust_log}"
+rust_strong_cmd="echo run >> '${rust_log}'; node --input-type=module -e 'import { readFileSync } from \"node:fs\"; const s = readFileSync(\"src-tauri/src/gate.rs\", \"utf8\"); if (!s.includes(\"let gate = a || b;\") || !s.includes(\"fallback.unwrap_or(false)\")) process.exit(1);'"
+rust_rerun_out="$(
+  DIFF_MUTATIONS_REPO_ROOT="${rust_repo}" \
+    DIFF_MUTATIONS_TEST_CMD="${rust_strong_cmd}" \
+    node "${script}" --scope rust --cargo-filter gate::tests --rerun-survived --json
+)" || fail "rust --rerun-survived 全杀应退出 0：${rust_rerun_out}"
+rust_rerun_calls="$(wc -l <"${rust_log}" | tr -d '[:space:]')"
+[[ "${rust_rerun_calls}" == "2" ]] || fail "rust --rerun-survived 预期 2 次调用，实际 ${rust_rerun_calls}"
+cmp -s "${rust_before}" "${rust_repo}/src-tauri/src/gate.rs" || fail "rust --rerun-survived 后未逐字节还原 gate.rs"
+node - "${rust_rerun_out}" <<'NODE'
+import assert from "node:assert/strict";
+const d = JSON.parse(process.argv[2]);
+assert.equal(d.rerunCount, 1);
+assert.equal(d.total, 3);
+assert.equal(d.killed, 3);
+assert.equal(d.survived, 0);
+NODE
+
+# --rerun-survived 全杀后再次复用（0 次调用）
+: >"${rust_log}"
+rust_reuse_out="$(
+  DIFF_MUTATIONS_REPO_ROOT="${rust_repo}" \
+    DIFF_MUTATIONS_TEST_CMD="${rust_strong_cmd}" \
+    node "${script}" --scope rust --cargo-filter gate::tests --rerun-survived --json
+)" || fail "rust 全杀复用应退出 0：${rust_reuse_out}"
+rust_reuse_calls="$(wc -l <"${rust_log}" | tr -d '[:space:]')"
+[[ "${rust_reuse_calls}" == "0" ]] || fail "rust 全杀复用不应重跑测试，实际 ${rust_reuse_calls}"
+node -e 'const d = JSON.parse(process.argv[1]); if (!d.reused || d.killed !== 3) process.exit(1);' "${rust_reuse_out}"
+
+# --scope rust --only 局部执行不覆写完整 rust stamp
+rust_only_out="$(
+  DIFF_MUTATIONS_REPO_ROOT="${rust_repo}" \
+    DIFF_MUTATIONS_TEST_CMD="${rust_strong_cmd}" \
+    node "${script}" --scope rust --cargo-filter gate::tests --only src-tauri/src/gate.rs:6 --json
+)" || fail "rust --only 应退出 0：${rust_only_out}"
+node -e 'const d = JSON.parse(process.argv[1]); if (d.total !== 1 || d.killed !== 1) process.exit(1);' "${rust_only_out}"
+rust_after_only="$(DIFF_MUTATIONS_REPO_ROOT="${rust_repo}" node "${script}" --scope rust --print-stamp --json)"
+node -e 'const d = JSON.parse(process.argv[1]); if (d.total !== 3 || d.killed !== 3 || !d.complete) process.exit(1);' "${rust_after_only}"
+
 echo "PASS: run-diff-mutations.mjs 契约测试全部通过"

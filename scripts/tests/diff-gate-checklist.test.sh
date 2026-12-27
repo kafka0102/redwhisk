@@ -953,4 +953,128 @@ if grep -Fq 'demo_fixtures.rs' <<<"${fixture_out}"; then
 fi
 rm -f "${sample}/src/demo/wrapped_mounted.ts" "${sample}/src-tauri/src/redundant_path.rs" "${sample}/src-tauri/src/demo_fixtures.rs"
 
+echo "==> 21. Rust 不可达标准库防御转换过滤（duration_since UNIX_EPOCH / <int>::try_from）与 --scope rust --json 精确变异元数据"
+cat >"${sample}/src-tauri/src/std_fallbacks.rs" <<'RS'
+// 中文注释验证多字节字符不影响偏移切片
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+pub fn safe_std(v: u128, n: u64, flag: Option<bool>, count: Option<u32>, opt_s: Option<String>, other: Option<u32>) -> (u128, i64, usize, bool, u32, String, u128) {
+    let ts1 = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis();
+    let ts2 = SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or(Duration::ZERO).as_millis();
+    let ts3 = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let ts4 = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_else(|_| Duration::ZERO).as_millis();
+    let a = i64::try_from(v).unwrap_or(i64::MAX);
+    let b = usize::try_from(n).unwrap_or(0);
+    let c = flag.unwrap_or(false);
+    let d = count.unwrap_or(0);
+    let e = opt_s.unwrap_or_default();
+    let mixed = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() + u128::from(other.unwrap_or(1));
+    (ts1 + ts2 + ts3 + ts4, a, b, c, d, e, mixed)
+}
+RS
+std_fb_out="$(run_check --scope rust --files src-tauri/src/std_fallbacks.rs)" ||
+  fail "Rust 标准库不可达防御转换过滤测试应退出 0：${std_fb_out}"
+for filtered_line in 5 6 7 8 9 10 11 12 13; do
+  if grep -Fq "src-tauri/src/std_fallbacks.rs:${filtered_line} -> [fallback-chain]" <<<"${std_fb_out}"; then
+    fail "第 ${filtered_line} 行不可达标准库防御转换不应报 fallback-chain：${std_fb_out}"
+  fi
+done
+for kept_line in 14 15 16 17; do
+  grep -Fq "src-tauri/src/std_fallbacks.rs:${kept_line} -> [fallback-chain]" <<<"${std_fb_out}" ||
+    fail "第 ${kept_line} 行正常业务 unwrap_or 应继续报 fallback-chain：${std_fb_out}"
+done
+
+cat >"${sample}/src-tauri/src/rust_mut_meta.rs" <<'RS'
+// 顶部中文注释用于校验 UTF-16 切片偏移精确性
+pub fn check_all(name: &str, ok: bool, ready: bool, a: bool, b: bool, c: bool, opt_a: Option<bool>, opt_b: Option<bool>, opt_n: Option<i32>, maybe: Option<i32>) -> bool {
+    let g1 = name == "foo" && ok;
+    let g2 = a || ready;
+    let g3 = a || b && c;
+    let f1 = opt_a.unwrap_or(false) || opt_b.unwrap_or(true);
+    let _f2 = opt_a.unwrap_or(false) && opt_b.unwrap_or(false);
+    let _n = opt_n.unwrap_or(0);
+    if let Some(x) = maybe && x > 0 {
+        return true;
+    }
+    let _mac = matches!(opt_n, Some(v) if v > 0 && ok);
+    let _commented = name.trim()
+        /* 注释隔离 */
+        .is_empty()
+        && b;
+    g1 && g2 && g3 && f1
+}
+RS
+rust_mut_json="$(run_check --scope rust --files src-tauri/src/rust_mut_meta.rs --json)" ||
+  fail "--scope rust --json 应退出 0：${rust_mut_json}"
+node - "${sample}" "${rust_mut_json}" <<'NODE'
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+
+const [sampleRoot, rawJson] = process.argv.slice(2);
+const data = JSON.parse(rawJson);
+const file = data.files.find((f) => f.relPath === "src-tauri/src/rust_mut_meta.rs");
+assert.ok(file, "缺少 rust_mut_meta.rs 结果");
+const text = fs.readFileSync(path.join(sampleRoot, file.relPath), "utf8");
+const findByLineKind = (line, kind) =>
+  file.findings.find((f) => f.line === line && f.kind === kind);
+
+const g1 = findByLineKind(3, "compound-gate");
+assert.ok(g1?.mutations?.length === 2, `g1 应产出 2 条变异: ${JSON.stringify(g1)}`);
+assert.equal(text.slice(g1.mutations[0].start, g1.mutations[0].end), 'name == "foo"');
+assert.equal(g1.mutations[0].replacement, "true");
+assert.equal(
+  text.slice(0, g1.mutations[0].start) + g1.mutations[0].replacement + text.slice(g1.mutations[0].end),
+  text.replace('let g1 = name == "foo" && ok;', "let g1 = true && ok;"),
+);
+assert.equal(text.slice(g1.mutations[1].start, g1.mutations[1].end), "ok");
+assert.equal(g1.mutations[1].replacement, "true");
+
+const g2 = findByLineKind(4, "compound-gate");
+assert.ok(g2?.mutations?.length === 2, `g2 应产出 2 条变异: ${JSON.stringify(g2)}`);
+assert.equal(text.slice(g2.mutations[0].start, g2.mutations[0].end), "a");
+assert.equal(g2.mutations[0].replacement, "false");
+assert.equal(text.slice(g2.mutations[1].start, g2.mutations[1].end), "ready");
+assert.equal(g2.mutations[1].replacement, "false");
+
+const g3 = findByLineKind(5, "compound-gate");
+assert.ok(g3?.mutations?.length === 2, `混合 precedence a || b && c 应按 || 切 2 条: ${JSON.stringify(g3)}`);
+assert.equal(text.slice(g3.mutations[0].start, g3.mutations[0].end), "a");
+assert.equal(g3.mutations[0].replacement, "false");
+assert.equal(text.slice(g3.mutations[1].start, g3.mutations[1].end), "b && c");
+assert.equal(g3.mutations[1].replacement, "false");
+
+const f1 = findByLineKind(6, "fallback-chain");
+assert.ok(f1?.mutations?.length === 2, `f1 应产出 2 条 bool unwrap_or 变异: ${JSON.stringify(f1)}`);
+assert.equal(text.slice(f1.mutations[0].start, f1.mutations[0].end), "false");
+assert.equal(f1.mutations[0].replacement, "true");
+assert.equal(text.slice(f1.mutations[1].start, f1.mutations[1].end), "true");
+assert.equal(f1.mutations[1].replacement, "false");
+
+const f2 = findByLineKind(7, "fallback-chain");
+assert.ok(f2?.mutations?.length === 2, "同行两个 unwrap_or(false) 应产出 2 条");
+assert.notEqual(f2.mutations[0].id, f2.mutations[1].id, "同行相同 unwrap_or(false) 的 id 必须唯一");
+
+const fNum = findByLineKind(8, "fallback-chain");
+assert.ok(fNum, "unwrap_or(0) 仍应报 fallback-chain");
+assert.equal(fNum.mutations, undefined, "unwrap_or(0) 不应生成 bool 变异");
+
+const letChain = findByLineKind(9, "compound-gate");
+if (letChain) {
+  assert.equal(letChain.mutations, undefined, "if let 链不应生成 compound-gate 变异");
+}
+const macroGuard = findByLineKind(12, "compound-gate");
+if (macroGuard) {
+  assert.equal(macroGuard.mutations, undefined, "matches! 宏内条件不应生成变异");
+}
+const commented = findByLineKind(13, "compound-gate");
+if (commented) {
+  assert.equal(commented.mutations, undefined, "含注释子句不应生成变异");
+}
+NODE
+rm -f "${sample}/src-tauri/src/std_fallbacks.rs" "${sample}/src-tauri/src/rust_mut_meta.rs"
+
 echo "PASS: diff 静态核对清单脚本符合预期"
