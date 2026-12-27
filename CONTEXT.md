@@ -280,8 +280,8 @@ _Avoid_: 把子智能体的子轮次当成可停止的当前 Turn、把 jsonl �
 _Avoid_: Turn、时间轴项
 
 **时间轴项**：
-结构化消息流上的一条展示单元：用户消息、助手消息、推理、错误，或一次工具调用。同一次工具调用的多次快照合并为一条。
-_Avoid_: 会话日志行、Turn
+结构化消息流上的一条展示单元：用户消息、助手消息、推理、错误，或一次工具调用。同一次工具调用的多次快照合并为一条。其中 `user_message` 支持可选结构化 `attachments`（无附件时省略键、旧 JSONL 缺字段兼容为空列表），允许「空文本 + 非空附件」保留渲染并按文本与附件签名认领去重；图片附件展示缩略图（可点开 `MessageImageLightbox` 灯箱查看），非图片附件以类型图标芯片展示并经 `openPath` 调用系统默认应用打开。
+_Avoid_: 会话日志行、Turn、丢弃空文本但带附件的 `user_message`、强行反推旧 JSONL 磁盘附件映射
 
 **可折叠时间轴项**：
 默认收起的时间轴项，即工具调用与文件修改。展开前不需要把全文留在内存里。
@@ -340,8 +340,8 @@ Codex（`turn/steer`）、Antigravity（并发 `session/prompt`）与 Grok（`_x
 _Avoid_: 排队追问、follow_up、另开一轮、中断当前 Turn、把完成提示或注入 prompt 插进当前 Turn、上一条未返回时禁用发送
 
 **排队追问**：
-json composer 在当前 Turn 仍运行、且该 Agent 不能把消息插入当前 Turn 时（当前为 Claude、OpenCode 与 DeepSeek），用户提交的下一条消息；不中断当前 Turn，同一 Session 只保留一条（含已保存附件）。只要当前 Turn 不在运行就作为 follow_up 发出——Turn 正常结束、失败或用户停止（取消）后都发出，停止当前 Turn 不丢排队；只有显式取消排队（chip 关闭按钮）才丢弃。支持插入的 Agent（Codex / Antigravity / Grok）协议不支持或插入被拒绝时，也退回这里。
-_Avoid_: 运行中直接新开 Turn、为发送而中断当前 Turn、多条待发队列、停止当前 Turn 时丢弃排队、对 Codex / Antigravity / Grok 运行中默认跳过 Turn 插入
+json composer 在当前 Turn 仍运行、且该 Agent 不能把消息插入当前 Turn 时（当前为 Claude、OpenCode 与 DeepSeek），用户提交的下一条消息；不中断当前 Turn，同一 Session 只保留一条（含已保存附件，支持纯附件排队与发送，排队追问条带附件时展示附件计数图标摘要与完整文件名 `title`）。只要当前 Turn 不在运行就作为 follow_up 发出——Turn 正常结束、失败或用户停止（取消）后都发出，停止当前 Turn 不丢排队；只有显式取消排队（chip 关闭按钮）才丢弃。支持插入的 Agent（Codex / Antigravity / Grok）协议不支持或插入被拒绝时，也退回这里。
+_Avoid_: 运行中直接新开 Turn、为发送而中断当前 Turn、多条待发队列、停止当前 Turn 时丢弃排队、对 Codex / Antigravity / Grok 运行中默认跳过 Turn 插入、在排队追问条丢弃附件摘要或拦截纯附件排队
 
 **工作区内容搜索**：
 在「代码」Activity 当前选中代码根内，按查询文本与匹配选项查找文件内容匹配的能力；结果按文件分组展示匹配行预览，作用于当前根而非全项目所有根。
@@ -380,7 +380,7 @@ _Avoid_: 纯 UI 别名、按 CLI 能力判定、不终止进程的热切换、De
 _Avoid_: 用单会话唯一索引阻断多节点/子代理扩展、单删兄弟会话时误删共享 Worktree 或波及同 Issue 其他会话、仅限单一入口创建
 
 **独立 Agent Session**：
-不关联任何 Issue（`issue_id IS NULL`）的一等 Agent Session，从 Sessions 列表右上角 `+` 或单窗口草稿页创建。支持选择启用 Agent Profile、启动期模型、工作目录（`current_branch` 或 RedWhisk 托管 `session-{number}-{repo_slug}` Worktree）与基分支；按 `displayMode` 分流启动：`tui` 默认空启动或由草稿页携带首条 `initialPrompt` 与 `initialAttachments`（后端落盘至 `agent-attachments/{session_id}/` 并按 `[Attachment] {displayName}: {path}` 拼入首条指令，自动标题摘要仍仅基于用户原始正文）；`json` 注册空对话结构化句柄（`status = 'running'`、`is_turn_running = 0`），草稿页创建后按需落盘附件并发送首条消息（任一失败回滚会话与托管 Worktree）。支持列表点击标题内联改名并锁定、右侧 `Session | 变更 | 文件` 抽屉（无 Issue 信息卡）、展示形式切换、续接与删除时默认清理托管 Worktree。在 Session 顶栏操作形态上，关联 Issue 会话按状态呈现 `[移至待验收 / 待验收 | ▾]`、`[标记完成 / 完成 | ▾]` 或已完成态 `⋯`（下拉末尾提供红色「删除」以同步删除 Issue、关联 Session 与托管 Worktree）；进行中独立 Session 则在 `SessionTopbarActions` 呈现 `[完成 | ▾]` 分体按钮（菜单含「完成」「修改会话名称」、按能力显示的「切换到 TUI / 切换到消息」及红色「删除」独立会话）。点击「完成」走 `complete_standalone_agent_session` 完成流：无 Worktree（`current_branch`）时不弹窗直接关停运行时并归档关闭；有 Worktree（`worktree`）时先弹窗（`StandaloneWorktreeCompleteDialog`）提示工作分支与 base 分支，确认后仅走合并到 base 分支链路（不提供创建 PR/MR），经 dirty 三选（自动提交由 `detect_standalone_agent_commit_completion` 轮询并确认继续）→ 按 `target_branch ?? origin_branch` 合并清理 Worktree（外部或漂移 worktree 需 `confirm_worktree_cleanup` 二次确认）→ 归档关闭，合并冲突或目标分支 dirty 时复用 `AgentMergePromptDialog` 注入自动合并提示。完成后 `status = 'closed'` 且 `log_path` 写入 `session-logs/archive/`（`is_completed_standalone_session` / `isCompletedStandaloneSession`），主区变为只读归档回看（按 `displayMode` 分流：`json` 复用只读 `AgentSessionView` 呈现完整结构化消息流并隐藏输入框与权限审批卡，`tui` 展示 `AgentTuiArchiveMarkdownView`，同时禁止 TUI 自动续接与展示形式切换），右侧栏「会话信息」支持「打开原始会话」，右上角收敛为 `⋯`（含「修改会话名称」与红色「删除」）；与之相对，重启、异常或 `/exit` 退出且保留 `session-logs/runtime/` 运行日志的 `stopped` / `crashed` / 未归档 `closed` 态仍可续接、切模式并触发完成流。
+不关联任何 Issue（`issue_id IS NULL`）的一等 Agent Session，从 Sessions 列表右上角 `+` 或单窗口草稿页创建。支持选择启用 Agent Profile、启动期模型、工作目录（`current_branch` 或 RedWhisk 托管 `session-{number}-{repo_slug}` Worktree）与基分支；按 `displayMode` 分流启动：`tui` 默认空启动或由草稿页携带首条 `initialPrompt` 与/或 `initialAttachments`（后端落盘至 `agent-attachments/{session_id}/` 并按 `[Attachment] {displayName}: {path}` 拼入首条指令，纯附件无正文时无前导换行拼入且标题保持 `'placeholder'`，有正文时自动标题摘要仍仅基于用户原始正文）；`json` 注册空对话结构化句柄（`status = 'running'`、`is_turn_running = 0`），草稿页创建后按需落盘附件并发送首条消息（任一失败回滚会话与托管 Worktree）。支持列表点击标题内联改名并锁定、右侧 `Session | 变更 | 文件` 抽屉（无 Issue 信息卡）、展示形式切换、续接与删除时默认清理托管 Worktree。在 Session 顶栏操作形态上，关联 Issue 会话按状态呈现 `[移至待验收 / 待验收 | ▾]`、`[标记完成 / 完成 | ▾]` 或已完成态 `⋯`（下拉末尾提供红色「删除」以同步删除 Issue、关联 Session 与托管 Worktree）；进行中独立 Session 则在 `SessionTopbarActions` 呈现 `[完成 | ▾]` 分体按钮（菜单含「完成」「修改会话名称」、按能力显示的「切换到 TUI / 切换到消息」及红色「删除」独立会话）。点击「完成」走 `complete_standalone_agent_session` 完成流：无 Worktree（`current_branch`）时不弹窗直接关停运行时并归档关闭；有 Worktree（`worktree`）时先弹窗（`StandaloneWorktreeCompleteDialog`）提示工作分支与 base 分支，确认后仅走合并到 base 分支链路（不提供创建 PR/MR），经 dirty 三选（自动提交由 `detect_standalone_agent_commit_completion` 轮询并确认继续）→ 按 `target_branch ?? origin_branch` 合并清理 Worktree（外部或漂移 worktree 需 `confirm_worktree_cleanup` 二次确认）→ 归档关闭，合并冲突或目标分支 dirty 时复用 `AgentMergePromptDialog` 注入自动合并提示。完成后 `status = 'closed'` 且 `log_path` 写入 `session-logs/archive/`（`is_completed_standalone_session` / `isCompletedStandaloneSession`），主区变为只读归档回看（按 `displayMode` 分流：`json` 复用只读 `AgentSessionView` 呈现完整结构化消息流并隐藏输入框与权限审批卡，`tui` 展示 `AgentTuiArchiveMarkdownView`，同时禁止 TUI 自动续接与展示形式切换），右侧栏「会话信息」支持「打开原始会话」，右上角收敛为 `⋯`（含「修改会话名称」与红色「删除」）；与之相对，重启、异常或 `/exit` 退出且保留 `session-logs/runtime/` 运行日志的 `stopped` / `crashed` / 未归档 `closed` 态仍可续接、切模式并触发完成流。
 _Avoid_: 必须绑假 Issue、启动即发空白占位 prompt、沿用 Issue 基本信息卡片、删除时无条件强删外部目录、把独立 Worktree 完成做成创建 PR/MR、把未归档的 stopped/crashed/closed 误判为已完成归档、完成归档后继续自动续接
 
 **历史独立 Session**：
@@ -408,7 +408,7 @@ Agents 工作台右侧在 Session 展示形式快照为 tui 时使用的主区�
 _Avoid_: Project Terminal 配置实体、旁路只读 TUI 面板、双轨同显
 
 **完成回看**：
-Issue 已完成或独立 Agent Session 已完成归档（`isCompletedStandaloneSession`）时，Session 主区直接展示只读归档回看并按 `displayMode` 分流：JSON 模式复用只读 `AgentSessionView` / `AgentMessageStreamView` 完整回放结构化 `.jsonl` 归档（`useAgentMessageStream` 在只读态停订实时事件并在从运行态切换时清除旧 `logOffset` 全量重水合，兼容历史 3 类纯文本 JSON 归档），隐藏 `AgentComposer` 与审批卡（零冗余横幅），保留 `WorklogGroupCard` 懒展开、思考过程、`UserMessageBubble` 复制、内联图片与附件 Lightbox、子代理只读 Tab 与 `SessionFileLinks.verifyFileLinks` 按需降级；TUI 模式继续展示 `AgentTuiArchiveMarkdownView` 并记忆滚动位置。保留 Issue 详情页「查看回看」（`viewReplay`）跳转入口，不再在主区标签栏提供原地切入只读终端的切换按钮；用户如需查看原生 CLI 会话记录或继续交互，通过右侧「会话信息」卡片的「打开原始会话」入口在中间工作区新开可关闭临时终端 Tab。Agent 一轮结束但 Issue 仍在进行中时不生成临时归档，主区继续展示运行态 Session。
+Issue 已完成或独立 Agent Session 已完成归档（`isCompletedStandaloneSession`）时，Session 主区直接展示只读归档回看并按 `displayMode` 分流：JSON 模式复用只读 `AgentSessionView` / `AgentMessageStreamView` 完整回放结构化 `.jsonl` 归档（`useAgentMessageStream` 在只读态停订实时事件并在从运行态切换时清除旧 `logOffset` 全量重水合，兼容历史 3 类纯文本 JSON 归档），隐藏 `AgentComposer` 与审批卡（零冗余横幅），保留 `WorklogGroupCard` 懒展开、思考过程、`UserMessageBubble` 复制（纯附件无正文时隐藏正文与复制按钮）、用户消息附件展示（图片缩略图灯箱与非图片芯片经 `openPath` 系统打开，关联 Issue 会话同时放行对应 Issue 附件目录）、内联图片与附件 Lightbox、子代理只读 Tab 与 `SessionFileLinks.verifyFileLinks` 按需降级；TUI 模式继续展示 `AgentTuiArchiveMarkdownView` 并记忆滚动位置，归档用户消息同样复用该附件展示（图片缩略图灯箱与非图片芯片系统打开）并透传 `SessionFileLinks`。保留 Issue 详情页「查看回看」（`viewReplay`）跳转入口，不再在主区标签栏提供原地切入只读终端的切换按钮；用户如需查看原生 CLI 会话记录或继续交互，通过右侧「会话信息」卡片的「打开原始会话」入口在中间工作区新开可关闭临时终端 Tab。Agent 一轮结束但 Issue 仍在进行中时不生成临时归档，主区继续展示运行态 Session。
 _Avoid_: 强制用 `AgentTuiArchiveMarkdownView` 渲染 JSON 完成态、在完成态只读流订阅实时事件或保留输入框/审批卡、在主区标签栏原地切出只读终端、把查看进程记成运行中的 Session、在 Session 主区把已完成任务重新推入运行中、一轮结束就写临时归档
 
 **打开原始会话**：
