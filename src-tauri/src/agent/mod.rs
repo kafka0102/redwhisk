@@ -4,6 +4,7 @@ pub(crate) mod acp_session_flush;
 pub mod acp_text_accumulator;
 pub mod agent_event_broadcaster;
 pub mod antigravity_config;
+pub mod antigravity_model_catalog;
 pub mod antigravity_streaming;
 pub mod archive_log_read;
 pub mod broadcaster_control_events;

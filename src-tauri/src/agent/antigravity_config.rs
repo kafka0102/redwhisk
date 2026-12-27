@@ -15,21 +15,28 @@ const ANTIGRAVITY_CLI_DIR: &str = "antigravity-cli";
 const ANTIGRAVITY_SETTINGS_FILE: &str = "settings.json";
 
 const STANDARD_REASONING_EFFORTS: [&str; 3] = ["low", "medium", "high"];
+const EXTENDED_REASONING_EFFORTS: [&str; 4] = ["low", "medium", "high", "xhigh"];
 const INSERTED_MODEL_DEFAULT_EFFORT: &str = "medium";
 
 /// 内置模型回退目录：`(model_id, display_name, default_reasoning_effort, supported_efforts)`。
-const BUILTIN_ANTIGRAVITY_MODELS: [(&str, &str, &str, &[&str]); 9] = [
+const BUILTIN_ANTIGRAVITY_MODELS: [(&str, &str, &str, &[&str]); 10] = [
     (
         "gemini-4-neon",
         "Gemini 4 Neon",
         "high",
-        &STANDARD_REASONING_EFFORTS,
+        &EXTENDED_REASONING_EFFORTS,
     ),
     (
         "gemini-4-carbon",
         "Gemini 4 Carbon",
         "high",
         &STANDARD_REASONING_EFFORTS,
+    ),
+    (
+        "gemini-helium",
+        "Gemini Helium",
+        "high",
+        &EXTENDED_REASONING_EFFORTS,
     ),
     (
         "gemini-4-argon",
@@ -41,7 +48,7 @@ const BUILTIN_ANTIGRAVITY_MODELS: [(&str, &str, &str, &[&str]); 9] = [
         "gemini-4-hydrogen",
         "Gemini 4 Hydrogen",
         "medium",
-        &STANDARD_REASONING_EFFORTS,
+        &EXTENDED_REASONING_EFFORTS,
     ),
     (
         "gemini-3.8-flash",
@@ -87,12 +94,14 @@ pub fn display_name_for_model_id(model_id: &str) -> Option<&'static str> {
         .map(|(_, label, _, _)| *label)
 }
 
-/// 不在内置目录中的显示名 → 模型 ID（agy 实时目录中的 Orchestrator 系列）。
-const EXTRA_DISPLAY_ALIASES: [(&str, &str); 4] = [
+/// 不在内置目录中的显示名 → 模型 ID（agy 实时目录中的别名与 Orchestrator 系列）。
+const EXTRA_DISPLAY_ALIASES: [(&str, &str); 6] = [
     ("gemini-pro-orchestrator-neon", "Orchestrator (Neon)"),
     ("gemini-pro-orchestrator", "Orchestrator (Carbon)"),
     ("gemini-4-neon", "Gemini Neon"),
     ("gemini-4-carbon", "Gemini Carbon"),
+    ("gemini-helium", "Gemini 4 Helium"),
+    ("gemini-4-hydrogen", "Gemini Hydrogen"),
 ];
 
 /// `~/.gemini/antigravity-cli/settings.json` 解析结果（仅 RedWhisk 关心的字段）。
@@ -148,7 +157,10 @@ pub fn resolve_models(home_dir: Option<&Path>, selected_model_id: Option<&str>) 
     models
 }
 
-fn apply_configured_default_effort(models: &mut [AgentModel], configured_effort: Option<&str>) {
+pub(crate) fn apply_configured_default_effort(
+    models: &mut [AgentModel],
+    configured_effort: Option<&str>,
+) {
     let Some(configured) = configured_effort
         .map(str::trim)
         .filter(|value| !value.is_empty())
@@ -169,23 +181,32 @@ fn apply_configured_default_effort(models: &mut [AgentModel], configured_effort:
     }
 }
 
-/// agy 的 `settings.json` 可能写入显示名（如 `Orchestrator (Neon)`），而 ACP 只接受模型 ID。
-///
-/// 已知显示名（内置目录 + Orchestrator）映射为 ID，忽略大小写与末尾 `(Low|Medium|High|XHigh)` 强度后缀；
-/// 未识别的值原样返回（可能已是 ID 或自定义模型）。
-pub(crate) fn normalize_model_alias(raw: &str) -> String {
+/// 剥离末尾 `(None|Low|Medium|High|XHigh|Extra|Max)` 推理强度后缀（忽略大小写）。
+pub(crate) fn strip_trailing_effort_suffix(raw: &str) -> &str {
     let trimmed = raw.trim();
-    let mut base = trimmed;
     if let Some(open) = trimmed.rfind('(') {
         let suffix = trimmed[open..]
             .trim_matches(|c| c == '(' || c == ')')
             .to_ascii_lowercase();
         if trimmed.ends_with(')')
-            && ["low", "medium", "high", "xhigh", "extra"].contains(&suffix.as_str())
+            && ["none", "low", "medium", "high", "xhigh", "extra", "max"].contains(&suffix.as_str())
         {
-            base = trimmed.get(..open).unwrap_or(trimmed).trim_end();
+            let prefix = trimmed.get(..open).unwrap_or(trimmed).trim_end();
+            if !prefix.is_empty() {
+                return prefix;
+            }
         }
     }
+    trimmed
+}
+
+/// agy 的 `settings.json` 可能写入显示名（如 `Orchestrator (Neon)`），而 ACP 只接受模型 ID。
+///
+/// 已知显示名（内置目录 + Orchestrator）映射为 ID，忽略大小写与末尾推理强度后缀；
+/// 未识别的值原样返回（可能已是 ID 或自定义模型）。
+pub(crate) fn normalize_model_alias(raw: &str) -> String {
+    let trimmed = raw.trim();
+    let base = strip_trailing_effort_suffix(trimmed);
     let lowered = base.to_ascii_lowercase();
     for (id, label) in EXTRA_DISPLAY_ALIASES {
         if label.eq_ignore_ascii_case(&lowered) {
@@ -232,7 +253,7 @@ fn builtin_models() -> Vec<AgentModel> {
         .collect()
 }
 
-fn mark_selected(models: &mut Vec<AgentModel>, selected_model_id: Option<&str>) {
+pub(crate) fn mark_selected(models: &mut Vec<AgentModel>, selected_model_id: Option<&str>) {
     let selected_model_id = selected_model_id
         .map(str::trim)
         .filter(|model_id| !model_id.is_empty());

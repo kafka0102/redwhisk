@@ -71,3 +71,72 @@ fn apply_configured_default_effort_sets_value_when_supported_list_is_empty() {
     apply_configured_default_effort(&mut models, None);
     assert_eq!(models[0].default_reasoning_effort.as_deref(), Some("high"));
 }
+
+#[test]
+fn resolve_models_builtin_catalog_includes_helium_and_extended_efforts() {
+    let models = resolve_models(None, None);
+    let helium = models
+        .iter()
+        .find(|m| m.model_id == "gemini-helium")
+        .expect("builtin catalog must include gemini-helium");
+    assert_eq!(helium.display_name.as_deref(), Some("Gemini Helium"));
+    assert_eq!(helium.default_reasoning_effort.as_deref(), Some("high"));
+    assert_eq!(
+        helium.supported_reasoning_efforts,
+        vec!["low", "medium", "high", "xhigh"]
+    );
+    assert_eq!(
+        display_name_for_model_id("gemini-helium"),
+        Some("Gemini Helium")
+    );
+    assert_eq!(
+        display_name_for_model_id("GEMINI-HELIUM"),
+        Some("Gemini Helium")
+    );
+
+    let neon = models
+        .iter()
+        .find(|m| m.model_id == "gemini-4-neon")
+        .expect("neon");
+    assert_eq!(
+        neon.supported_reasoning_efforts,
+        vec!["low", "medium", "high", "xhigh"]
+    );
+    let hydrogen = models
+        .iter()
+        .find(|m| m.model_id == "gemini-4-hydrogen")
+        .expect("hydrogen");
+    assert_eq!(
+        hydrogen.supported_reasoning_efforts,
+        vec!["low", "medium", "high", "xhigh"]
+    );
+}
+
+#[test]
+fn normalize_model_alias_maps_helium_hydrogen_and_neon_variants() {
+    assert_eq!(
+        normalize_model_alias("Gemini Helium (High)"),
+        "gemini-helium"
+    );
+    assert_eq!(
+        normalize_model_alias("Gemini Helium (XHigh)"),
+        "gemini-helium"
+    );
+    assert_eq!(normalize_model_alias("Gemini 4 Helium"), "gemini-helium");
+    assert_eq!(
+        normalize_model_alias("Gemini Hydrogen (High)"),
+        "gemini-4-hydrogen"
+    );
+    assert_eq!(
+        normalize_model_alias("Gemini Neon (XHigh)"),
+        "gemini-4-neon"
+    );
+    assert_eq!(normalize_model_alias("(high)"), "(high)");
+    assert_eq!(
+        parse_settings(r#"{"model": "Gemini Helium (High)"}"#)
+            .expect("valid")
+            .model
+            .as_deref(),
+        Some("gemini-helium")
+    );
+}

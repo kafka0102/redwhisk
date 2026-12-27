@@ -94,8 +94,23 @@ impl AgentProviderDescriptor for AntigravityDescriptor {
         ANTIGRAVITY_FALLBACK_BINARY.to_string()
     }
 
-    fn list_models(&self, home_dir: &Path, _command: &str) -> Vec<AgentModel> {
-        antigravity_config::resolve_models(Some(home_dir), None)
+    fn list_models(&self, home_dir: &Path, command: &str) -> Vec<AgentModel> {
+        crate::agent::antigravity_model_catalog::list_antigravity_models_cached_or_fallback(
+            home_dir, command,
+        )
+    }
+
+    fn list_models_with_refresh(
+        &self,
+        home_dir: &Path,
+        command: &str,
+        force_refresh: bool,
+    ) -> Vec<AgentModel> {
+        crate::agent::antigravity_model_catalog::list_antigravity_models(
+            home_dir,
+            command,
+            force_refresh,
+        )
     }
 
     fn is_model_list_read_only(&self, _home_dir: &Path) -> bool {

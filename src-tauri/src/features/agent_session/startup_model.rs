@@ -69,7 +69,8 @@ pub(super) fn build_session_models_result(
     } else {
         None
     };
-    let models = live_models.unwrap_or_else(|| descriptor.list_models(home_dir, command));
+    let models = live_models
+        .unwrap_or_else(|| descriptor.list_models_with_refresh(home_dir, command, false));
     let is_read_only = descriptor.is_model_list_read_only(home_dir);
     ListAgentModelsResult {
         models,
@@ -395,5 +396,62 @@ mod tests {
 
         let refreshed = build_models_result_with_refresh(descriptor, temp.path(), &cmd, true);
         assert_eq!(refreshed.models[0].model_id, "provider/model-v2");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn build_models_result_with_refresh_and_session_fallback_probe_antigravity_cli() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let temp = tempfile::tempdir().expect("temp dir");
+        let agy_dir = temp.path().join(".gemini/antigravity-cli");
+        fs::create_dir_all(&agy_dir).unwrap();
+        fs::write(
+            agy_dir.join("settings.json"),
+            r#"{"model": "Orchestrator (Neon)"}"#,
+        )
+        .unwrap();
+
+        let script = temp.path().join("fake-agy.sh");
+        let write_cli = |body: &str| {
+            fs::write(&script, body).unwrap();
+            let mut perms = fs::metadata(&script).unwrap().permissions();
+            perms.set_mode(0o755);
+            fs::set_permissions(&script, perms).unwrap();
+        };
+        write_cli(
+            "#!/usr/bin/env bash\n[ \"$1\" = \"models\" ] || exit 2\nprintf 'gemini-4-neon-high\\tGemini Neon (High)\\ngemini-helium-high\\tGemini Helium (High)\\ngemini-pro-orchestrator-neon\\tOrchestrator (Neon)\\n'\n",
+        );
+
+        let descriptor = descriptor_for(&AgentType::Antigravity);
+        let cmd = script.to_string_lossy().into_owned();
+
+        let first = build_models_result_with_refresh(descriptor, temp.path(), &cmd, false);
+        assert!(first.models.iter().any(|m| m.model_id == "gemini-helium"));
+        let default = first
+            .models
+            .iter()
+            .find(|m| m.is_default == Some(true))
+            .expect("default model");
+        assert_eq!(default.model_id, "gemini-pro-orchestrator-neon");
+
+        let fallback = build_session_models_result(descriptor, temp.path(), &cmd, None);
+        assert!(fallback
+            .models
+            .iter()
+            .any(|m| m.model_id == "gemini-helium"));
+
+        write_cli(
+            "#!/usr/bin/env bash\n[ \"$1\" = \"models\" ] || exit 2\nprintf 'gemini-krypton-high\\tGemini Krypton (High)\\ngemini-pro-orchestrator-neon\\tOrchestrator (Neon)\\n'\n",
+        );
+        let cached = build_models_result_with_refresh(descriptor, temp.path(), &cmd, false);
+        assert!(cached.models.iter().any(|m| m.model_id == "gemini-helium"));
+        assert!(!cached.models.iter().any(|m| m.model_id == "gemini-krypton"));
+
+        let refreshed = build_models_result_with_refresh(descriptor, temp.path(), &cmd, true);
+        assert!(refreshed
+            .models
+            .iter()
+            .any(|m| m.model_id == "gemini-krypton"));
     }
 }
