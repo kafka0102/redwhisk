@@ -1,9 +1,40 @@
 use super::SnapshotLogState;
+use crate::agent::session_log_handle::MetadataSyncPolicy;
 use crate::types::agent_session_stream::{AgentStreamEvent, AgentStreamEventEnvelope};
 use std::fs::{File, OpenOptions};
 use std::io::{BufRead, BufReader, ErrorKind, Seek, SeekFrom};
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Instant;
+
+impl SnapshotLogState {
+    pub(crate) fn has_unflushed_envelope(&self) -> bool {
+        self.pending
+            .as_ref()
+            .is_some_and(|pending| pending.unflushed_envelope.is_some())
+    }
+
+    pub(crate) fn set_metadata_sync_policy(&mut self, policy: MetadataSyncPolicy) {
+        self.handle.set_metadata_sync_policy(policy);
+    }
+
+    pub(crate) fn metadata_sync_count(&self) -> usize {
+        self.handle.metadata_sync_count()
+    }
+
+    pub(crate) fn set_trim_limits(&mut self, max_bytes: u64, keep_tail_bytes: u64) {
+        self.trim_limits = Some((max_bytes, keep_tail_bytes));
+    }
+
+    pub(crate) fn write_envelope_lazy_at<F: FnMut() -> std::io::Result<File>>(
+        &mut self,
+        mut open_file: F,
+        envelope: &AgentStreamEventEnvelope,
+        now: Instant,
+    ) -> std::io::Result<Option<u64>> {
+        self.write_envelope_with_handle(&mut open_file, envelope, now)
+    }
+}
 
 fn turn_started_env(seq: u64) -> AgentStreamEventEnvelope {
     AgentStreamEventEnvelope {
@@ -43,6 +74,7 @@ fn assert_envelope_eq(actual: &AgentStreamEventEnvelope, expected: &AgentStreamE
 fn state_for_path(dir: &tempfile::TempDir, name: &str) -> (std::path::PathBuf, SnapshotLogState) {
     let path = dir.path().join(name);
     let mut state = SnapshotLogState::default();
+    state.set_metadata_sync_policy(crate::agent::session_log_handle::MetadataSyncPolicy::always());
     state.reset_for_path(path.to_string_lossy().into_owned());
     (path, state)
 }

@@ -171,6 +171,16 @@ impl StateCache {
         self.entries.retain(|e| e.path != path);
         self.entries.len() < before
     }
+    fn evict_if_identity_mismatch(&mut self, path: &Path, id: FileIdentity) -> bool {
+        let Some(idx) = self.entries.iter().position(|e| e.path == path) else {
+            return false;
+        };
+        if self.entries[idx].identity != id {
+            self.entries.remove(idx);
+            return true;
+        }
+        false
+    }
 }
 
 fn with_cache<R>(f: impl FnOnce(&mut StateCache) -> R) -> R {
@@ -192,6 +202,10 @@ pub(super) fn store_cached_state(path: &Path, id: FileIdentity, offset: u64, sta
 
 pub(super) fn evict_cached_state(path: &Path) -> bool {
     with_cache(|c| c.evict(path))
+}
+
+fn has_identity_mismatch_and_evict(path: &Path, id: FileIdentity) -> bool {
+    with_cache(|c| c.evict_if_identity_mismatch(path, id))
 }
 
 pub(in crate::features::agent_session) fn record_full_or_window_state(
@@ -220,6 +234,10 @@ pub(in crate::features::agent_session) fn preflight_cursor(
         super::record_read_stats(0, 0);
         return CursorPreflight::ResetRequired;
     };
+    if has_identity_mismatch_and_evict(path, file_identity(&meta)) {
+        super::record_read_stats(0, 0);
+        return CursorPreflight::ResetRequired;
+    }
     let len = meta.len();
     if !is_cursor_invalid(path, len, cursor) {
         return CursorPreflight::Proceed;

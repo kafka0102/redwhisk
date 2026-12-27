@@ -13,9 +13,11 @@ use crate::types::errors::CommandError;
 #[path = "timeline_orphan_subagents.rs"]
 mod timeline_orphan_subagents;
 
+#[cfg(test)]
+pub(crate) use timeline_orphan_subagents::close_running_subagents_from_items_in_log;
 pub(crate) use timeline_orphan_subagents::{
-    close_running_subagents_from_items_in_log, close_running_subagents_in_log,
-    close_running_subagents_in_memory,
+    close_running_subagents_from_items_in_log_with_broadcaster, close_running_subagents_in_log,
+    close_running_subagents_in_log_with_broadcaster, close_running_subagents_in_memory,
 };
 
 use super::service::{agent_session_start_error, strip_terminal_control_sequences};

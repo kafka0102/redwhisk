@@ -9,7 +9,9 @@ use std::time::{Duration, Instant};
 
 use rusqlite::Connection;
 
+use crate::agent::agent_event_broadcaster::SessionCursor;
 use crate::agent::broadcaster_lifecycle::TurnRunningDecision;
+use crate::agent::session_log_coalesce::SnapshotLogState;
 use crate::agent::session_title_persist::persist_sanitized_title;
 use crate::agent::session_token_usage::{
     persist_session_token_usage_with, SessionTokenAccumulator,
@@ -18,7 +20,7 @@ use crate::db::agent_session_repository::AgentSessionRepository;
 use crate::db::connection::{open_initialized, open_initialized_fresh, DatabaseConfig};
 #[cfg(test)]
 use crate::db::connection::{pool_stats_for_dir, Database};
-use crate::types::agent_session_stream::AgentStreamEvent;
+use crate::types::agent_session_stream::{AgentStreamEvent, AgentStreamEventEnvelope};
 
 /// Usage 更新触发 `agent-session-list-changed` 的最小节流间隔（5 秒）。
 pub(super) const USAGE_LIST_BROADCAST_INTERVAL: Duration = Duration::from_secs(5);
@@ -326,6 +328,65 @@ pub(super) fn persist_stream_event_to_db(
         turn_source,
         should_refresh_list,
     })
+}
+
+pub(super) fn append_log_envelope_with_locks(
+    log_locks: &SessionLogLocks,
+    cursors: &Mutex<HashMap<i64, SessionCursor>>,
+    snapshot_logs: &Mutex<HashMap<i64, Arc<Mutex<SnapshotLogState>>>>,
+    envelope: &mut AgentStreamEventEnvelope,
+    log_path: &str,
+) {
+    let session_lock = log_locks.lock_for(envelope.session_id);
+    let Ok(_write_guard) = session_lock.lock() else {
+        return;
+    };
+    let is_registered = cursors.lock().is_ok_and(|map| {
+        map.get(&envelope.session_id)
+            .is_some_and(|cursor| cursor.registered)
+    });
+    if !is_registered {
+        let mut ephemeral = SnapshotLogState::default();
+        ephemeral.append_for_broadcaster(envelope, log_path);
+        return;
+    }
+    let Ok(mut logs) = snapshot_logs.lock() else {
+        return;
+    };
+    let state_arc = Arc::clone(
+        logs.entry(envelope.session_id)
+            .or_insert_with(|| Arc::new(Mutex::new(SnapshotLogState::default()))),
+    );
+    drop(logs);
+    if let Ok(mut state) = state_arc.lock() {
+        state.append_for_broadcaster(envelope, log_path);
+    };
+}
+
+pub(super) fn invalidate_session_log_handle(
+    log_locks: &SessionLogLocks,
+    snapshot_logs: &Mutex<HashMap<i64, Arc<Mutex<SnapshotLogState>>>>,
+    session_id: i64,
+) {
+    let has_entry = snapshot_logs
+        .lock()
+        .is_ok_and(|logs| logs.contains_key(&session_id));
+    if !has_entry {
+        return;
+    }
+    let session_lock = log_locks.lock_for(session_id);
+    let Ok(_write_guard) = session_lock.lock() else {
+        return;
+    };
+    let state_arc = snapshot_logs
+        .lock()
+        .ok()
+        .and_then(|logs| logs.get(&session_id).cloned());
+    if let Some(state_arc) = state_arc {
+        if let Ok(mut state) = state_arc.lock() {
+            state.invalidate_handle();
+        }
+    }
 }
 
 #[cfg(test)]

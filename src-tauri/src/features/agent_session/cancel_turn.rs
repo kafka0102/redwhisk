@@ -3,12 +3,14 @@
 use rusqlite::Connection;
 
 use super::commands::build_agent_session_service;
+use crate::agent::agent_event_broadcaster::AgentEventBroadcaster;
 use crate::agent::session_handle::AgentSessionError;
 use crate::agent::session_registry::AgentSessionRegistry;
 use crate::db::agent_session_repository::AgentSessionRepository;
 use crate::types::agent_session_stream::AgentStreamEvent;
 use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
 
+#[cfg(test)]
 pub(super) fn execute_cancel_agent_turn(
     connection: &Connection,
     agent_sessions: &AgentSessionRegistry,
@@ -16,14 +18,33 @@ pub(super) fn execute_cancel_agent_turn(
     session_id: i64,
     emit_stream_event: impl FnOnce(AgentStreamEvent),
 ) -> Result<(), CommandError> {
+    execute_cancel_agent_turn_with_broadcaster(
+        connection,
+        agent_sessions,
+        project_id,
+        session_id,
+        None,
+        emit_stream_event,
+    )
+}
+
+pub(crate) fn execute_cancel_agent_turn_with_broadcaster(
+    connection: &Connection,
+    agent_sessions: &AgentSessionRegistry,
+    project_id: i64,
+    session_id: i64,
+    broadcaster: Option<&AgentEventBroadcaster>,
+    emit_stream_event: impl FnOnce(AgentStreamEvent),
+) -> Result<(), CommandError> {
     let service = build_agent_session_service(connection);
     let session = service.find_project_session_record(project_id, session_id)?;
     let reconcile_stale_running_turn = || -> Result<(), CommandError> {
-        super::timeline::close_running_subagents_in_log(
+        super::timeline::close_running_subagents_in_log_with_broadcaster(
             &session.log_path,
             session.provider_session_id.as_deref(),
             project_id,
             session_id,
+            broadcaster,
         )?;
         emit_stream_event(AgentStreamEvent::TurnCanceled {
             turn_id: None,

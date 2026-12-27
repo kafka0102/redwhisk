@@ -73,9 +73,12 @@ fn invalid_cursor_truncation_and_inode_swap_invalidate_cache() {
     fs::rename(&tmp, &p).expect("rename");
     let nlen = len(&p);
     let (sw, sr) = read_s(&p, Some(nlen));
+    assert!(sr && sw.items.is_empty());
+    let (reloaded, reloaded_reset) = read_s(&p, None);
     assert!(
-        !sr && sw.model.as_deref() == Some("mn")
-            && has_r(&sw.items, "sn", SubagentRosterStatus::Ended)
+        !reloaded_reset
+            && reloaded.model.as_deref() == Some("mn")
+            && has_r(&reloaded.items, "sn", SubagentRosterStatus::Ended)
     );
 
     put(&tmp, &[mdl(1, "ms")], false);

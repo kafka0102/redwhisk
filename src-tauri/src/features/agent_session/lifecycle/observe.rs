@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use crate::agent::agent_event_broadcaster::AgentEventBroadcaster;
 use crate::agent::session_handle::{AgentSessionError, AgentSessionHandle};
 use crate::features::agent_session::lifecycle::display_mode::{
     runtime_transport_from_raw, RuntimeTransport,
@@ -25,11 +26,28 @@ pub(crate) fn read_timeline_for_session(
     read_timeline_for_session_with_bounds(session, handle, since_log_offset, None)
 }
 
+#[cfg(test)]
 pub(crate) fn read_timeline_for_session_with_bounds(
     session: &AgentSessionRecord,
     handle: Option<Arc<dyn AgentSessionHandle>>,
     since_log_offset: Option<u64>,
     before_log_offset: Option<u64>,
+) -> Result<ReadAgentTimelineResult, CommandError> {
+    read_timeline_for_session_with_bounds_and_broadcaster(
+        session,
+        handle,
+        since_log_offset,
+        before_log_offset,
+        None,
+    )
+}
+
+pub(crate) fn read_timeline_for_session_with_bounds_and_broadcaster(
+    session: &AgentSessionRecord,
+    handle: Option<Arc<dyn AgentSessionHandle>>,
+    since_log_offset: Option<u64>,
+    before_log_offset: Option<u64>,
+    broadcaster: Option<&AgentEventBroadcaster>,
 ) -> Result<ReadAgentTimelineResult, CommandError> {
     match runtime_transport_from_raw(&session.display_mode)? {
         RuntimeTransport::InteractiveTui => Ok(ReadAgentTimelineResult {
@@ -42,9 +60,13 @@ pub(crate) fn read_timeline_for_session_with_bounds(
             reset_required: false,
             pending_permissions: Vec::new(),
         }),
-        RuntimeTransport::StructuredJson => {
-            read_json_timeline(session, handle, since_log_offset, before_log_offset)
-        }
+        RuntimeTransport::StructuredJson => read_json_timeline(
+            session,
+            handle,
+            since_log_offset,
+            before_log_offset,
+            broadcaster,
+        ),
     }
 }
 
@@ -53,6 +75,7 @@ fn read_json_timeline(
     handle: Option<Arc<dyn AgentSessionHandle>>,
     since_log_offset: Option<u64>,
     before_log_offset: Option<u64>,
+    broadcaster: Option<&AgentEventBroadcaster>,
 ) -> Result<ReadAgentTimelineResult, CommandError> {
     if let Some(before) = before_log_offset {
         let (mut history, reset_required) =
@@ -83,12 +106,13 @@ fn read_json_timeline(
     }
     if session.status != AgentSessionStatus::Running {
         if !is_archive_log {
-            crate::features::agent_session::timeline::close_running_subagents_from_items_in_log(
+            crate::features::agent_session::timeline::close_running_subagents_from_items_in_log_with_broadcaster(
                 &session.log_path,
                 &history.items,
                 session.provider_session_id.as_deref(),
                 session.project_id,
                 session.id,
+                broadcaster,
             )?;
         }
         crate::features::agent_session::timeline::close_running_subagents_in_memory(

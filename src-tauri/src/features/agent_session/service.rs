@@ -1413,12 +1413,32 @@ impl<'connection> AgentSessionService<'connection> {
         since_log_offset: Option<u64>,
         before_log_offset: Option<u64>,
     ) -> Result<ReadAgentTimelineResult, CommandError> {
+        self.read_agent_timeline_with_bounds_and_broadcaster(
+            project_id,
+            session_id,
+            handle,
+            since_log_offset,
+            before_log_offset,
+            None,
+        )
+    }
+
+    pub fn read_agent_timeline_with_bounds_and_broadcaster(
+        &self,
+        project_id: i64,
+        session_id: i64,
+        handle: Option<Arc<dyn AgentSessionHandle>>,
+        since_log_offset: Option<u64>,
+        before_log_offset: Option<u64>,
+        broadcaster: Option<&AgentEventBroadcaster>,
+    ) -> Result<ReadAgentTimelineResult, CommandError> {
         let session = self.find_project_session(project_id, session_id)?;
-        super::lifecycle::read_timeline_for_session_with_bounds(
+        super::lifecycle::read_timeline_for_session_with_bounds_and_broadcaster(
             &session,
             handle,
             since_log_offset,
             before_log_offset,
+            broadcaster,
         )
     }
 

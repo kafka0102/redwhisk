@@ -325,3 +325,45 @@ fn truncate_search_matches_handles_partial_head_with_kept_tail() {
         format!("... [truncated 1 matches / {expected_omitted} bytes] ...")
     );
 }
+
+#[test]
+fn unknown_detail_with_only_oversize_raw_input_is_truncated() {
+    let input = format!("HEAD{}TAIL", "i".repeat(90 * 1024));
+    match write_single_tool_call(
+        "custom",
+        ToolCallDetail::Unknown {
+            raw_input: Some(input),
+            raw_output: None,
+        },
+    ) {
+        ToolCallDetail::Unknown {
+            raw_input,
+            raw_output,
+        } => {
+            assert_truncated_text("ok", "ok", raw_input);
+            assert_eq!(raw_output, None);
+        }
+        other => panic!("expected Unknown, got {other:?}"),
+    }
+}
+
+#[test]
+fn unknown_detail_with_only_oversize_raw_output_is_truncated() {
+    let output = format!("HEAD{}TAIL", "o".repeat(90 * 1024));
+    match write_single_tool_call(
+        "custom",
+        ToolCallDetail::Unknown {
+            raw_input: None,
+            raw_output: Some(output),
+        },
+    ) {
+        ToolCallDetail::Unknown {
+            raw_input,
+            raw_output,
+        } => {
+            assert_eq!(raw_input, None);
+            assert_truncated_text("ok", "ok", raw_output);
+        }
+        other => panic!("expected Unknown, got {other:?}"),
+    }
+}

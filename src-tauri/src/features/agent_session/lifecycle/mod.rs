@@ -11,6 +11,6 @@ pub(crate) use display_mode::{
 pub(crate) use inject::{
     inject_prompt, inject_prompt_with_wake, InjectRuntimePorts, InjectWakePorts,
 };
+pub(crate) use observe::read_timeline_for_session_with_bounds_and_broadcaster;
 #[cfg(test)]
-pub(crate) use observe::read_timeline_for_session;
-pub(crate) use observe::read_timeline_for_session_with_bounds;
+pub(crate) use observe::{read_timeline_for_session, read_timeline_for_session_with_bounds};
