@@ -1,17 +1,24 @@
 import * as monaco from "monaco-editor";
 
+import { evictLruEntries, touchLruEntry } from "../../shared/workspace/lru-map";
 import type { CodeLanguageDiagnostic } from "./code-language-commands";
 import { toCodeLanguageFileUri } from "./code-language-uri";
 
 export const CODE_LANGUAGE_MARKER_OWNER = "redwhisk-code-language";
 
+const MAX_CODE_LANGUAGE_MARKER_URIS = 200;
 const lastDiagnostics = new Map<string, CodeLanguageDiagnostic[]>();
 
 export function applyCodeLanguageMarkers(
   uri: string,
   diagnostics: CodeLanguageDiagnostic[],
 ): void {
-  lastDiagnostics.set(uri, diagnostics);
+  if (diagnostics.length === 0) {
+    clearCodeLanguageMarkersForUri(uri);
+    return;
+  }
+  touchLruEntry(lastDiagnostics, uri, diagnostics);
+  evictLruEntries(lastDiagnostics, MAX_CODE_LANGUAGE_MARKER_URIS, () => false);
   syncCodeLanguageMarkersToModel(uri);
 }
 
@@ -50,7 +57,12 @@ export function syncCodeLanguageMarkersToModel(uri: string): void {
 export function getAppliedCodeLanguageMarkers(
   uri: string,
 ): readonly CodeLanguageDiagnostic[] {
-  return lastDiagnostics.get(uri) ?? [];
+  const diagnostics = lastDiagnostics.get(uri);
+  if (!diagnostics) {
+    return [];
+  }
+  touchLruEntry(lastDiagnostics, uri, diagnostics);
+  return diagnostics;
 }
 
 export function resetCodeLanguageMarkersForTests(): void {

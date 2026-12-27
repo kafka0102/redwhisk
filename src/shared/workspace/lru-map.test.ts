@@ -75,4 +75,86 @@ describe("lru-map", () => {
 
     expect([...map.keys()]).toEqual(["a", "b", "c"]);
   });
+
+  it("evictLruEntries 在 maxEntries 为 0 或负数时淘汰所有非受保护项", () => {
+    const zeroMap = new Map<string, number>([
+      ["a", 1],
+      ["b", 2],
+      ["c", 3],
+    ]);
+    const zeroEvicted: string[] = [];
+
+    evictLruEntries(
+      zeroMap,
+      0,
+      (key) => key === "b",
+      (key) => {
+        zeroEvicted.push(key);
+      },
+    );
+
+    expect(zeroEvicted).toEqual(["a", "c"]);
+    expect([...zeroMap.keys()]).toEqual(["b"]);
+
+    const negativeMap = new Map<string, number>([
+      ["x", 1],
+      ["y", 2],
+    ]);
+    evictLruEntries(negativeMap, -1, () => false);
+    expect([...negativeMap.keys()]).toEqual([]);
+  });
+
+  it("evictLruEntries 在 maxEntries 为 NaN、Infinity 或 -Infinity 时早退不淘汰", () => {
+    for (const invalidLimit of [Number.NaN, Infinity, -Infinity]) {
+      const map = new Map<string, number>([
+        ["a", 1],
+        ["b", 2],
+      ]);
+      const onEvict = vi.fn();
+
+      evictLruEntries(map, invalidLimit, () => false, onEvict);
+
+      expect([...map.keys()]).toEqual(["a", "b"]);
+      expect(onEvict).not.toHaveBeenCalled();
+    }
+  });
+
+  it("evictLruEntries 传入 onEvict 且全部受保护时不触发回调", () => {
+    const map = new Map<string, number>([
+      ["a", 1],
+      ["b", 2],
+    ]);
+    const onEvict = vi.fn();
+
+    evictLruEntries(map, 1, () => true, onEvict);
+
+    expect([...map.keys()]).toEqual(["a", "b"]);
+    expect(onEvict).not.toHaveBeenCalled();
+  });
+
+  it("evictLruEntries 在 onEvict 向原 map 写回时于循环结束后统一调用且不死循环", () => {
+    const map = new Map<string, number>([
+      ["a", 1],
+      ["b", 2],
+      ["c", 3],
+    ]);
+    const calls: string[] = [];
+
+    evictLruEntries(
+      map,
+      1,
+      () => false,
+      (key, value) => {
+        calls.push(key);
+        map.set(`re-${key}`, value);
+      },
+    );
+
+    expect(calls).toEqual(["a", "b"]);
+    expect([...map.entries()]).toEqual([
+      ["c", 3],
+      ["re-a", 1],
+      ["re-b", 2],
+    ]);
+  });
 });

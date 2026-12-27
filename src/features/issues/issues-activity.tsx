@@ -69,6 +69,7 @@ import { useConfirmDialog } from "@/components/ui/use-confirm-dialog";
 import {
   issuePageStateCache,
   markIssueCreateRequestApplied,
+  setIssuePageStateCache,
   shouldApplyIssueCreateRequest,
 } from "./issues-activity-cache";
 import { useI18n } from "../../shared/i18n/i18n";
@@ -256,7 +257,7 @@ export function IssuesActivity({
       issues.find((issue) => issue.id === selectedIssueId) ??
       issuePageStateCache.get(projectId)?.issueSnapshot ??
       null;
-    issuePageStateCache.set(projectId, {
+    setIssuePageStateCache(projectId, {
       dialogMode,
       form,
       previousSelectedIssueId: previousSelectedIssueIdRef.current,
@@ -470,7 +471,7 @@ export function IssuesActivity({
     markIssueCreateRequestApplied(projectId, createRequestToken);
     const current = openCreateForTokenRef.current;
     // 同步预写入缓存，防止首屏异步 listIssues 结束时把新建态刷回看板。
-    issuePageStateCache.set(current.projectId, {
+    setIssuePageStateCache(current.projectId, {
       dialogMode: "create",
       form: EMPTY_FORM,
       previousSelectedIssueId: current.selectedIssueId,

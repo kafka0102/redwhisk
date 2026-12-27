@@ -376,4 +376,333 @@ describe("useWorkspaceCommitAvatars", () => {
     });
     expect(resolveAvatarsMock).toHaveBeenCalledTimes(2);
   });
+
+  it("caps projectStores at 24, refreshes order on access, and evicts oldest idle store", async () => {
+    resolveAvatarsMock.mockImplementation(async (input) => ({
+      avatars: input.authors.map((author) => ({
+        authorKey: commitAuthorKey(author.authorName, author.authorEmail),
+        avatarUrl: `https://avatars.example/p${input.projectId}.png`,
+      })),
+    }));
+
+    const commits = [createCommit()];
+    for (let projectId = 1; projectId <= 24; projectId += 1) {
+      const hook = renderHook(() =>
+        useWorkspaceCommitAvatars(
+          { projectId, workspacePath: `/tmp/repo-${projectId}` },
+          commits,
+        ),
+      );
+      await waitFor(() => {
+        expect(hook.result.current.get("email:alice@example.com")).toBe(
+          `https://avatars.example/p${projectId}.png`,
+        );
+      });
+      hook.unmount();
+    }
+
+    // Touch project 1 so project 2 becomes oldest
+    const touchP1 = renderHook(() =>
+      useWorkspaceCommitAvatars(
+        { projectId: 1, workspacePath: "/tmp/repo-1" },
+        commits,
+      ),
+    );
+    expect(touchP1.result.current.get("email:alice@example.com")).toBe(
+      "https://avatars.example/p1.png",
+    );
+    touchP1.unmount();
+
+    const p25 = renderHook(() =>
+      useWorkspaceCommitAvatars(
+        { projectId: 25, workspacePath: "/tmp/repo-25" },
+        commits,
+      ),
+    );
+    await waitFor(() => {
+      expect(p25.result.current.get("email:alice@example.com")).toBe(
+        "https://avatars.example/p25.png",
+      );
+    });
+    p25.unmount();
+
+    const callsBeforeRemount = resolveAvatarsMock.mock.calls.length;
+    const remountP1 = renderHook(() =>
+      useWorkspaceCommitAvatars(
+        { projectId: 1, workspacePath: "/tmp/repo-1" },
+        commits,
+      ),
+    );
+    expect(remountP1.result.current.get("email:alice@example.com")).toBe(
+      "https://avatars.example/p1.png",
+    );
+    expect(resolveAvatarsMock).toHaveBeenCalledTimes(callsBeforeRemount);
+    remountP1.unmount();
+
+    const remountP2 = renderHook(() =>
+      useWorkspaceCommitAvatars(
+        { projectId: 2, workspacePath: "/tmp/repo-2" },
+        commits,
+      ),
+    );
+    await waitFor(() => {
+      expect(remountP2.result.current.get("email:alice@example.com")).toBe(
+        "https://avatars.example/p2.png",
+      );
+    });
+    expect(resolveAvatarsMock).toHaveBeenCalledTimes(callsBeforeRemount + 1);
+    remountP2.unmount();
+  });
+
+  it("protects projectStores with active listeners when idle stores overflow 24", async () => {
+    resolveAvatarsMock.mockImplementation(async (input) => ({
+      avatars: input.authors.map((author) => ({
+        authorKey: commitAuthorKey(author.authorName, author.authorEmail),
+        avatarUrl: `https://avatars.example/p${input.projectId}.png`,
+      })),
+    }));
+
+    const commits = [createCommit()];
+    const activeP1 = renderHook(() =>
+      useWorkspaceCommitAvatars(
+        { projectId: 1, workspacePath: "/tmp/repo-1" },
+        commits,
+      ),
+    );
+    await waitFor(() => {
+      expect(activeP1.result.current.get("email:alice@example.com")).toBe(
+        "https://avatars.example/p1.png",
+      );
+    });
+
+    for (let projectId = 2; projectId <= 25; projectId += 1) {
+      const hook = renderHook(() =>
+        useWorkspaceCommitAvatars(
+          { projectId, workspacePath: `/tmp/repo-${projectId}` },
+          commits,
+        ),
+      );
+      await waitFor(() => {
+        expect(hook.result.current.get("email:alice@example.com")).toBe(
+          `https://avatars.example/p${projectId}.png`,
+        );
+      });
+      hook.unmount();
+    }
+
+    const callsBeforeRemount = resolveAvatarsMock.mock.calls.length;
+    activeP1.unmount();
+    const remountP1 = renderHook(() =>
+      useWorkspaceCommitAvatars(
+        { projectId: 1, workspacePath: "/tmp/repo-1" },
+        commits,
+      ),
+    );
+    expect(remountP1.result.current.get("email:alice@example.com")).toBe(
+      "https://avatars.example/p1.png",
+    );
+    expect(resolveAvatarsMock).toHaveBeenCalledTimes(callsBeforeRemount);
+    remountP1.unmount();
+
+    const remountP2 = renderHook(() =>
+      useWorkspaceCommitAvatars(
+        { projectId: 2, workspacePath: "/tmp/repo-2" },
+        commits,
+      ),
+    );
+    await waitFor(() => {
+      expect(remountP2.result.current.get("email:alice@example.com")).toBe(
+        "https://avatars.example/p2.png",
+      );
+    });
+    expect(resolveAvatarsMock).toHaveBeenCalledTimes(callsBeforeRemount + 1);
+    remountP2.unmount();
+  });
+
+  it("protects unmounted projectStores with in-flight requests when stores overflow 24", async () => {
+    let resolveP1!: (value: {
+      avatars: Array<{ authorKey: string; avatarUrl: string }>;
+    }) => void;
+    resolveAvatarsMock.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveP1 = resolve;
+        }),
+    );
+    resolveAvatarsMock.mockImplementation(async (input) => ({
+      avatars: input.authors.map((author) => ({
+        authorKey: commitAuthorKey(author.authorName, author.authorEmail),
+        avatarUrl: `https://avatars.example/p${input.projectId}.png`,
+      })),
+    }));
+
+    const commits = [createCommit()];
+    const p1 = renderHook(() =>
+      useWorkspaceCommitAvatars(
+        { projectId: 1, workspacePath: "/tmp/repo-1" },
+        commits,
+      ),
+    );
+    p1.unmount();
+
+    for (let projectId = 2; projectId <= 25; projectId += 1) {
+      const hook = renderHook(() =>
+        useWorkspaceCommitAvatars(
+          { projectId, workspacePath: `/tmp/repo-${projectId}` },
+          commits,
+        ),
+      );
+      await waitFor(() => {
+        expect(hook.result.current.get("email:alice@example.com")).toBe(
+          `https://avatars.example/p${projectId}.png`,
+        );
+      });
+      hook.unmount();
+    }
+
+    await act(async () => {
+      resolveP1({
+        avatars: [
+          {
+            authorKey: "email:alice@example.com",
+            avatarUrl: "https://avatars.example/p1-inflight.png",
+          },
+        ],
+      });
+    });
+
+    const callsBeforeRemount = resolveAvatarsMock.mock.calls.length;
+    const remountP1 = renderHook(() =>
+      useWorkspaceCommitAvatars(
+        { projectId: 1, workspacePath: "/tmp/repo-1" },
+        commits,
+      ),
+    );
+    expect(remountP1.result.current.get("email:alice@example.com")).toBe(
+      "https://avatars.example/p1-inflight.png",
+    );
+    expect(resolveAvatarsMock).toHaveBeenCalledTimes(callsBeforeRemount);
+    remountP1.unmount();
+  });
+
+  it("caps store.cache at 300, refreshes hit order, trims before snapshot, and protects in-flight authors", async () => {
+    const authors300 = Array.from({ length: 300 }, (_, index) =>
+      createCommit({
+        hash: `hash-${index + 1}`,
+        authorName: `Author ${index + 1}`,
+        authorEmail: `a${index + 1}@example.com`,
+      }),
+    );
+    const author301 = createCommit({
+      hash: "hash-301",
+      authorName: "Author 301",
+      authorEmail: "a301@example.com",
+    });
+
+    resolveAvatarsMock.mockImplementation(async (input) => ({
+      avatars: input.authors.map((author) => ({
+        authorKey: commitAuthorKey(author.authorName, author.authorEmail),
+        avatarUrl: `https://avatars.example/${author.authorEmail}.png`,
+      })),
+    }));
+
+    const { result, rerender } = renderHook(
+      ({ items }) =>
+        useWorkspaceCommitAvatars(
+          { projectId: 500, workspacePath: "/tmp/repo-500" },
+          items,
+        ),
+      { initialProps: { items: authors300 } },
+    );
+
+    await waitFor(() => {
+      expect(result.current.size).toBe(300);
+    });
+
+    // Touch a1 so a2 becomes oldest, then fetch a301
+    rerender({ items: [authors300[0]!, author301] });
+    await waitFor(() => {
+      expect(result.current.has("email:a301@example.com")).toBe(true);
+    });
+
+    expect(result.current.size).toBe(300);
+    expect(result.current.has("email:a1@example.com")).toBe(true);
+    expect(result.current.has("email:a2@example.com")).toBe(false);
+
+    // Verify in-flight author protection inside store.cache
+    resetWorkspaceCommitAvatarCacheForTests();
+    resolveAvatarsMock.mockReset();
+
+    let resolveInFlight!: (value: {
+      avatars: Array<{ authorKey: string; avatarUrl: string }>;
+    }) => void;
+    let resolveOverflowBatch!: (value: {
+      avatars: Array<{ authorKey: string; avatarUrl: string }>;
+    }) => void;
+    resolveAvatarsMock
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveInFlight = resolve;
+          }),
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveOverflowBatch = resolve;
+          }),
+      );
+
+    const protectedAuthor = createCommit({
+      hash: "protected-hash",
+      authorName: "Protected",
+      authorEmail: "protected@example.com",
+    });
+
+    const guardedHook = renderHook(
+      ({ items }) =>
+        useWorkspaceCommitAvatars(
+          { projectId: 501, workspacePath: "/tmp/repo-501" },
+          items,
+        ),
+      { initialProps: { items: [protectedAuthor] } },
+    );
+
+    guardedHook.rerender({ items: authors300 });
+
+    await act(async () => {
+      resolveOverflowBatch({
+        avatars: [
+          {
+            authorKey: "email:protected@example.com",
+            avatarUrl: "https://avatars.example/protected.png",
+          },
+          ...authors300.map((_, index) => ({
+            authorKey: `email:a${index + 1}@example.com`,
+            avatarUrl: `https://avatars.example/a${index + 1}.png`,
+          })),
+        ],
+      });
+    });
+
+    await waitFor(() => {
+      expect(guardedHook.result.current.size).toBe(300);
+    });
+    expect(guardedHook.result.current.get("email:protected@example.com")).toBe(
+      "https://avatars.example/protected.png",
+    );
+    expect(guardedHook.result.current.has("email:a1@example.com")).toBe(false);
+
+    await act(async () => {
+      resolveInFlight({
+        avatars: [
+          {
+            authorKey: "email:protected@example.com",
+            avatarUrl: "https://avatars.example/protected.png",
+          },
+        ],
+      });
+    });
+    guardedHook.unmount();
+  });
 });
