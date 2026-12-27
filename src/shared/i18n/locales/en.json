@@ -1031,6 +1031,8 @@
     "imagePreviewFailed": "Failed to load image: {{name}}",
     "imagePreviewOpen": "Inspect image {{name}}",
     "imagePreviewUnavailable": "Unavailable image: {{label}}",
+    "openAttachmentFile": "Open attachment {{name}}",
+    "openAttachmentFailed": "Failed to open attachment: {{name}}",
     "worklogSummary": "{{count}} tool calls",
     "worklogExpand": "Expand",
     "worklogCollapse": "Collapse",

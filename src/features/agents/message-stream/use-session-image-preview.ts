@@ -4,16 +4,24 @@ import { readSessionImagePreview } from "../../../shared/workspace/workspace-com
 import type { MessageLightboxImage } from "./message-image-lightbox";
 import {
   classifyImageSource,
+  classifyIssueAttachmentPath,
   extractUserMessageImageAttachments,
+  resolveUserMessageAttachments,
   type ImageSourceClassification,
+  type ResolvedUserMessageAttachments,
   type SessionImageLinks,
+  type UserMessageImageAttachment,
 } from "./session-image-source";
 
 export {
   classifyImageSource,
+  classifyIssueAttachmentPath,
   extractUserMessageImageAttachments,
+  resolveUserMessageAttachments,
   type ImageSourceClassification,
+  type ResolvedUserMessageAttachments,
   type SessionImageLinks,
+  type UserMessageImageAttachment,
 };
 
 export interface SessionImagePreviewState {

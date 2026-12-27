@@ -212,14 +212,21 @@ export function messageStreamReducer(
       //
       // 竞态保护：回显可能先于 invoke 响应到达，其后还可能已有 turn_boundary
       // 或运行中 Turn 的流式输出。由未认领的同文回显认领本次插入，见 user-echo-claim。
-      if (claimsUnclaimedUserEcho(state, action.text)) {
+      if (claimsUnclaimedUserEcho(state, action.text, action.attachments)) {
         return { ...state, unclaimedUserEchoId: null };
       }
       const localId = state.entries.length;
-      const item: AgentTimelineItem = {
-        type: "user_message",
-        text: action.text,
-      };
+      const item: AgentTimelineItem =
+        action.attachments && action.attachments.length > 0
+          ? {
+              type: "user_message",
+              text: action.text,
+              attachments: action.attachments,
+            }
+          : {
+              type: "user_message",
+              text: action.text,
+            };
       const entry: MessageStreamEntry = {
         id: `optimistic-${localId}`,
         kind: "user_message",

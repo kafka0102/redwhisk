@@ -1851,11 +1851,11 @@ describe("AgentMessageCards 图片预览与统一 Lightbox", () => {
     const dialog = screen.getByRole("dialog");
     expect(dialog).toHaveAttribute("aria-modal", "true");
     expect(screen.getByText("2 / 2")).toBeInTheDocument();
-    expect(screen.getByText("second.webp")).toBeInTheDocument();
+    expect(within(dialog).getByText("second.webp")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Previous image" }));
     expect(screen.getByText("1 / 2")).toBeInTheDocument();
-    expect(screen.getByText("first.png")).toBeInTheDocument();
+    expect(within(dialog).getByText("first.png")).toBeInTheDocument();
 
     fireEvent.keyDown(window, { key: "Escape" });
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
@@ -2870,7 +2870,9 @@ describe("AgentMessageStreamView 完成态 verifyFileLinks 文件链接降级与
 
     await user.click(userImgBtn);
     expect(screen.getByRole("dialog")).toBeInTheDocument();
-    expect(screen.getByText("clip.png")).toBeInTheDocument();
+    expect(
+      within(screen.getByRole("dialog")).getByText("clip.png"),
+    ).toBeInTheDocument();
 
     await user.click(
       screen.getByRole("button", { name: "Close image preview" }),

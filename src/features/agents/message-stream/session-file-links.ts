@@ -13,6 +13,8 @@ export interface SessionFileLinks {
   workspacePath: string | null;
   /** 用户 Home 绝对路径，用于展开 `~/`；解析失败时为 null。 */
   homePath: string | null;
+  /** 关联 Issue 的项目内编号；无关联 Issue 时为 null/undefined（放行 `issues/{issueNumber}/attachments`）。 */
+  issueNumber?: number | null;
   /** 是否校验本地文件链接存在性；仅完成态回看置 `true`，未完成态省略/`false` 不发额外 stat IPC。 */
   verifyFileLinks?: boolean;
   /** 打开工作区相对路径对应的文件（侧栏 `SessionFileViewer`）。 */

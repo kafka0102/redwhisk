@@ -28,7 +28,7 @@ import type { SessionFileLinks } from "./session-file-links";
 import { SubagentActivityGroupCard } from "./subagent-activity-card";
 import type { SubagentDisplayItem } from "./subagent-roster";
 import { ToolCallCard } from "./tool-call-card";
-import { extractUserMessageImageAttachments } from "./use-session-image-preview";
+import { resolveUserMessageAttachments } from "./session-image-source";
 import { UserMessageAttachments } from "./user-message-attachments";
 import { UserMessageBubble } from "./user-message-bubble";
 import {
@@ -321,16 +321,17 @@ function UserMessageCard({
   sessionFileLinks: SessionFileLinks | undefined;
   onOpenImageLightbox: (images: MessageLightboxImage[], index: number) => void;
 }) {
-  const imageAttachmentPaths = useMemo(
-    () => extractUserMessageImageAttachments(item.text, sessionFileLinks),
-    [item.text, sessionFileLinks],
+  const attachments = useMemo(
+    () => resolveUserMessageAttachments(item, sessionFileLinks),
+    [item, sessionFileLinks],
   );
   return (
     <article className="agents-message__entry agents-message__entry--user">
       <UserMessageBubble text={item.text}>
-        {imageAttachmentPaths.length > 0 ? (
+        {attachments.images.length > 0 || attachments.files.length > 0 ? (
           <UserMessageAttachments
-            paths={imageAttachmentPaths}
+            images={attachments.images}
+            files={attachments.files}
             sessionFileLinks={sessionFileLinks}
             onOpenImageLightbox={onOpenImageLightbox}
           />

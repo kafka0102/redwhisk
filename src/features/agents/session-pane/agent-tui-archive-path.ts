@@ -2,6 +2,20 @@
  * TUI Issue 归档路径与回看正文预处理（与后端 session-logs/archive 布局对齐）。
  */
 
+import type {
+  AgentAttachmentKindLiteral,
+  AgentMessageAttachment,
+} from "../../../shared/commands/standalone-agent-session-commands";
+import { normalizeAttachmentSignature } from "../message-stream/user-echo-claim";
+
+const ATTACHMENT_KINDS = new Set<AgentAttachmentKindLiteral>([
+  "image",
+  "pdf",
+  "word",
+  "text",
+  "generic",
+]);
+
 /** 路径是否含连续段 `session-logs` + `archive`（Issue 完成归档日志）。 */
 export function isTuiArchiveLogPath(
   logPath: string | null | undefined,
@@ -45,9 +59,53 @@ export function prepareTuiArchiveMarkdownForRender(text: string): string {
 }
 
 export type JsonArchiveReviewCard =
-  | { kind: "user"; text: string }
+  | { kind: "user"; text: string; attachments?: AgentMessageAttachment[] }
   | { kind: "assistant"; text: string }
   | { kind: "error"; text: string };
+
+/** 连续 `›` 行是一张用户卡；其余行直到下一个 `›` 是一张结论卡。无标记则整篇 Markdown。 */
+export function splitReviewCards(
+  markdown: string,
+): JsonArchiveReviewCard[] | null {
+  const lines = markdown.split("\n");
+  if (!lines.some((line) => line.startsWith("›"))) {
+    return null;
+  }
+  const cards: JsonArchiveReviewCard[] = [];
+  let index = 0;
+  while (index < lines.length) {
+    if (lines[index] === "") {
+      index += 1;
+      continue;
+    }
+    if (lines[index]?.startsWith("›")) {
+      const userLines: string[] = [];
+      while (index < lines.length && lines[index]?.startsWith("›")) {
+        const line = lines[index];
+        const body = line.startsWith("› ") ? line.slice(2) : line.slice(1);
+        userLines.push(body);
+        index += 1;
+      }
+      cards.push({ kind: "user", text: userLines.join("\n") });
+      continue;
+    }
+    const conclusionLines: string[] = [];
+    while (index < lines.length && !lines[index]?.startsWith("›")) {
+      conclusionLines.push(lines[index]);
+      index += 1;
+    }
+    while (conclusionLines[0] === "") {
+      conclusionLines.shift();
+    }
+    while (conclusionLines[conclusionLines.length - 1] === "") {
+      conclusionLines.pop();
+    }
+    if (conclusionLines.length > 0) {
+      cards.push({ kind: "assistant", text: conclusionLines.join("\n") });
+    }
+  }
+  return cards;
+}
 
 /**
  * JSON 时间轴按文件顺序成卡。不是 JSON 归档时返回 null。
@@ -117,7 +175,9 @@ function rememberArchiveCard(
     const last = cards[cards.length - 1];
     if (
       last?.card.kind === "user" &&
-      sameArchiveUserText(last.card.text, next.card.text)
+      sameArchiveUserText(last.card.text, next.card.text) &&
+      normalizeAttachmentSignature(last.card.attachments) ===
+        normalizeAttachmentSignature(next.card.attachments)
     ) {
       cards[cards.length - 1] = {
         card: next.card,
@@ -159,18 +219,63 @@ function jsonArchiveCard(value: unknown): ParsedArchiveCard | null {
     return null;
   }
   const body = stringField(item, "text");
-  if (body == null || body.trim() === "") {
+  if (body == null) {
+    return null;
+  }
+  const attachments =
+    type === "user_message" ? parseArchiveAttachments(item) : undefined;
+  if (body.trim() === "" && attachments === undefined) {
     return null;
   }
   return {
     card:
       type === "user_message"
-        ? { kind: "user", text: body }
+        ? attachments !== undefined
+          ? { kind: "user", text: body, attachments }
+          : { kind: "user", text: body }
         : { kind: "assistant", text: body },
     messageId: optionalId(item, "messageId"),
     source:
       type === "assistant_message" ? optionalId(item, "subagentId") : null,
   };
+}
+
+function isAttachmentKind(
+  value: string | null,
+): value is AgentAttachmentKindLiteral {
+  return (
+    value !== null && ATTACHMENT_KINDS.has(value as AgentAttachmentKindLiteral)
+  );
+}
+
+function parseArchiveAttachments(
+  record: Record<string, unknown>,
+): AgentMessageAttachment[] | undefined {
+  const raw = record.attachments;
+  if (!Array.isArray(raw) || raw.length === 0) {
+    return undefined;
+  }
+  const parsed: AgentMessageAttachment[] = [];
+  for (const entry of raw) {
+    if (entry == null || typeof entry !== "object") {
+      continue;
+    }
+    const item = entry as Record<string, unknown>;
+    const path = stringField(item, "path");
+    const displayName = stringField(item, "displayName");
+    const kind = stringField(item, "kind");
+    if (
+      path == null ||
+      path.trim() === "" ||
+      displayName == null ||
+      displayName.trim() === "" ||
+      !isAttachmentKind(kind)
+    ) {
+      continue;
+    }
+    parsed.push({ path, displayName, kind });
+  }
+  return parsed.length > 0 ? parsed : undefined;
 }
 
 function optionalId(

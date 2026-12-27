@@ -1,3 +1,4 @@
+import type { AgentMessageAttachment } from "../../../shared/commands/standalone-agent-session-commands";
 import { safeDecodeURIComponent } from "../../../lib/safe-decode-uri";
 import {
   resolveWorkspaceRelativePath,
@@ -6,8 +7,18 @@ import {
 
 export type SessionImageLinks = Pick<
   SessionFileLinks,
-  "projectId" | "sessionId" | "workspacePath" | "homePath"
+  "projectId" | "sessionId" | "workspacePath" | "homePath" | "issueNumber"
 >;
+
+export interface UserMessageImageAttachment {
+  path: string;
+  displayName: string;
+}
+
+export interface ResolvedUserMessageAttachments {
+  images: UserMessageImageAttachment[];
+  files: AgentMessageAttachment[];
+}
 
 export type ImageSourceClassification =
   | { kind: "external"; url: string; displayName: string }
@@ -30,6 +41,8 @@ const IMAGE_EXTENSIONS = new Set([
 const WINDOWS_ABSOLUTE_PATH_PATTERN = /^[A-Za-z]:[\\/]/;
 const URI_SCHEME_PATTERN = /^[A-Za-z][A-Za-z0-9+.-]*:/;
 const AGENT_ATTACHMENTS_DIR = "agent-attachments";
+const ISSUES_DIR = "issues";
+const ISSUE_ATTACHMENTS_DIR = "attachments";
 const ATTACHMENT_LINE_PATTERN = /^\[附件\]\s+[^:\n]+:\s*(.+)$/;
 
 function extractExtension(pathWithoutSuffix: string): string | null {
@@ -114,12 +127,43 @@ function classifySessionAttachmentPath(
   };
 }
 
+export function classifyIssueAttachmentPath(
+  cleanedPath: string,
+  issueNumber: number | null | undefined,
+): { matched: true; allowed: boolean } | { matched: false } {
+  const normalized = cleanedPath.replace(/\\/g, "/");
+  const segments = normalized
+    .split("/")
+    .filter((segment) => segment.length > 0);
+  for (let index = 0; index <= segments.length - 3; index += 1) {
+    if (
+      segments[index] !== ISSUES_DIR ||
+      segments[index + 2] !== ISSUE_ATTACHMENTS_DIR
+    ) {
+      continue;
+    }
+    const targetIssueSegment = segments[index + 1];
+    const hasFileAfterAttachments = index + 3 < segments.length;
+    if (!hasFileAfterAttachments) {
+      return { matched: true, allowed: false };
+    }
+    return {
+      matched: true,
+      allowed:
+        issueNumber != null &&
+        isAbsoluteLocalPath(cleanedPath) &&
+        targetIssueSegment === String(issueNumber),
+    };
+  }
+  return { matched: false };
+}
+
 /**
  * 分类消息流中的图片来源：
  * - `http(s)` 图片外链 → `external`
- * - 当前会话 `agent-attachments/{sessionId}/...` 图片 → `session-attachment`
+ * - 当前会话 `agent-attachments/{sessionId}/...` 或关联 Issue `issues/{issueNumber}/attachments/...` 图片 → `session-attachment`
  * - 当前工作区内相对/绝对图片 → `workspace`
- * - 非白名单协议、跨会话附件、路径穿越、非图片扩展名或缺失会话上下文 → `rejected`
+ * - 非白名单协议、跨会话/跨 Issue 附件、路径穿越、非图片扩展名或缺失会话上下文 → `rejected`
  */
 export function classifyImageSource(
   src: string,
@@ -198,6 +242,21 @@ export function classifyImageSource(
   if (attachmentMatch.matched) {
     if (!attachmentMatch.allowed) {
       return { kind: "rejected", reason: "cross-session-attachment" };
+    }
+    return {
+      kind: "session-attachment",
+      path: decodedLocalPath,
+      displayName: extractDisplayName(decodedLocalPath),
+    };
+  }
+
+  const issueAttachmentMatch = classifyIssueAttachmentPath(
+    decodedLocalPath,
+    sessionFileLinks.issueNumber,
+  );
+  if (issueAttachmentMatch.matched) {
+    if (!issueAttachmentMatch.allowed) {
+      return { kind: "rejected", reason: "cross-issue-attachment" };
     }
     return {
       kind: "session-attachment",
@@ -285,4 +344,74 @@ export function extractUserMessageImageAttachments(
   }
 
   return extracted;
+}
+
+function normalizeAttachmentDedupeKey(rawPath: string): string {
+  return rawPath.trim().replace(/\\/g, "/");
+}
+
+/**
+ * 合并结构化 `item.attachments` 与历史纯文本图片提取：
+ * 同一路径只保留一次，并优先保留结构化项的 `displayName` 与 `kind`。
+ */
+export function resolveUserMessageAttachments(
+  item: {
+    text: string;
+    attachments?: readonly AgentMessageAttachment[];
+  },
+  sessionFileLinks?: SessionImageLinks,
+): ResolvedUserMessageAttachments {
+  const images: UserMessageImageAttachment[] = [];
+  const files: AgentMessageAttachment[] = [];
+  const seenPaths = new Set<string>();
+
+  for (const attachment of item.attachments ?? []) {
+    const rawKey = normalizeAttachmentDedupeKey(attachment.path);
+    if (rawKey.length === 0) {
+      continue;
+    }
+    const classified = classifyImageSource(attachment.path, sessionFileLinks);
+    const resolvedKey =
+      classified.kind === "rejected"
+        ? null
+        : classified.kind === "external"
+          ? classified.url
+          : normalizeAttachmentDedupeKey(classified.path);
+    if (
+      seenPaths.has(rawKey) ||
+      (resolvedKey !== null && seenPaths.has(resolvedKey))
+    ) {
+      continue;
+    }
+    seenPaths.add(rawKey);
+    if (resolvedKey !== null) {
+      seenPaths.add(resolvedKey);
+    }
+    if (attachment.kind === "image") {
+      images.push({
+        path: attachment.path,
+        displayName: attachment.displayName,
+      });
+    } else {
+      files.push(attachment);
+    }
+  }
+
+  const legacyImagePaths = extractUserMessageImageAttachments(
+    item.text,
+    sessionFileLinks,
+  );
+  for (const path of legacyImagePaths) {
+    const dedupeKey = normalizeAttachmentDedupeKey(path);
+    if (seenPaths.has(dedupeKey)) {
+      continue;
+    }
+    seenPaths.add(dedupeKey);
+    images.push({
+      path,
+      displayName: extractDisplayName(path),
+    });
+  }
+
+  return { images, files };
 }

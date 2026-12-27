@@ -72,31 +72,42 @@ export function UserMessageBubble({
     }, COPY_FEEDBACK_DURATION_MS);
   }, [t, text]);
 
+  const hasText = text.trim().length > 0;
+
   return (
-    <div className="agents-message__bubble agents-message__bubble--user">
-      <button
-        type="button"
-        className={cn(
-          "agents-message__copy-btn",
-          copied && "agents-message__copy-btn--copied",
-        )}
-        data-copied={copied ? "true" : "false"}
-        aria-label={t("agentsFeature.copyUserMessage")}
-        onClick={() => void handleCopy()}
-      >
-        {copied ? (
-          <Check aria-hidden="true" size={12} strokeWidth={2} />
-        ) : (
-          <Copy aria-hidden="true" size={12} strokeWidth={1.8} />
-        )}
-      </button>
-      <ExpandableText
-        className="agents-message__text"
-        text={text}
-        maxLines={maxLines}
-        expandLabel={messages.agentsFeature.expandUserMessage}
-        collapseLabel={messages.agentsFeature.collapseUserMessage}
-      />
+    <div
+      className={cn(
+        "agents-message__bubble agents-message__bubble--user",
+        !hasText && "agents-message__bubble--user-attachments-only",
+      )}
+    >
+      {hasText ? (
+        <>
+          <button
+            type="button"
+            className={cn(
+              "agents-message__copy-btn",
+              copied && "agents-message__copy-btn--copied",
+            )}
+            data-copied={copied ? "true" : "false"}
+            aria-label={t("agentsFeature.copyUserMessage")}
+            onClick={() => void handleCopy()}
+          >
+            {copied ? (
+              <Check aria-hidden="true" size={12} strokeWidth={2} />
+            ) : (
+              <Copy aria-hidden="true" size={12} strokeWidth={1.8} />
+            )}
+          </button>
+          <ExpandableText
+            className="agents-message__text"
+            text={text}
+            maxLines={maxLines}
+            expandLabel={messages.agentsFeature.expandUserMessage}
+            collapseLabel={messages.agentsFeature.collapseUserMessage}
+          />
+        </>
+      ) : null}
       {children}
     </div>
   );

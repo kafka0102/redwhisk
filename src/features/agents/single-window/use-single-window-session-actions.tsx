@@ -68,6 +68,7 @@ function isSameSessionWorkspaceEntry(
   return (
     prevEntry.projectId === session.projectId &&
     prevEntry.issueId === session.issueId &&
+    prevEntry.issueNumber === session.issueNumber &&
     prevEntry.agentType === session.agentType &&
     prevEntry.agentProfileId === session.agentProfileId &&
     prevEntry.agentProfileName === session.agentProfileName &&
@@ -186,6 +187,7 @@ function createSessionWorkspaceEntriesReconciler() {
               sessionId,
               projectId: session.projectId,
               issueId: session.issueId,
+              issueNumber: session.issueNumber,
               agentType: session.agentType,
               agentProfileId: session.agentProfileId,
               agentProfileName: session.agentProfileName,

@@ -8,15 +8,17 @@ import {
 } from "react";
 
 import { AgentMarkdown } from "../message-stream/agent-markdown";
-import { UserMessageBubble } from "../message-stream/user-message-bubble";
+import type { SessionFileLinks } from "../message-stream/session-file-links";
 import { readAgentSessionTerminal } from "../agent-session-commands";
 import { useI18n } from "../../../shared/i18n/i18n";
 import { useWindowFocus } from "../../../shared/window/use-window-focus";
 import {
   jsonArchiveReviewCards,
   prepareTuiArchiveMarkdownForRender,
+  splitReviewCards,
   type JsonArchiveReviewCard,
 } from "./agent-tui-archive-path";
+import { ReviewCards } from "./archive-review-cards";
 import {
   createArchiveReviewScrollWriter,
   readArchiveReviewScrollOffset,
@@ -35,6 +37,7 @@ interface AgentTuiArchiveMarkdownViewProps {
   projectId: number;
   sessionId: number;
   isActive?: boolean;
+  sessionFileLinks?: SessionFileLinks;
 }
 
 type LoadState =
@@ -44,86 +47,6 @@ type LoadState =
   | { kind: "empty" }
   | { kind: "error"; message: string };
 
-type ReviewCard = JsonArchiveReviewCard;
-
-/** 连续 `›` 行是一张用户卡；其余行直到下一个 `›` 是一张结论卡。无标记则整篇 Markdown。 */
-function splitReviewCards(markdown: string): ReviewCard[] | null {
-  const lines = markdown.split("\n");
-  if (!lines.some((line) => line.startsWith("›"))) {
-    return null;
-  }
-  const cards: ReviewCard[] = [];
-  let index = 0;
-  while (index < lines.length) {
-    if (lines[index] === "") {
-      index += 1;
-      continue;
-    }
-    if (lines[index]?.startsWith("›")) {
-      const userLines: string[] = [];
-      while (index < lines.length && lines[index]?.startsWith("›")) {
-        const line = lines[index] ?? "";
-        const body = line.startsWith("› ") ? line.slice(2) : line.slice(1);
-        userLines.push(body);
-        index += 1;
-      }
-      cards.push({ kind: "user", text: userLines.join("\n") });
-      continue;
-    }
-    const conclusionLines: string[] = [];
-    while (index < lines.length && !lines[index]?.startsWith("›")) {
-      conclusionLines.push(lines[index] ?? "");
-      index += 1;
-    }
-    while (conclusionLines[0] === "") {
-      conclusionLines.shift();
-    }
-    while (conclusionLines[conclusionLines.length - 1] === "") {
-      conclusionLines.pop();
-    }
-    if (conclusionLines.length > 0) {
-      cards.push({ kind: "assistant", text: conclusionLines.join("\n") });
-    }
-  }
-  return cards;
-}
-
-function ReviewCards({ cards }: { cards: ReviewCard[] }) {
-  return (
-    <div className="agent-tui-archive-markdown__body">
-      {cards.map((card, index) => (
-        <ReviewCardView key={`${card.kind}-${index}`} card={card} />
-      ))}
-    </div>
-  );
-}
-
-function ReviewCardView({ card }: { card: ReviewCard }) {
-  if (card.kind === "user") {
-    return (
-      <article className="agents-message__entry agents-message__entry--user">
-        <UserMessageBubble text={card.text} />
-      </article>
-    );
-  }
-  if (card.kind === "error") {
-    return (
-      <article className="agents-message__entry agents-message__entry--error">
-        <div className="agents-message__error">
-          <p>{card.text}</p>
-        </div>
-      </article>
-    );
-  }
-  return (
-    <article className="agents-message__entry agents-message__entry--assistant">
-      <div className="agents-message__bubble agents-message__bubble--assistant">
-        <AgentMarkdown>{card.text}</AgentMarkdown>
-      </div>
-    </article>
-  );
-}
-
 /**
  * TUI Issue 完成归档回看：读磁盘快照并用 AgentMarkdown 渲染（对齐 JSON 富文本）。
  * 不挂 xterm，不自动 resume。
@@ -132,6 +55,7 @@ export function AgentTuiArchiveMarkdownView({
   projectId,
   sessionId,
   isActive = true,
+  sessionFileLinks,
 }: AgentTuiArchiveMarkdownViewProps) {
   const { messages } = useI18n();
   const isWindowFocused = useWindowFocus();
@@ -459,9 +383,17 @@ export function AgentTuiArchiveMarkdownView({
             {state.message}
           </p>
         ) : null}
-        {state.kind === "cards" ? <ReviewCards cards={state.cards} /> : null}
+        {state.kind === "cards" ? (
+          <ReviewCards
+            cards={state.cards}
+            sessionFileLinks={sessionFileLinks}
+          />
+        ) : null}
         {state.kind === "ready" ? (
-          <ReadyArchive markdown={state.markdown} />
+          <ReadyArchive
+            markdown={state.markdown}
+            sessionFileLinks={sessionFileLinks}
+          />
         ) : null}
       </div>
       <ScrollNavButton navTarget={navTarget} scrollRef={scrollRef} />
@@ -469,7 +401,13 @@ export function AgentTuiArchiveMarkdownView({
   );
 }
 
-function ReadyArchive({ markdown }: { markdown: string }) {
+function ReadyArchive({
+  markdown,
+  sessionFileLinks,
+}: {
+  markdown: string;
+  sessionFileLinks?: SessionFileLinks;
+}) {
   const cards = splitReviewCards(markdown);
   if (cards == null) {
     return (
@@ -478,5 +416,5 @@ function ReadyArchive({ markdown }: { markdown: string }) {
       </div>
     );
   }
-  return <ReviewCards cards={cards} />;
+  return <ReviewCards cards={cards} sessionFileLinks={sessionFileLinks} />;
 }

@@ -4,8 +4,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionFileLinks } from "./session-file-links";
 import {
   classifyImageSource,
+  classifyIssueAttachmentPath,
   clearSessionImagePreviewCacheForTests,
   extractUserMessageImageAttachments,
+  resolveUserMessageAttachments,
   useSessionImagePreview,
 } from "./use-session-image-preview";
 
@@ -22,6 +24,7 @@ const SESSION_LINKS: SessionFileLinks = {
   sessionId: 123,
   workspacePath: "/Users/dev/repo",
   homePath: "/Users/dev",
+  issueNumber: 641,
   openFilePath: () => {},
 };
 
@@ -146,6 +149,182 @@ describe("classifyImageSource", () => {
     expect(classifyImageSource("https://example.com/ok.png").kind).toBe(
       "external",
     );
+  });
+
+  it("allows current issue attachments and rejects cross-issue, standalone, relative, dir-only, and traversal paths", () => {
+    expect(
+      classifyImageSource(
+        "/data/app/issues/641/attachments/diagram.png",
+        SESSION_LINKS,
+      ),
+    ).toEqual({
+      kind: "session-attachment",
+      path: "/data/app/issues/641/attachments/diagram.png",
+      displayName: "diagram.png",
+    });
+    expect(
+      classifyImageSource(
+        "C:\\data\\app\\issues\\641\\attachments\\win.png",
+        SESSION_LINKS,
+      ),
+    ).toEqual({
+      kind: "session-attachment",
+      path: "C:\\data\\app\\issues\\641\\attachments\\win.png",
+      displayName: "win.png",
+    });
+    expect(
+      classifyImageSource(
+        "/data/app/issues/999/attachments/diagram.png",
+        SESSION_LINKS,
+      ),
+    ).toEqual({ kind: "rejected", reason: "cross-issue-attachment" });
+    expect(
+      classifyImageSource("/data/app/issues/641/attachments/diagram.png", {
+        ...SESSION_LINKS,
+        issueNumber: null,
+      }),
+    ).toEqual({ kind: "rejected", reason: "cross-issue-attachment" });
+    expect(
+      classifyImageSource("/data/app/issues/641/attachments/diagram.png", {
+        ...SESSION_LINKS,
+        issueNumber: undefined,
+      }),
+    ).toEqual({ kind: "rejected", reason: "cross-issue-attachment" });
+    expect(
+      classifyImageSource("issues/641/attachments/diagram.png", SESSION_LINKS),
+    ).toEqual({ kind: "rejected", reason: "cross-issue-attachment" });
+    expect(
+      classifyImageSource(
+        "/data/app/issues/641/attachments/../../999/attachments/diagram.png",
+        SESSION_LINKS,
+      ),
+    ).toEqual({ kind: "rejected", reason: "path-traversal" });
+
+    expect(
+      classifyIssueAttachmentPath("/data/app/issues/641/attachments", 641),
+    ).toEqual({ matched: true, allowed: false });
+    expect(
+      classifyIssueAttachmentPath("/data/app/issues/641/other/a.png", 641),
+    ).toEqual({ matched: false });
+    expect(
+      classifyIssueAttachmentPath("/data/app/other/641/attachments/a.png", 641),
+    ).toEqual({ matched: false });
+    expect(
+      classifyIssueAttachmentPath(
+        "/data/app/issues/null/attachments/a.png",
+        null,
+      ),
+    ).toEqual({ matched: true, allowed: false });
+  });
+});
+
+describe("resolveUserMessageAttachments", () => {
+  it("prioritizes structured attachments, supplements legacy text images, and deduplicates images and files", () => {
+    const resolved = resolveUserMessageAttachments(
+      {
+        text: [
+          "/Users/dev/repo/assets/diagram.png",
+          "https://example.com/hero.png",
+          "[附件] shadowed.png: /data/app/agent-attachments/123/shadowed.png",
+          "assets/legacy.webp",
+        ].join("\n"),
+        attachments: [
+          {
+            path: "   ",
+            displayName: "empty.png",
+            kind: "image",
+          },
+          {
+            path: "assets/diagram.png",
+            displayName: "结构化架构图.png",
+            kind: "image",
+          },
+          {
+            path: "assets\\diagram.png",
+            displayName: "重复架构图.png",
+            kind: "image",
+          },
+          {
+            path: "/Users/dev/repo/assets/diagram.png",
+            displayName: "绝对路径重复图.png",
+            kind: "image",
+          },
+          {
+            path: "https://example.com/hero.png",
+            displayName: "头图.png",
+            kind: "image",
+          },
+          {
+            path: "/data/app/agent-attachments/123/shadowed.png",
+            displayName: "shadowed.pdf",
+            kind: "pdf",
+          },
+          {
+            path: "/data/app/agent-attachments/123/spec.pdf",
+            displayName: "spec.pdf",
+            kind: "pdf",
+          },
+          {
+            path: "/data/app/agent-attachments/123/spec.pdf",
+            displayName: "spec-dup.pdf",
+            kind: "pdf",
+          },
+          {
+            path: "/data/app/issues/641/attachments/missing-preview.png",
+            displayName: "已落盘原名.png",
+            kind: "image",
+          },
+        ],
+      },
+      SESSION_LINKS,
+    );
+
+    expect(resolved).toEqual({
+      images: [
+        { path: "assets/diagram.png", displayName: "结构化架构图.png" },
+        { path: "https://example.com/hero.png", displayName: "头图.png" },
+        {
+          path: "/data/app/issues/641/attachments/missing-preview.png",
+          displayName: "已落盘原名.png",
+        },
+        { path: "assets/legacy.webp", displayName: "legacy.webp" },
+      ],
+      files: [
+        {
+          path: "/data/app/agent-attachments/123/shadowed.png",
+          displayName: "shadowed.pdf",
+          kind: "pdf",
+        },
+        {
+          path: "/data/app/agent-attachments/123/spec.pdf",
+          displayName: "spec.pdf",
+          kind: "pdf",
+        },
+      ],
+    });
+  });
+
+  it("keeps structured attachments even when sessionFileLinks is omitted", () => {
+    const resolved = resolveUserMessageAttachments({
+      text: "",
+      attachments: [
+        {
+          path: "/data/app/issues/641/attachments/shot.png",
+          displayName: "shot.png",
+          kind: "image",
+        },
+      ],
+    });
+
+    expect(resolved).toEqual({
+      images: [
+        {
+          path: "/data/app/issues/641/attachments/shot.png",
+          displayName: "shot.png",
+        },
+      ],
+      files: [],
+    });
   });
 });
 

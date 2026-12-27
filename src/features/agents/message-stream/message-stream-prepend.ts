@@ -74,6 +74,9 @@ function messageIdOf(item: AgentTimelineItem): string | null {
 function isEmptyPrependItem(item: AgentTimelineItem): boolean {
   switch (item.type) {
     case "user_message":
+      return (
+        item.text.trim().length === 0 && (item.attachments?.length ?? 0) === 0
+      );
     case "assistant_message":
     case "reasoning":
       return item.text.trim().length === 0;

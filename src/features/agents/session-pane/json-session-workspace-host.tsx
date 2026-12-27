@@ -157,6 +157,7 @@ export function JsonSessionWorkspaceHost({
       sessionId: workspace.sessionId,
       workspacePath: workspace.workspacePath,
       homePath,
+      issueNumber: workspace.issueNumber ?? null,
       verifyFileLinks: isReadOnlySession,
       openFilePath,
     }),
@@ -165,6 +166,7 @@ export function JsonSessionWorkspaceHost({
       isReadOnlySession,
       openFilePath,
       projectId,
+      workspace.issueNumber,
       workspace.sessionId,
       workspace.workspacePath,
     ],
@@ -285,6 +287,7 @@ export function JsonSessionWorkspaceHost({
       attention={workspace.attention}
       isActive={isPrimarySessionTabVisible}
       isCompletedSession={completed}
+      issueNumber={workspace.issueNumber}
       issueStatus={workspace.issueStatus}
       isTurnRunning={workspace.isTurnRunning}
       onOpenFilePath={onOpenFilePath}

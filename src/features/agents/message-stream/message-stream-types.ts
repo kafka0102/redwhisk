@@ -3,6 +3,7 @@
 // 消费 `agent-stream-types.ts` 的 `AgentStreamEvent` / `AgentTimelineItem`，
 // 把后端事件折叠成可渲染的视图模型。本文件只定义类型，无运行时逻辑。
 
+import type { AgentMessageAttachment } from "../../../shared/commands/standalone-agent-session-commands";
 import type {
   AgentPermissionRequest,
   AgentStreamEvent,
@@ -129,7 +130,11 @@ export type MessageStreamAction =
         replayed?: boolean;
       }>;
     }
-  | { type: "OPTIMISTIC_USER_MESSAGE"; text: string }
+  | {
+      type: "OPTIMISTIC_USER_MESSAGE";
+      text: string;
+      attachments?: AgentMessageAttachment[];
+    }
   | { type: "SYNC_PENDING_PERMISSIONS"; requests: AgentPermissionRequest[] }
   | { type: "SET_ENTRY_EXPANDED"; entryId: string; expanded: boolean }
   | {

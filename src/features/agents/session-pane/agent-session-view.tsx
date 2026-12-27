@@ -77,6 +77,7 @@ interface AgentSessionViewProps {
   agentProfileName?: string | null;
   sessionStatus?: AgentSessionStatus;
   attention?: AgentSessionAttention;
+  issueNumber?: number | null;
   issueStatus?: IssueStatus | null;
   isTurnRunning?: boolean;
   /** 本 session 是否为当前选中的 session（实例池模式下未被 hidden 遮蔽）。
@@ -160,6 +161,7 @@ function AgentSessionViewInner({
   agentProfileName,
   sessionStatus = "running",
   attention,
+  issueNumber = null,
   issueStatus = null,
   isTurnRunning = false,
   isActive = true,
@@ -265,12 +267,14 @@ function AgentSessionViewInner({
             sessionId,
             workspacePath,
             homePath,
+            issueNumber,
             verifyFileLinks: isReadOnly,
             openFilePath,
           },
     [
       homePath,
       isReadOnly,
+      issueNumber,
       onOpenFilePath,
       openFilePath,
       projectId,

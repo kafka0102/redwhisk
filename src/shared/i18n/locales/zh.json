@@ -1031,6 +1031,8 @@
     "imagePreviewFailed": "图片加载失败：{{name}}",
     "imagePreviewOpen": "放大查看图片 {{name}}",
     "imagePreviewUnavailable": "无法预览的图片：{{label}}",
+    "openAttachmentFile": "打开附件 {{name}}",
+    "openAttachmentFailed": "无法打开附件：{{name}}",
     "worklogSummary": "{{count}} 项工具调用",
     "worklogExpand": "展开",
     "worklogCollapse": "收起",

@@ -1,8 +1,18 @@
-import { Suspense, lazy, memo, useEffect, type ReactNode } from "react";
+import {
+  Suspense,
+  lazy,
+  memo,
+  useCallback,
+  useEffect,
+  useMemo,
+  type ReactNode,
+} from "react";
 
 import { useI18n } from "../../../shared/i18n/i18n";
+import { useHomePath } from "../../../shared/paths/use-home-path";
 import type { AgentSessionListItem } from "../agent-session-commands";
 import { isCompletedStandaloneSession } from "../agent-session-completed";
+import type { SessionFileLinks } from "../message-stream/session-file-links";
 import type { SubagentDisplayItem } from "../message-stream/subagent-roster";
 import {
   SessionWorkspaceTabs,
@@ -35,6 +45,7 @@ export interface SessionWorkspaceEntry {
   /** 可选：跨项目实例池中覆盖顶层 projectId，未传时回退 AgentsSessionPane.projectId。 */
   projectId?: number;
   issueId?: number | null;
+  issueNumber?: number | null;
   agentType: AgentSessionListItem["agentType"];
   agentProfileId?: AgentSessionListItem["agentProfileId"];
   agentProfileName?: AgentSessionListItem["agentProfileName"];
@@ -118,6 +129,7 @@ export const SessionWorkspacePane = memo(function SessionWorkspacePane({
   workspace,
 }: SessionWorkspacePaneProps) {
   const { t } = useI18n();
+  const homePath = useHomePath();
   const completed =
     workspace.issueStatus === "completed" ||
     isCompletedStandaloneSession({
@@ -137,6 +149,31 @@ export const SessionWorkspacePane = memo(function SessionWorkspacePane({
       ? undefined
       : onAcknowledgeSessionAttention,
   });
+  const openFilePath = useCallback(
+    (filePath: string) => {
+      onOpenFilePath(workspace.sessionId, filePath);
+    },
+    [onOpenFilePath, workspace.sessionId],
+  );
+  const archiveSessionFileLinks = useMemo<SessionFileLinks>(
+    () => ({
+      projectId,
+      sessionId: workspace.sessionId,
+      workspacePath: workspace.workspacePath,
+      homePath,
+      issueNumber: workspace.issueNumber ?? null,
+      verifyFileLinks: true,
+      openFilePath,
+    }),
+    [
+      homePath,
+      openFilePath,
+      projectId,
+      workspace.issueNumber,
+      workspace.sessionId,
+      workspace.workspacePath,
+    ],
+  );
 
   useEffect(() => {
     if (isTuiSession || isSyntheticHost) {
@@ -216,6 +253,7 @@ export const SessionWorkspacePane = memo(function SessionWorkspacePane({
       <AgentTuiArchiveMarkdownView
         isActive={isPrimarySessionTabVisible}
         projectId={projectId}
+        sessionFileLinks={archiveSessionFileLinks}
         sessionId={workspace.sessionId}
       />
     </div>

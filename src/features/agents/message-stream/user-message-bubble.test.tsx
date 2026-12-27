@@ -202,6 +202,9 @@ describe("UserMessageBubble", () => {
       ".agents-message__bubble--user",
     );
     expect(bubbleWithout).not.toBeNull();
+    expect(bubbleWithout?.className).not.toContain(
+      "agents-message__bubble--user-attachments-only",
+    );
     expect(bubbleWithout?.querySelector(".expandable-text")).not.toBeNull();
     expect(bubbleWithout?.children).toHaveLength(2);
     withoutChildren.unmount();
@@ -225,6 +228,29 @@ describe("UserMessageBubble", () => {
       textContainer!.compareDocumentPosition(attachments) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).not.toBe(0);
+    withChildren.unmount();
+
+    const attachmentsOnly = render(
+      <I18nProvider initialLocale="zh">
+        <UserMessageBubble text={"   \n  "}>
+          <div data-testid="only-attachments">纯附件</div>
+        </UserMessageBubble>
+      </I18nProvider>,
+    );
+    const bubbleOnly = attachmentsOnly.container.querySelector<HTMLElement>(
+      ".agents-message__bubble--user",
+    );
+    expect(bubbleOnly).not.toBeNull();
+    expect(bubbleOnly?.className).toContain(
+      "agents-message__bubble--user-attachments-only",
+    );
+    expect(bubbleOnly?.querySelector(".expandable-text")).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "复制用户消息" }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(bubbleOnly!).getByTestId("only-attachments"),
+    ).toBeInTheDocument();
   });
 
   it("折叠态点击复制仍传完整原文，成功切 Check 与 data-copied='true' 并在 1500ms 后复位", async () => {

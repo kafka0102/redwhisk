@@ -29,7 +29,10 @@ import type {
   MessageStreamEntry,
   SubagentRosterEntry,
 } from "./message-stream-types";
-import { normalizeMessageText } from "./user-echo-claim";
+import {
+  normalizeAttachmentSignature,
+  normalizeMessageText,
+} from "./user-echo-claim";
 
 export function hydrateTimelineDraft(
   rawItems: ReadonlyArray<AgentTimelineItem | TimelineHistoryItem>,
@@ -130,6 +133,9 @@ export function applyTimelineItemToDraft(
       }
 
       const normalizedIncoming = normalizeMessageText(item.text);
+      const incomingAttachmentSignature = normalizeAttachmentSignature(
+        item.attachments,
+      );
       for (let i = draft.optimisticUserIndices.length - 1; i >= 0; i -= 1) {
         const optimisticIndex = draft.optimisticUserIndices[i];
         const existing = draft.entries[optimisticIndex];
@@ -138,7 +144,9 @@ export function applyTimelineItemToDraft(
           existing.kind === "user_message" &&
           existing.id.startsWith("optimistic-") &&
           existing.item.type === "user_message" &&
-          normalizeMessageText(existing.item.text) === normalizedIncoming
+          normalizeMessageText(existing.item.text) === normalizedIncoming &&
+          normalizeAttachmentSignature(existing.item.attachments) ===
+            incomingAttachmentSignature
         ) {
           replaceEntryAt(
             draft,
@@ -157,14 +165,16 @@ export function applyTimelineItemToDraft(
         }
       }
 
-      // 无 messageId 时仅抑制「紧邻末条」的同文回显，避免双写。
+      // 无 messageId 时仅抑制「紧邻末条」的同文同附件回显，避免双写。
       const lastEntry = draft.entries[draft.entries.length - 1];
       if (
         !messageId &&
         lastEntry &&
         lastEntry.kind === "user_message" &&
         lastEntry.item.type === "user_message" &&
-        normalizeMessageText(lastEntry.item.text) === normalizedIncoming
+        normalizeMessageText(lastEntry.item.text) === normalizedIncoming &&
+        normalizeAttachmentSignature(lastEntry.item.attachments) ===
+          incomingAttachmentSignature
       ) {
         return true;
       }
@@ -325,6 +335,9 @@ function shouldSkipTimelineItemInDraft(
 function isEmptyTimelineItem(item: AgentTimelineItem): boolean {
   switch (item.type) {
     case "user_message":
+      return (
+        item.text.trim().length === 0 && (item.attachments?.length ?? 0) === 0
+      );
     case "assistant_message":
     case "reasoning":
       return item.text.trim().length === 0;
