@@ -160,10 +160,17 @@ impl PoolState {
 
 static POOL: LazyLock<Mutex<PoolState>> = LazyLock::new(|| Mutex::new(PoolState::default()));
 static POOL_INVALIDATION_EPOCH: AtomicU64 = AtomicU64::new(1);
+#[cfg(test)]
+static POOL_EPOCH_TEST_LOCK: Mutex<()> = Mutex::new(());
 
 /// 返回连接池失效代际，每次目录失效、身份不匹配清桶或桶被淘汰时递增。
 pub(crate) fn pool_invalidation_epoch() -> u64 {
     POOL_INVALIDATION_EPOCH.load(Ordering::Acquire)
+}
+
+#[cfg(test)]
+pub(crate) fn pool_epoch_test_lock() -> &'static Mutex<()> {
+    &POOL_EPOCH_TEST_LOCK
 }
 
 fn bump_invalidation_epoch() {

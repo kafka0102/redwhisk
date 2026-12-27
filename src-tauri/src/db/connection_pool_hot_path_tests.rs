@@ -3,8 +3,8 @@ use std::fs;
 use super::connection_pool_tests::{init_and_reset, replace_db_file, POOL_CAPACITY_GUARD};
 use super::{
     invalidate_data_dir_pool, is_data_dir_initialized, open_initialized, open_initialized_fresh,
-    pool_invalidation_epoch, pool_stats_for_dir, reset_pool_stats_for_dir, DatabaseConfig,
-    MAX_IDLE_PER_BUCKET, MAX_POOL_BUCKETS,
+    pool_epoch_test_lock, pool_invalidation_epoch, pool_stats_for_dir, reset_pool_stats_for_dir,
+    DatabaseConfig, MAX_IDLE_PER_BUCKET, MAX_POOL_BUCKETS,
 };
 
 fn query_project_name(conn: &rusqlite::Connection, id: i64) -> String {
@@ -64,6 +64,9 @@ fn steady_state_open_and_drop_skip_canonicalize_and_drop_metadata() {
 
 #[test]
 fn open_or_migrate_with_uses_single_pool_lookup_and_handles_replaced_db() {
+    let _epoch_guard = pool_epoch_test_lock()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let _guard = POOL_CAPACITY_GUARD.read().expect("read guard");
     let temp_dir = tempfile::tempdir().expect("temp dir");
     let config = init_and_reset(temp_dir.path());
@@ -126,6 +129,9 @@ fn open_or_migrate_with_uses_single_pool_lookup_and_handles_replaced_db() {
 
 #[test]
 fn missing_dir_is_not_cached_and_canonical_cache_is_bounded() {
+    let _epoch_guard = pool_epoch_test_lock()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let _guard = POOL_CAPACITY_GUARD.write().expect("write guard");
     let temp_dir = tempfile::tempdir().expect("temp dir");
     let base = fs::canonicalize(temp_dir.path()).expect("canonical base");
@@ -167,6 +173,9 @@ fn missing_dir_is_not_cached_and_canonical_cache_is_bounded() {
 
 #[test]
 fn invalidation_mismatch_and_lru_eviction_bump_epoch_and_clear_cache() {
+    let _epoch_guard = pool_epoch_test_lock()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let _guard = POOL_CAPACITY_GUARD.write().expect("write guard");
     let temp_dir = tempfile::tempdir().expect("temp dir");
     let config = init_and_reset(temp_dir.path());

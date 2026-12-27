@@ -1289,18 +1289,19 @@ git -C "${sample}" -c commit.gpgsign=false commit -q -m "add lock check test"
 printf '%s\n' "it('lock check updated', () => {});" >"${sample}/src/lock-check.test.ts"
 
 lock_ready="${tmp_dir}/fe-lock-ready"
-rm -f "${lock_ready}"
+lock_stop="${tmp_dir}/fe-lock-stop"
+rm -f "${lock_ready}" "${lock_stop}"
 bash -c '
   source "$1"
   export REDWHISK_GATE_MAX_CONCURRENCY=1
   acquire_heavy_gate_lock "$2" "fake-holder" "frontend"
   printf "ready\n" >"$3"
-  sleep 8
+  while [[ ! -f "$4" ]]; do sleep 0.05; done
   release_heavy_gate_lock
-' _ "${sample}/scripts/gate-runtime.sh" "${sample}" "${lock_ready}" &
+' _ "${sample}/scripts/gate-runtime.sh" "${sample}" "${lock_ready}" "${lock_stop}" &
 holder_pid=$!
 extra_bg_pids+=("${holder_pid}")
-for _ in $(seq 1 50); do
+for _ in $(seq 1 200); do
   [[ -f "${lock_ready}" ]] && break
   sleep 0.05
 done
@@ -1322,6 +1323,7 @@ full_locked_out="$(
 )"
 full_locked_rc=$?
 set -e
+touch "${lock_stop}"
 kill "${holder_pid}" 2>/dev/null || true
 wait "${holder_pid}" 2>/dev/null || true
 [[ "${full_locked_rc}" == "124" ]] ||
@@ -1610,7 +1612,7 @@ grep -Eq '^pnpm test --reporter=dot --reporter=json --outputFile=[^ ]+$' "${call
 echo "==> --resume-browser 参数冲突、阶段凭证 browser=pending、同内容树续跑与变更回落"
 help_out="$(bash "${source_script}" --help)"
 [[ "${help_out}" == *"单元测试阶段不申请重门禁锁"* ]] || fail "--help 缺少更新后的 --related-only 锁说明"
-[[ "${help_out}" == *"默认 600"* ]] || fail "--help 缺少默认 600 秒锁超时说明"
+[[ "${help_out}" == *"默认 1800"* ]] || fail "--help 缺少默认 1800 秒锁超时说明"
 [[ "${help_out}" == *"--resume-browser"* ]] || fail "--help 缺少 --resume-browser 说明"
 
 set +e

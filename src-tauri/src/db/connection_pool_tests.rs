@@ -5,8 +5,8 @@ use std::thread;
 
 use super::{
     invalidate_data_dir_pool, is_data_dir_initialized, mark_data_dir_initialized, open_initialized,
-    pool_stats_for_dir, reset_pool_stats_for_dir, DatabaseConfig, DATABASE_FILE_NAME,
-    MAX_IDLE_PER_BUCKET, MAX_POOL_BUCKETS,
+    pool_epoch_test_lock, pool_stats_for_dir, reset_pool_stats_for_dir, DatabaseConfig,
+    DATABASE_FILE_NAME, MAX_IDLE_PER_BUCKET, MAX_POOL_BUCKETS,
 };
 use crate::db::migrations::MigrationRunner;
 use crate::local_data_service::LocalDataService;
@@ -139,6 +139,9 @@ fn concurrent_borrows_do_not_block_and_enforce_idle_capacity() {
 
 #[test]
 fn isolates_connection_pools_across_distinct_directories_and_canonical_paths() {
+    let _epoch_guard = pool_epoch_test_lock()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
     let _guard = POOL_CAPACITY_GUARD.read().expect("read guard");
     let dir_a = tempfile::tempdir().expect("dir a");
     let dir_b = tempfile::tempdir().expect("dir b");
@@ -175,6 +178,9 @@ fn isolates_connection_pools_across_distinct_directories_and_canonical_paths() {
 
 #[test]
 fn invalidates_pool_when_database_file_is_deleted_and_recreated() {
+    let _epoch_guard = pool_epoch_test_lock()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
     let _guard = POOL_CAPACITY_GUARD.read().expect("read guard");
     let temp_dir = tempfile::tempdir().expect("temp dir");
     let config = init_and_reset(temp_dir.path());
@@ -333,6 +339,9 @@ fn isolates_uninitialized_directories_from_pool_and_migrations() {
 
 #[test]
 fn evicts_least_recently_used_bucket_only_when_adding_beyond_max_pool_buckets() {
+    let _epoch_guard = pool_epoch_test_lock()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
     let _guard = POOL_CAPACITY_GUARD.write().expect("write guard");
     let root = tempfile::tempdir().expect("buckets root");
     let dirs: Vec<_> = (0..=MAX_POOL_BUCKETS)

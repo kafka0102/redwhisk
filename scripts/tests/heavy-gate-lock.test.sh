@@ -995,7 +995,7 @@ status_domains="$(
 : >"${dom_st_stop}"
 wait "${dom_st_pid}"
 
-echo "==> 未设 REDWHISK_GATE_LOCK_TIMEOUT_SECS 时默认启用 600s 有限上限提示"
+echo "==> 未设 REDWHISK_GATE_LOCK_TIMEOUT_SECS 时默认启用 1800s 有限上限提示"
 timeout_lock="${tmp_dir}/timeout-mode.lock"
 default_ready="${tmp_dir}/default.ready"
 default_stop="${tmp_dir}/default.stop"
@@ -1036,7 +1036,7 @@ default_waiter_pid=$!
 extra_bg_pids+=("${default_waiter_pid}")
 
 for _ in $(seq 1 300); do
-  if grep -Fq '上限 600s' "${default_err}" 2>/dev/null; then
+  if grep -Fq '上限 1800s' "${default_err}" 2>/dev/null; then
     break
   fi
   if ! kill -0 "${default_waiter_pid}" 2>/dev/null; then
@@ -1045,10 +1045,10 @@ for _ in $(seq 1 300); do
   sleep 0.05
 done
 : >"${default_stop}"
-wait "${default_waiter_pid}" || fail "默认 600s 超时等待者在锁释放后应通过：$(cat "${default_err}")"
+wait "${default_waiter_pid}" || fail "默认 1800s 超时等待者在锁释放后应通过：$(cat "${default_err}")"
 wait "${default_holder_pid}"
-grep -Fq '上限 600s' "${default_err}" ||
-  fail "未设 REDWHISK_GATE_LOCK_TIMEOUT_SECS 时应提示 上限 600s：$(cat "${default_err}")"
+grep -Fq '上限 1800s' "${default_err}" ||
+  fail "未设 REDWHISK_GATE_LOCK_TIMEOUT_SECS 时应提示 上限 1800s：$(cat "${default_err}")"
 
 echo "==> 显式 REDWHISK_GATE_LOCK_TIMEOUT_SECS=0 表示无限等待且心跳不含上限"
 inf_ready="${tmp_dir}/inf.ready"
@@ -1525,5 +1525,196 @@ ci_no_abort="$(
     /usr/bin/env bash -c 'source "$1"; gate_check_load_pressure "$2" "vitest"' _ "${runtime_sh}" "${main_repo}" 2>&1
 )" || fail "GITHUB_ACTIONS=true 时不应触发过载熔断：${ci_no_abort}"
 [[ -z "${ci_no_abort}" ]] || fail "GITHUB_ACTIONS=true 时不应输出过载告警：${ci_no_abort}"
+
+echo "==> FIFO 排队目录：双等待者严格按入队顺序获锁、自动清理死 PID 残留文件"
+fifo_lock="${tmp_dir}/fifo.lock"
+fifo_queue="${fifo_lock}.queue"
+fifo_timeline="${tmp_dir}/fifo.timeline"
+fifo_ready="${tmp_dir}/fifo-holder.ready"
+fifo_stop="${tmp_dir}/fifo-holder.stop"
+fifo_w1_err="${tmp_dir}/fifo-w1.err"
+fifo_w2_err="${tmp_dir}/fifo-w2.err"
+
+mkdir -p "${fifo_queue}"
+printf '999999\n' >"${fifo_queue}/1000-999999.waiter"
+
+REDWHISK_GATE_LOCK_FILE="${fifo_lock}" \
+  REDWHISK_GATE_MAX_CONCURRENCY=1 \
+  /usr/bin/env bash -c '
+    set -euo pipefail
+    source "$1"
+    acquire_heavy_gate_lock "$2" "fifo-holder"
+    : >"$3"
+    for _ in $(seq 1 2400); do
+      [[ -f "$4" ]] && break
+      sleep 0.05
+    done
+    release_heavy_gate_lock
+  ' _ "${runtime_sh}" "${main_repo}" "${fifo_ready}" "${fifo_stop}" &
+fifo_holder_pid=$!
+extra_bg_pids+=("${fifo_holder_pid}")
+
+for _ in $(seq 1 300); do
+  [[ -f "${fifo_ready}" ]] && break
+  sleep 0.05
+done
+[[ -f "${fifo_ready}" ]] || fail "FIFO 持锁进程未就绪"
+[[ ! -e "${fifo_queue}/1000-999999.waiter" ]] ||
+  fail "持锁者进入时应已清理死 PID waiter 残留文件"
+
+# 在持锁状态下再次植入死 PID waiter 文件，验证等待者轮询自动清理
+printf '999999\n' >"${fifo_queue}/1000-999999.waiter"
+
+REDWHISK_GATE_LOCK_FILE="${fifo_lock}" \
+  REDWHISK_GATE_MAX_CONCURRENCY=1 \
+  REDWHISK_GATE_LOCK_HEARTBEAT_SECS=0.1 \
+  REDWHISK_GATE_LOCK_TIMEOUT_SECS=10 \
+  /usr/bin/env bash -c '
+    set -euo pipefail
+    source "$1"
+    acquire_heavy_gate_lock "$2" "fifo-w1"
+    printf "W1_START\n" >>"$3"
+    sleep 0.25
+    printf "W1_END\n" >>"$3"
+    release_heavy_gate_lock
+  ' _ "${runtime_sh}" "${wt_b}" "${fifo_timeline}" 2>"${fifo_w1_err}" &
+fifo_w1_pid=$!
+extra_bg_pids+=("${fifo_w1_pid}")
+
+for _ in $(seq 1 300); do
+  if [[ ! -e "${fifo_queue}/1000-999999.waiter" ]] && grep -Fq '等待' "${fifo_w1_err}" 2>/dev/null; then
+    break
+  fi
+  sleep 0.05
+done
+[[ ! -e "${fifo_queue}/1000-999999.waiter" ]] ||
+  fail "等待者轮询应自动清理死 PID waiter 残留文件"
+
+REDWHISK_GATE_LOCK_FILE="${fifo_lock}" \
+  REDWHISK_GATE_MAX_CONCURRENCY=1 \
+  REDWHISK_GATE_LOCK_HEARTBEAT_SECS=0.1 \
+  REDWHISK_GATE_LOCK_TIMEOUT_SECS=10 \
+  /usr/bin/env bash -c '
+    set -euo pipefail
+    source "$1"
+    acquire_heavy_gate_lock "$2" "fifo-w2"
+    printf "W2_START\n" >>"$3"
+    printf "W2_END\n" >>"$3"
+    release_heavy_gate_lock
+  ' _ "${runtime_sh}" "${wt_b}" "${fifo_timeline}" 2>"${fifo_w2_err}" &
+fifo_w2_pid=$!
+extra_bg_pids+=("${fifo_w2_pid}")
+
+for _ in $(seq 1 300); do
+  if grep -Fq '等待' "${fifo_w2_err}" 2>/dev/null; then
+    break
+  fi
+  sleep 0.05
+done
+grep -Fq '等待' "${fifo_w2_err}" || fail "FIFO W2 未进入等待态：$(cat "${fifo_w2_err}")"
+waiter_count="$(find "${fifo_queue}" -maxdepth 1 -name '*.waiter' | wc -l | tr -d '[:space:]')"
+[[ "${waiter_count}" == "2" ]] || fail "双等待者排队时 .queue 目录应恰好含 2 个 .waiter 文件，实际 ${waiter_count}"
+
+: >"${fifo_stop}"
+wait "${fifo_holder_pid}"
+wait "${fifo_w1_pid}" || fail "FIFO W1 应获锁成功：$(cat "${fifo_w1_err}")"
+wait "${fifo_w2_pid}" || fail "FIFO W2 应获锁成功：$(cat "${fifo_w2_err}")"
+
+fifo_actual="$(tr '\n' ',' <"${fifo_timeline}")"
+[[ "${fifo_actual}" == "W1_START,W1_END,W2_START,W2_END," ]] ||
+  fail "双等待者未严格按 FIFO 顺序获锁：${fifo_actual}"
+waiter_left="$(find "${fifo_queue}" -maxdepth 1 -name '*.waiter' | wc -l | tr -d '[:space:]')"
+[[ "${waiter_left}" == "0" ]] ||
+  fail "全部等待者获锁退出后 .queue 目录不应残留 .waiter 文件，实际 ${waiter_left}"
+
+echo "==> --status 与等锁心跳输出持锁 PID 直系子进程摘要（children=<name> / children=none）"
+child_lock="${tmp_dir}/child-status.lock"
+child_ready="${tmp_dir}/child-status.ready"
+child_stop="${tmp_dir}/child-status.stop"
+child_hb_err="${tmp_dir}/child-hb.err"
+REDWHISK_GATE_MAX_CONCURRENCY=1 \
+  REDWHISK_GATE_LOCK_FILE="${child_lock}" \
+  /usr/bin/env bash -c '
+    set -euo pipefail
+    source "$1"
+    acquire_heavy_gate_lock "$2" "child-holder"
+    sleep 30 &
+    child_pid=$!
+    : >"$3"
+    while [[ ! -f "$4" ]]; do
+      sleep 0.05
+    done
+    kill "${child_pid}" 2>/dev/null || true
+    wait "${child_pid}" 2>/dev/null || true
+    release_heavy_gate_lock
+  ' _ "${runtime_sh}" "${main_repo}" "${child_ready}" "${child_stop}" &
+child_holder_pid=$!
+extra_bg_pids+=("${child_holder_pid}")
+for _ in $(seq 1 200); do
+  [[ -f "${child_ready}" ]] && break
+  sleep 0.05
+done
+[[ -f "${child_ready}" ]] || fail "子进程摘要测试持锁进程未就绪"
+
+status_with_child="$(
+  REDWHISK_GATE_MAX_CONCURRENCY=1 \
+    REDWHISK_GATE_LOCK_FILE="${child_lock}" \
+    bash "${runtime_sh}" --status "${main_repo}" 2>&1
+)" || fail "带子进程 --status 应退出 0：${status_with_child}"
+[[ "${status_with_child}" == *"children=sleep("* ]] ||
+  fail "--status 应展示直系子进程摘要 children=sleep(...)：${status_with_child}"
+
+set +e
+REDWHISK_GATE_MAX_CONCURRENCY=1 \
+  REDWHISK_GATE_LOCK_FILE="${child_lock}" \
+  REDWHISK_GATE_LOCK_HEARTBEAT_SECS=0.1 \
+  REDWHISK_GATE_LOCK_TIMEOUT_SECS=0.3 \
+  /usr/bin/env bash -c '
+    set -euo pipefail
+    source "$1"
+    acquire_heavy_gate_lock "$2" "child-hb-waiter"
+  ' _ "${runtime_sh}" "${wt_b}" 2>"${child_hb_err}"
+child_hb_rc=$?
+set -e
+: >"${child_stop}"
+wait "${child_holder_pid}"
+[[ "${child_hb_rc}" == "124" ]] || fail "child 心跳测试等待者应超时 124，实际 ${child_hb_rc}"
+grep -Fq 'children=sleep(' "${child_hb_err}" ||
+  fail "等锁心跳应展示直系子进程摘要 children=sleep(...)：$(cat "${child_hb_err}")"
+
+no_child_pipe="${tmp_dir}/no-child.pipe"
+no_child_ready="${tmp_dir}/no-child.ready"
+mkfifo "${no_child_pipe}"
+REDWHISK_GATE_MAX_CONCURRENCY=1 \
+  REDWHISK_GATE_LOCK_FILE="${child_lock}" \
+  /usr/bin/env bash -c '
+    set -euo pipefail
+    source "$1"
+    acquire_heavy_gate_lock "$2" "no-child-holder"
+    : >"$3"
+    read -r _ <"$4" || true
+    release_heavy_gate_lock
+  ' _ "${runtime_sh}" "${main_repo}" "${no_child_ready}" "${no_child_pipe}" &
+no_child_pid=$!
+extra_bg_pids+=("${no_child_pid}")
+for _ in $(seq 1 200); do
+  [[ -f "${no_child_ready}" ]] && break
+  sleep 0.05
+done
+[[ -f "${no_child_ready}" ]] || fail "无子进程摘要测试持锁进程未就绪"
+
+status_no_child="$(
+  REDWHISK_GATE_MAX_CONCURRENCY=1 \
+    REDWHISK_GATE_LOCK_FILE="${child_lock}" \
+    bash "${runtime_sh}" --status "${main_repo}" 2>&1
+)" || fail "无子进程 --status 应退出 0：${status_no_child}"
+printf 'go\n' >"${no_child_pipe}"
+wait "${no_child_pid}"
+[[ "${status_no_child}" == *"children=none"* ]] ||
+  fail "无直系子进程时 --status 应展示 children=none：${status_no_child}"
+
+help_runtime_out="$(bash "${runtime_sh}" --help)"
+[[ "${help_runtime_out}" == *"默认 1800"* ]] ||
+  fail "gate-runtime.sh --help 缺少默认 1800 秒锁超时说明：${help_runtime_out}"
 
 echo "PASS: 跨 worktree 重型门禁运行时测试全部通过"

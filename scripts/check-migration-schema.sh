@@ -5,6 +5,8 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="${MIGRATION_SCHEMA_ROOT:-$(cd "$SCRIPT_DIR/.." && pwd)}"
 CARGO_BIN="${CARGO_BIN:-cargo}"
+# shellcheck source=scripts/gate-runtime.sh
+source "${SCRIPT_DIR}/gate-runtime.sh"
 mode=cached
 from_ref=""
 files=()
@@ -125,6 +127,10 @@ echo "检测到 migration 变更，运行 schema integration tests:"
 printf '  %s\n' "${changed[@]}"
 cd "$REPO_ROOT/src-tauri"
 run_cargo_test() {
+  local test_threads="${RUST_TEST_THREADS:-}"
+  if [[ -z "${test_threads}" ]]; then
+    test_threads="$(gate_resolve_cargo_test_threads "${REPO_ROOT}")"
+  fi
   env \
     -u GIT_DIR \
     -u GIT_WORK_TREE \
@@ -137,7 +143,7 @@ run_cargo_test() {
     -u REDWHISK_AGENT_KIND \
     -u REDWHISK_HOOK_SOCKET \
     -u REDWHISK_HOOK_TOKEN \
-    RUST_TEST_THREADS="${RUST_TEST_THREADS:-4}" \
+    RUST_TEST_THREADS="${test_threads}" \
     "$CARGO_BIN" test "$@"
 }
 run_cargo_test --offline --lib db::

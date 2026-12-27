@@ -122,18 +122,53 @@ CARGO_BIN="${bin_dir}/cargo" \
 [[ -s "${calls_file}" ]] ||
   fail "working-tree 模式的 migration 注册文件变更未触发 schema tests"
 
-echo "==> 剥离宿主 REDWHISK_* 环境变量并默认限制 RUST_TEST_THREADS=4"
+echo "==> 剥离宿主 REDWHISK_* 环境变量并默认限制 RUST_TEST_THREADS=4（低负载）"
 envs_file="${tmp_dir}/cargo-envs.txt"
 : >"${calls_file}"
 : >"${envs_file}"
 REDWHISK_SESSION_ID="999" \
   REDWHISK_AGENT_KIND="antigravity" \
+  REDWHISK_GATE_CPU_COUNT=10 \
+  REDWHISK_GATE_LOAD_1M=1.0 \
+  REDWHISK_GATE_ACTIVE_SLOTS=0 \
   CARGO_BIN="${bin_dir}/cargo" \
   CARGO_CALLS="${calls_file}" \
   CARGO_ENVS="${envs_file}" \
   MIGRATION_SCHEMA_ROOT="${sample}" \
   bash "${gate}" --files src-tauri/migrations/0067_project_issue_display_mode.sql >/dev/null
 grep -Fq -- 'THREADS=4 SESSION=UNSET KIND=UNSET' "${envs_file}" ||
-  fail "未剥离宿主 REDWHISK_* 或未默认设置 RUST_TEST_THREADS=4: $(cat "${envs_file}")"
+  fail "未剥离宿主 REDWHISK_* 或未在低负载默认设置 RUST_TEST_THREADS=4: $(cat "${envs_file}")"
+
+echo "==> 高负载下自动降档 RUST_TEST_THREADS（不再硬编码 4），显式覆写仍保留"
+: >"${calls_file}"
+: >"${envs_file}"
+env -u RUST_TEST_THREADS -u REDWHISK_CARGO_TEST_THREADS \
+  REDWHISK_GATE_LOAD_1M=30 \
+  REDWHISK_GATE_CPU_COUNT=10 \
+  REDWHISK_GATE_ACTIVE_SLOTS=0 \
+  CARGO_BIN="${bin_dir}/cargo" \
+  CARGO_CALLS="${calls_file}" \
+  CARGO_ENVS="${envs_file}" \
+  MIGRATION_SCHEMA_ROOT="${sample}" \
+  bash "${gate}" --files src-tauri/migrations/0067_project_issue_display_mode.sql >/dev/null
+grep -Fq -- 'THREADS=1 ' "${envs_file}" ||
+  fail "高负载 load=30/ncpu=10 下应自动降档 RUST_TEST_THREADS=1: $(cat "${envs_file}")"
+if grep -Fq -- 'THREADS=4 ' "${envs_file}"; then
+  fail "高负载 load=30/ncpu=10 下不应继续使用 RUST_TEST_THREADS=4: $(cat "${envs_file}")"
+fi
+
+: >"${calls_file}"
+: >"${envs_file}"
+RUST_TEST_THREADS=6 \
+  REDWHISK_GATE_LOAD_1M=30 \
+  REDWHISK_GATE_CPU_COUNT=10 \
+  REDWHISK_GATE_ACTIVE_SLOTS=0 \
+  CARGO_BIN="${bin_dir}/cargo" \
+  CARGO_CALLS="${calls_file}" \
+  CARGO_ENVS="${envs_file}" \
+  MIGRATION_SCHEMA_ROOT="${sample}" \
+  bash "${gate}" --files src-tauri/migrations/0067_project_issue_display_mode.sql >/dev/null
+grep -Fq -- 'THREADS=6 ' "${envs_file}" ||
+  fail "显式 RUST_TEST_THREADS=6 在高负载下也应保留: $(cat "${envs_file}")"
 
 echo "PASS: migration schema gate"

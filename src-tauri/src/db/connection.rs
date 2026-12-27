@@ -13,7 +13,9 @@ pub use connection_pool::{
     open_initialized_fresh, PooledDatabase, MAX_IDLE_PER_BUCKET, MAX_POOL_BUCKETS,
 };
 #[cfg(test)]
-pub(crate) use connection_pool::{pool_stats_for_dir, reset_pool_stats_for_dir, PoolDirStats};
+pub(crate) use connection_pool::{
+    pool_epoch_test_lock, pool_stats_for_dir, reset_pool_stats_for_dir, PoolDirStats,
+};
 
 pub const DATABASE_FILE_NAME: &str = "redwhisk.sqlite3";
 pub const DEFAULT_JOURNAL_SIZE_LIMIT_BYTES: i64 = 128 * 1024 * 1024;

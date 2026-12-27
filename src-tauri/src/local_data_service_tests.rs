@@ -8,8 +8,8 @@ use rusqlite::params;
 use crate::agent::pty_session_manager::PtySessionManager;
 use crate::agent::session_registry::AgentSessionRegistry;
 use crate::db::connection::{
-    invalidate_data_dir_pool, open_initialized, pool_invalidation_epoch, pool_stats_for_dir,
-    reset_pool_stats_for_dir, DatabaseConfig, DATABASE_FILE_NAME,
+    invalidate_data_dir_pool, open_initialized, pool_epoch_test_lock, pool_invalidation_epoch,
+    pool_stats_for_dir, reset_pool_stats_for_dir, DatabaseConfig, DATABASE_FILE_NAME,
 };
 use crate::features::agent_session::commands::open_initialized_agent_session_database;
 use crate::features::agent_session::workspace_commands::open_workspace_database;
@@ -235,6 +235,9 @@ fn initialize_shared_local_data_uses_cache_and_maps_poisoned_lock() {
 
 #[test]
 fn initialize_shared_local_data_fast_path_skips_exists_and_rebuilds_on_epoch_change() {
+    let _epoch_guard = pool_epoch_test_lock()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let lock_error = || {
         CommandError::new(
             CommandErrorCode::LocalDataInitializationFailed,
@@ -314,6 +317,9 @@ fn initialize_shared_local_data_fast_path_skips_exists_and_rebuilds_on_epoch_cha
 
 #[test]
 fn initialize_shared_local_data_allows_concurrent_readers_without_blocking() {
+    let _epoch_guard = pool_epoch_test_lock()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let lock_error = || {
         CommandError::new(
             CommandErrorCode::LocalDataInitializationFailed,
