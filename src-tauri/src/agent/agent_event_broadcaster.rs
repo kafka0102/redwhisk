@@ -26,6 +26,10 @@ use crate::agent::broadcaster_persistence::{
     persist_stream_event_to_db, BroadcasterDbPool, SessionLogLocks, StreamDbPersistInput,
     UsageListBroadcastThrottle,
 };
+use crate::agent::broadcaster_text_delta::{
+    flush_session_snapshot_log, persist_and_prepare_wire_event, take_split_event,
+    BroadcasterTextDelta,
+};
 use crate::agent::broadcaster_throttle_timer::{
     emit_throttled_stream_event, flush_throttled_on_unregister, BroadcasterThrottleTimer,
 };
@@ -83,6 +87,7 @@ pub struct AgentEventBroadcaster {
     pub(super) persistence: Arc<Mutex<HashMap<i64, SessionPersistenceState>>>,
     snapshot_logs: Arc<Mutex<HashMap<i64, Arc<Mutex<SnapshotLogState>>>>>,
     reasoning_durations: Arc<Mutex<ReasoningDurationTracker>>,
+    text_deltas: Arc<Mutex<BroadcasterTextDelta>>,
     pub(super) delta_throttler: Arc<Mutex<StreamDeltaThrottler>>,
     session_agent_types: Arc<Mutex<HashMap<i64, AgentType>>>,
     log_locks: Arc<SessionLogLocks>,
@@ -204,6 +209,9 @@ impl AgentEventBroadcaster {
         if let Ok(mut durations) = self.reasoning_durations.lock() {
             durations.clear_session(session_id);
         }
+        if let Ok(mut text_deltas) = self.text_deltas.lock() {
+            text_deltas.clear_session(session_id);
+        }
         if let Ok(mut throttler) = self.delta_throttler.lock() {
             throttler.clear_session(session_id);
             self.throttle_timer
@@ -250,12 +258,32 @@ impl AgentEventBroadcaster {
             if let Ok(mut durations) = self.reasoning_durations.lock() {
                 durations.clear_session(session_id);
             }
+            if let Ok(mut text_deltas) = self.text_deltas.lock() {
+                text_deltas.clear_session(session_id);
+            }
             self.log_locks.remove(session_id);
             if let Ok(mut throttle) = self.usage_list_throttle.lock() {
                 throttle.remove(session_id);
             }
         }
         self.throttle_timer.emit_locks.prune_dead();
+    }
+
+    /// Flush any buffered `< 16 KiB` JSONL snapshot tail for `session_id` before replay.
+    pub fn flush_session_log(&self, session_id: i64) {
+        let emit_lock = self.throttle_timer.emit_locks.lock_for(session_id);
+        let _emit_guard = emit_lock.lock();
+        let fallback_path = self
+            .persistence
+            .lock()
+            .ok()
+            .and_then(|m| m.get(&session_id).and_then(|s| s.log_path.clone()));
+        flush_session_snapshot_log(
+            &self.log_locks,
+            &self.snapshot_logs,
+            fallback_path,
+            session_id,
+        );
     }
 
     pub(super) fn has_emit_target(&self) -> bool {
@@ -331,23 +359,26 @@ impl AgentEventBroadcaster {
     }
 
     pub(super) fn emit_prepared_stream_event(&self, pid: i64, sid: i64, event: AgentStreamEvent) {
-        let is_commands_update = matches!(event, AgentStreamEvent::AvailableCommandsUpdated { .. });
-        let mut envelope = self.prepare_broadcast_envelope(pid, sid, event);
-        let should_refresh_list = !is_commands_update
-            && (self.persist_stream_event(&mut envelope)
-                || should_refresh_session_list_for_stream_event(&envelope.event));
+        let skip_list = matches!(event, AgentStreamEvent::AvailableCommandsUpdated { .. });
+        let split = take_split_event(&self.text_deltas, sid, event);
+        let (wire_envelope, should_refresh_list) = persist_and_prepare_wire_event(
+            split,
+            skip_list,
+            |ev| self.prepare_broadcast_envelope(pid, sid, ev),
+            |env| self.persist_stream_event(env),
+            should_refresh_session_list_for_stream_event,
+        );
         #[cfg(test)]
-        self.throttle_timer.emit_to_test_sink(&envelope);
+        self.throttle_timer.emit_to_test_sink(&wire_envelope);
         let Some(app_handle) = self.app_handle.get() else {
             return;
         };
-        // 广播失败只忽略：前端可经 read_agent_timeline 补历史，不应阻塞 Agent 执行。
         let list_payload = should_refresh_list.then_some(AgentSessionListChangedPayload {
             project_id: pid,
             session_id: Some(sid),
             reason: "session_stream_updated",
         });
-        emit_stream_and_control(app_handle, &envelope, list_payload);
+        emit_stream_and_control(app_handle, &wire_envelope, list_payload);
     }
 
     fn advance_cursor(&self, session_id: i64) -> (u64, String) {
@@ -543,7 +574,10 @@ impl AgentEventBroadcaster {
 
     fn should_update_latest_output(&self, session_id: i64, event: &AgentStreamEvent) -> bool {
         let now = SystemTime::now();
-        let is_important = !matches!(event, AgentStreamEvent::Timeline { .. });
+        let is_important = !matches!(
+            event,
+            AgentStreamEvent::Timeline { .. } | AgentStreamEvent::TimelineDelta(_)
+        );
         let Ok(mut persistence) = self.persistence.lock() else {
             return true;
         };
@@ -563,7 +597,7 @@ impl AgentEventBroadcaster {
     }
 }
 
-fn latest_output_from_stream_event(event: &AgentStreamEvent) -> Option<String> {
+pub(super) fn latest_output_from_stream_event(event: &AgentStreamEvent) -> Option<String> {
     let text = match event {
         AgentStreamEvent::Timeline { item, .. } => latest_output_from_timeline_item(item),
         AgentStreamEvent::TurnFailed { error, .. } => Some(error.as_str()),

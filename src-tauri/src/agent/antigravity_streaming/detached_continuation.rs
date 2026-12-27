@@ -141,6 +141,7 @@ pub(super) fn stream_events_indicate_parent_active_work(events: &[AgentStreamEve
             } => !matches!(detail, ToolCallDetail::CollabAgent { .. }),
             _ => false,
         },
+        AgentStreamEvent::TimelineDelta(delta) => delta.subagent_id.is_none(),
         _ => false,
     })
 }

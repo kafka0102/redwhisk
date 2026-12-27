@@ -64,18 +64,14 @@ fn prompt_result_then_follow_up_stream_closes_on_later_turn_notification() {
         "prompt 返回后的续写必须重新打开 turn"
     );
     match more.as_slice() {
-        [AgentStreamEvent::Timeline {
-            item:
-                AgentTimelineItem::AssistantMessage {
-                    text,
-                    message_id,
-                    subagent_id: _,
-                },
-            ..
-        }] => {
-            assert_eq!(text, "hi!");
+        [AgentStreamEvent::TimelineDelta(delta)]
+            if delta.kind
+                == crate::types::agent_session_delta::AgentTimelineDeltaKind::AssistantMessage =>
+        {
+            assert_eq!(delta.base_utf16_len, 2);
+            assert_eq!(delta.delta, "!");
             assert_eq!(
-                message_id.as_deref(),
+                delta.message_id.as_deref(),
                 Some("grok-msg-p-1"),
                 "续写不得因 promptId 变化拆成第二条消息"
             );
@@ -155,17 +151,14 @@ fn on_steer_increments_segment_clears_buffers_and_isolates_message_ids() {
         )
     };
     match after_steer_msg.as_slice() {
-        [AgentStreamEvent::Timeline {
-            item:
-                AgentTimelineItem::AssistantMessage {
-                    text,
-                    message_id,
-                    subagent_id: None,
-                },
-            ..
-        }] => {
-            assert_eq!(text, "seg1-cont");
-            assert_eq!(message_id.as_deref(), Some("grok-msg-p-1-s1"));
+        [AgentStreamEvent::TimelineDelta(delta)]
+            if delta.kind
+                == crate::types::agent_session_delta::AgentTimelineDeltaKind::AssistantMessage =>
+        {
+            assert_eq!(delta.base_utf16_len, 4);
+            assert_eq!(delta.delta, "-cont");
+            assert_eq!(delta.message_id.as_deref(), Some("grok-msg-p-1-s1"));
+            assert_eq!(delta.subagent_id, None);
         }
         other => panic!("unexpected {other:?}"),
     }

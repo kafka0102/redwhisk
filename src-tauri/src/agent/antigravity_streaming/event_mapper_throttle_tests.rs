@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 use serde_json::json;
 
 use super::*;
+use crate::types::agent_session_delta::{AgentTimelineDelta, AgentTimelineDeltaKind};
 use crate::types::agent_session_stream::{AgentStreamEvent, AgentTimelineItem, ToolCallDetail};
 
 fn main_msg(id: Option<&str>, text: &str) -> Value {
@@ -52,6 +53,13 @@ fn assistant_items(events: &[AgentStreamEvent]) -> Vec<(Option<String>, Option<S
                     },
                 ..
             } => Some((subagent_id.clone(), message_id.clone(), text.to_string())),
+            AgentStreamEvent::TimelineDelta(AgentTimelineDelta {
+                kind: AgentTimelineDeltaKind::AssistantMessage,
+                message_id,
+                subagent_id,
+                delta,
+                ..
+            }) => Some((subagent_id.clone(), message_id.clone(), delta.clone())),
             _ => None,
         })
         .collect()
@@ -68,6 +76,12 @@ fn reasoning_items(events: &[AgentStreamEvent]) -> Vec<(Option<String>, String)>
                     },
                 ..
             } => Some((subagent_id.clone(), text.to_string())),
+            AgentStreamEvent::TimelineDelta(AgentTimelineDelta {
+                kind: AgentTimelineDeltaKind::Reasoning,
+                subagent_id,
+                delta,
+                ..
+            }) => Some((subagent_id.clone(), delta.clone())),
             _ => None,
         })
         .collect()
@@ -100,7 +114,7 @@ fn main_and_child_streams_coalesce_within_80ms_and_flush_on_deadline() {
     let (flushed, next) = mapper.flush_due_at(t0 + Duration::from_millis(80));
     assert_eq!(
         assistant_items(&flushed),
-        vec![(None, Some("m1".into()), expected)]
+        vec![(None, Some("m1".into()), expected[2..].to_string())]
     );
     assert_eq!(next, None);
 
@@ -131,7 +145,7 @@ fn main_and_child_streams_coalesce_within_80ms_and_flush_on_deadline() {
         vec![(
             Some("child-1".into()),
             Some("antigravity-msg-child-1-0".into()),
-            "cm0+cm1".into()
+            "+cm1".into()
         )]
     );
 
@@ -151,7 +165,7 @@ fn main_and_child_streams_coalesce_within_80ms_and_flush_on_deadline() {
     let (ct_flushed, _) = mapper.flush_due_at(t2 + Duration::from_millis(80));
     assert_eq!(
         reasoning_items(&ct_flushed),
-        vec![(Some("child-1".into()), "ct0+ct1".into())]
+        vec![(Some("child-1".into()), "+ct1".into())]
     );
 }
 
@@ -173,7 +187,7 @@ fn flushes_tail_before_id_switch_steer_child_rollover_tool_and_bind_subagent() {
     assert_eq!(
         assistant_items(&switch_id),
         vec![
-            (None, Some("m1".into()), "p1+p2".into()),
+            (None, Some("m1".into()), "+p2".into()),
             (None, Some("m2".into()), "next".into())
         ]
     );
@@ -192,11 +206,11 @@ fn flushes_tail_before_id_switch_steer_child_rollover_tool_and_bind_subagent() {
         .is_empty());
     let switch_th =
         mapper.on_notification_at(METHOD_SESSION_UPDATE, &main_msg(Some("m2"), "+tail"), ms(7));
-    assert_eq!(reasoning_items(&switch_th), vec![(None, "rt1+rt2".into())]);
+    assert_eq!(reasoning_items(&switch_th), vec![(None, "+rt2".into())]);
     let (_gen, steer_flushed) = mapper.begin_steer_at(ms(8));
     assert_eq!(
         assistant_items(&steer_flushed),
-        vec![(None, Some("m2".into()), "next+tail".into())]
+        vec![(None, Some("m2".into()), "+tail".into())]
     );
     assert!(mapper.flush_pending_at(ms(9)).is_empty());
 
@@ -222,7 +236,7 @@ fn flushes_tail_before_id_switch_steer_child_rollover_tool_and_bind_subagent() {
         vec![(
             Some("child-1".into()),
             Some("antigravity-msg-child-1-0".into()),
-            "seg0+seg0b".into()
+            "+seg0b".into()
         )]
     );
     assert_eq!(
@@ -243,7 +257,7 @@ fn flushes_tail_before_id_switch_steer_child_rollover_tool_and_bind_subagent() {
     );
     assert_eq!(
         reasoning_items(&child_tool[..1]),
-        vec![(Some("child-1".into()), "th0+th1".into())]
+        vec![(Some("child-1".into()), "+th1".into())]
     );
 
     let _ = mapper.on_notification_at(
@@ -262,7 +276,7 @@ fn flushes_tail_before_id_switch_steer_child_rollover_tool_and_bind_subagent() {
     assert_eq!(bound.len(), 2);
     assert_eq!(
         assistant_items(&bound[..1]),
-        vec![(None, Some("m-sub-s1".into()), "launch worker".into())]
+        vec![(None, Some("m-sub-s1".into()), "worker".into())]
     );
     assert!(matches!(
         &bound[1],
@@ -298,7 +312,7 @@ fn flushes_tail_before_id_switch_steer_child_rollover_tool_and_bind_subagent() {
             (
                 Some("child-2".into()),
                 Some("antigravity-msg-child-2-0".into()),
-                "im1+im2".into()
+                "+im2".into()
             ),
             (Some("child-2".into()), Some("exp-1".into()), "ex1".into()),
         ]
@@ -317,11 +331,7 @@ fn flushes_tail_before_id_switch_steer_child_rollover_tool_and_bind_subagent() {
     );
     assert_eq!(
         assistant_items(&flush_exp),
-        vec![(
-            Some("child-2".into()),
-            Some("exp-1".into()),
-            "ex1+ex1b".into()
-        )]
+        vec![(Some("child-2".into()), Some("exp-1".into()), "+ex1b".into())]
     );
     assert!(mapper
         .on_notification_at(
@@ -337,7 +347,7 @@ fn flushes_tail_before_id_switch_steer_child_rollover_tool_and_bind_subagent() {
     );
     assert_eq!(
         reasoning_items(&th_to_exp),
-        vec![(Some("child-2".into()), "ith1+ith2".into())]
+        vec![(Some("child-2".into()), "+ith2".into())]
     );
     assert_eq!(
         assistant_items(&th_to_exp),

@@ -92,6 +92,8 @@ export interface MessageStreamState {
   isLoadingEarlier?: boolean;
   /** 向上加载更早历史失败时的错误文案。 */
   loadEarlierError?: string | null;
+  /** 实时 timeline_delta 缺失基线或 UTF-16 偏移失配，需触发全量回放自愈。 */
+  needsDeltaResync?: boolean;
 }
 
 /** hook 内部 dispatch 的动作。 */

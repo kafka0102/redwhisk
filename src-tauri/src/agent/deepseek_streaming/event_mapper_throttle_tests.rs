@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 use serde_json::json;
 
 use super::*;
+use crate::types::agent_session_delta::{AgentTimelineDelta, AgentTimelineDeltaKind};
 use crate::types::agent_session_stream::{AgentStreamEvent, AgentTimelineItem};
 
 fn msg_chunk(id: &str, text: &str) -> Value {
@@ -38,6 +39,12 @@ fn assistant_texts(events: &[AgentStreamEvent]) -> Vec<(Option<String>, String)>
                     },
                 ..
             } => Some((message_id.clone(), text.to_string())),
+            AgentStreamEvent::TimelineDelta(AgentTimelineDelta {
+                kind: AgentTimelineDeltaKind::AssistantMessage,
+                message_id,
+                delta,
+                ..
+            }) => Some((message_id.clone(), delta.clone())),
             _ => None,
         })
         .collect()
@@ -54,6 +61,12 @@ fn reasoning_entries(events: &[AgentStreamEvent]) -> Vec<(String, Option<u64>)> 
                     },
                 ..
             } => Some((text.to_string(), *duration_ms)),
+            AgentStreamEvent::TimelineDelta(AgentTimelineDelta {
+                kind: AgentTimelineDeltaKind::Reasoning,
+                delta,
+                duration_ms,
+                ..
+            }) => Some((delta.clone(), *duration_ms)),
             _ => None,
         })
         .collect()
@@ -90,7 +103,7 @@ fn coalesces_messages_and_thoughts_within_80ms_preserving_thought_duration_ms() 
     let (flushed_t, _) = mapper.flush_due_at(t0 + Duration::from_millis(80));
     let rf = reasoning_entries(&flushed_t);
     assert_eq!(rf.len(), 1);
-    assert_eq!(rf[0].0, "t0+t1+t2");
+    assert_eq!(rf[0].0, "+t1+t2");
     assert!(rf[0].1.is_some_and(|d| d >= 1));
 
     let t1 = t0 + Duration::from_millis(100);
@@ -116,7 +129,7 @@ fn coalesces_messages_and_thoughts_within_80ms_preserving_thought_duration_ms() 
     let (flushed_m, next) = mapper.flush_due_at(t1 + Duration::from_millis(80));
     assert_eq!(
         assistant_texts(&flushed_m),
-        vec![(Some("m-1".into()), expected.clone())]
+        vec![(Some("m-1".into()), expected[2..].to_string())]
     );
     assert_eq!(next, None);
 
@@ -128,7 +141,7 @@ fn coalesces_messages_and_thoughts_within_80ms_preserving_thought_duration_ms() 
     let manual = mapper.flush_pending_at(t1 + Duration::from_millis(92));
     assert_eq!(
         assistant_texts(&manual),
-        vec![(Some("m-1".into()), format!("{expected}+manual"))]
+        vec![(Some("m-1".into()), "+manual".to_string())]
     );
 }
 
@@ -155,7 +168,7 @@ fn flushes_tail_before_id_switch_tool_call_begin_turn_prompt_result_and_error() 
     assert_eq!(
         assistant_texts(&switch_id),
         vec![
-            (Some("m1".into()), "a1+a2".into()),
+            (Some("m1".into()), "+a2".into()),
             (Some("m2".into()), "b1".into())
         ]
     );
@@ -175,7 +188,7 @@ fn flushes_tail_before_id_switch_tool_call_begin_turn_prompt_result_and_error() 
     assert_eq!(tool.len(), 2);
     assert_eq!(
         assistant_texts(&tool[..1]),
-        vec![(Some("m2".into()), "b1+b2".into())]
+        vec![(Some("m2".into()), "+b2".into())]
     );
     assert!(matches!(
         &tool[1],
@@ -194,7 +207,7 @@ fn flushes_tail_before_id_switch_tool_call_begin_turn_prompt_result_and_error() 
     assert_eq!(next_turn.len(), 2);
     assert_eq!(
         assistant_texts(&next_turn[..1]),
-        vec![(Some("m2".into()), "b1+b2+b3".into())]
+        vec![(Some("m2".into()), "+b3".into())]
     );
     assert!(
         matches!(&next_turn[1], AgentStreamEvent::TurnStarted { turn_id: Some(id) } if id == "turn-b")
@@ -220,7 +233,7 @@ fn flushes_tail_before_id_switch_tool_call_begin_turn_prompt_result_and_error() 
     assert_eq!(done.len(), 2);
     assert_eq!(
         assistant_texts(&done[..1]),
-        vec![(Some("m3".into()), "r1+r2".into())]
+        vec![(Some("m3".into()), "+r2".into())]
     );
     assert!(matches!(&done[1], AgentStreamEvent::TurnCompleted { .. }));
 
@@ -239,7 +252,7 @@ fn flushes_tail_before_id_switch_tool_call_begin_turn_prompt_result_and_error() 
     assert_eq!(failed.len(), 2);
     assert_eq!(
         assistant_texts(&failed[..1]),
-        vec![(Some("m4".into()), "e1+e2".into())]
+        vec![(Some("m4".into()), "+e2".into())]
     );
     assert!(matches!(&failed[1], AgentStreamEvent::TurnFailed { .. }));
 }

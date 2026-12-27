@@ -153,6 +153,8 @@ pub(crate) use storage_cleanup::{
     remove_managed_session_log_file,
 };
 pub(crate) use timeline::close_running_subagents_in_log;
+#[cfg(test)]
+pub(crate) use timeline::read_timeline_from_log_path_since;
 pub(crate) use tui_provider_session_capture::prepare_tui_archive_source_with_backfill;
 
 pub(super) fn register_replacing(

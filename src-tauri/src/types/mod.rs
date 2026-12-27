@@ -3,6 +3,7 @@ pub mod agent_profile;
 pub mod agent_session;
 pub mod agent_session_attachment;
 pub mod agent_session_control;
+pub mod agent_session_delta;
 pub mod agent_session_display_mode;
 pub mod agent_session_multi;
 pub mod agent_session_original;

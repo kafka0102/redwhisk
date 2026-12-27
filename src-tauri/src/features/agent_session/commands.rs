@@ -880,15 +880,17 @@ pub async fn read_agent_timeline(
     input: ReadAgentTimelineInput,
 ) -> Result<ReadAgentTimelineResult, CommandError> {
     let agent_sessions = state.agent_sessions.clone();
+    let broadcaster = state.agent_event_broadcaster.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let database = open_agent_session_database(&app)?;
         let service = build_agent_session_service(&database.connection);
-        service.read_agent_timeline_with_bounds(
+        service.read_agent_timeline_with_bounds_and_broadcaster(
             input.project_id,
             input.session_id,
             agent_sessions.get(input.session_id),
             input.since_log_offset,
             input.before_log_offset,
+            Some(&broadcaster),
         )
     })
     .await

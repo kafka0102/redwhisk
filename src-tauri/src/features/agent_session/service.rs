@@ -1429,7 +1429,33 @@ impl<'connection> AgentSessionService<'connection> {
         since_log_offset: Option<u64>,
         before_log_offset: Option<u64>,
     ) -> Result<ReadAgentTimelineResult, CommandError> {
+        self.read_agent_timeline_with_bounds_and_broadcaster(
+            project_id,
+            session_id,
+            handle,
+            since_log_offset,
+            before_log_offset,
+            None,
+        )
+    }
+
+    pub fn read_agent_timeline_with_bounds_and_broadcaster(
+        &self,
+        project_id: i64,
+        session_id: i64,
+        handle: Option<Arc<dyn AgentSessionHandle>>,
+        since_log_offset: Option<u64>,
+        before_log_offset: Option<u64>,
+        broadcaster: Option<&crate::agent::agent_event_broadcaster::AgentEventBroadcaster>,
+    ) -> Result<ReadAgentTimelineResult, CommandError> {
         let session = self.find_project_session(project_id, session_id)?;
+        if !session.log_path.trim().is_empty()
+            && !super::log_path::is_archive_session_log_path_segment(&session.log_path)
+        {
+            if let Some(broadcaster) = broadcaster {
+                broadcaster.flush_session_log(session.id);
+            }
+        }
         super::lifecycle::read_timeline_for_session_with_bounds(
             &session,
             handle,

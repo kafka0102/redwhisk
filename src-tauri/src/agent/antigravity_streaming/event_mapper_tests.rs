@@ -29,10 +29,11 @@ fn accumulates_message_and_thought_chunks_by_stable_id() {
     ));
     assert!(matches!(
         t2.as_slice(),
-        [AgentStreamEvent::Timeline {
-            item: AgentTimelineItem::Reasoning { text, duration_ms: None, .. },
-            ..
-        }] if text == "Step 1: inspect files"
+        [AgentStreamEvent::TimelineDelta(delta)]
+            if delta.kind == crate::types::agent_session_delta::AgentTimelineDeltaKind::Reasoning
+            && delta.delta == "inspect files"
+            && delta.base_utf16_len == 8
+            && delta.duration_ms.is_none()
     ));
 
     let m1 = mapper.on_notification_at(METHOD_SESSION_UPDATE, &json!({ "update": { "sessionUpdate": "agent_message_chunk", "messageId": "msg-a", "content": { "type": "text", "text": "Hello " } } }), t0);
@@ -48,10 +49,11 @@ fn accumulates_message_and_thought_chunks_by_stable_id() {
     ));
     assert!(matches!(
         m2.as_slice(),
-        [AgentStreamEvent::Timeline {
-            item: AgentTimelineItem::AssistantMessage { text, message_id: Some(id), .. },
-            ..
-        }] if text == "Hello world" && id == "msg-a"
+        [AgentStreamEvent::TimelineDelta(delta)]
+            if delta.kind == crate::types::agent_session_delta::AgentTimelineDeltaKind::AssistantMessage
+            && delta.delta == "world"
+            && delta.base_utf16_len == 6
+            && delta.message_id.as_deref() == Some("msg-a")
     ));
     assert!(matches!(
         m_other.as_slice(),

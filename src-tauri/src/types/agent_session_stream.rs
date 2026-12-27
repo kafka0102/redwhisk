@@ -9,6 +9,7 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
+use super::agent_session_delta::AgentTimelineDelta;
 use super::agent_slash_command::AgentSlashCommand;
 
 /// 助手正文与推理的共享快照。序列化仍是 JSON 字符串。
@@ -150,6 +151,8 @@ pub enum AgentStreamEvent {
         seq: u64,
         timestamp: i64,
     },
+    /// Incremental text delta appended to the active assistant message or reasoning item.
+    TimelineDelta(AgentTimelineDelta),
     /// 中途 token / 上下文窗口用量更新。
     UsageUpdated { usage: AgentUsage },
     /// 工具调用需要用户审批（命令执行、文件改动、用户输入）。

@@ -68,7 +68,10 @@ fn maps_prompt_stream_to_event_sequence() {
     let events = mapper.on_notification_at("session/update", &json!({"update":{"sessionUpdate":"agent_thought_chunk","content":{"type":"text","text":" user"}},"_meta":prompt_meta("p-1")}), t0 + Duration::from_millis(80));
     assert!(matches!(
         events.as_slice(),
-        [AgentStreamEvent::Timeline { item: AgentTimelineItem::Reasoning { text, .. }, .. }] if text == "The user"
+        [AgentStreamEvent::TimelineDelta(delta)]
+            if delta.kind == crate::types::agent_session_delta::AgentTimelineDeltaKind::Reasoning
+            && delta.base_utf16_len == 3
+            && delta.delta == " user"
     ));
 
     let events = mapper.on_notification(
@@ -141,17 +144,13 @@ fn accumulates_assistant_text_across_chunks() {
         t0 + Duration::from_millis(80),
     );
     match events.as_slice() {
-        [AgentStreamEvent::Timeline {
-            item:
-                AgentTimelineItem::AssistantMessage {
-                    text,
-                    message_id,
-                    subagent_id: _,
-                },
-            ..
-        }] => {
-            assert_eq!(text, "Hello");
-            assert_eq!(message_id.as_deref(), Some("grok-msg-t"));
+        [AgentStreamEvent::TimelineDelta(delta)]
+            if delta.kind
+                == crate::types::agent_session_delta::AgentTimelineDeltaKind::AssistantMessage =>
+        {
+            assert_eq!(delta.base_utf16_len, 3);
+            assert_eq!(delta.delta, "lo");
+            assert_eq!(delta.message_id.as_deref(), Some("grok-msg-t"));
         }
         other => panic!("unexpected {other:?}"),
     }
@@ -171,10 +170,13 @@ fn replaces_reasoning_snapshot_without_keeping_previous_text() {
         t0 + Duration::from_millis(80),
     );
     match events.as_slice() {
-        [AgentStreamEvent::Timeline {
-            item: AgentTimelineItem::Reasoning { text, .. },
-            ..
-        }] => assert_eq!(text, "think"),
+        [AgentStreamEvent::TimelineDelta(delta)]
+            if delta.kind
+                == crate::types::agent_session_delta::AgentTimelineDeltaKind::Reasoning =>
+        {
+            assert_eq!(delta.base_utf16_len, 3);
+            assert_eq!(delta.delta, "nk");
+        }
         other => panic!("unexpected {other:?}"),
     }
     assert_eq!(mapper.reasoning_text(), "think");

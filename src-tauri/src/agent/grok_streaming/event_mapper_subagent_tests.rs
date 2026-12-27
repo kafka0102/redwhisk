@@ -17,6 +17,12 @@ fn assistant_text(event: &AgentStreamEvent) -> Option<String> {
             item: AgentTimelineItem::AssistantMessage { text, .. },
             ..
         } => Some(text.to_string()),
+        AgentStreamEvent::TimelineDelta(delta)
+            if delta.kind
+                == crate::types::agent_session_delta::AgentTimelineDeltaKind::AssistantMessage =>
+        {
+            Some(delta.delta.clone())
+        }
         _ => None,
     }
 }
@@ -29,6 +35,7 @@ fn subagent_id_of(event: &AgentStreamEvent) -> Option<String> {
             | AgentTimelineItem::ToolCall { subagent_id, .. } => subagent_id.clone(),
             _ => None,
         },
+        AgentStreamEvent::TimelineDelta(delta) => delta.subagent_id.clone(),
         _ => None,
     }
 }
@@ -124,10 +131,7 @@ fn child_session_chunks_do_not_enter_parent_assistant_text() {
         .rev()
         .find_map(assistant_text)
         .expect("child assistant text");
-    assert_eq!(
-        child_message,
-        "\n \nSeam 已对齐票面。\n \n我先读 implement、TDD。"
-    );
+    assert_eq!(child_message, "我先读 implement、TDD。");
 
     let done = mapper.on_notification_at(
         "session/update",
@@ -142,18 +146,18 @@ fn child_session_chunks_do_not_enter_parent_assistant_text() {
         now,
     );
     match done.as_slice() {
-        [AgentStreamEvent::Timeline {
-            item:
-                AgentTimelineItem::AssistantMessage {
-                    text,
-                    message_id,
-                    subagent_id: None,
-                },
-            ..
-        }] => {
-            assert_eq!(text, "进入自动阶段。自动阶段已经跑完。");
-            assert_eq!(message_id.as_deref(), Some("grok-msg-parent-prompt"));
-            assert!(!text.contains('\n'), "父正文不应被子会话的拆行片段打断");
+        [AgentStreamEvent::TimelineDelta(delta)]
+            if delta.kind
+                == crate::types::agent_session_delta::AgentTimelineDeltaKind::AssistantMessage =>
+        {
+            assert_eq!(delta.base_utf16_len, 7);
+            assert_eq!(delta.delta, "自动阶段已经跑完。");
+            assert_eq!(delta.message_id.as_deref(), Some("grok-msg-parent-prompt"));
+            assert_eq!(delta.subagent_id, None);
+            assert!(
+                !delta.delta.contains('\n'),
+                "父正文不应被子会话的拆行片段打断"
+            );
         }
         other => panic!("unexpected {other:?}"),
     }
@@ -222,7 +226,7 @@ fn replayed_child_session_output_stays_on_its_own_timeline() {
     );
     assert_eq!(
         assistant_text(continued.last().expect("child text")),
-        Some("先写失败测试。再补实现。".into())
+        Some("再补实现。".into())
     );
     let thought = mapper.on_notification(
         "session/update",

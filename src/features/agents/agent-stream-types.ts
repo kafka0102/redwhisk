@@ -48,6 +48,15 @@ export type AgentStreamEvent =
       /** 这一条最新一次快照在会话日志中的起始字节。 */
       logOffset?: number;
     }
+  | {
+      type: "timeline_delta";
+      kind: AgentTimelineDeltaKind;
+      messageId?: string;
+      subagentId?: string;
+      delta: string;
+      baseUtf16Len: number;
+      durationMs?: number;
+    }
   | { type: "usage_updated"; usage: AgentUsage }
   | { type: "permission_requested"; request: AgentPermissionRequest }
   | { type: "permission_resolved"; requestId: string; resolution: string }
@@ -60,6 +69,17 @@ export type AgentStreamEvent =
   | { type: "effort_changed"; effort: string | null }
   | { type: "session_title_updated"; title: string }
   | { type: "available_commands_updated"; commands: AgentSlashCommand[] };
+
+export type AgentTimelineDeltaKind = "assistant_message" | "reasoning";
+
+export interface AgentTimelineDelta {
+  kind: AgentTimelineDeltaKind;
+  messageId?: string;
+  subagentId?: string;
+  delta: string;
+  baseUtf16Len: number;
+  durationMs?: number;
+}
 
 export type AgentSlashCommandSource =
   | "built_in"

@@ -145,22 +145,6 @@ fn wait_completed(events: &Arc<Mutex<Vec<AgentStreamEvent>>>, min: usize) -> Vec
     })
 }
 
-fn assistant_items(events: &[AgentStreamEvent]) -> Vec<(Option<String>, String)> {
-    events
-        .iter()
-        .filter_map(|event| match event {
-            AgentStreamEvent::Timeline {
-                item:
-                    AgentTimelineItem::AssistantMessage {
-                        text, message_id, ..
-                    },
-                ..
-            } => Some((message_id.clone(), text.to_string())),
-            _ => None,
-        })
-        .collect()
-}
-
 fn reasoning_texts(events: &[AgentStreamEvent]) -> Vec<String> {
     events
         .iter()

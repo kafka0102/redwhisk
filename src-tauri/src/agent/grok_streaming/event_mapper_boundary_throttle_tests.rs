@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 use serde_json::json;
 
 use super::*;
+use crate::types::agent_session_delta::{AgentTimelineDelta, AgentTimelineDeltaKind};
 use crate::types::agent_session_stream::{AgentStreamEvent, AgentTimelineItem, ToolCallStatus};
 
 fn msg_chunk(text: &str) -> Value {
@@ -27,6 +28,12 @@ fn assistant_texts(events: &[AgentStreamEvent]) -> Vec<(Option<String>, String)>
                     },
                 ..
             } => Some((subagent_id.clone(), text.to_string())),
+            AgentStreamEvent::TimelineDelta(AgentTimelineDelta {
+                kind: AgentTimelineDeltaKind::AssistantMessage,
+                subagent_id,
+                delta,
+                ..
+            }) => Some((subagent_id.clone(), delta.clone())),
             _ => None,
         })
         .collect()
@@ -50,7 +57,7 @@ fn flushes_tail_before_steer_cancel_turn_completed_prompt_result_error_and_exit(
     assert_eq!(tid.as_deref(), Some("t-s"));
     assert_eq!(
         assistant_texts(&flushed_steer),
-        vec![(None, "s0-s1".to_string())]
+        vec![(None, "-s1".to_string())]
     );
     assert_eq!(m_steer.next_flush_deadline(), None);
 
@@ -68,7 +75,7 @@ fn flushes_tail_before_steer_cancel_turn_completed_prompt_result_error_and_exit(
     assert_eq!(canceled.len(), 2);
     assert_eq!(
         assistant_texts(&canceled[..1]),
-        vec![(None, "c0-c1".to_string())]
+        vec![(None, "-c1".to_string())]
     );
     assert!(matches!(
         &canceled[1],
@@ -95,10 +102,7 @@ fn flushes_tail_before_steer_cancel_turn_completed_prompt_result_error_and_exit(
         t0 + Duration::from_millis(5),
     );
     assert_eq!(done.len(), 2);
-    assert_eq!(
-        assistant_texts(&done[..1]),
-        vec![(None, "p0-p1".to_string())]
-    );
+    assert_eq!(assistant_texts(&done[..1]), vec![(None, "-p1".to_string())]);
     assert!(matches!(&done[1], AgentStreamEvent::TurnCompleted { .. }));
 
     let _ = m_done.on_notification_at(
@@ -114,7 +118,7 @@ fn flushes_tail_before_steer_cancel_turn_completed_prompt_result_error_and_exit(
     assert_eq!(follow_done.len(), 3);
     assert_eq!(
         assistant_texts(&follow_done[..1]),
-        vec![(None, "p0-p1-f0".to_string())]
+        vec![(None, "-f0".to_string())]
     );
     assert!(matches!(
         &follow_done[1],
@@ -139,7 +143,7 @@ fn flushes_tail_before_steer_cancel_turn_completed_prompt_result_error_and_exit(
     assert_eq!(err_events.len(), 2);
     assert_eq!(
         assistant_texts(&err_events[..1]),
-        vec![(None, "e0-e1".to_string())]
+        vec![(None, "-e1".to_string())]
     );
     assert!(matches!(
         &err_events[1],
@@ -160,7 +164,7 @@ fn flushes_tail_before_steer_cancel_turn_completed_prompt_result_error_and_exit(
     assert_eq!(exit_events.len(), 2);
     assert_eq!(
         assistant_texts(&exit_events[..1]),
-        vec![(None, "x0-x1".to_string())]
+        vec![(None, "-x1".to_string())]
     );
     assert!(matches!(
         &exit_events[1],

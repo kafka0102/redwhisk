@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use super::session::{DeepSeekSessionConfig, DeepSeekSessionHandle};
 use crate::agent::agent_event_broadcaster::AgentEventBroadcaster;
 use crate::agent::provider_spawn::ProviderSpawnOverrides;
+use crate::types::agent_session_delta::{AgentTimelineDelta, AgentTimelineDeltaKind};
 use crate::types::agent_session_stream::{AgentStreamEvent, AgentTimelineItem};
 
 const FAKE_ACP: &str = r#"#!/usr/bin/env bash
@@ -177,20 +178,57 @@ done
 }
 
 fn timeline_texts(events: &[AgentStreamEvent], kind: &str) -> Vec<String> {
-    events
-        .iter()
-        .filter_map(|event| match event {
-            AgentStreamEvent::Timeline { item, .. } => match (kind, item) {
-                ("user", AgentTimelineItem::UserMessage { text, .. }) => Some(text.clone()),
-                ("assistant", AgentTimelineItem::AssistantMessage { text, .. }) => {
-                    Some(text.to_string())
-                }
-                ("reasoning", AgentTimelineItem::Reasoning { text, .. }) => Some(text.to_string()),
-                _ => None,
-            },
-            _ => None,
-        })
-        .collect()
+    let mut out = Vec::new();
+    let mut current = String::new();
+    for event in events {
+        match (kind, event) {
+            (
+                "user",
+                AgentStreamEvent::Timeline {
+                    item: AgentTimelineItem::UserMessage { text, .. },
+                    ..
+                },
+            ) => out.push(text.clone()),
+            (
+                "assistant",
+                AgentStreamEvent::Timeline {
+                    item: AgentTimelineItem::AssistantMessage { text, .. },
+                    ..
+                },
+            )
+            | (
+                "reasoning",
+                AgentStreamEvent::Timeline {
+                    item: AgentTimelineItem::Reasoning { text, .. },
+                    ..
+                },
+            ) => {
+                current = text.to_string();
+                out.push(current.clone());
+            }
+            (
+                "assistant",
+                AgentStreamEvent::TimelineDelta(AgentTimelineDelta {
+                    kind: AgentTimelineDeltaKind::AssistantMessage,
+                    delta,
+                    ..
+                }),
+            )
+            | (
+                "reasoning",
+                AgentStreamEvent::TimelineDelta(AgentTimelineDelta {
+                    kind: AgentTimelineDeltaKind::Reasoning,
+                    delta,
+                    ..
+                }),
+            ) => {
+                current.push_str(delta);
+                out.push(current.clone());
+            }
+            _ => {}
+        }
+    }
+    out
 }
 
 fn assistant_message_ids(events: &[AgentStreamEvent]) -> Vec<String> {

@@ -6,6 +6,7 @@ use serde_json::json;
 
 use super::super::detached_continuation::complete_detached_mapper_turn_at;
 use super::*;
+use crate::types::agent_session_delta::{AgentTimelineDelta, AgentTimelineDeltaKind};
 use crate::types::agent_session_stream::{AgentStreamEvent, AgentTimelineItem};
 
 fn main_msg(id: Option<&str>, text: &str) -> Value {
@@ -32,6 +33,13 @@ fn assistant_items(events: &[AgentStreamEvent]) -> Vec<(Option<String>, Option<S
                     },
                 ..
             } => Some((subagent_id.clone(), message_id.clone(), text.to_string())),
+            AgentStreamEvent::TimelineDelta(AgentTimelineDelta {
+                kind: AgentTimelineDeltaKind::AssistantMessage,
+                message_id,
+                subagent_id,
+                delta,
+                ..
+            }) => Some((subagent_id.clone(), message_id.clone(), delta.clone())),
             _ => None,
         })
         .collect()
@@ -52,7 +60,7 @@ fn flushes_tail_before_cancel_prompt_result_error_exit_and_detached_complete() {
     assert_eq!(cancel_ev.len(), 2);
     assert_eq!(
         assistant_items(&cancel_ev[..1]),
-        vec![(None, Some("m1".into()), "c1+c2".into())]
+        vec![(None, Some("m1".into()), "+c2".into())]
     );
     assert!(matches!(
         &cancel_ev[1],
@@ -77,7 +85,7 @@ fn flushes_tail_before_cancel_prompt_result_error_exit_and_detached_complete() {
     assert_eq!(done_ev.len(), 2);
     assert_eq!(
         assistant_items(&done_ev[..1]),
-        vec![(None, Some("m1".into()), "d1+d2".into())]
+        vec![(None, Some("m1".into()), "+d2".into())]
     );
     assert!(matches!(
         &done_ev[1],
@@ -89,7 +97,7 @@ fn flushes_tail_before_cancel_prompt_result_error_exit_and_detached_complete() {
     assert_eq!(det_ev.len(), 2);
     assert_eq!(
         assistant_items(&det_ev[..1]),
-        vec![(None, Some("m1".into()), "d1+d2+det".into())]
+        vec![(None, Some("m1".into()), "+det".into())]
     );
     assert!(matches!(&det_ev[1], AgentStreamEvent::TurnCompleted { .. }));
 
@@ -102,7 +110,7 @@ fn flushes_tail_before_cancel_prompt_result_error_exit_and_detached_complete() {
     assert_eq!(err_ev.len(), 2);
     assert_eq!(
         assistant_items(&err_ev[..1]),
-        vec![(None, Some("m1".into()), "e1+e2".into())]
+        vec![(None, Some("m1".into()), "+e2".into())]
     );
     assert!(matches!(&err_ev[1], AgentStreamEvent::TurnFailed { .. }));
 
@@ -114,7 +122,7 @@ fn flushes_tail_before_cancel_prompt_result_error_exit_and_detached_complete() {
     assert_eq!(exit_ev.len(), 2);
     assert_eq!(
         assistant_items(&exit_ev[..1]),
-        vec![(None, Some("m1".into()), "x1+x2".into())]
+        vec![(None, Some("m1".into()), "+x2".into())]
     );
     assert!(matches!(&exit_ev[1], AgentStreamEvent::TurnFailed { .. }));
 }

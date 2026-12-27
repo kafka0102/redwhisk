@@ -193,22 +193,20 @@ fn prepare_stream_events_backfills_reasoning_duration_before_tool_call() {
     let prepared = broadcaster.prepare_stream_events(42, tool.clone(), 2_750, now);
     assert_eq!(prepared.len(), 2);
     match &prepared[0] {
-        AgentStreamEvent::Timeline {
-            item:
-                AgentTimelineItem::Reasoning {
-                    text,
-                    duration_ms,
-                    subagent_id,
-                },
-            timestamp,
-            ..
-        } => {
-            assert_eq!(text.as_str(), "thinking process");
-            assert_eq!(*duration_ms, Some(1_750));
-            assert_eq!(subagent_id, &None);
-            assert_eq!(*timestamp, 2_750);
+        AgentStreamEvent::TimelineDelta(delta) => {
+            assert_eq!(
+                delta.kind,
+                crate::types::agent_session_delta::AgentTimelineDeltaKind::Reasoning
+            );
+            assert!(delta.delta.is_empty());
+            assert_eq!(
+                delta.base_utf16_len,
+                "thinking process".encode_utf16().count()
+            );
+            assert_eq!(delta.duration_ms, Some(1_750));
+            assert_eq!(delta.subagent_id, None);
         }
-        other => panic!("expected settled reasoning, got {other:?}"),
+        other => panic!("expected settled reasoning delta, got {other:?}"),
     }
     assert_eq!(prepared[1], tool);
 }
@@ -283,25 +281,17 @@ fn prepare_stream_events_throttles_reasoning_then_tool_call_keeps_full_text_and_
     let tool = completed_tool_call_event(2_750);
     let prepared =
         broadcaster.prepare_stream_events(44, tool.clone(), 2_750, t0 + Duration::from_millis(30));
-    let settled = prepared.iter().find(|e| {
-        matches!(
-            e,
-            AgentStreamEvent::Timeline {
-                item: AgentTimelineItem::Reasoning {
-                    duration_ms: Some(_),
-                    ..
-                },
-                ..
-            }
-        )
-    });
+    let settled = prepared
+        .iter()
+        .find(|e| matches!(e, AgentStreamEvent::TimelineDelta(d) if d.duration_ms.is_some()));
     assert!(matches!(
         settled,
-        Some(AgentStreamEvent::Timeline {
-            item: AgentTimelineItem::Reasoning { text, duration_ms: Some(1_750), subagent_id: None },
-            timestamp: 2_750,
-            ..
-        }) if text.as_str() == "part 1 part 2"
+        Some(AgentStreamEvent::TimelineDelta(d))
+            if d.kind == crate::types::agent_session_delta::AgentTimelineDeltaKind::Reasoning
+            && d.delta.is_empty()
+            && d.base_utf16_len == "part 1 part 2".encode_utf16().count()
+            && d.duration_ms == Some(1_750)
+            && d.subagent_id.is_none()
     ));
     assert_eq!(prepared.last(), Some(&tool));
 }

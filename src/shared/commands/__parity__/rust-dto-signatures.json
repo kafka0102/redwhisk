@@ -302,6 +302,16 @@
         "updatedAt": "required"
       }
     },
+    "AgentTimelineDelta": {
+      "fields": {
+        "baseUtf16Len": "required",
+        "delta": "required",
+        "durationMs": "optional",
+        "kind": "required",
+        "messageId": "optional",
+        "subagentId": "optional"
+      }
+    },
     "AgentUiCapabilities": {
       "fields": {
         "canShowModel": "required",
@@ -3935,6 +3945,7 @@
         "turn_failed",
         "turn_canceled",
         "timeline",
+        "timeline_delta",
         "usage_updated",
         "permission_requested",
         "permission_resolved",
@@ -3943,6 +3954,13 @@
         "effort_changed",
         "session_title_updated",
         "available_commands_updated"
+      ]
+    },
+    "AgentTimelineDeltaKind": {
+      "rename": "snake_case",
+      "variants": [
+        "assistant_message",
+        "reasoning"
       ]
     },
     "AgentTimelineItem": {

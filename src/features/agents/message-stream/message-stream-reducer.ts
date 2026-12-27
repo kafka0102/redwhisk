@@ -59,6 +59,7 @@ export function createInitialState(): MessageStreamState {
     earliestLogOffset: null,
     isLoadingEarlier: false,
     loadEarlierError: null,
+    needsDeltaResync: false,
   };
 }
 

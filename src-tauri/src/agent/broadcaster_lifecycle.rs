@@ -150,6 +150,13 @@ pub(super) fn turn_running_from_stream_event(event: &AgentStreamEvent) -> TurnRu
                 TurnRunningDecision::None
             }
         }
+        AgentStreamEvent::TimelineDelta(delta) => {
+            if delta.subagent_id.is_some() {
+                TurnRunningDecision::None
+            } else {
+                TurnRunningDecision::ContinueRunning
+            }
+        }
         _ => TurnRunningDecision::None,
     }
 }

@@ -9,6 +9,7 @@ pub mod archive_log_read;
 pub mod broadcaster_control_events;
 pub mod broadcaster_lifecycle;
 pub(crate) mod broadcaster_persistence;
+pub(crate) mod broadcaster_text_delta;
 pub(crate) mod broadcaster_throttle_timer;
 pub(crate) mod broadcaster_turn_grace;
 pub(crate) mod child_process_reaper;

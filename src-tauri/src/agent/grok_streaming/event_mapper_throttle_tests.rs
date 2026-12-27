@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 use serde_json::json;
 
 use super::*;
+use crate::types::agent_session_delta::{AgentTimelineDelta, AgentTimelineDeltaKind};
 use crate::types::agent_session_stream::{
     AgentStreamEvent, AgentTimelineItem, SubagentRosterStatus,
 };
@@ -58,6 +59,12 @@ fn assistant_texts(events: &[AgentStreamEvent]) -> Vec<(Option<String>, String)>
                     },
                 ..
             } => Some((subagent_id.clone(), text.to_string())),
+            AgentStreamEvent::TimelineDelta(AgentTimelineDelta {
+                kind: AgentTimelineDeltaKind::AssistantMessage,
+                subagent_id,
+                delta,
+                ..
+            }) => Some((subagent_id.clone(), delta.clone())),
             _ => None,
         })
         .collect()
@@ -74,6 +81,12 @@ fn reasoning_texts(events: &[AgentStreamEvent]) -> Vec<(Option<String>, String)>
                     },
                 ..
             } => Some((subagent_id.clone(), text.to_string())),
+            AgentStreamEvent::TimelineDelta(AgentTimelineDelta {
+                kind: AgentTimelineDeltaKind::Reasoning,
+                subagent_id,
+                delta,
+                ..
+            }) => Some((subagent_id.clone(), delta.clone())),
             _ => None,
         })
         .collect()
@@ -113,7 +126,10 @@ fn main_stream_coalesces_20_chunks_within_80ms_and_flushes_on_deadline() {
     assert_eq!(next_before, Some(t0 + Duration::from_millis(80)));
 
     let (flushed, next_after) = mapper.flush_due_at(t0 + Duration::from_millis(80));
-    assert_eq!(assistant_texts(&flushed), vec![(None, expected.clone())]);
+    assert_eq!(
+        assistant_texts(&flushed),
+        vec![(None, expected[2..].to_string())]
+    );
     assert_eq!(next_after, None);
 
     let (again, _) = mapper.flush_due_at(t0 + Duration::from_millis(200));
@@ -124,7 +140,7 @@ fn main_stream_coalesces_20_chunks_within_80ms_and_flushes_on_deadline() {
     let flushed_now = mapper.flush_pending_at(t_pending + Duration::from_millis(2));
     assert_eq!(
         assistant_texts(&flushed_now),
-        vec![(None, format!("{expected}-manual"))]
+        vec![(None, "-manual".to_string())]
     );
 }
 
@@ -161,7 +177,7 @@ fn child_stream_coalesces_20_chunks_and_flushes_on_deadline() {
     let (flushed_msg, _) = mapper.flush_due_at(t0 + Duration::from_millis(80));
     assert_eq!(
         assistant_texts(&flushed_msg),
-        vec![(Some(child.to_string()), expected)]
+        vec![(Some(child.to_string()), expected[2..].to_string())]
     );
 
     let t1 = t0 + Duration::from_millis(100);
@@ -184,7 +200,7 @@ fn child_stream_coalesces_20_chunks_and_flushes_on_deadline() {
     let (flushed_thought, _) = mapper.flush_due_at(t1 + Duration::from_millis(80));
     assert_eq!(
         reasoning_texts(&flushed_thought),
-        vec![(Some(child.to_string()), "think-0+tail".to_string())]
+        vec![(Some(child.to_string()), "+tail".to_string())]
     );
 }
 
@@ -216,7 +232,7 @@ fn flushes_tail_before_stream_switches_tool_call_and_subagent_finished() {
     );
     assert_eq!(
         assistant_texts(&switch_to_reasoning),
-        vec![(None, "a1-a2".to_string())]
+        vec![(None, "-a2".to_string())]
     );
     assert_eq!(
         reasoning_texts(&switch_to_reasoning),
@@ -237,7 +253,7 @@ fn flushes_tail_before_stream_switches_tool_call_and_subagent_finished() {
     );
     assert_eq!(
         reasoning_texts(&switch_to_child),
-        vec![(None, "r1-r2".to_string())]
+        vec![(None, "-r2".to_string())]
     );
     assert_eq!(
         assistant_texts(&switch_to_child),
@@ -262,7 +278,7 @@ fn flushes_tail_before_stream_switches_tool_call_and_subagent_finished() {
     assert_eq!(before_tool.len(), 2);
     assert_eq!(
         assistant_texts(&before_tool[..1]),
-        vec![(Some(child.to_string()), "c1-c2".to_string())]
+        vec![(Some(child.to_string()), "-c2".to_string())]
     );
     assert!(matches!(
         &before_tool[1],
@@ -287,7 +303,7 @@ fn flushes_tail_before_stream_switches_tool_call_and_subagent_finished() {
     assert_eq!(on_finished.len(), 2);
     assert_eq!(
         assistant_texts(&on_finished[..1]),
-        vec![(None, "a1-a2-a3".to_string())]
+        vec![(None, "-a3".to_string())]
     );
     assert!(matches!(
         &on_finished[1],

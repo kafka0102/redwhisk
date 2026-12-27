@@ -17,6 +17,7 @@ import {
   applyTimelineItemToDraft,
   toEntry,
 } from "./message-stream-draft-apply";
+import { applyTimelineDeltaToDraft } from "./message-stream-draft-delta";
 import {
   foldSubagentRosterIntoDraft,
   nextSubagentOrderFromDraft,
@@ -212,13 +213,6 @@ export function applyEventsWithDraft(
           !replayed &&
           (acc.turnInterrupted || acc.subagentInterrupted) &&
           timelineItemIndicatesActiveWork(event.item);
-        const interruptedByAbnormalStopReason =
-          acc.interruptedStopReason !== null &&
-          !isCleanStopReason(acc.interruptedStopReason);
-        const settlesCleanLateReply =
-          activeWorkClearsInterrupt &&
-          acc.turnStatus === "idle" &&
-          !interruptedByAbnormalStopReason;
 
         const prevEntryCount = draft.entries.length;
         const applied = applyTimelineItemToDraft(
@@ -229,12 +223,7 @@ export function applyEventsWithDraft(
         const target = ensureMutableAcc();
         target.lastSeq = nextLastSeq;
         if (activeWorkClearsInterrupt) {
-          if (!settlesCleanLateReply) {
-            target.turnStatus = "running";
-          }
-          target.turnInterrupted = false;
-          target.interruptedStopReason = null;
-          target.subagentInterrupted = false;
+          applyInterruptCleared(acc, target);
         }
         if (!applied) {
           break;
@@ -258,6 +247,28 @@ export function applyEventsWithDraft(
         }
         if (!isBatch) {
           needsFold = true;
+        }
+        break;
+      }
+
+      case "timeline_delta": {
+        const result = applyTimelineDeltaToDraft(
+          draft,
+          event,
+          envelopeLogOffset,
+        );
+        const target = ensureMutableAcc();
+        if (result === "resync") {
+          target.needsDeltaResync = true;
+          break;
+        }
+        const clearsInterrupt =
+          !replayed &&
+          event.delta.length > 0 &&
+          !event.subagentId?.trim() &&
+          (acc.turnInterrupted || acc.subagentInterrupted);
+        if (clearsInterrupt) {
+          applyInterruptCleared(acc, target);
         }
         break;
       }
@@ -314,6 +325,23 @@ export function applyEventsWithDraft(
   acc.entries = draft.entries;
   acc.subagents = draft.subagents;
   return needsFold ? foldState(acc) : acc;
+}
+
+function applyInterruptCleared(
+  acc: MessageStreamState,
+  target: MessageStreamState,
+): void {
+  const interruptedByAbnormalStopReason = !isCleanStopReason(
+    acc.interruptedStopReason,
+  );
+  const settlesCleanLateReply =
+    acc.turnStatus === "idle" && !interruptedByAbnormalStopReason;
+  if (!settlesCleanLateReply) {
+    target.turnStatus = "running";
+  }
+  target.turnInterrupted = false;
+  target.interruptedStopReason = null;
+  target.subagentInterrupted = false;
 }
 
 /** 合并 usage：新值字段覆盖旧值字段（undefined 不覆盖）。 */
