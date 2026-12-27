@@ -13,8 +13,10 @@ import {
   setAgentSessionAttention,
   type AgentSessionListItem,
 } from "../../features/agents/agent-session-commands";
-import type { AgentStreamEventEnvelope } from "../../features/agents/agent-stream-types";
-import { AGENT_SESSION_STREAM_EVENT } from "../../features/agents/message-stream/agent-stream-events";
+import {
+  AGENT_SESSION_CONTROL_EVENT,
+  type AgentSessionControlEventEnvelope,
+} from "../../features/agents/agent-control-events";
 import {
   countExecutionSessions,
   isHardConfirmSession,
@@ -115,7 +117,7 @@ export function clearRequestedSessionAttention(
 }
 
 /**
- * 全局订阅 AGENT_SESSION_STREAM_EVENT 与会话快照演进，聚合待确认集合并维护左导航未读角标计数。
+ * 全局订阅 AGENT_SESSION_CONTROL_EVENT 与会话快照演进，聚合待确认集合并维护左导航未读角标计数。
  */
 export function useExecutionAttention({
   sessions,
@@ -220,8 +222,8 @@ export function useExecutionAttention({
     [clearRequestedAttentionIfNeeded],
   );
 
-  useTauriEvent<AgentStreamEventEnvelope>(
-    AGENT_SESSION_STREAM_EVENT,
+  useTauriEvent<AgentSessionControlEventEnvelope>(
+    AGENT_SESSION_CONTROL_EVENT,
     (envelope) => {
       const { sessionId, event } = envelope;
       if (event.type === "permission_requested") {

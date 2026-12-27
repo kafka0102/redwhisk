@@ -5,7 +5,10 @@ import { renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { AgentSessionListItem } from "../../features/agents/agent-session-commands";
-import type { AgentStreamEventEnvelope } from "../../features/agents/agent-stream-types";
+import {
+  AGENT_SESSION_CONTROL_EVENT,
+  type AgentSessionControlEventEnvelope,
+} from "../../features/agents/agent-control-events";
 import { AGENT_SESSION_STREAM_EVENT } from "../../features/agents/message-stream/agent-stream-events";
 import { I18nProvider } from "../../shared/i18n/i18n";
 import { makeAgentSession } from "../../test/agent-session-fixture";
@@ -38,8 +41,8 @@ vi.mock("../../features/app-update/use-update-status", () => ({
   useUpdateStatus: () => ({ status: null, dismiss: vi.fn() }),
 }));
 
-function emitStreamEvent(envelope: AgentStreamEventEnvelope) {
-  const listeners = tauriEventMock.handlers.get(AGENT_SESSION_STREAM_EVENT);
+function emitStreamEvent(envelope: AgentSessionControlEventEnvelope) {
+  const listeners = tauriEventMock.handlers.get(AGENT_SESSION_CONTROL_EVENT);
   if (!listeners) {
     return;
   }
@@ -94,6 +97,10 @@ describe("useExecutionAttention", () => {
         wrapper: createI18nWrapper(),
       },
     );
+
+    // 断言仅订阅轻量控制事件通道，不再挂通配流监听
+    expect(tauriEventMock.handlers.has(AGENT_SESSION_CONTROL_EVENT)).toBe(true);
+    expect(tauriEventMock.handlers.has(AGENT_SESSION_STREAM_EVENT)).toBe(false);
 
     // 当前聚焦 101 收到 permission_requested：进入 pendingPermission，不扫光（unreadAttentionSessionIds 为空），但硬阻塞仍计入待确认角标 1
     act(() => {
@@ -174,7 +181,6 @@ describe("useExecutionAttention", () => {
         event: {
           type: "permission_resolved",
           requestId: "req-2",
-          resolution: "approved",
         },
       });
     });
@@ -191,7 +197,6 @@ describe("useExecutionAttention", () => {
         event: {
           type: "permission_resolved",
           requestId: "req-2b",
-          resolution: "approved",
         },
       });
     });
@@ -209,7 +214,6 @@ describe("useExecutionAttention", () => {
         event: {
           type: "permission_resolved",
           requestId: "req-1",
-          resolution: "approved",
         },
       });
     });
@@ -632,7 +636,6 @@ describe("useExecutionAttention", () => {
         event: {
           type: "permission_resolved",
           requestId: "req-548",
-          resolution: "approved",
         },
       });
     });
@@ -853,7 +856,6 @@ describe("useExecutionAttention", () => {
         event: {
           type: "turn_completed",
           turnId: "t-605",
-          usage: null,
         },
       });
     });

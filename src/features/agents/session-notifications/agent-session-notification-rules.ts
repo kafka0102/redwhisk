@@ -1,3 +1,4 @@
+import type { AgentSessionControlEventEnvelope } from "../agent-control-events";
 import type { AgentStreamEventEnvelope } from "../agent-stream-types";
 
 export type AgentSessionNotificationLevel = "normal" | "urgent";
@@ -32,7 +33,7 @@ interface AgentSessionNotificationContext {
 }
 
 export function createAgentSessionNotificationIntent(
-  envelope: AgentStreamEventEnvelope,
+  envelope: AgentSessionControlEventEnvelope | AgentStreamEventEnvelope,
   context: AgentSessionNotificationContext,
 ): AgentSessionNotificationIntent | null {
   const key = `agent-session:${envelope.sessionId}:${envelope.epoch}:${envelope.seq}`;

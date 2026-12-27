@@ -11,7 +11,10 @@ import {
   type AgentSessionListItem,
 } from "../../features/agents/agent-session-commands";
 import { AGENT_SESSION_LIST_CHANGED_EVENT } from "../../features/agents/agent-session-events";
-import type { AgentStreamEventEnvelope } from "../../features/agents/agent-stream-types";
+import {
+  AGENT_SESSION_CONTROL_EVENT,
+  type AgentSessionControlEventEnvelope,
+} from "../../features/agents/agent-control-events";
 import { AGENT_SESSION_STREAM_EVENT } from "../../features/agents/message-stream/agent-stream-events";
 import { listProjectChangeRequests } from "../../features/issues/change-request-commands";
 import { listIssues } from "../../features/issues/issue-commands";
@@ -192,7 +195,7 @@ function emitTauriEvent(eventName: string, payload: unknown) {
 }
 
 function emitPermissionRequested(sessionId: number, projectId = 1) {
-  const envelope: AgentStreamEventEnvelope = {
+  const envelope: AgentSessionControlEventEnvelope = {
     projectId,
     sessionId,
     seq: 1,
@@ -208,11 +211,11 @@ function emitPermissionRequested(sessionId: number, projectId = 1) {
       },
     },
   };
-  emitTauriEvent(AGENT_SESSION_STREAM_EVENT, envelope);
+  emitTauriEvent(AGENT_SESSION_CONTROL_EVENT, envelope);
 }
 
 function emitPermissionResolved(sessionId: number, projectId = 1) {
-  const envelope: AgentStreamEventEnvelope = {
+  const envelope: AgentSessionControlEventEnvelope = {
     projectId,
     sessionId,
     seq: 2,
@@ -220,10 +223,9 @@ function emitPermissionResolved(sessionId: number, projectId = 1) {
     event: {
       type: "permission_resolved",
       requestId: `req-${sessionId}`,
-      resolution: "approved",
     },
   };
-  emitTauriEvent(AGENT_SESSION_STREAM_EVENT, envelope);
+  emitTauriEvent(AGENT_SESSION_CONTROL_EVENT, envelope);
 }
 
 function readBadgeCount(execButton: HTMLElement): number {
@@ -601,9 +603,14 @@ describe("SingleWindowWorkbenchApp 待确认生命周期与三数恒等端到端
     await waitFor(() => {
       expect(
         tauriEventMocks.listeners.some(
-          (item) => item.eventName === AGENT_SESSION_STREAM_EVENT,
+          (item) => item.eventName === AGENT_SESSION_CONTROL_EVENT,
         ),
       ).toBe(true);
+      expect(
+        tauriEventMocks.listeners.some(
+          (item) => item.eventName === AGENT_SESSION_STREAM_EVENT,
+        ),
+      ).toBe(false);
     });
 
     const execButton = screen.getByRole("button", { name: "执行" });

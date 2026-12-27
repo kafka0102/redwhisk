@@ -17,8 +17,10 @@ import {
   type AgentSessionListItem,
 } from "../../features/agents/agent-session-commands";
 import { AGENT_SESSION_LIST_CHANGED_EVENT } from "../../features/agents/agent-session-events";
-import type { AgentStreamEventEnvelope } from "../../features/agents/agent-stream-types";
-import { AGENT_SESSION_STREAM_EVENT } from "../../features/agents/message-stream/agent-stream-events";
+import {
+  AGENT_SESSION_CONTROL_EVENT,
+  type AgentSessionControlEventEnvelope,
+} from "../../features/agents/agent-control-events";
 import { markProgrammaticScroll } from "../../features/agents/session-pane/programmatic-scroll-guard";
 import {
   useSessionAttentionInteractionHandlers,
@@ -231,7 +233,7 @@ function emitWindowFocus(focused: boolean) {
 }
 
 function emitPermissionRequested(sessionId: number, projectId = 1) {
-  const envelope: AgentStreamEventEnvelope = {
+  const envelope: AgentSessionControlEventEnvelope = {
     projectId,
     sessionId,
     seq: 1,
@@ -247,7 +249,7 @@ function emitPermissionRequested(sessionId: number, projectId = 1) {
       },
     },
   };
-  emitTauriEvent(AGENT_SESSION_STREAM_EVENT, envelope);
+  emitTauriEvent(AGENT_SESSION_CONTROL_EVENT, envelope);
 }
 
 function readBadgeCount(execButton: HTMLElement): number {

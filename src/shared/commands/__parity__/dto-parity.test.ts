@@ -22,7 +22,8 @@ const rust = rustRaw as RustSig;
 const here = path.dirname(fileURLToPath(import.meta.url));
 const srcDir = path.resolve(here, "../../..");
 const EXPLICIT_NON_COMMAND_DTO_FILES: readonly string[] = [
-  // 以下 2 个文件未被任何 *-commands.ts 直接或传递导入，需显式登记纳入 parity 范围。
+  // 以下 3 个文件未被任何 *-commands.ts 直接或传递导入，需显式登记纳入 parity 范围。
+  "features/agents/agent-control-events.ts",
   "features/issues/issue-delete-input.ts",
   "features/issues/issue-completion/closeout-action.ts",
 ];

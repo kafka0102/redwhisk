@@ -10,8 +10,14 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use tauri::{AppHandle, Emitter};
+use tauri::AppHandle;
 
+use crate::agent::broadcaster_control_events::{
+    emit_stream_and_control, AgentSessionListChangedPayload,
+};
+pub use crate::agent::broadcaster_control_events::{
+    AGENT_SESSION_CONTROL_EVENT, AGENT_SESSION_LIST_CHANGED_EVENT, AGENT_SESSION_STREAM_EVENT,
+};
 use crate::agent::broadcaster_lifecycle::{
     turn_running_from_stream_event, AgentTurnLifecycleEvent, AgentTurnLifecycleRegistry,
     TurnRunningDecision,
@@ -23,6 +29,8 @@ use crate::agent::broadcaster_persistence::{
 use crate::agent::broadcaster_throttle_timer::{
     emit_throttled_stream_event, flush_throttled_on_unregister, BroadcasterThrottleTimer,
 };
+use crate::agent::broadcaster_turn_grace::BroadcasterTurnGrace;
+pub use crate::agent::broadcaster_turn_grace::TURN_GRACE_MS;
 use crate::agent::reasoning_duration::ReasoningDurationTracker;
 use crate::agent::session_log_coalesce::SnapshotLogState;
 use crate::agent::session_title_persist::{
@@ -37,22 +45,7 @@ use crate::types::agent_profile::AgentType;
 use crate::types::agent_session_stream::{AgentStreamEvent, AgentStreamEventEnvelope};
 use crate::types::agent_slash_command::AgentSlashCommand;
 
-/// 结构化 Agent 事件流的 Tauri event 名。
-pub const AGENT_SESSION_STREAM_EVENT: &str = "agent-session-stream-event";
-pub const AGENT_SESSION_LIST_CHANGED_EVENT: &str = "agent-session-list-changed";
 const LATEST_OUTPUT_UPDATE_INTERVAL: Duration = Duration::from_millis(750);
-/// turn 正常完成后保留 "running" 展示的 grace 时长；过期后由延迟任务收尾。
-pub const TURN_GRACE_MS: i64 = 3000;
-/// grace 收尾延迟任务的额外缓冲，确保越过 grace 边界后再执行 CAS。
-const TURN_GRACE_FINALIZE_BUFFER_MS: u64 = 1000;
-
-#[derive(Clone, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-struct AgentSessionListChangedPayload {
-    project_id: i64,
-    session_id: Option<i64>,
-    reason: &'static str,
-}
 
 /// 单个 session 的游标状态。
 #[derive(Debug, Clone)]
@@ -100,6 +93,7 @@ pub struct AgentEventBroadcaster {
     turn_lifecycle_hooks: AgentTurnLifecycleRegistry,
     stream_event_hooks: Arc<Mutex<Vec<StreamEventHook>>>,
     pub(super) throttle_timer: BroadcasterThrottleTimer,
+    pub(super) turn_grace: BroadcasterTurnGrace,
 }
 
 impl AgentEventBroadcaster {
@@ -109,6 +103,10 @@ impl AgentEventBroadcaster {
 
     pub(crate) fn with_scheduler(scheduler: Arc<StreamFlushScheduler>) -> Self {
         let broadcaster = Self::default();
+        broadcaster.turn_grace.bind_scheduler(&scheduler);
+        broadcaster
+            .turn_grace
+            .bind_broadcaster_target(&broadcaster.app_handle, &broadcaster.db_pool);
         broadcaster
             .throttle_timer
             .bind_scheduler(&broadcaster, scheduler);
@@ -218,6 +216,7 @@ impl AgentEventBroadcaster {
 
     /// 注销 session，清理游标。
     pub fn unregister_session(&self, session_id: i64) {
+        self.turn_grace.cancel(session_id);
         {
             let emit_lock = self.throttle_timer.emit_locks.lock_for(session_id);
             let _emit_guard = emit_lock.lock();
@@ -343,51 +342,12 @@ impl AgentEventBroadcaster {
             return;
         };
         // 广播失败只忽略：前端可经 read_agent_timeline 补历史，不应阻塞 Agent 执行。
-        let _ = app_handle.emit(AGENT_SESSION_STREAM_EVENT, envelope);
-        if should_refresh_list {
-            let _ = app_handle.emit(
-                AGENT_SESSION_LIST_CHANGED_EVENT,
-                AgentSessionListChangedPayload {
-                    project_id: pid,
-                    session_id: Some(sid),
-                    reason: "session_stream_updated",
-                },
-            );
-        }
-    }
-
-    /// grace 收尾：turn 正常完成进入 grace 后，由延迟任务在 GRACE_MS 过后调用。
-    /// 用 CAS 仅在 turn 仍是预期结束态时置 `is_turn_running=0`，命中则广播
-    /// list 刷新，让前端拿到 `is_turn_running=false`（解锁 composer / 停止 card 转圈）。
-    fn finalize_turn_after_grace(
-        &self,
-        project_id: i64,
-        session_id: i64,
-        expected_turn_ended_at: i64,
-    ) {
-        let Some(app_handle) = self.app_handle.get() else {
-            return;
-        };
-        let Ok(data_dir) = redwhisk_data_dir(app_handle) else {
-            return;
-        };
-        let finalized = self
-            .db_pool
-            .with_connection(&data_dir, |conn| {
-                AgentSessionRepository::new(conn)
-                    .finalize_turn_after_grace(session_id, expected_turn_ended_at)
-            })
-            .unwrap_or(false);
-        if finalized {
-            let _ = app_handle.emit(
-                AGENT_SESSION_LIST_CHANGED_EVENT,
-                AgentSessionListChangedPayload {
-                    project_id,
-                    session_id: Some(session_id),
-                    reason: "turn_grace_finalized",
-                },
-            );
-        }
+        let list_payload = should_refresh_list.then_some(AgentSessionListChangedPayload {
+            project_id: pid,
+            session_id: Some(sid),
+            reason: "session_stream_updated",
+        });
+        emit_stream_and_control(app_handle, &envelope, list_payload);
     }
 
     fn advance_cursor(&self, session_id: i64) -> (u64, String) {
@@ -411,6 +371,13 @@ impl AgentEventBroadcaster {
         };
 
         self.append_log_envelope_locked(envelope, &log_path);
+        let decision = turn_running_from_stream_event(&envelope.event);
+        if matches!(
+            decision,
+            TurnRunningDecision::Running | TurnRunningDecision::EndedImmediately
+        ) {
+            self.turn_grace.cancel(envelope.session_id);
+        }
         let Some(app_handle) = self.app_handle.get() else {
             return false;
         };
@@ -420,7 +387,6 @@ impl AgentEventBroadcaster {
             .as_ref()
             .map(|_| self.should_update_latest_output(envelope.session_id, &envelope.event))
             .unwrap_or(false);
-        let decision = turn_running_from_stream_event(&envelope.event);
         // ThreadStarted 携带 agent 会话标识（Codex threadId / Claude session_id）。
         // Claude 首轮 send_message 在后台异步产生 session_id，无法在启动路径同步
         // 回填 DB；此处作为统一回流入口，把会话标识写入 provider_session_id 列，
@@ -498,22 +464,23 @@ impl AgentEventBroadcaster {
             }
         }
         if matches!(decision, TurnRunningDecision::EndedWithGrace) {
-            let broadcaster = self.clone();
-            let project_id = envelope.project_id;
-            let session_id = envelope.session_id;
-            std::thread::spawn(move || {
-                std::thread::sleep(Duration::from_millis(
-                    (TURN_GRACE_MS as u64) + TURN_GRACE_FINALIZE_BUFFER_MS,
-                ));
-                broadcaster.finalize_turn_after_grace(project_id, session_id, updated_at);
-            });
+            self.turn_grace
+                .bind_broadcaster_target(&self.app_handle, &self.db_pool);
+            self.turn_grace.schedule(
+                envelope.session_id,
+                envelope.project_id,
+                updated_at,
+                Instant::now(),
+            );
             if let (Some(handler), Some(turn_id)) =
                 (self.turn_completed_handler.get(), turn_completed_turn_id)
             {
                 let handler = Arc::clone(handler);
                 let session_id = envelope.session_id;
                 let turn_source = output.turn_source.unwrap_or_default();
-                std::thread::spawn(move || handler(session_id, turn_source, turn_id));
+                let _ = tauri::async_runtime::spawn_blocking(move || {
+                    handler(session_id, turn_source, turn_id);
+                });
             }
         }
         output.should_refresh_list

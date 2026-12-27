@@ -23,7 +23,7 @@ use local_data_service::LocalDataService;
 use logging::Logger;
 use tauri::Manager;
 
-const MAIN_WINDOW_LABEL: &str = "main";
+pub(crate) const MAIN_WINDOW_LABEL: &str = "main";
 
 fn ensure_resizable_window_with<F>(window_label: &str, apply_resizable: F) -> bool
 where

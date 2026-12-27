@@ -13,8 +13,10 @@ import {
   readAgentTimeline,
   type AgentSessionListItem,
 } from "../agent-session-commands";
-import type { AgentStreamEventEnvelope } from "../agent-stream-types";
-import { AGENT_SESSION_STREAM_EVENT } from "../message-stream/agent-stream-events";
+import {
+  AGENT_SESSION_CONTROL_EVENT,
+  type AgentSessionControlEventEnvelope,
+} from "../agent-control-events";
 import type { AgentSessionNotificationTransport } from "./agent-session-notification-transport";
 import { useAgentSessionNotifications } from "./use-agent-session-notifications";
 
@@ -192,11 +194,11 @@ function wfRunEvent(
   };
 }
 
-function streamEnvelope(
+function controlEnvelope(
   sessionId: number,
   seq: number,
-  event: AgentStreamEventEnvelope["event"],
-): AgentStreamEventEnvelope {
+  event: AgentSessionControlEventEnvelope["event"],
+): AgentSessionControlEventEnvelope {
   return {
     projectId: 1,
     sessionId,
@@ -350,11 +352,10 @@ describe("useAgentSessionNotifications 工作流与 workflow_node 隔离", () =>
 
     // workflow_node turn_completed 被抑制
     await emitEvent(
-      AGENT_SESSION_STREAM_EVENT,
-      streamEnvelope(501, 1, {
+      AGENT_SESSION_CONTROL_EVENT,
+      controlEnvelope(501, 1, {
         type: "turn_completed",
         turnId: "t1",
-        usage: null,
       }),
     );
     expect(mockedPlayNotificationSound).not.toHaveBeenCalled();
@@ -362,8 +363,8 @@ describe("useAgentSessionNotifications 工作流与 workflow_node 隔离", () =>
 
     // workflow_node permission_requested 保留紧急提醒
     await emitEvent(
-      AGENT_SESSION_STREAM_EVENT,
-      streamEnvelope(501, 2, {
+      AGENT_SESSION_CONTROL_EVENT,
+      controlEnvelope(501, 2, {
         type: "permission_requested",
         request: {
           id: "req-wf",
@@ -388,11 +389,10 @@ describe("useAgentSessionNotifications 工作流与 workflow_node 隔离", () =>
 
     // 普通会话 turn_completed 正常响音并通知
     await emitEvent(
-      AGENT_SESSION_STREAM_EVENT,
-      streamEnvelope(601, 1, {
+      AGENT_SESSION_CONTROL_EVENT,
+      controlEnvelope(601, 1, {
         type: "turn_completed",
         turnId: "t2",
-        usage: null,
       }),
     );
     expect(mockedPlayNotificationSound).toHaveBeenCalledTimes(1);

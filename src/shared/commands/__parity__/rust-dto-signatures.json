@@ -128,6 +128,15 @@
         "teamName": "required"
       }
     },
+    "AgentSessionControlEventEnvelope": {
+      "fields": {
+        "epoch": "required",
+        "event": "required",
+        "projectId": "required",
+        "seq": "required",
+        "sessionId": "required"
+      }
+    },
     "AgentSessionListItem": {
       "fields": {
         "agentProfileId": "required",
@@ -3847,6 +3856,15 @@
       "variants": [
         "none",
         "requested"
+      ]
+    },
+    "AgentSessionControlEvent": {
+      "rename": "snake_case",
+      "variants": [
+        "permission_requested",
+        "permission_resolved",
+        "turn_completed",
+        "turn_failed"
       ]
     },
     "AgentSessionKind": {

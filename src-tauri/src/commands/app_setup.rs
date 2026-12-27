@@ -30,11 +30,22 @@ struct AgentSessionListChangedFromTitlePayload {
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct TerminalOutputEventPayload {
-    project_id: i64,
-    session_id: i64,
-    sequence: u64,
-    data: String,
+pub(crate) struct TerminalOutputEventPayload {
+    pub(crate) project_id: i64,
+    pub(crate) session_id: i64,
+    pub(crate) sequence: u64,
+    pub(crate) data: String,
+}
+
+pub(crate) fn emit_terminal_output_with<F>(payload: TerminalOutputEventPayload, emit_to_target: F)
+where
+    F: FnOnce(&str, &str, TerminalOutputEventPayload),
+{
+    emit_to_target(
+        crate::MAIN_WINDOW_LABEL,
+        AGENT_SESSION_TERMINAL_OUTPUT_EVENT,
+        payload,
+    );
 }
 
 fn emit_agent_session_list_changed_from_title(
@@ -65,7 +76,9 @@ pub(crate) fn configure_runtime_sinks(app_handle: &tauri::AppHandle, data_dir: &
             sequence: event.sequence,
             data: STANDARD.encode(&event.data),
         };
-        let _ = output_app_handle.emit(AGENT_SESSION_TERMINAL_OUTPUT_EVENT, payload);
+        emit_terminal_output_with(payload, |target, event_name, payload| {
+            let _ = output_app_handle.emit_to(target, event_name, payload);
+        });
     });
 
     let title_app_handle = app_handle.clone();

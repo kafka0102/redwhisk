@@ -1,6 +1,10 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import {
+  AGENT_SESSION_CONTROL_EVENT,
+  type AgentSessionControlEventEnvelope,
+} from "../agent-control-events";
 import type {
   AgentStreamEventEnvelope,
   AgentTimelineItem,
@@ -19,7 +23,9 @@ import { useAgentSessionNotifications } from "./use-agent-session-notifications"
 const mocks = vi.hoisted(() => ({
   listeners: [] as Array<{
     eventName: string;
-    callback: (event: { payload: AgentStreamEventEnvelope }) => void;
+    callback: (event: {
+      payload: AgentSessionControlEventEnvelope | AgentStreamEventEnvelope;
+    }) => void;
   }>,
   unlisten: vi.fn(),
 }));
@@ -28,7 +34,9 @@ vi.mock("@tauri-apps/api/event", () => ({
   listen: vi.fn(
     (
       eventName: string,
-      callback: (event: { payload: AgentStreamEventEnvelope }) => void,
+      callback: (event: {
+        payload: AgentSessionControlEventEnvelope | AgentStreamEventEnvelope;
+      }) => void,
     ) => {
       mocks.listeners.push({ eventName, callback });
       return Promise.resolve(mocks.unlisten);
@@ -189,7 +197,6 @@ describe("useAgentSessionNotifications", () => {
       event: {
         type: "turn_completed",
         turnId: "turn-1",
-        usage: null,
       },
     });
 
@@ -238,7 +245,6 @@ describe("useAgentSessionNotifications", () => {
       event: {
         type: "turn_completed",
         turnId: "turn-1",
-        usage: null,
       },
     });
     await emit({
@@ -249,7 +255,6 @@ describe("useAgentSessionNotifications", () => {
       event: {
         type: "turn_completed",
         turnId: "turn-2",
-        usage: null,
       },
     });
 
@@ -299,7 +304,7 @@ describe("useAgentSessionNotifications", () => {
       sessionId: 11,
       seq: 1,
       epoch: "epoch-1",
-      event: { type: "turn_completed", turnId: "t-1", usage: null },
+      event: { type: "turn_completed", turnId: "t-1" },
     });
     expect(transport.showInAppNotification).toHaveBeenLastCalledWith(
       expect.objectContaining({
@@ -314,7 +319,7 @@ describe("useAgentSessionNotifications", () => {
       sessionId: 91,
       seq: 2,
       epoch: "epoch-2",
-      event: { type: "turn_completed", turnId: "t-2", usage: null },
+      event: { type: "turn_completed", turnId: "t-2" },
     });
     expect(transport.showInAppNotification).toHaveBeenLastCalledWith(
       expect.objectContaining({
@@ -329,7 +334,7 @@ describe("useAgentSessionNotifications", () => {
       sessionId: 999,
       seq: 3,
       epoch: "epoch-3",
-      event: { type: "turn_completed", turnId: "t-3", usage: null },
+      event: { type: "turn_completed", turnId: "t-3" },
     });
     expect(transport.showInAppNotification).toHaveBeenLastCalledWith(
       expect.objectContaining({
@@ -364,7 +369,7 @@ describe("useAgentSessionNotifications", () => {
   it("deduplicates the same event envelope", async () => {
     const transport = createTransport({ isWindowFocused: false });
     await renderProbe({ transport });
-    const envelope: AgentStreamEventEnvelope = {
+    const envelope: AgentSessionControlEventEnvelope = {
       projectId: 1,
       sessionId: 2,
       seq: 7,
@@ -742,7 +747,6 @@ describe("useAgentSessionNotifications", () => {
       event: {
         type: "turn_completed",
         turnId: "turn-1",
-        usage: null,
       },
     });
     expect(mockedPlayNotificationSound).toHaveBeenCalledTimes(1);
@@ -782,10 +786,15 @@ describe("useAgentSessionNotifications", () => {
     const transport = createTransport({ isWindowFocused: false });
 
     await renderProbe({ transport });
-    const streamListenersBefore = mocks.listeners.filter(
-      (listener) => listener.eventName === AGENT_SESSION_STREAM_EVENT,
+    const controlListenersBefore = mocks.listeners.filter(
+      (listener) => listener.eventName === AGENT_SESSION_CONTROL_EVENT,
     );
-    expect(streamListenersBefore).toHaveLength(1);
+    expect(controlListenersBefore).toHaveLength(1);
+    expect(
+      mocks.listeners.filter(
+        (listener) => listener.eventName === AGENT_SESSION_STREAM_EVENT,
+      ),
+    ).toHaveLength(0);
 
     await emit({
       projectId: 1,
@@ -795,7 +804,6 @@ describe("useAgentSessionNotifications", () => {
       event: {
         type: "turn_completed",
         turnId: "turn-1",
-        usage: null,
       },
     });
     expect(mockedPlayNotificationSound).not.toHaveBeenCalled();
@@ -808,7 +816,7 @@ describe("useAgentSessionNotifications", () => {
     });
     expect(
       mocks.listeners.filter(
-        (listener) => listener.eventName === AGENT_SESSION_STREAM_EVENT,
+        (listener) => listener.eventName === AGENT_SESSION_CONTROL_EVENT,
       ),
     ).toHaveLength(1);
 
@@ -820,7 +828,6 @@ describe("useAgentSessionNotifications", () => {
       event: {
         type: "turn_completed",
         turnId: "turn-2",
-        usage: null,
       },
     });
     expect(mockedPlayNotificationSound).toHaveBeenCalledTimes(1);
@@ -841,12 +848,14 @@ function createTransport({
   };
 }
 
-async function emit(envelope: AgentStreamEventEnvelope): Promise<void> {
-  const streamListener = mocks.listeners.find(
-    (listener) => listener.eventName === AGENT_SESSION_STREAM_EVENT,
+async function emit(
+  envelope: AgentSessionControlEventEnvelope | AgentStreamEventEnvelope,
+): Promise<void> {
+  const controlListener = mocks.listeners.find(
+    (listener) => listener.eventName === AGENT_SESSION_CONTROL_EVENT,
   );
   await act(async () => {
-    streamListener?.callback({ payload: envelope });
+    controlListener?.callback({ payload: envelope });
     await Promise.resolve();
     await Promise.resolve();
   });

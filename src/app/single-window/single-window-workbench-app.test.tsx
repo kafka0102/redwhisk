@@ -26,7 +26,7 @@ import {
   type AgentSessionListItem,
 } from "../../features/agents/agent-session-commands";
 import { AGENT_SESSION_LIST_CHANGED_EVENT } from "../../features/agents/agent-session-events";
-import { AGENT_SESSION_STREAM_EVENT } from "../../features/agents/message-stream/agent-stream-events";
+import { AGENT_SESSION_CONTROL_EVENT } from "../../features/agents/agent-control-events";
 import { createDefaultSessionInlineTerminalPanelState } from "../../features/agents/session-workspace/session-inline-terminal-panel-state";
 import {
   clearSessionTerminalPanelsStoreForTest,
@@ -2612,7 +2612,7 @@ describe("SingleWindowWorkbenchApp", () => {
     ).toBeInTheDocument();
   });
 
-  it("单窗口工作台加载跨项目会话后收到 AGENT_SESSION_STREAM_EVENT turn_completed 触发系统通知与提示音", async () => {
+  it("单窗口工作台加载跨项目会话后收到 AGENT_SESSION_CONTROL_EVENT turn_completed 触发系统通知与提示音", async () => {
     const user = userEvent.setup();
     window.localStorage.setItem(NOTIFICATION_REMINDER_STORAGE_KEY, "true");
     renderWorkbench();
@@ -2620,7 +2620,7 @@ describe("SingleWindowWorkbenchApp", () => {
     await openSessionsView(user);
 
     await act(async () => {
-      emitTauriEvent(AGENT_SESSION_STREAM_EVENT, {
+      emitTauriEvent(AGENT_SESSION_CONTROL_EVENT, {
         projectId: 2,
         sessionId: 202,
         seq: 1,
@@ -2628,7 +2628,6 @@ describe("SingleWindowWorkbenchApp", () => {
         event: {
           type: "turn_completed",
           turnId: "turn-202",
-          usage: null,
         },
       });
       await Promise.resolve();
@@ -2657,7 +2656,7 @@ describe("SingleWindowWorkbenchApp", () => {
     await openSessionsView(user);
 
     await act(async () => {
-      emitTauriEvent(AGENT_SESSION_STREAM_EVENT, {
+      emitTauriEvent(AGENT_SESSION_CONTROL_EVENT, {
         projectId: 2,
         sessionId: 202,
         seq: 2,
@@ -2665,7 +2664,6 @@ describe("SingleWindowWorkbenchApp", () => {
         event: {
           type: "turn_completed",
           turnId: "turn-202-2",
-          usage: null,
         },
       });
       await Promise.resolve();
