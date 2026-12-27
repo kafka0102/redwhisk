@@ -43,8 +43,10 @@ mod session_image_dimensions;
 mod session_image_preview;
 mod session_log_archive;
 mod session_log_assistant;
+pub mod session_log_chunked_gzip;
 pub mod session_log_gc;
 mod session_log_gzip;
+mod session_log_gzip_window;
 mod session_log_latest_output;
 mod session_log_line;
 mod session_log_lookup;
@@ -73,6 +75,7 @@ mod terminal_archive_clean;
 mod terminal_archive_render;
 pub mod termination_hooks;
 pub(crate) mod timeline;
+pub mod timeline_compact;
 pub(crate) mod transparent_wake;
 mod tui_antigravity_question;
 mod tui_antigravity_turn_sync;
@@ -148,7 +151,10 @@ pub(crate) use service::agent_session_error_to_command_error;
 pub(crate) use service::spawn_agent_process;
 pub use service::AgentSessionService;
 pub(crate) use service::IssueSessionStartProgressSink;
-pub use session_log_gzip::compress_plain_archive_to_gzip_keep_source;
+pub use session_log_gzip::{
+    compress_plain_archive_to_gzip_keep_source, for_each_gzip_tool_call_window_with_meta_until,
+    GzipWindowScanMeta,
+};
 pub(crate) use session_log_lookup::{
     read_assistant_texts_for_turn, read_timeline_item_at_log_offset,
 };
@@ -224,6 +230,8 @@ mod session_log_archive_lossless_tests;
 #[cfg(test)]
 mod session_log_archive_replay_tests;
 #[cfg(test)]
+mod session_log_chunked_gzip_tests;
+#[cfg(test)]
 mod session_log_gc_tests;
 #[cfg(test)]
 mod session_log_gc_throttle_tests;
@@ -231,6 +239,8 @@ mod session_log_gc_throttle_tests;
 mod session_log_gzip_replay_tests;
 #[cfg(test)]
 mod session_log_gzip_tests;
+#[cfg(test)]
+mod session_log_gzip_window_tests;
 #[cfg(test)]
 mod session_log_latest_output_tests;
 #[cfg(test)]

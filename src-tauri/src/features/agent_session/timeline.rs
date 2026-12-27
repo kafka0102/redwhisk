@@ -27,6 +27,7 @@ mod timeline_replay;
 #[path = "timeline_tool_merge.rs"]
 mod timeline_tool_merge;
 
+use super::timeline_compact::push_compacted_timeline_item;
 use timeline_incremental::{cursor_needs_full_replace, preflight_cursor, CursorPreflight};
 #[cfg(test)]
 pub(super) use timeline_incremental::{
@@ -37,7 +38,12 @@ use timeline_replay::read_structured_timeline_log;
 #[cfg(test)]
 pub(super) use timeline_replay::read_structured_timeline_log_with_archive_threshold;
 
-use timeline_tool_merge::merge_tool_call_timeline_item;
+pub(super) fn merge_tool_call_timeline_item(
+    previous: AgentTimelineItem,
+    incoming: AgentTimelineItem,
+) -> AgentTimelineItem {
+    timeline_tool_merge::merge_tool_call_timeline_item(previous, incoming)
+}
 
 pub(super) const TIMELINE_LOG_SNAPSHOT_MAX_BYTES: usize = 262_144;
 const LATEST_OUTPUT_MAX_CHARS: usize = 500;
@@ -172,117 +178,6 @@ fn finalize_pending_reasoning_duration(
     if duration_ms.is_none() {
         *duration_ms = Some((end_timestamp - started_at) as u64);
     }
-}
-
-fn push_compacted_timeline_item(
-    items: &mut Vec<TimelineHistoryItem>,
-    incoming: TimelineHistoryItem,
-) -> &mut TimelineHistoryItem {
-    let item = &incoming.item;
-    match item {
-        AgentTimelineItem::AssistantMessage {
-            message_id: Some(message_id),
-            subagent_id,
-            ..
-        } => {
-            if let Some(index) = items.iter().rposition(|existing| {
-                matches!(
-                    &existing.item,
-                    AgentTimelineItem::AssistantMessage {
-                        message_id: Some(existing_id),
-                        subagent_id: existing_source,
-                        ..
-                    } if existing_id == message_id && existing_source == subagent_id
-                )
-            }) {
-                // Grok 整轮共用一个 messageId，工具和 reasoning 会插在同一条正文中间。
-                // 原地覆盖会把后写的结论留在这些条目前面；重新打开会话时末条又变成
-                // 已完成的 tool_call，turn_completed(end_turn) 会被误判成异常中断。
-                // 与前端 reducer 一致：仍是尾项时原地替换，中间已有别的条目则挪到尾部。
-                if index + 1 == items.len() {
-                    items[index] = incoming;
-                    return &mut items[index];
-                }
-                items.remove(index);
-                items.push(incoming);
-                let last_index = items.len() - 1;
-                return &mut items[last_index];
-            }
-        }
-        AgentTimelineItem::UserMessage {
-            message_id: Some(message_id),
-            ..
-        } => {
-            if let Some(index) = items.iter().rposition(|existing| {
-                matches!(
-                    &existing.item,
-                    AgentTimelineItem::UserMessage {
-                        message_id: Some(existing_id),
-                        ..
-                    } if existing_id == message_id
-                )
-            }) {
-                items[index] = incoming;
-                return &mut items[index];
-            }
-        }
-        AgentTimelineItem::Reasoning { subagent_id, .. } => {
-            let same_source = matches!(
-                items.last().map(|entry| &entry.item),
-                Some(AgentTimelineItem::Reasoning {
-                    subagent_id: existing_source,
-                    ..
-                }) if existing_source == subagent_id
-            );
-            if same_source {
-                let last_index = items.len() - 1;
-                let previous = items[last_index].item.clone();
-                items[last_index].item = merge_reasoning_timeline_item(previous, incoming.item);
-                items[last_index].log_offset = incoming.log_offset.or(items[last_index].log_offset);
-                items[last_index].turn_id = incoming.turn_id.or(items[last_index].turn_id.clone());
-                return &mut items[last_index];
-            }
-        }
-        AgentTimelineItem::ToolCall {
-            call_id,
-            subagent_id,
-            ..
-        } => {
-            if let Some(index) = items.iter().rposition(|existing| {
-                matches!(
-                    &existing.item,
-                    AgentTimelineItem::ToolCall {
-                        call_id: existing_id,
-                        subagent_id: existing_source,
-                        ..
-                    } if existing_id == call_id && existing_source == subagent_id
-                )
-            }) {
-                let previous = items[index].item.clone();
-                items[index].item = merge_tool_call_timeline_item(previous, incoming.item);
-                items[index].log_offset = incoming.log_offset.or(items[index].log_offset);
-                items[index].turn_id = incoming.turn_id.or(items[index].turn_id.clone());
-                return &mut items[index];
-            }
-        }
-        AgentTimelineItem::Todo { .. } => {
-            if matches!(
-                items.last().map(|entry| &entry.item),
-                Some(AgentTimelineItem::Todo { .. })
-            ) {
-                let last_index = items.len() - 1;
-                items[last_index].item = incoming.item;
-                items[last_index].log_offset = incoming.log_offset.or(items[last_index].log_offset);
-                items[last_index].turn_id = incoming.turn_id.or(items[last_index].turn_id.clone());
-                return &mut items[last_index];
-            }
-        }
-        _ => {}
-    }
-
-    items.push(incoming);
-    let last_index = items.len() - 1;
-    &mut items[last_index]
 }
 
 pub(super) fn merge_reasoning_timeline_item(
