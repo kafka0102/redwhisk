@@ -377,6 +377,9 @@
 
 .session-issue-panel__promote-button {
   width: 100%;
+  /* 在 Button size="sm" 的 h-7（1.75rem）基础上，为文字上下各增加 4px 留白 */
+  height: auto;
+  min-height: calc(1.75rem + 8px);
 }
 
 .session-skill-receipts__status,
