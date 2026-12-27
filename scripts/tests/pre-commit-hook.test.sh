@@ -119,6 +119,8 @@ PATH="${bin_dir}:${PATH}" bash -c 'cd "$1" && bash scripts/hooks/pre-commit' _ "
 grep -Fq 'check-shell-scripts.sh --cached' "${calls_file}" || fail "缺少 shell 检查"
 grep -Fq 'check-unstaged-rustfmt.sh' "${calls_file}" || fail "缺少 unstaged rustfmt 检查"
 grep -Fq 'check-rust-user-strings.sh' "${calls_file}" || fail "缺少 Rust 检查"
+grep -Fq 'check-rust-session-lease-bypass.sh --cached' "${calls_file}" || fail "缺少 Rust 会话租约守卫 --cached"
+grep -Fq 'check-rust-file-size.sh --cached' "${calls_file}" || fail "缺少 Rust 文件大小检查 --cached"
 grep -Fq 'check-rust-db-pool-bypass.sh --cached' "${calls_file}" || fail "缺少 Rust 连接池绕池检查"
 grep -Fq 'check-frontend-file-size.sh' "${calls_file}" || fail "缺少前端大小检查"
 grep -Fq 'check-doc-links.mjs --cached' "${calls_file}" || fail "缺少文档链接检查"
@@ -193,5 +195,38 @@ PATH="${bin_dir}:${PATH}" bash -c 'cd "$1" && bash scripts/hooks/pre-commit' _ "
 if grep -Fq 'pnpm vitest run' "${calls_file}"; then
   fail "browser=full 且命中同暂存树时不应重跑 CSS 契约测试：$(cat "${calls_file}")"
 fi
+
+echo "==> 6. 单提交前端文件时 pre-commit 传 --cached 给大小/租约守卫，且真实守卫不误扫未暂存违规 Rust 文件"
+rm -f "${sample}/.git/redwhisk-rust-gate-stamp.json" "${sample}/.git/redwhisk-frontend-gate-stamp.json"
+printf 'export const a = 4;\n' >"${sample}/src/a.ts"
+git -C "${sample}" add src/a.ts
+cat >"${sample}/src-tauri/src/unstaged_violation.rs" <<'RS'
+pub fn leak() {
+    let _sql = "UPDATE agent_sessions SET del = 1 WHERE id = ?1";
+}
+RS
+i=1
+while [[ "${i}" -le 505 ]]; do
+  printf 'pub fn pad_%s() {}\n' "${i}" >>"${sample}/src-tauri/src/unstaged_violation.rs"
+  i=$((i + 1))
+done
+: >"${calls_file}"
+PATH="${bin_dir}:${PATH}" bash -c 'cd "$1" && bash scripts/hooks/pre-commit' _ "${sample}" >/dev/null ||
+  fail "单提交前端文件 pre-commit 应通过"
+grep -Fqx 'check-rust-session-lease-bypass.sh --cached' "${calls_file}" ||
+  fail "pre-commit 应调用 check-rust-session-lease-bypass.sh --cached：$(cat "${calls_file}")"
+grep -Fqx 'check-rust-file-size.sh --cached' "${calls_file}" ||
+  fail "pre-commit 应调用 check-rust-file-size.sh --cached：$(cat "${calls_file}")"
+
+empty_allowlist="${tmp_dir}/empty-rfs-allowlist.txt"
+: >"${empty_allowlist}"
+real_size_out="$(RFS_ROOT="${sample}" RFS_ALLOWLIST="${empty_allowlist}" bash "${repo_root}/scripts/check-rust-file-size.sh" --cached 2>&1)" ||
+  fail "真实 check-rust-file-size.sh --cached 不应误扫未暂存超限 Rust 文件：${real_size_out}"
+if [[ "${real_size_out}" == *"[告警]"* || "${real_size_out}" == *"unstaged_violation.rs"* ]]; then
+  fail "真实 check-rust-file-size.sh --cached 不应输出告警或未暂存文件名：${real_size_out}"
+fi
+real_lease_out="$(RSL_ROOT="${sample}" bash "${repo_root}/scripts/check-rust-session-lease-bypass.sh" --cached 2>&1)" ||
+  fail "真实 check-rust-session-lease-bypass.sh --cached 不应误扫未暂存违规 Rust 文件：${real_lease_out}"
+rm -f "${sample}/src-tauri/src/unstaged_violation.rs"
 
 echo "PASS: pre-commit 同暂存树 stamp 复用与增量 typecheck 契约测试通过"

@@ -737,6 +737,55 @@ print_pending_gate_summary() {
     count="$(printf '%s\n' "${headers}" | wc -l | tr -d '[:space:]')"
     printf '\n==> 待锁门控摘要（共 %s 项，交审前请逐条核对删掉即红测试）\n%s\n' "${count}" "${items}"
   fi
+
+  local check_mutation_stamp=0
+  if (( !static_only )); then
+    check_mutation_stamp=1
+  else
+    local summary_changed_paths summary_path
+    summary_changed_paths="$(list_changed_paths)"
+    if [[ -n "${summary_changed_paths}" ]]; then
+      while IFS= read -r summary_path; do
+        [[ -n "${summary_path}" ]] || continue
+        if is_prod_ts_file "${summary_path}"; then
+          check_mutation_stamp=1
+          break
+        fi
+      done <<< "${summary_changed_paths}"
+    fi
+  fi
+  if (( check_mutation_stamp )); then
+    local mutation_git_dir mutation_stamp_file mutation_stamp_json mutation_warn
+    mutation_git_dir="$(git rev-parse --git-dir 2>/dev/null || true)"
+    mutation_stamp_file="${mutation_git_dir}/redwhisk-mutation-stamp.json"
+    if [[ -n "${mutation_git_dir}" && -f "${mutation_stamp_file}" && -f "${SCRIPT_DIR}/run-diff-mutations.mjs" ]]; then
+      mutation_stamp_json="$(node "${SCRIPT_DIR}/run-diff-mutations.mjs" --print-stamp --json 2>/dev/null || true)"
+      if [[ -n "${mutation_stamp_json}" ]]; then
+        mutation_warn="$(
+          node - "${mutation_stamp_json}" <<'NODE'
+try {
+  const data = JSON.parse(process.argv[2] ?? "");
+  if (
+    data &&
+    typeof data === "object" &&
+    data.found === true &&
+    (data.prodMatch !== true ||
+      data.complete !== true ||
+      Number(data.survived ?? 0) > 0)
+  ) {
+    process.stdout.write("1");
+  }
+} catch {
+  // 凭证解析失败不阻断门禁退出码
+}
+NODE
+        )"
+        if [[ "${mutation_warn}" == "1" ]]; then
+          printf '\n[告警] 变异自证凭证已过期或仍有幸存项，交审前请重跑 run-diff-mutations.mjs\n'
+        fi
+      fi
+    fi
+  fi
 }
 
 if (( static_only )); then

@@ -452,3 +452,7 @@ mod migration_0087_guards_tests;
 #[cfg(test)]
 #[path = "migration_0088_tests.rs"]
 mod migration_0088_tests;
+
+#[cfg(test)]
+#[path = "migration_tail_guards_consistency_tests.rs"]
+mod tail_guards_consistency_tests;

@@ -5,29 +5,37 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="${RSL_ROOT:-$(cd "$SCRIPT_DIR/.." && pwd)}"
+MODE="working"
 FROM_REF=""
 
 usage() {
   cat <<'USAGE'
 用法:
   check-rust-session-lease-bypass.sh              检查相对 HEAD 的未提交改动
+  check-rust-session-lease-bypass.sh --cached     检查暂存区改动（pre-commit 用）
   check-rust-session-lease-bypass.sh --from <ref> 检查 <ref>..HEAD 的改动
 USAGE
 }
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
+    --cached)
+      MODE="cached"
+      shift
+      ;;
     --from)
       if [[ $# -lt 2 || -z "${2:-}" ]]; then
         echo "缺少 --from 的 ref" >&2
         usage >&2
         exit 2
       fi
+      MODE="from"
       FROM_REF="$2"
       shift 2
       ;;
     --from=*)
-      FROM_REF="${1#--from=}"
+      MODE="from"
+      FROM_REF="${1#*=}"
       if [[ -z "${FROM_REF}" ]]; then
         echo "缺少 --from 的 ref" >&2
         usage >&2
@@ -48,6 +56,7 @@ while [[ $# -gt 0 ]]; do
 done
 
 cd "$REPO_ROOT"
+export RSL_MODE="$MODE"
 export RSL_FROM_REF="$FROM_REF"
 export PYTHONDONTWRITEBYTECODE=1
 export PYTHONPATH="${SCRIPT_DIR}/lib${PYTHONPATH:+:${PYTHONPATH}}"
@@ -67,6 +76,7 @@ from rust_source_scan import (
 )
 
 root = os.getcwd()
+mode = os.environ.get("RSL_MODE", "working")
 from_ref = os.environ.get("RSL_FROM_REF", "")
 
 ALLOWED_METHODS = {
@@ -79,17 +89,22 @@ ALLOWED_METHODS = {
     ("src-tauri/src/db/issue_stage_repository.rs", "close_non_closed_session_in_transaction"),
 }
 
+AGENT_SESSION_DB_FILE_RE = re.compile(r"^src-tauri/src/db/agent_session[^/]*\.rs$")
+LEASE_RELEASE_CALL_RE = re.compile(
+    r"\b(?:release_lease_for_session_in_transaction|release_pruned_leases)\s*\("
+)
 UPDATE_SESSION_RE = re.compile(r"\bUPDATE\s+agent_sessions\b", re.IGNORECASE)
 BYPASS_ASSIGN_RE = re.compile(r"\bdel\s*=\s*1\b|\bstatus\s*=\s*'closed'", re.IGNORECASE)
 
 
 def collect_added_lines():
     added = {}
-    diff_cmd = (
-        ["git", "diff", "-U0", f"{from_ref}...HEAD", "--", "src-tauri/src"]
-        if from_ref
-        else ["git", "diff", "-U0", "HEAD", "--", "src-tauri/src"]
-    )
+    if mode == "from":
+        diff_cmd = ["git", "diff", "-U0", f"{from_ref}...HEAD", "--", "src-tauri/src"]
+    elif mode == "cached":
+        diff_cmd = ["git", "diff", "--cached", "-U0", "--", "src-tauri/src"]
+    else:
+        diff_cmd = ["git", "diff", "-U0", "HEAD", "--", "src-tauri/src"]
     diff = subprocess.check_output(diff_cmd, text=True, errors="replace")
     cur_path = None
     line_no = 0
@@ -109,7 +124,7 @@ def collect_added_lines():
         elif not raw.startswith("-"):
             line_no += 1
 
-    if not from_ref:
+    if mode == "working":
         untracked = subprocess.check_output(
             ["git", "ls-files", "--others", "--exclude-standard", "--", "src-tauri/src"],
             text=True,
@@ -127,10 +142,11 @@ def collect_added_lines():
 
 
 def read_source(rel_path: str) -> str | None:
-    if from_ref:
+    if mode in ("from", "cached"):
+        spec = f"HEAD:{rel_path}" if mode == "from" else f":{rel_path}"
         try:
             return subprocess.check_output(
-                ["git", "show", f"HEAD:{rel_path}"],
+                ["git", "show", spec],
                 text=True,
                 errors="replace",
                 stderr=subprocess.DEVNULL,
@@ -144,22 +160,31 @@ def read_source(rel_path: str) -> str | None:
         return f.read()
 
 
-def enclosing_fn_for_line(info, target_line: int) -> str | None:
+def enclosing_fn_for_line(info, target_line: int) -> tuple[str | None, tuple[int, int] | None]:
     import bisect
 
     if not info.line_starts:
-        return None
-    idx = max(0, target_line - 1)
-    offset = info.line_starts[idx] if idx < len(info.line_starts) else len(info.stripped_text)
+        return None, None
     best_span = None
     best_name = None
+    best_range = None
     for start, end, name in info.fn_ranges:
         if bisect.bisect_right(info.line_starts, start) <= target_line <= bisect.bisect_right(info.line_starts, max(start, end - 1)):
             span = end - start
             if best_span is None or span < best_span:
                 best_span = span
                 best_name = name
-    return best_name
+                best_range = (start, end)
+    return best_name, best_range
+
+
+def body_calls_lease_release(body: str) -> bool:
+    for match in LEASE_RELEASE_CALL_RE.finditer(body):
+        prefix = body[: match.start()].rstrip()
+        if re.search(r"\bfn$", prefix):
+            continue
+        return True
+    return False
 
 
 def scan_file(rel_path: str, text: str, added_lines: set[int]) -> list[str]:
@@ -174,8 +199,14 @@ def scan_file(rel_path: str, text: str, added_lines: set[int]) -> list[str]:
             continue
         if not (UPDATE_SESSION_RE.search(literal) and BYPASS_ASSIGN_RE.search(literal)):
             continue
-        fn_name = enclosing_fn_for_line(info, start_line)
+        fn_name, fn_range = enclosing_fn_for_line(info, start_line)
         if (rel_path, fn_name) in ALLOWED_METHODS:
+            continue
+        if (
+            fn_range is not None
+            and AGENT_SESSION_DB_FILE_RE.match(rel_path)
+            and body_calls_lease_release(info.prod_text[fn_range[0] : fn_range[1]])
+        ):
             continue
         fn_label = fn_name or "<module>"
         violations.append(

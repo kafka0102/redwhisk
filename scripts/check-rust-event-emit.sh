@@ -80,6 +80,12 @@ def git(*args):
     return subprocess.check_output(["git", *args], text=True, errors="replace")
 
 
+def git_quiet(*args):
+    return subprocess.check_output(
+        ["git", *args], text=True, errors="replace", stderr=subprocess.DEVNULL
+    )
+
+
 def is_test_file(rel_path: str) -> bool:
     norm = rel_path.replace("\\", "/")
     parts = norm.split("/")
@@ -167,7 +173,7 @@ def added_lines():
 def read_new_file(rel):
     if mode == "cached":
         try:
-            text = git("show", f":{rel}")
+            text = git_quiet("show", f":{rel}")
         except subprocess.CalledProcessError:
             return []
         return text.splitlines()
@@ -178,7 +184,7 @@ def read_new_file(rel):
                 return handle.read().splitlines()
         return []
     try:
-        text = git("show", f"HEAD:{rel}")
+        text = git_quiet("show", f"HEAD:{rel}")
     except subprocess.CalledProcessError:
         return []
     return text.splitlines()
@@ -233,9 +239,9 @@ def load_contract_events() -> dict[str, tuple[str, set[str]]]:
 def read_src_index_file(rel: str) -> str:
     if mode == "cached":
         try:
-            return git("show", f":{rel}")
+            return git_quiet("show", f":{rel}")
         except subprocess.CalledProcessError:
-            pass
+            return ""
     full = os.path.join(root, rel)
     if os.path.isfile(full):
         with open(full, encoding="utf-8", errors="replace") as handle:
@@ -244,21 +250,34 @@ def read_src_index_file(rel: str) -> str:
 
 
 def build_event_index(events: dict[str, tuple[str, set[str]]]):
-    src_root = os.path.join(root, "src-tauri", "src")
-    if not events or not os.path.isdir(src_root):
+    if not events:
         return {}, {}, {}
     sources = {}
-    for dirpath, _dirnames, filenames in os.walk(src_root):
-        for filename in sorted(filenames):
-            if not filename.endswith(".rs"):
-                continue
-            full = os.path.join(dirpath, filename)
-            rel = os.path.relpath(full, root).replace(os.sep, "/")
-            if is_test_file(rel):
-                continue
-            text = read_src_index_file(rel)
-            if text:
-                sources[rel] = strip_cfg_test_text(text)
+    if mode == "cached":
+        try:
+            listed = git_quiet("ls-files", "--cached", "--", "src-tauri/src").splitlines()
+        except subprocess.CalledProcessError:
+            return {}, {}, {}
+        rel_paths = sorted(
+            {rel for rel in listed if rel.endswith(".rs") and not is_test_file(rel)}
+        )
+    else:
+        src_root = os.path.join(root, "src-tauri", "src")
+        if not os.path.isdir(src_root):
+            return {}, {}, {}
+        rel_paths = []
+        for dirpath, _dirnames, filenames in os.walk(src_root):
+            for filename in sorted(filenames):
+                if not filename.endswith(".rs"):
+                    continue
+                full = os.path.join(dirpath, filename)
+                rel = os.path.relpath(full, root).replace(os.sep, "/")
+                if not is_test_file(rel):
+                    rel_paths.append(rel)
+    for rel in rel_paths:
+        text = read_src_index_file(rel)
+        if text:
+            sources[rel] = strip_cfg_test_text(text)
 
     const_to_event = {}
     for text in sources.values():

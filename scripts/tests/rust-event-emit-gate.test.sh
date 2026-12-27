@@ -140,4 +140,23 @@ git -C "${sample}" commit -q -m "registered producers"
 RUS_ROOT="${sample}" bash "${checker}" --from HEAD~2 >/dev/null ||
   fail "--from HEAD~2 在生产者登记后应通过"
 
+echo "==> 4. 工作区存在未跟踪 src-tauri/src/.../*.rs 时仅暂存其他文件跑 --cached 不报 fatal:"
+cat >"${sample}/src-tauri/src/features/issue/untracked_noise.rs" <<'RS'
+pub fn noise(app: &tauri::AppHandle) {
+    let _ = app.emit("untracked-only", 1);
+}
+RS
+printf 'note\n' >"${sample}/README.md"
+git -C "${sample}" add README.md
+set +e
+cached_out="$(RUS_ROOT="${sample}" bash "${checker}" --cached 2>&1)"
+cached_rc=$?
+set -e
+[[ "${cached_rc}" == "0" ]] || fail "--cached 应忽略未跟踪 src-tauri/src/**/*.rs（rc=${cached_rc}）：${cached_out}"
+if [[ "${cached_out}" == *"fatal:"* ]]; then
+  fail "--cached 不应输出 git fatal 错误：${cached_out}"
+fi
+git -C "${sample}" reset -q -- README.md
+rm -f "${sample}/README.md" "${sample}/src-tauri/src/features/issue/untracked_noise.rs"
+
 echo "PASS: Rust event emit 与契约生产者校验测试全部通过"

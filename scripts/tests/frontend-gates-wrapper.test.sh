@@ -1889,4 +1889,111 @@ assert.equal(
 );
 NODE
 
+echo "==> 变异凭证过期或有幸存项时打印高亮告警但不阻断退出码，全绿时不告警"
+mut_repo="${tmp_dir}/mutation-stamp-warn-repo"
+mkdir -p "${mut_repo}/scripts" "${mut_repo}/src"
+cp "${source_script}" "${mut_repo}/scripts/check-frontend-gates.sh"
+cp "${repo_root}/scripts/gate-runtime.sh" "${mut_repo}/scripts/gate-runtime.sh"
+cat >"${mut_repo}/scripts/check-frontend-file-size.sh" <<'SH'
+#!/usr/bin/env bash
+exit 0
+SH
+cat >"${mut_repo}/scripts/check-changed-branch-coverage.sh" <<'SH'
+#!/usr/bin/env bash
+exit 0
+SH
+for stub in check-frontend-feature-boundaries.mjs check-test-case-deletions.mjs check-css-reduced-motion.mjs check-css-tokens.mjs check-css-shrink-chain.mjs check-frontend-suppressions.mjs check-unused-i18n-keys.mjs check-unused-exports.mjs check-diff-gate-checklist.mjs check-browser-test-contract.mjs check-eslint-exemptions.mjs check-doc-links.mjs; do
+  printf 'process.exit(0);\n' >"${mut_repo}/scripts/${stub}"
+done
+cat >"${mut_repo}/scripts/run-diff-mutations.mjs" <<'JS'
+import fs from "node:fs";
+import path from "node:path";
+const stampPath = path.join(process.cwd(), ".git", "redwhisk-mutation-stamp.json");
+if (!fs.existsSync(stampPath)) {
+  console.log(JSON.stringify({ found: false, prodMatch: false }));
+} else {
+  console.log(fs.readFileSync(stampPath, "utf8"));
+}
+JS
+chmod +x "${mut_repo}/scripts/"*.sh
+printf 'export const m = 1;\n' >"${mut_repo}/src/m.ts"
+printf 'it("m", () => {});\n' >"${mut_repo}/src/m.test.ts"
+git -C "${mut_repo}" init -q
+git -C "${mut_repo}" config user.email "redwhisk@example.test"
+git -C "${mut_repo}" config user.name "RedWhisk Test"
+git -C "${mut_repo}" add .
+git -C "${mut_repo}" -c commit.gpgsign=false commit -q -m "init mut repo"
+
+# 1) prodMatch=false：默认全量与改了生产文件时的 --static-only 均告警且退出 0
+printf 'export const m = 2;\n' >"${mut_repo}/src/m.ts"
+cat >"${mut_repo}/.git/redwhisk-mutation-stamp.json" <<'JSON'
+{"found":true,"prodMatch":false,"complete":true,"survived":0}
+JSON
+mut_stale_out="$(
+  cd "${mut_repo}" && PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
+    GATES_SAMPLE_ROOT="${mut_repo}" \
+    bash scripts/check-frontend-gates.sh 2>&1
+)" || fail "prodMatch=false 不应阻断门禁退出码：${mut_stale_out}"
+[[ "${mut_stale_out}" == *"[告警] 变异自证凭证已过期或仍有幸存项，交审前请重跑 run-diff-mutations.mjs"* ]] ||
+  fail "prodMatch=false 时缺少过期告警：${mut_stale_out}"
+
+mut_static_prod_out="$(
+  cd "${mut_repo}" && PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
+    GATES_SAMPLE_ROOT="${mut_repo}" \
+    bash scripts/check-frontend-gates.sh --static-only 2>&1
+)" || fail "改了生产文件时 --static-only 遇 prodMatch=false 不应阻断退出码：${mut_static_prod_out}"
+[[ "${mut_static_prod_out}" == *"[告警] 变异自证凭证已过期或仍有幸存项，交审前请重跑 run-diff-mutations.mjs"* ]] ||
+  fail "改了生产文件时 --static-only 缺少过期告警：${mut_static_prod_out}"
+
+# 2) complete=false 或 survived>0 均告警且不阻断
+cat >"${mut_repo}/.git/redwhisk-mutation-stamp.json" <<'JSON'
+{"found":true,"prodMatch":true,"complete":false,"survived":0}
+JSON
+mut_incomplete_out="$(
+  cd "${mut_repo}" && PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
+    GATES_SAMPLE_ROOT="${mut_repo}" \
+    bash scripts/check-frontend-gates.sh --static-only 2>&1
+)" || fail "complete=false 不应阻断退出码：${mut_incomplete_out}"
+[[ "${mut_incomplete_out}" == *"[告警] 变异自证凭证已过期或仍有幸存项，交审前请重跑 run-diff-mutations.mjs"* ]] ||
+  fail "complete=false 时缺少过期告警：${mut_incomplete_out}"
+
+cat >"${mut_repo}/.git/redwhisk-mutation-stamp.json" <<'JSON'
+{"found":true,"prodMatch":true,"complete":true,"survived":1}
+JSON
+mut_survived_out="$(
+  cd "${mut_repo}" && PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
+    GATES_SAMPLE_ROOT="${mut_repo}" \
+    bash scripts/check-frontend-gates.sh --static-only 2>&1
+)" || fail "survived=1 不应阻断退出码：${mut_survived_out}"
+[[ "${mut_survived_out}" == *"[告警] 变异自证凭证已过期或仍有幸存项，交审前请重跑 run-diff-mutations.mjs"* ]] ||
+  fail "survived=1 时缺少过期告警：${mut_survived_out}"
+
+# 3) prodMatch=true && complete=true && survived=0 不打印告警
+cat >"${mut_repo}/.git/redwhisk-mutation-stamp.json" <<'JSON'
+{"found":true,"prodMatch":true,"complete":true,"survived":0}
+JSON
+mut_fresh_out="$(
+  cd "${mut_repo}" && PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
+    GATES_SAMPLE_ROOT="${mut_repo}" \
+    bash scripts/check-frontend-gates.sh 2>&1
+)" || fail "变异凭证全绿时门禁应通过：${mut_fresh_out}"
+if [[ "${mut_fresh_out}" == *"变异自证凭证已过期"* ]]; then
+  fail "prodMatch=true && complete=true && survived=0 时不应打印告警：${mut_fresh_out}"
+fi
+
+# 4) --static-only 且未改生产前端文件时不打印过期告警
+git -C "${mut_repo}" checkout -q -- src/m.ts
+printf 'docs\n' >"${mut_repo}/README.md"
+cat >"${mut_repo}/.git/redwhisk-mutation-stamp.json" <<'JSON'
+{"found":true,"prodMatch":false,"complete":true,"survived":0}
+JSON
+mut_static_doc_out="$(
+  cd "${mut_repo}" && PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
+    GATES_SAMPLE_ROOT="${mut_repo}" \
+    bash scripts/check-frontend-gates.sh --static-only 2>&1
+)" || fail "未改生产文件的 --static-only 应通过：${mut_static_doc_out}"
+if [[ "${mut_static_doc_out}" == *"变异自证凭证已过期"* ]]; then
+  fail "--static-only 且未改生产前端文件时不应打印变异凭证告警：${mut_static_doc_out}"
+fi
+
 echo "PASS: 前端门禁包装器测试全部通过"

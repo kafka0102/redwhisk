@@ -52,7 +52,7 @@
 - 每个新状态或分支至少覆盖合法迁移、非法迁移和持久化回读。
 - event 测试覆盖乱序/重复、`epoch` 变化或 provider 不支持语义的安全降级。
 - migration 测试不能只验证空库；涉及变更/回填时必须验证历史数据。
-- **超长测试文件拆分落位**：存量前端测试文件由 `scripts/check-frontend-file-size.sh` 按 **1,500 行**上限执行（存量超限见 `scripts/frontend-test-file-size-allowlist.txt` 棘轮，只缩不涨）；新建前端测试文件默认受 **1,000 行上限 / 900 行预警**约束（`--from` 区间 1,001–1,500 行仅提示 `[new-test-large]`），单票同时覆盖纯状态/Hook 与组件/集成测试时应拆为 2 个聚焦文件。目标测试文件行数已超上限 92%（如 `> 1380/1500`）或属于超限存量文件时，新增特性或独立场景测试应直接新建同目录按场景命名的 `*.test.ts(x)` 文件，禁止继续向既有超长测试文件追加。直接单测 feature 内部 helper/handler 时须落在同 feature 目录（遵循 `check-frontend-feature-boundaries.mjs` 棘轮），跨 feature 测试仅经公开组件边界集成验证。
+- **超长测试文件拆分落位**：存量前端测试文件由 `scripts/check-frontend-file-size.sh` 按 **1,500 行**上限执行（存量超限见 `scripts/frontend-test-file-size-allowlist.txt` 棘轮，只缩不涨）；新建前端测试文件默认受 **1,000 行上限 / 900 行预警**约束（`--from` 区间 1,001–1,500 行仅提示 `[new-test-large]`），单票同时覆盖纯状态/Hook 与组件/集成测试时应拆为 2 个聚焦文件。目标测试文件行数已超上限 92%（如 `> 1380/1500`）或属于超限存量文件时，新增特性或独立场景测试应直接新建同目录按场景命名的 `*.test.ts(x)` 文件，禁止继续向既有超长测试文件追加。拆票或改大文件前跑 `check-*-file-size.sh --files` 时，将同目录辅助文件与目标测试文件一并纳入。直接单测 feature 内部 helper/handler 时须落在同 feature 目录（遵循 `check-frontend-feature-boundaries.mjs` 棘轮），跨 feature 测试仅经公开组件边界集成验证。
 - 编写测试时的跨 feature mock、共享夹具字典、Rust `git merge --no-edit` 守卫、真实浏览器测量夹具规则、工作区路径与 Tab 右键菜单测试入口与基线复现脚本见 [测试夹具与基线排查](./test-helpers.md)。
 
 ## 正式构建与测试构建
