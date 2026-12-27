@@ -1,4 +1,5 @@
 import {
+  Suspense,
   useCallback,
   useRef,
   useState,
@@ -6,18 +7,21 @@ import {
   type ReactElement,
 } from "react";
 
+import { CenteredLoading } from "@/components/ui/centered-loading";
 import { useI18n } from "../../shared/i18n/i18n";
 import {
   DEFAULT_ACTIVITY_SIDEBAR_WIDTH,
   SIDEBAR_RESIZE_STEP,
 } from "../../shared/layout/sidebar-width";
 import { useCssVarSplitterDrag } from "../../shared/layout/use-css-var-splitter-drag";
-import { StudioAgentsPanel } from "./agents/studio-agents-panel";
-import { StudioSkillsPanel } from "./skills/studio-skills-panel";
-import { StudioTeamsPanel } from "./teams/studio-teams-panel";
-import { StudioLabelsSection } from "./studio-labels-panel";
+import {
+  LazyStudioAgentsPanel,
+  LazyStudioLabelsSection,
+  LazyStudioSkillsPanel,
+  LazyStudioTeamsPanel,
+  LazyStudioWorkflowsPanel,
+} from "./studio-activity-lazy-views";
 import { StudioMenu } from "./studio-menu";
-import { StudioWorkflowsPanel } from "./workflows/studio-workflows-panel";
 import type {
   StudioActivityProps,
   StudioSection,
@@ -155,25 +159,36 @@ export function StudioActivity({
 
         <div className="studio-content-pane">
           <div className={`studio-content studio-content--${activeSection}`}>
-            {activeSection === "agents" ? (
-              <StudioAgentsPanel />
-            ) : activeSection === "skills" ? (
-              <StudioSkillsPanel onOpenTeamMember={handleOpenTeamMember} />
-            ) : activeSection === "teams" ? (
-              <StudioTeamsPanel
-                pendingTarget={pendingTeamTarget}
-                onConsumePendingTarget={handleConsumePendingTeamTarget}
-                onOpenWorkflow={handleOpenWorkflow}
-              />
-            ) : activeSection === "labels" ? (
-              <StudioLabelsSection />
-            ) : (
-              <StudioWorkflowsPanel
-                pendingTarget={pendingWorkflowTarget}
-                activeProjectId={activeProject?.id ?? null}
-                onConsumePendingTarget={handleConsumePendingWorkflowTarget}
-              />
-            )}
+            <Suspense
+              fallback={
+                <CenteredLoading
+                  className="activity-surface__loading"
+                  label={t("settings.loading")}
+                />
+              }
+            >
+              {activeSection === "agents" ? (
+                <LazyStudioAgentsPanel />
+              ) : activeSection === "skills" ? (
+                <LazyStudioSkillsPanel
+                  onOpenTeamMember={handleOpenTeamMember}
+                />
+              ) : activeSection === "teams" ? (
+                <LazyStudioTeamsPanel
+                  pendingTarget={pendingTeamTarget}
+                  onConsumePendingTarget={handleConsumePendingTeamTarget}
+                  onOpenWorkflow={handleOpenWorkflow}
+                />
+              ) : activeSection === "labels" ? (
+                <LazyStudioLabelsSection />
+              ) : (
+                <LazyStudioWorkflowsPanel
+                  pendingTarget={pendingWorkflowTarget}
+                  activeProjectId={activeProject?.id ?? null}
+                  onConsumePendingTarget={handleConsumePendingWorkflowTarget}
+                />
+              )}
+            </Suspense>
           </div>
         </div>
       </div>

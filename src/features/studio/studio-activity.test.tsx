@@ -292,9 +292,11 @@ describe("StudioActivity", () => {
       "aria-pressed",
       "true",
     );
-    expect(screen.getByRole("heading", { name: "智能体" })).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "刷新探测" }),
+      await screen.findByRole("heading", { name: "智能体" }),
+    ).toBeInTheDocument();
+    expect(
+      await screen.findByRole("button", { name: "刷新探测" }),
     ).toBeInTheDocument();
     expect(invokeCommandMock).not.toHaveBeenCalledWith(
       "list_project_labels",
@@ -355,27 +357,35 @@ describe("StudioActivity", () => {
     requestRafSpy.mockRestore();
 
     await user.click(screen.getByRole("button", { name: "技能" }));
-    expect(screen.getByRole("heading", { name: "技能" })).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "添加技能" }),
+      await screen.findByRole("heading", { name: "技能" }),
+    ).toBeInTheDocument();
+    expect(
+      await screen.findByRole("button", { name: "添加技能" }),
     ).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "小队" }));
-    expect(screen.getByRole("heading", { name: "小队" })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { name: "小队" }),
+    ).toBeInTheDocument();
     expect(
       await screen.findByRole("button", { name: "新建小队" }),
     ).toBeInTheDocument();
     expect(await screen.findByText("默认研发小队")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "工作流" }));
-    expect(screen.getByRole("heading", { name: "工作流" })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { name: "工作流" }),
+    ).toBeInTheDocument();
     expect(
       await screen.findByRole("button", { name: "新建工作流" }),
     ).toBeInTheDocument();
     expect(screen.getByText("标准研发交付")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "标签" }));
-    expect(screen.getByRole("heading", { name: "标签" })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { name: "标签" }),
+    ).toBeInTheDocument();
     await waitFor(() => {
       expect(screen.getByText("alpha-feat")).toBeInTheDocument();
       expect(screen.getByText("global-bug")).toBeInTheDocument();
@@ -514,7 +524,9 @@ describe("StudioActivity", () => {
         />
       </I18nProvider>,
     );
-    expect(screen.getByRole("heading", { name: "技能" })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { name: "技能" }),
+    ).toBeInTheDocument();
     expect(
       await screen.findByRole("button", { name: "查看技能 label-skill-b" }),
     ).toBeInTheDocument();
