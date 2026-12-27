@@ -11,15 +11,15 @@ import {
   sendAgentMessage,
   type AgentMessageAttachment,
 } from "../agent-session-commands";
+import {
+  deleteQueuedFollowUp,
+  readQueuedFollowUp,
+  writeQueuedFollowUp,
+  type QueuedFollowUp,
+} from "./composer-draft-cache";
 import type { ComposerAttachment } from "./composer-types";
 
-/** 排队追问 payload：文本 + 已保存附件。同一 Session 只保留一条。 */
-export interface QueuedFollowUp {
-  message: string;
-  attachments: ComposerAttachment[];
-}
-
-const queuedFollowUpCache = new Map<number, QueuedFollowUp>();
+export type { QueuedFollowUp };
 
 export function toPayloadAttachments(
   attachments: ComposerAttachment[],
@@ -46,11 +46,7 @@ export function notifyMessageSent(
 }
 
 export function deleteQueuedFollowUpEntry(sessionId: number): void {
-  queuedFollowUpCache.delete(sessionId);
-}
-
-export function clearAllQueuedFollowUps(): void {
-  queuedFollowUpCache.clear();
+  deleteQueuedFollowUp(sessionId);
 }
 
 interface UseQueuedFollowUpArgs {
@@ -89,11 +85,11 @@ async function runQueuedFollowUp({
   if (isReadOnly || submitLockRef.current) {
     return;
   }
-  const queued = queuedFollowUpCache.get(sessionId);
+  const queued = readQueuedFollowUp(sessionId);
   if (queued === undefined) {
     return;
   }
-  queuedFollowUpCache.delete(sessionId);
+  deleteQueuedFollowUp(sessionId);
   setQueuedFollowUp(null);
   const payloadAttachments = toPayloadAttachments(queued.attachments);
   submitLockRef.current = true;
@@ -133,20 +129,20 @@ export function useQueuedFollowUp({
   t,
 }: UseQueuedFollowUpArgs) {
   const [queuedFollowUp, setQueuedFollowUp] = useState<QueuedFollowUp | null>(
-    () => queuedFollowUpCache.get(sessionId) ?? null,
+    () => readQueuedFollowUp(sessionId) ?? null,
   );
 
   const enqueueFollowUp = useCallback(
     (message: string, savedAttachments: ComposerAttachment[]) => {
       const queued: QueuedFollowUp = { message, attachments: savedAttachments };
-      queuedFollowUpCache.set(sessionId, queued);
+      writeQueuedFollowUp(sessionId, queued);
       setQueuedFollowUp(queued);
     },
     [sessionId],
   );
 
   const dropQueuedFollowUp = useCallback(() => {
-    queuedFollowUpCache.delete(sessionId);
+    deleteQueuedFollowUp(sessionId);
     setQueuedFollowUp(null);
   }, [sessionId]);
 

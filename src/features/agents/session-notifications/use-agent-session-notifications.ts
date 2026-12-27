@@ -6,8 +6,12 @@ import {
   type WorkflowRunStatus,
   type WorkflowRunUpdatedEvent,
 } from "../../../shared/commands/workflow-run-commands";
-import { useI18n } from "../../../shared/i18n/i18n";
+import { useAppPreferences, useI18n } from "../../../shared/i18n/i18n";
 import { useTauriEvent } from "../../../shared/tauri-event/use-tauri-event";
+import {
+  evictLruEntries,
+  touchLruEntry,
+} from "../../../shared/workspace/lru-map";
 import { readAgentTimeline } from "../agent-session-commands";
 import type { AgentSessionListItem } from "../agent-session-commands";
 import type {
@@ -78,6 +82,56 @@ interface UseAgentSessionNotificationsArgs {
 }
 
 export const MAX_NOTIFIED_KEYS = 500;
+export const MAX_TRACKED_WORKFLOW_RUNS = 500;
+
+export interface WorkflowRunTrackingState {
+  lastStatusByRunId: Map<number, WorkflowRunStatus>;
+  seenRunIds: Set<number>;
+  deliverySeqByRunId: Map<number, number>;
+}
+
+/** 刷新指定 runId 在 3 个跟踪容器中的 LRU 顺序（仅更新已存在项）。 */
+export function touchTrackedWorkflowRun(
+  state: WorkflowRunTrackingState,
+  runId: number,
+): void {
+  state.seenRunIds.delete(runId);
+  state.seenRunIds.add(runId);
+  const status = state.lastStatusByRunId.get(runId);
+  if (status !== undefined) {
+    touchLruEntry(state.lastStatusByRunId, runId, status);
+  }
+  const seq = state.deliverySeqByRunId.get(runId);
+  if (seq !== undefined) {
+    touchLruEntry(state.deliverySeqByRunId, runId, seq);
+  }
+}
+
+/** 裁剪 workflow run 跟踪容器至上限，并保护当前活跃与正在处理的 runId。 */
+export function pruneTrackedWorkflowRuns(
+  state: WorkflowRunTrackingState,
+  activeRunIds: ReadonlySet<number>,
+  maxSize: number = MAX_TRACKED_WORKFLOW_RUNS,
+  protectedRunId?: number,
+): void {
+  const isProtected = (runId: number) =>
+    runId === protectedRunId || activeRunIds.has(runId);
+  if (state.seenRunIds.size > maxSize) {
+    for (const runId of state.seenRunIds) {
+      if (state.seenRunIds.size <= maxSize) {
+        break;
+      }
+      if (isProtected(runId)) {
+        continue;
+      }
+      state.seenRunIds.delete(runId);
+      state.lastStatusByRunId.delete(runId);
+      state.deliverySeqByRunId.delete(runId);
+    }
+  }
+  evictLruEntries(state.lastStatusByRunId, maxSize, isProtected);
+  evictLruEntries(state.deliverySeqByRunId, maxSize, isProtected);
+}
 
 /**
  * 将已通知键记入有界 FIFO 集合；若键已存在返回 `false`，否则写入并按上限淘汰最旧键。
@@ -109,13 +163,15 @@ export function useAgentSessionNotifications({
   activeWorkflowRunId,
   transport = agentSessionNotificationTransport,
 }: UseAgentSessionNotificationsArgs): void {
-  const { messages, notificationReminder, t } = useI18n();
+  const { messages, t } = useI18n();
+  const { notificationReminder } = useAppPreferences();
   const notifiedKeysRef = useRef<Set<string>>(new Set());
   const lastWorkflowStatusByRunIdRef = useRef<Map<number, WorkflowRunStatus>>(
     new Map(),
   );
   const seenWorkflowRunIdsRef = useRef<Set<number>>(new Set());
   const workflowDeliverySeqByRunIdRef = useRef<Map<number, number>>(new Map());
+  const activeWorkflowRunIdsRef = useRef<Set<number>>(new Set());
   const activeWorkflowRunIdRef = useRef<number | null>(
     activeWorkflowRunId ?? null,
   );
@@ -130,9 +186,15 @@ export function useAgentSessionNotifications({
   const notificationReminderRef = useRef(notificationReminder);
   const tRef = useRef(t);
 
+  const getWorkflowTrackingState = (): WorkflowRunTrackingState => ({
+    lastStatusByRunId: lastWorkflowStatusByRunIdRef.current,
+    seenRunIds: seenWorkflowRunIdsRef.current,
+    deliverySeqByRunId: workflowDeliverySeqByRunIdRef.current,
+  });
+
   const bumpWorkflowDeliverySeq = (runId: number): number => {
     const next = (workflowDeliverySeqByRunIdRef.current.get(runId) ?? 0) + 1;
-    workflowDeliverySeqByRunIdRef.current.set(runId, next);
+    touchLruEntry(workflowDeliverySeqByRunIdRef.current, runId, next);
     return next;
   };
 
@@ -149,9 +211,12 @@ export function useAgentSessionNotifications({
     if (!workflowRuns) {
       return;
     }
+    const trackingState = getWorkflowTrackingState();
+    const activeRunIds = new Set<number>();
     for (const run of workflowRuns) {
+      activeRunIds.add(run.id);
       const alreadySeen = seenWorkflowRunIdsRef.current.has(run.id);
-      seenWorkflowRunIdsRef.current.add(run.id);
+      touchTrackedWorkflowRun(trackingState, run.id);
       if (run.status === "running" || run.status === "cancelled") {
         if (lastWorkflowStatusByRunIdRef.current.delete(run.id)) {
           bumpWorkflowDeliverySeq(run.id);
@@ -162,9 +227,11 @@ export function useAgentSessionNotifications({
         continue;
       }
       if (!alreadySeen) {
-        lastWorkflowStatusByRunIdRef.current.set(run.id, run.status);
+        touchLruEntry(lastWorkflowStatusByRunIdRef.current, run.id, run.status);
       }
     }
+    activeWorkflowRunIdsRef.current = activeRunIds;
+    pruneTrackedWorkflowRuns(trackingState, activeRunIds);
   }, [transport, workflowRuns]);
 
   useEffect(() => {
@@ -221,7 +288,8 @@ export function useAgentSessionNotifications({
   useTauriEvent<WorkflowRunUpdatedEvent>(
     WORKFLOW_RUN_UPDATED_EVENT,
     (event) => {
-      seenWorkflowRunIdsRef.current.add(event.runId);
+      const trackingState = getWorkflowTrackingState();
+      touchTrackedWorkflowRun(trackingState, event.runId);
       const projectName = projectsByIdRef.current.get(event.projectId) ?? "";
       const intent = createWorkflowRunNotificationIntent(event, {
         copy: createWorkflowRunNotificationCopy(tRef.current),
@@ -230,6 +298,12 @@ export function useAgentSessionNotifications({
       if (!intent) {
         bumpWorkflowDeliverySeq(event.runId);
         lastWorkflowStatusByRunIdRef.current.delete(event.runId);
+        pruneTrackedWorkflowRuns(
+          trackingState,
+          activeWorkflowRunIdsRef.current,
+          MAX_TRACKED_WORKFLOW_RUNS,
+          event.runId,
+        );
         transport.dismissInAppNotification(
           getWorkflowRunNotificationToastId(event.runId),
         );
@@ -241,7 +315,17 @@ export function useAgentSessionNotifications({
         return;
       }
       const deliverySeq = bumpWorkflowDeliverySeq(event.runId);
-      lastWorkflowStatusByRunIdRef.current.set(event.runId, event.status);
+      touchLruEntry(
+        lastWorkflowStatusByRunIdRef.current,
+        event.runId,
+        event.status,
+      );
+      pruneTrackedWorkflowRuns(
+        trackingState,
+        activeWorkflowRunIdsRef.current,
+        MAX_TRACKED_WORKFLOW_RUNS,
+        event.runId,
+      );
       if (notificationReminderRef.current) {
         playNotificationSound();
       }

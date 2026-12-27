@@ -440,6 +440,25 @@ describe("main entry startup budget", () => {
       toolTargets,
     );
   });
+
+  it("isolates StudioActivity static ES value closure from markdown deps and lazy section panels", () => {
+    const studioPanelTargets =
+      "studio/agents/studio-agents-panel.tsx,studio/skills/studio-skills-panel.tsx,studio/teams/studio-teams-panel.tsx,studio/studio-labels-panel.tsx,studio/workflows/studio-workflows-panel.tsx"
+        .split(",")
+        .map(feat);
+    assertClosure(
+      feat("studio/studio-activity.tsx"),
+      [],
+      ["react-markdown", "remark-gfm"],
+      studioPanelTargets,
+    );
+    assertLazySpecs([
+      `${feat("studio/studio-activity-lazy-views.ts")} | ./agents/studio-agents-panel,./skills/studio-skills-panel,./teams/studio-teams-panel,./studio-labels-panel,./workflows/studio-workflows-panel`,
+    ]);
+    assertDelegatedSpecs([
+      `${feat("studio/studio-activity.tsx")} | ./studio-activity-lazy-views | ./agents/studio-agents-panel,./skills/studio-skills-panel,./teams/studio-teams-panel,./studio-labels-panel,./workflows/studio-workflows-panel`,
+    ]);
+  });
 });
 
 describe("vite production bundle isolation", () => {

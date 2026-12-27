@@ -52,7 +52,7 @@ fn record_prune_executed(data_dir: Option<&Path>, project_id: i64, now: Instant)
     }
 }
 
-fn resolve_safe_path(path: &Path) -> Option<PathBuf> {
+pub(super) fn resolve_safe_path(path: &Path) -> Option<PathBuf> {
     if path.as_os_str().is_empty()
         || path
             .components()
@@ -250,6 +250,7 @@ pub(crate) fn cleanup_completed_session_storage(
     }
     let _ =
         crate::agent_skill::materialization::rollback_session_materialization(data_dir, session_id);
+    super::session_log_gc::schedule_session_log_gc_throttled(data_dir);
 }
 
 pub(crate) fn cleanup_backlog_session_storage(

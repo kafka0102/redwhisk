@@ -1203,7 +1203,10 @@ impl<'connection> AgentSessionService<'connection> {
             .unwrap_or(AgentSessionAttention::Requested))
     }
 
-    fn clear_attention_after_successful_input(&self, session_id: i64) -> Result<(), CommandError> {
+    pub(super) fn clear_attention_after_successful_input(
+        &self,
+        session_id: i64,
+    ) -> Result<(), CommandError> {
         let updated_at = current_epoch_millis()?;
         self.agent_session_repository
             .update_attention(session_id, AgentSessionAttention::None, updated_at)
@@ -1410,12 +1413,32 @@ impl<'connection> AgentSessionService<'connection> {
         since_log_offset: Option<u64>,
         before_log_offset: Option<u64>,
     ) -> Result<ReadAgentTimelineResult, CommandError> {
+        self.read_agent_timeline_with_bounds_and_broadcaster(
+            project_id,
+            session_id,
+            handle,
+            since_log_offset,
+            before_log_offset,
+            None,
+        )
+    }
+
+    pub fn read_agent_timeline_with_bounds_and_broadcaster(
+        &self,
+        project_id: i64,
+        session_id: i64,
+        handle: Option<Arc<dyn AgentSessionHandle>>,
+        since_log_offset: Option<u64>,
+        before_log_offset: Option<u64>,
+        broadcaster: Option<&AgentEventBroadcaster>,
+    ) -> Result<ReadAgentTimelineResult, CommandError> {
         let session = self.find_project_session(project_id, session_id)?;
-        super::lifecycle::read_timeline_for_session_with_bounds(
+        super::lifecycle::read_timeline_for_session_with_bounds_and_broadcaster(
             &session,
             handle,
             since_log_offset,
             before_log_offset,
+            broadcaster,
         )
     }
 
@@ -1797,7 +1820,7 @@ impl AgentSessionService<'_> {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn resume_structured_agent_session_with_progress(
+    pub(super) fn resume_structured_agent_session_with_progress(
         &self,
         data_dir: &Path,
         session: &crate::types::agent_session::AgentSessionRecord,
@@ -1846,6 +1869,7 @@ impl AgentSessionService<'_> {
         let session = self.prepare_reopen_workspace(session, workspace_branch, progress)?;
         let log_path = self.prepare_reopened_runtime_log(data_dir, &session, reopen_completed)?;
         let cwd = self.resolve_session_cwd_for_resume(&session)?;
+        agent_registry.wait_for_hibernated_shutdown(session.id);
         agent_registry.mark_starting(session.id);
         // 续接沿用启动期模型（落库的是发给 LLM 的参数，按目录反查回当时的模型入参）。
         let resume_model = self.resume_model_arg(&profile, data_dir, &binary, session.id)?;
@@ -2280,7 +2304,7 @@ impl AgentSessionService<'_> {
         Ok(session)
     }
 
-    fn prepare_reopened_runtime_log(
+    pub(super) fn prepare_reopened_runtime_log(
         &self,
         data_dir: &Path,
         session: &crate::types::agent_session::AgentSessionRecord,
@@ -2322,7 +2346,13 @@ impl AgentSessionService<'_> {
                 session.number,
             )?
         };
-        let archive_bytes = fs::read(&session.log_path).unwrap_or_default();
+        let archive_bytes = match super::session_log_gzip::read_session_log_to_bytes(Path::new(
+            &session.log_path,
+        )) {
+            Ok(bytes) => bytes,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+            Err(error) => return Err(agent_session_start_error(error)),
+        };
         if let Some(parent) = Path::new(&runtime_path).parent() {
             fs::create_dir_all(parent).map_err(agent_session_start_error)?;
         }
@@ -2646,7 +2676,7 @@ impl AgentSessionService<'_> {
         .reconcile_unrecoverable_running_sessions(project_id, pty_sessions, agent_registry)
     }
 
-    fn mark_session_stopped_after_restart(
+    pub(super) fn mark_session_stopped_after_restart(
         &self,
         session: &crate::types::agent_session::AgentSessionRecord,
     ) -> Result<(), CommandError> {
@@ -3052,7 +3082,7 @@ fn termination_status_literal(status: &AgentSessionStatus) -> &'static str {
     }
 }
 
-fn prompt_kind_literal(kind: &AgentSessionPromptKind) -> &'static str {
+pub(super) fn prompt_kind_literal(kind: &AgentSessionPromptKind) -> &'static str {
     match kind {
         AgentSessionPromptKind::FollowUp => "follow_up",
         AgentSessionPromptKind::Completion => "completion",
@@ -3123,6 +3153,22 @@ mod resume_restore_tests;
 #[cfg(test)]
 #[path = "resume_registry_tests.rs"]
 mod resume_registry_tests;
+
+#[cfg(test)]
+#[path = "transparent_wake_tests.rs"]
+mod transparent_wake_tests;
+
+#[cfg(test)]
+#[path = "transparent_wake_entries_tests.rs"]
+mod transparent_wake_entries_tests;
+
+#[cfg(test)]
+#[path = "hibernation_reaper_tests.rs"]
+mod hibernation_reaper_tests;
+
+#[cfg(test)]
+#[path = "hibernation_reaper_guard_tests.rs"]
+mod hibernation_reaper_guard_tests;
 
 #[cfg(test)]
 mod tests {
@@ -3337,7 +3383,7 @@ mod tests {
         assert!(tui
             .ends_with("session-logs/archive/project-3/archive-project-3-issue-16-session-48.log"));
         assert!(json.ends_with(
-            "session-logs/archive/project-3/archive-project-3-issue-16-session-48.jsonl"
+            "session-logs/archive/project-3/archive-project-3-issue-16-session-48.jsonl.gz"
         ));
     }
 
@@ -3461,8 +3507,14 @@ mod tests {
         );
         assert_eq!(archive.latest_output.as_deref(), Some("收尾失败"));
 
-        assert!(archive.archive_path.ends_with(".jsonl"));
-        let archived_lines = fs::read_to_string(&archive.archive_path).expect("read archive log");
+        assert!(archive.archive_path.ends_with(".jsonl.gz"));
+        let archived_lines = String::from_utf8(
+            crate::features::agent_session::session_log_gzip::read_session_log_to_bytes(Path::new(
+                &archive.archive_path,
+            ))
+            .expect("read archive log"),
+        )
+        .expect("utf8 archive log");
         assert!(archived_lines.contains("tool_call"));
         assert!(archived_lines.contains("reasoning"));
         assert!(archived_lines.contains("user_message"));

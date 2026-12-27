@@ -450,6 +450,10 @@ impl AgentSessionHandle for ClaudeSessionHandle {
     fn available_slash_commands(&self) -> Vec<AgentSlashCommand> {
         ClaudeSessionHandle::available_slash_commands(self)
     }
+
+    fn has_resident_process(&self) -> bool {
+        false
+    }
 }
 
 impl From<ClaudeStreamingError> for AgentSessionError {

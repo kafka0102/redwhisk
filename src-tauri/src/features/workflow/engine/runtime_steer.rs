@@ -153,11 +153,14 @@ impl WorkflowEngineService<'_> {
                     ) {
                         Ok(has_issue) => (WorkflowSteerDeliveryMode::Steered, has_issue),
                         Err(err) if err.reason.as_deref() == Some("noSteerableTurn") => {
-                            let (_title_updated, has_issue) = agent_service.send_agent_message(
-                                send_input,
-                                self.agent_registry,
-                                agent_skills,
-                            )?;
+                            let (_title_updated, has_issue) = agent_service
+                                .send_agent_message_with_wake(
+                                    send_input,
+                                    self.data_dir,
+                                    self.agent_registry,
+                                    self.broadcaster,
+                                    agent_skills,
+                                )?;
                             (WorkflowSteerDeliveryMode::Sent, has_issue)
                         }
                         Err(err) => return Err(err),
@@ -173,9 +176,11 @@ impl WorkflowEngineService<'_> {
                             "This agent provider does not support mid-turn steering.",
                         ));
                     }
-                    let (_title_updated, has_issue) = agent_service.send_agent_message(
+                    let (_title_updated, has_issue) = agent_service.send_agent_message_with_wake(
                         send_input,
+                        self.data_dir,
                         self.agent_registry,
+                        self.broadcaster,
                         agent_skills,
                     )?;
                     (WorkflowSteerDeliveryMode::Sent, has_issue)

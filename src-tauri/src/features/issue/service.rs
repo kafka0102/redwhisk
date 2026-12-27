@@ -2859,8 +2859,9 @@ mod tests {
         assert_eq!(latest_output.as_deref(), Some("归档后的回答"));
         assert!(Path::new(&archived_log_path).exists());
 
-        let archived_content =
-            fs::read_to_string(&archived_log_path).expect("read archived session log");
+        let file = fs::File::open(&archived_log_path).expect("open archive");
+        let gz = flate2::read::MultiGzDecoder::new(file);
+        let archived_content = std::io::read_to_string(gz).expect("read archived session log");
         assert!(archived_content.contains("tool_call"));
         assert!(archived_content.contains("user_message"));
         assert!(archived_content.contains("assistant_message"));

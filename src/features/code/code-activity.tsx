@@ -1,7 +1,7 @@
 import { Search } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { useI18n } from "../../shared/i18n/i18n";
+import { useAppPreferences, useI18n } from "../../shared/i18n/i18n";
 import type { FileTreeOpenState } from "../../shared/workspace/file-tree-panel";
 import {
   DEFAULT_SIDEBAR_WIDTH,
@@ -90,7 +90,8 @@ export function CodeActivity({
   branchPrefixDotColor,
   onBackToProjectList,
 }: CodeActivityProps) {
-  const { contentFontSize, messages, theme, t } = useI18n();
+  const { messages, t } = useI18n();
+  const { contentFontSize, theme } = useAppPreferences();
   const { alertDialog, showAlert } = useAlertDialog();
   const { confirm, confirmationDialog } = useConfirmDialog();
   const {

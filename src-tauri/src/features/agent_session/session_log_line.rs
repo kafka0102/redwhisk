@@ -4,8 +4,13 @@ use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::Path;
 
+use super::session_log_gzip::{is_gzip_log_path, read_gzip_session_log_line_at};
+
 /// 折叠项回读：`offset` 指向会话日志行的起始字节，只读这一行。
 pub(super) fn read_session_log_line_at(path: &Path, offset: u64) -> io::Result<String> {
+    if is_gzip_log_path(path) {
+        return read_gzip_session_log_line_at(path, offset);
+    }
     let mut file = File::open(path)?;
     let len = file.metadata()?.len();
     if offset > len {
@@ -39,7 +44,7 @@ pub(super) fn read_session_log_line_at(path: &Path, offset: u64) -> io::Result<S
     String::from_utf8(line).map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
 }
 
-fn line_starts_mid_record(line: &[u8]) -> bool {
+pub(super) fn line_starts_mid_record(line: &[u8]) -> bool {
     let start = line
         .iter()
         .position(|byte| !byte.is_ascii_whitespace())

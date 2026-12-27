@@ -3,7 +3,6 @@ use serde_json::Value;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 
-use crate::agent::pty_session_manager::read_terminal_snapshot;
 use crate::types::agent_session::TimelineHistoryItem;
 use crate::types::agent_session_stream::{
     AgentPermissionRequest, AgentStreamEvent, AgentStreamEventEnvelope, AgentTimelineItem,
@@ -13,9 +12,11 @@ use crate::types::errors::CommandError;
 #[path = "timeline_orphan_subagents.rs"]
 mod timeline_orphan_subagents;
 
+#[cfg(test)]
+pub(crate) use timeline_orphan_subagents::close_running_subagents_from_items_in_log;
 pub(crate) use timeline_orphan_subagents::{
-    close_running_subagents_from_items_in_log, close_running_subagents_in_log,
-    close_running_subagents_in_memory,
+    close_running_subagents_from_items_in_log_with_broadcaster, close_running_subagents_in_log,
+    close_running_subagents_in_log_with_broadcaster, close_running_subagents_in_memory,
 };
 
 use super::service::{agent_session_start_error, strip_terminal_control_sequences};
@@ -40,8 +41,8 @@ use timeline_tool_merge::merge_tool_call_timeline_item;
 
 pub(super) const TIMELINE_LOG_SNAPSHOT_MAX_BYTES: usize = 262_144;
 const LATEST_OUTPUT_MAX_CHARS: usize = 500;
-const EFFORT_CHANGED_MARKER: &[u8] = b"\"effort_changed\"";
-const MODEL_CHANGED_MARKER: &[u8] = b"\"model_changed\"";
+pub(super) const EFFORT_CHANGED_MARKER: &[u8] = b"\"effort_changed\"";
+pub(super) const MODEL_CHANGED_MARKER: &[u8] = b"\"model_changed\"";
 const REVERSE_SCAN_CHUNK_BYTES: usize = 64 * 1024;
 
 pub(super) fn bytes_contain(haystack: &[u8], needle: &[u8]) -> bool {
@@ -362,7 +363,11 @@ fn scan_latest_effort_and_model(log_path: &str) -> Option<(Option<String>, Optio
     if log_path.trim().is_empty() {
         return None;
     }
-    let mut file = std::fs::File::open(Path::new(log_path)).ok()?;
+    let path = Path::new(log_path);
+    if super::session_log_gzip::is_gzip_log_path(path) {
+        return super::session_log_gzip::scan_gzip_latest_effort_and_model(path).ok();
+    }
+    let mut file = std::fs::File::open(path).ok()?;
     let mut cursor = file.metadata().ok()?.len();
     let (mut effort, mut model) = (None, None);
     let (mut effort_done, mut model_done) = (false, false);
@@ -422,7 +427,10 @@ pub(crate) fn is_empty_standalone_thread_timeline_error(message: &str) -> bool {
 }
 
 fn read_terminal_timeline_log(path: &Path) -> Result<Vec<AgentTimelineItem>, CommandError> {
-    let snapshot = match read_terminal_snapshot(path, TIMELINE_LOG_SNAPSHOT_MAX_BYTES) {
+    let snapshot = match super::session_log_gzip::read_terminal_snapshot_compat(
+        path,
+        TIMELINE_LOG_SNAPSHOT_MAX_BYTES,
+    ) {
         Ok(snapshot) => snapshot,
         Err(error) if error.contains("No such file") || error.contains("not found") => {
             return Ok(Vec::new());

@@ -182,8 +182,12 @@ fn build_issue_session_archive_filters_out_tool_calls_and_reasoning_for_json() {
     );
     assert_eq!(archive.latest_output.as_deref(), Some("收尾失败"));
 
-    assert!(archive.archive_path.ends_with(".jsonl"));
-    let archived_lines = fs::read_to_string(&archive.archive_path).expect("read archive log");
+    assert!(archive.archive_path.ends_with(".jsonl.gz"));
+    let archived_lines = String::from_utf8(
+        super::super::session_log_gzip::read_session_log_to_bytes(Path::new(&archive.archive_path))
+            .expect("read archive log"),
+    )
+    .expect("utf8 archive log");
     assert!(archived_lines.contains("tool_call"));
     assert!(archived_lines.contains("reasoning"));
     assert!(archived_lines.contains("user_message"));

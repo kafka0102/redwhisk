@@ -8,6 +8,7 @@ use std::fs::OpenOptions;
 use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
 
+use crate::agent::agent_event_broadcaster::AgentEventBroadcaster;
 use crate::types::agent_session::TimelineHistoryItem;
 use crate::types::agent_session_stream::{
     AgentStreamEvent, AgentStreamEventEnvelope, AgentTimelineItem, SubagentRosterStatus,
@@ -26,11 +27,32 @@ pub(crate) fn close_running_subagents_in_log(
     project_id: i64,
     session_id: i64,
 ) -> Result<Vec<String>, CommandError> {
+    close_running_subagents_in_log_with_broadcaster(
+        log_path,
+        session_thread_id,
+        project_id,
+        session_id,
+        None,
+    )
+}
+
+fn is_immutable_session_log_path(log_path: &str, path: &Path) -> bool {
+    super::super::log_path::is_archive_session_log_path_segment(log_path)
+        || super::super::session_log_gzip::is_gzip_log_path(path)
+}
+
+pub(crate) fn close_running_subagents_in_log_with_broadcaster(
+    log_path: &str,
+    session_thread_id: Option<&str>,
+    project_id: i64,
+    session_id: i64,
+    broadcaster: Option<&AgentEventBroadcaster>,
+) -> Result<Vec<String>, CommandError> {
     if log_path.trim().is_empty() {
         return Ok(Vec::new());
     }
     let path = Path::new(log_path);
-    if !path.exists() {
+    if !path.exists() || is_immutable_session_log_path(log_path, path) {
         return Ok(Vec::new());
     }
     let session_thread_id = session_thread_id.map(str::trim).filter(|id| !id.is_empty());
@@ -83,16 +105,35 @@ pub(crate) fn close_running_subagents_in_log(
     if running.is_empty() {
         return Ok(running);
     }
-    append_ended_subagent_rosters(path, &running, project_id, session_id)?;
+    append_ended_subagent_rosters(path, &running, project_id, session_id, broadcaster)?;
     Ok(running)
 }
 
+#[cfg(test)]
 pub(crate) fn close_running_subagents_from_items_in_log(
     log_path: &str,
     items: &[TimelineHistoryItem],
     session_thread_id: Option<&str>,
     project_id: i64,
     session_id: i64,
+) -> Result<Vec<String>, CommandError> {
+    close_running_subagents_from_items_in_log_with_broadcaster(
+        log_path,
+        items,
+        session_thread_id,
+        project_id,
+        session_id,
+        None,
+    )
+}
+
+pub(crate) fn close_running_subagents_from_items_in_log_with_broadcaster(
+    log_path: &str,
+    items: &[TimelineHistoryItem],
+    session_thread_id: Option<&str>,
+    project_id: i64,
+    session_id: i64,
+    broadcaster: Option<&AgentEventBroadcaster>,
 ) -> Result<Vec<String>, CommandError> {
     if log_path.trim().is_empty() {
         return Ok(Vec::new());
@@ -117,10 +158,10 @@ pub(crate) fn close_running_subagents_from_items_in_log(
         return Ok(running);
     }
     let path = Path::new(log_path);
-    if !path.exists() {
+    if !path.exists() || is_immutable_session_log_path(log_path, path) {
         return Ok(Vec::new());
     }
-    append_ended_subagent_rosters(path, &running, project_id, session_id)?;
+    append_ended_subagent_rosters(path, &running, project_id, session_id, broadcaster)?;
     Ok(running)
 }
 
@@ -149,6 +190,7 @@ fn append_ended_subagent_rosters(
     running: &[String],
     project_id: i64,
     session_id: i64,
+    broadcaster: Option<&AgentEventBroadcaster>,
 ) -> Result<(), CommandError> {
     let mut output = OpenOptions::new()
         .create(true)
@@ -174,6 +216,11 @@ fn append_ended_subagent_rosters(
         };
         let line = serde_json::to_string(&envelope).map_err(session_log_write_error)?;
         writeln!(output, "{line}").map_err(session_log_write_error)?;
+    }
+    output.flush().map_err(session_log_write_error)?;
+    drop(output);
+    if let Some(broadcaster) = broadcaster {
+        broadcaster.invalidate_log_handle(session_id);
     }
     Ok(())
 }

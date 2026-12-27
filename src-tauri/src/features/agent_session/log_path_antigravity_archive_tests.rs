@@ -105,10 +105,10 @@ fn run_mode(
     let arch =
         build_issue_session_archive(tmp, 1, 1, 7, 30, rt.to_string_lossy().as_ref(), mode, src)
             .unwrap();
-    (
-        fs::read_to_string(&arch.archive_path).unwrap(),
-        arch.latest_output,
-    )
+    let raw =
+        super::super::session_log_gzip::read_session_log_to_bytes(Path::new(&arch.archive_path))
+            .unwrap();
+    (String::from_utf8(raw).unwrap(), arch.latest_output)
 }
 
 fn setup_ws(tmp: &Path) -> (PathBuf, PathBuf, PathBuf) {

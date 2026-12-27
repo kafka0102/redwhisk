@@ -53,4 +53,24 @@ describe("file-tree-scroll-offset", () => {
     expect(restoreFileTreeScrollOffset(readyWithoutListEl, 120)).toBe(true);
     expect(restoreFileTreeScrollOffset(readyWithoutListEl, 0)).toBe(true);
   });
+
+  it("caps cached offsets at 200 and refreshes LRU order on read and write hits", () => {
+    resetFileTreeScrollOffsetCacheForTests();
+    for (let index = 1; index <= 200; index += 1) {
+      writeFileTreeScrollOffset(`/repo-${index}`, index);
+    }
+
+    // Read hit refreshes /repo-1 so /repo-2 becomes oldest
+    expect(readFileTreeScrollOffset("/repo-1")).toBe(1);
+    writeFileTreeScrollOffset("/repo-201", 201);
+    expect(readFileTreeScrollOffset("/repo-1")).toBe(1);
+    expect(readFileTreeScrollOffset("/repo-2")).toBe(0);
+
+    // Write hit refreshes /repo-3 so /repo-4 becomes oldest
+    writeFileTreeScrollOffset("/repo-3", 333);
+    writeFileTreeScrollOffset("/repo-202", 202);
+    expect(readFileTreeScrollOffset("/repo-3")).toBe(333);
+    expect(readFileTreeScrollOffset("/repo-4")).toBe(0);
+    expect(readFileTreeScrollOffset("/repo-202")).toBe(202);
+  });
 });

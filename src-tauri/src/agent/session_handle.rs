@@ -11,6 +11,7 @@
 //! - `set_mode` 接收字符串 mode_id，由实现内部解析为各自的 mode 预设，
 //!   避免命令层耦合具体 agent 的 mode 枚举。
 
+pub use crate::agent::session_hibernation::HibernatedRuntimeSnapshot;
 pub use crate::agent::skill_prompt::ResolvedSkillMention;
 use crate::types::agent_session::{AgentMessageAttachment, AgentPermissionDecision};
 use crate::types::agent_session_stream::{AgentMode, AgentModel, AgentTimelineItem};
@@ -174,5 +175,20 @@ pub trait AgentSessionHandle: Send + Sync {
     /// 当前会话最新可用斜杠命令（ACP `available_commands_update` / Claude `system/init` / Codex 静态）。
     fn available_slash_commands(&self) -> Vec<AgentSlashCommand> {
         Vec::new()
+    }
+
+    /// 句柄是否持有长驻子进程（仅常驻型 Provider 覆写为 `true`）。
+    fn has_resident_process(&self) -> bool {
+        false
+    }
+
+    /// 句柄当前是否满足纯内存透明休眠的空闲判定（默认不休眠）。
+    fn is_idle_for_hibernation(&self) -> bool {
+        false
+    }
+
+    /// 采集休眠前需要保留的运行时覆盖态快照。
+    fn hibernation_snapshot(&self) -> HibernatedRuntimeSnapshot {
+        HibernatedRuntimeSnapshot::default()
     }
 }

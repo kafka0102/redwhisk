@@ -49,6 +49,7 @@ pub(super) fn relaunch_structured(
         session.command_snapshot.clone()
     };
     let cwd = preferred_session_cwd(session);
+    agent_registry.wait_for_hibernated_shutdown(session.id);
     agent_registry.mark_starting(session.id);
     // 同 `resume_structured_agent_session`：切形态后沿用启动期模型。
     let resume_model = service.resume_model_arg(profile, data_dir, &binary, session.id)?;

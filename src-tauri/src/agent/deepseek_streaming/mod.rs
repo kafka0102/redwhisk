@@ -43,3 +43,7 @@ mod session_skill_prompt_tests;
 #[cfg(test)]
 #[path = "session_throttle_tests.rs"]
 mod session_throttle_tests;
+
+#[cfg(test)]
+#[path = "session_hibernation_tests.rs"]
+mod session_hibernation_tests;

@@ -114,7 +114,7 @@ fn archive_extension_for_display_mode(display_mode: &str) -> &'static str {
     if display_mode == "tui" {
         "log"
     } else {
-        "jsonl"
+        "jsonl.gz"
     }
 }
 

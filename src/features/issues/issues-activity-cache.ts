@@ -1,6 +1,7 @@
 import type { IssueOpenRequest } from "./issue-open-request";
 import type { IssueBoardRecord } from "./issue-mirror-commands";
 import type { DialogMode, IssueFormState } from "./issue-activity-types";
+import { evictLruEntries, touchLruEntry } from "../../shared/workspace/lru-map";
 
 export interface CachedIssuePageState {
   dialogMode: DialogMode;
@@ -19,11 +20,30 @@ interface SeenIssueOpenRequest {
   token: number;
 }
 
+const MAX_ISSUE_PAGE_STATE_CACHE_ENTRIES = 24;
+const MAX_ISSUE_REQUEST_TOKEN_ENTRIES = 64;
+
 export const issuePageStateCache = new Map<number, CachedIssuePageState>();
 
 const seenIssueOpenRequestByProject = new Map<number, SeenIssueOpenRequest>();
 const appliedIssueOpenRequestTokenByProject = new Map<number, number>();
 const appliedIssueCreateTokenByProject = new Map<number, number>();
+
+function hasCachedIssuePageState(projectId: number): boolean {
+  return issuePageStateCache.has(projectId);
+}
+
+export function setIssuePageStateCache(
+  projectId: number,
+  state: CachedIssuePageState,
+): void {
+  touchLruEntry(issuePageStateCache, projectId, state);
+  evictLruEntries(
+    issuePageStateCache,
+    MAX_ISSUE_PAGE_STATE_CACHE_ENTRIES,
+    () => false,
+  );
+}
 
 export function noteIssueOpenRequest(
   projectId: number,
@@ -31,11 +51,20 @@ export function noteIssueOpenRequest(
 ): number {
   const seen = seenIssueOpenRequestByProject.get(projectId);
   if (seen && seen.request === request) {
+    touchLruEntry(seenIssueOpenRequestByProject, projectId, seen);
     return seen.token;
   }
 
   const token = (seen?.token ?? 0) + 1;
-  seenIssueOpenRequestByProject.set(projectId, { request, token });
+  touchLruEntry(seenIssueOpenRequestByProject, projectId, { request, token });
+  evictLruEntries(
+    seenIssueOpenRequestByProject,
+    MAX_ISSUE_REQUEST_TOKEN_ENTRIES,
+    hasCachedIssuePageState,
+    (evictedProjectId) => {
+      appliedIssueOpenRequestTokenByProject.delete(evictedProjectId);
+    },
+  );
   return token;
 }
 
@@ -48,14 +77,23 @@ export function shouldApplyIssueOpenRequest(
     return false;
   }
 
-  return appliedIssueOpenRequestTokenByProject.get(projectId) !== token;
+  const applied = appliedIssueOpenRequestTokenByProject.get(projectId);
+  if (applied !== undefined) {
+    touchLruEntry(appliedIssueOpenRequestTokenByProject, projectId, applied);
+  }
+  return applied !== token;
 }
 
 export function markIssueOpenRequestApplied(
   projectId: number,
   token: number,
 ): void {
-  appliedIssueOpenRequestTokenByProject.set(projectId, token);
+  touchLruEntry(appliedIssueOpenRequestTokenByProject, projectId, token);
+  evictLruEntries(
+    appliedIssueOpenRequestTokenByProject,
+    MAX_ISSUE_REQUEST_TOKEN_ENTRIES,
+    hasCachedIssuePageState,
+  );
 }
 
 export function shouldApplyIssueCreateRequest(
@@ -66,14 +104,23 @@ export function shouldApplyIssueCreateRequest(
     return false;
   }
 
-  return appliedIssueCreateTokenByProject.get(projectId) !== token;
+  const applied = appliedIssueCreateTokenByProject.get(projectId);
+  if (applied !== undefined) {
+    touchLruEntry(appliedIssueCreateTokenByProject, projectId, applied);
+  }
+  return applied !== token;
 }
 
 export function markIssueCreateRequestApplied(
   projectId: number,
   token: number,
 ): void {
-  appliedIssueCreateTokenByProject.set(projectId, token);
+  touchLruEntry(appliedIssueCreateTokenByProject, projectId, token);
+  evictLruEntries(
+    appliedIssueCreateTokenByProject,
+    MAX_ISSUE_REQUEST_TOKEN_ENTRIES,
+    hasCachedIssuePageState,
+  );
 }
 
 export function clearIssuePageStateCache(projectId: number): void {

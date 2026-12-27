@@ -20,14 +20,34 @@ export function evictLruEntries<K, V>(
   isProtected: (key: K, value: V) => boolean,
   onEvict?: (key: K, value: V) => void,
 ): void {
-  for (const [key, value] of [...map.entries()]) {
-    if (map.size <= maxEntries) {
+  if (!Number.isFinite(maxEntries)) {
+    return;
+  }
+  const limit = Math.max(0, maxEntries);
+  if (map.size <= limit) {
+    return;
+  }
+  let evicted: Array<[K, V]> | undefined;
+  for (const [key, value] of map) {
+    if (map.size <= limit) {
       break;
     }
     if (isProtected(key, value)) {
       continue;
     }
     map.delete(key);
-    onEvict?.(key, value);
+    if (onEvict) {
+      evicted ??= [];
+      evicted.push([key, value]);
+    }
+  }
+  if (!onEvict) {
+    return;
+  }
+  if (!evicted) {
+    return;
+  }
+  for (const [key, value] of evicted) {
+    onEvict(key, value);
   }
 }

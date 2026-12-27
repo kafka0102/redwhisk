@@ -3,7 +3,7 @@ import { Eye, EyeOff } from "lucide-react";
 import { memo, useMemo, useState, type ReactNode } from "react";
 
 import { CenteredLoading } from "@/components/ui/centered-loading";
-import { useI18n } from "../i18n/i18n";
+import { useAppPreferences, useI18n } from "../i18n/i18n";
 import { useMonacoEditorReady } from "../use-monaco-editor-ready";
 import { getDiffAvailability } from "./diff-availability";
 import { estimateDiffEditorContentHeightPx } from "./estimate-diff-editor-content-height";
@@ -95,7 +95,8 @@ export const DiffViewer = memo(function DiffViewer({
   statusActions,
   bodyOverride,
 }: DiffViewerProps) {
-  const { messages, t, contentFontSize, theme } = useI18n();
+  const { messages, t } = useI18n();
+  const { contentFontSize, theme } = useAppPreferences();
   const isMonacoReady = useMonacoEditorReady();
   const availability = getDiffAvailability(tab);
   const [svgView, setSvgView] = useState<{

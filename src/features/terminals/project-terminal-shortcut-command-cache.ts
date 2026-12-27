@@ -1,3 +1,4 @@
+import { evictLruEntries, touchLruEntry } from "../../shared/workspace/lru-map";
 import type { ProjectTerminalShortcutCommandRecord } from "./project-terminal-commands";
 
 /**
@@ -10,6 +11,8 @@ interface ShortcutCommandSnapshot {
   commands: ProjectTerminalShortcutCommandRecord[];
 }
 
+const MAX_SHORTCUT_COMMAND_SNAPSHOTS = 32;
+const MAX_SHORTCUT_COMMAND_GENERATIONS = 64;
 const EMPTY_SHORTCUT_COMMANDS: ProjectTerminalShortcutCommandRecord[] = [];
 
 const snapshots = new Map<number, ShortcutCommandSnapshot>();
@@ -19,13 +22,23 @@ const listeners = new Map<number, Set<() => void>>();
 export function readProjectTerminalShortcutCommands(
   projectId: number,
 ): ProjectTerminalShortcutCommandRecord[] {
-  return snapshots.get(projectId)?.commands ?? EMPTY_SHORTCUT_COMMANDS;
+  const snapshot = snapshots.get(projectId);
+  if (!snapshot) {
+    return EMPTY_SHORTCUT_COMMANDS;
+  }
+  touchLruEntry(snapshots, projectId, snapshot);
+  return snapshot.commands;
 }
 
 export function currentProjectTerminalShortcutCommandGeneration(
   projectId: number,
 ): number {
-  return generations.get(projectId) ?? 0;
+  const generation = generations.get(projectId);
+  if (generation === undefined) {
+    return 0;
+  }
+  touchLruEntry(generations, projectId, generation);
+  return generation;
 }
 
 export function isProjectTerminalShortcutCommandCacheStale(
@@ -66,7 +79,12 @@ export function invalidateProjectTerminalShortcutCommands(
 ): number {
   const generation =
     currentProjectTerminalShortcutCommandGeneration(projectId) + 1;
-  generations.set(projectId, generation);
+  touchLruEntry(generations, projectId, generation);
+  evictLruEntries(
+    generations,
+    MAX_SHORTCUT_COMMAND_GENERATIONS,
+    (id) => snapshots.has(id) || listeners.has(id),
+  );
   return generation;
 }
 
@@ -82,10 +100,13 @@ export function publishProjectTerminalShortcutCommands(
     return false;
   }
 
-  snapshots.set(projectId, {
+  touchLruEntry(snapshots, projectId, {
     generation,
     commands: commands.map((command) => ({ ...command })),
   });
+  evictLruEntries(snapshots, MAX_SHORTCUT_COMMAND_SNAPSHOTS, (id) =>
+    listeners.has(id),
+  );
   const projectListeners = listeners.get(projectId);
   if (projectListeners) {
     for (const listener of projectListeners) {

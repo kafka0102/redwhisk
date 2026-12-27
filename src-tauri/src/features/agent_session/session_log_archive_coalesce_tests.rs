@@ -155,11 +155,14 @@ fn json_archive_coalesces_adjacent_snapshots_and_preserves_cross_tool_segments()
         codex_source(None),
     )
     .expect("build archive");
-    let parsed: Vec<AgentStreamEventEnvelope> = fs::read_to_string(&archive.archive_path)
-        .expect("read archive")
-        .lines()
-        .map(|line| serde_json::from_str(line).expect("parse"))
-        .collect();
+    let parsed: Vec<AgentStreamEventEnvelope> = String::from_utf8(
+        super::session_log_gzip::read_session_log_to_bytes(Path::new(&archive.archive_path))
+            .expect("read archive"),
+    )
+    .expect("utf8 archive")
+    .lines()
+    .map(|line| serde_json::from_str(line).expect("parse"))
+    .collect();
     let items: Vec<&AgentTimelineItem> = parsed
         .iter()
         .filter_map(|e| match &e.event {
@@ -287,11 +290,14 @@ fn json_archive_ignores_permissions_during_snapshot_coalescing_and_controls_duri
         codex_source(None),
     )
     .expect("archive");
-    let parsed: Vec<AgentStreamEventEnvelope> = fs::read_to_string(&archive.archive_path)
-        .expect("read")
-        .lines()
-        .map(|l| serde_json::from_str(l).expect("parse"))
-        .collect();
+    let parsed: Vec<AgentStreamEventEnvelope> = String::from_utf8(
+        super::session_log_gzip::read_session_log_to_bytes(Path::new(&archive.archive_path))
+            .expect("read"),
+    )
+    .expect("utf8")
+    .lines()
+    .map(|l| serde_json::from_str(l).expect("parse"))
+    .collect();
     assert_eq!(parsed.len(), 4);
     assert!(
         matches!(&parsed[0].event, AgentStreamEvent::Timeline { item: AgentTimelineItem::AssistantMessage { text, .. }, .. } if text == "draft final")
@@ -382,11 +388,14 @@ fn json_archive_coalesces_reasoning_across_deferred_usage_and_backfills_total_du
         codex_source(None),
     )
     .expect("archive");
-    let parsed: Vec<AgentStreamEventEnvelope> = fs::read_to_string(&archive.archive_path)
-        .expect("read")
-        .lines()
-        .map(|l| serde_json::from_str(l).expect("parse"))
-        .collect();
+    let parsed: Vec<AgentStreamEventEnvelope> = String::from_utf8(
+        super::session_log_gzip::read_session_log_to_bytes(Path::new(&archive.archive_path))
+            .expect("read"),
+    )
+    .expect("utf8")
+    .lines()
+    .map(|l| serde_json::from_str(l).expect("parse"))
+    .collect();
     assert_eq!(parsed.len(), 3);
     assert!(matches!(
         &parsed[0].event,

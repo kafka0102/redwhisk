@@ -1,6 +1,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 
 import { commitAuthorKey } from "./commit-author-avatar-model";
+import { evictLruEntries, touchLruEntry } from "./lru-map";
 import {
   resolveWorkspaceCommitAuthorAvatars,
   type CommitAuthorAvatarQuery,
@@ -15,8 +16,17 @@ interface ProjectAvatarStore {
   listeners: Set<() => void>;
 }
 
+const MAX_PROJECT_AVATAR_STORES = 24;
+const MAX_AUTHORS_PER_PROJECT = 300;
 const EMPTY_AUTHOR_AVATARS: ReadonlyMap<string, string | null> = new Map();
 const projectStores = new Map<number, ProjectAvatarStore>();
+
+function isProjectStoreProtected(
+  _projectId: number,
+  store: ProjectAvatarStore,
+): boolean {
+  return store.listeners.size > 0 || store.inFlight.size > 0;
+}
 
 function getOrCreateStore(projectId: number): ProjectAvatarStore {
   let store = projectStores.get(projectId);
@@ -27,8 +37,13 @@ function getOrCreateStore(projectId: number): ProjectAvatarStore {
       inFlight: new Set(),
       listeners: new Set(),
     };
-    projectStores.set(projectId, store);
   }
+  touchLruEntry(projectStores, projectId, store);
+  evictLruEntries(
+    projectStores,
+    MAX_PROJECT_AVATAR_STORES,
+    isProjectStoreProtected,
+  );
   return store;
 }
 
@@ -39,11 +54,14 @@ function finalizeAuthorBatch(
 ): void {
   for (const key of requestedKeys) {
     store.inFlight.delete(key);
-    store.cache.set(key, resolvedEntries.get(key) ?? null);
+    touchLruEntry(store.cache, key, resolvedEntries.get(key) ?? null);
   }
   for (const [key, url] of resolvedEntries) {
-    store.cache.set(key, url);
+    touchLruEntry(store.cache, key, url);
   }
+  evictLruEntries(store.cache, MAX_AUTHORS_PER_PROJECT, (authorKey) =>
+    store.inFlight.has(authorKey),
+  );
   store.snapshot = new Map(store.cache);
   store.listeners.forEach((listener) => listener());
 }
@@ -99,7 +117,12 @@ export function useWorkspaceCommitAvatars(
       const key = commitAuthorKey(commit.authorName, commit.authorEmail);
       if (!key || seen.has(key)) continue;
       seen.add(key);
-      if (store.cache.has(key) || store.inFlight.has(key)) continue;
+      const cachedUrl = store.cache.get(key);
+      if (cachedUrl !== undefined) {
+        touchLruEntry(store.cache, key, cachedUrl);
+        continue;
+      }
+      if (store.inFlight.has(key)) continue;
       store.inFlight.add(key);
       requestedKeys.push(key);
       missingAuthors.push({

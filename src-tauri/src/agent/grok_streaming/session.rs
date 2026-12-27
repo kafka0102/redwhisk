@@ -71,7 +71,7 @@ pub struct GrokSessionHandle {
     pub(super) state: Arc<Mutex<SessionState>>,
     pub(super) emitter: AcpSessionEmitter<SessionState>,
     /// 反向请求挂起表。等用户决策时会阻塞传输层读线程，故独立于 `state` 锁。
-    permissions: Arc<PermissionLedger>,
+    pub(super) permissions: Arc<PermissionLedger>,
     pub(super) config: GrokSessionConfig,
 }
 
@@ -344,6 +344,40 @@ impl AgentSessionHandle for GrokSessionHandle {
             .map(|state| state.mapper.available_slash_commands())
             .unwrap_or_default()
     }
+
+    fn has_resident_process(&self) -> bool {
+        true
+    }
+
+    fn is_idle_for_hibernation(&self) -> bool {
+        let turn_active = self
+            .state
+            .lock()
+            .map(|state| state.mapper.is_turn_active())
+            .unwrap_or(true);
+        !turn_active && self.permissions.is_empty()
+    }
+
+    fn hibernation_snapshot(&self) -> crate::agent::session_handle::HibernatedRuntimeSnapshot {
+        let model = self
+            .state
+            .lock()
+            .ok()
+            .and_then(|state| {
+                state
+                    .available_models
+                    .iter()
+                    .find(|model| model.is_default == Some(true))
+                    .map(|model| model.model_id.clone())
+            })
+            .or_else(|| self.config.model.clone());
+        crate::agent::session_handle::HibernatedRuntimeSnapshot {
+            mode_id: self.config.mode_id.clone(),
+            model,
+            effort: None,
+            last_known_cwd: None,
+        }
+    }
 }
 
 impl From<GrokStreamingError> for AgentSessionError {
@@ -440,3 +474,7 @@ mod skill_prompt_tests;
 #[cfg(test)]
 #[path = "session_throttle_tests.rs"]
 mod throttle_tests;
+
+#[cfg(test)]
+#[path = "session_hibernation_tests.rs"]
+mod session_hibernation_tests;

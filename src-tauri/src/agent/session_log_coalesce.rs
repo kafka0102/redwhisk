@@ -3,22 +3,28 @@
 //! Grok 每一帧都带上当前完整正文。逐帧追加会让一份几十万字节的回复写成十几 GB。
 //! 同一条快照只在正文至少增长一个步长、或被下一条别的事件打断时才追加一行。
 
-use std::borrow::Cow;
 use std::fs::{File, OpenOptions};
 use std::io;
+use std::time::Instant;
 
 use crate::agent::session_log_handle::PersistentLogFile;
+use crate::agent::session_log_trim::maybe_trim_after_write;
 use crate::types::agent_session_stream::{
-    AgentStreamEvent, AgentStreamEventEnvelope, AgentTimelineItem, ToolCallDetail,
+    AgentStreamEvent, AgentStreamEventEnvelope, AgentTimelineItem,
 };
 
+#[path = "session_log_tool_truncation.rs"]
+mod tool_truncation;
+
+pub(crate) use tool_truncation::truncate_oversize_tool_payload;
+#[cfg(test)]
+use tool_truncation::{truncate_search_matches, MAX_TOOL_PAYLOAD_BYTES};
+
 /// 同一条快照再次落盘前，正文至少要增长这么多字节。
-const SNAPSHOT_PERSIST_STRIDE: usize = 16 * 1024;
-/// 工具调用载荷落盘上限（64 KiB）。
-const MAX_TOOL_PAYLOAD_BYTES: usize = 64 * 1024;
+pub(crate) const SNAPSHOT_PERSIST_STRIDE: usize = 16 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum SnapshotKey {
+pub(crate) enum SnapshotKey {
     Assistant {
         message_id: String,
         subagent_id: Option<String>,
@@ -33,7 +39,7 @@ struct PendingSnapshot {
     key: SnapshotKey,
     persisted_len: usize,
     persisted_has_duration: bool,
-    envelope: AgentStreamEventEnvelope,
+    unflushed_envelope: Option<AgentStreamEventEnvelope>,
 }
 
 #[derive(Debug, Default)]
@@ -41,6 +47,8 @@ pub(crate) struct SnapshotLogState {
     log_path: Option<String>,
     pending: Option<PendingSnapshot>,
     handle: PersistentLogFile,
+    #[cfg(test)]
+    trim_limits: Option<(u64, u64)>,
 }
 
 impl SnapshotLogState {
@@ -52,6 +60,10 @@ impl SnapshotLogState {
 
     pub(crate) fn log_path(&self) -> Option<&str> {
         self.log_path.as_deref()
+    }
+
+    pub(crate) fn invalidate_handle(&mut self) {
+        self.handle.reset();
     }
 
     /// 写入 `envelope`。跳过中间帧时返回 `None`；真正落盘时返回该行起始偏移。
@@ -73,7 +85,7 @@ impl SnapshotLogState {
     where
         F: FnMut() -> io::Result<File>,
     {
-        self.write_envelope_with_handle(&mut open_file, envelope)
+        self.write_envelope_with_handle(&mut open_file, envelope, Instant::now())
     }
 
     /// 刷出未落盘 `pending`（含 `< 16KiB` 尾块）并释放底层文件句柄。
@@ -115,37 +127,46 @@ impl SnapshotLogState {
         &mut self,
         open_file: &mut dyn FnMut() -> io::Result<File>,
         envelope: &AgentStreamEventEnvelope,
+        now: Instant,
     ) -> io::Result<Option<u64>> {
-        let Some(key) = snapshot_key(&envelope.event) else {
-            self.flush_pending_with_handle(open_file)?;
-            let bounded = truncate_oversize_tool_payload(envelope);
-            return self
-                .handle
-                .append_envelope(self.log_path.as_deref(), open_file, bounded.as_ref())
-                .map(Some);
-        };
-        if self
+        let same_key = self
             .pending
             .as_ref()
-            .is_some_and(|pending| pending.key != key)
-        {
+            .is_some_and(|pending| snapshot_key_matches(&pending.key, &envelope.event));
+        if !same_key {
+            let Some(key) = snapshot_key(&envelope.event) else {
+                self.flush_pending_with_handle(open_file)?;
+                let bounded = truncate_oversize_tool_payload(envelope);
+                return self
+                    .append_with_handle(open_file, bounded.as_ref(), now)
+                    .map(Some);
+            };
             self.flush_pending_with_handle(open_file)?;
+            self.pending = Some(PendingSnapshot {
+                key,
+                persisted_len: 0,
+                persisted_has_duration: false,
+                unflushed_envelope: None,
+            });
         }
-        let (persisted_len, persisted_has_duration) = self
+        let text_len = snapshot_text_len(&envelope.event);
+        let incoming_has_duration = event_has_reasoning_duration(&envelope.event);
+        let persisted_len = self
             .pending
             .as_ref()
-            .filter(|pending| pending.key == key)
-            .map(|pending| (pending.persisted_len, pending.persisted_has_duration))
-            .unwrap_or((0, false));
-        self.pending = Some(PendingSnapshot {
-            key,
-            persisted_len,
-            persisted_has_duration,
-            envelope: envelope.clone(),
-        });
-        let text_len = snapshot_text_len(&envelope.event);
+            .expect("pending initialized")
+            .persisted_len;
         if persisted_len == 0 || text_len.saturating_sub(persisted_len) >= SNAPSHOT_PERSIST_STRIDE {
-            return self.flush_pending_with_handle(open_file);
+            let offset = self.append_with_handle(open_file, envelope, now)?;
+            if let Some(pending) = self.pending.as_mut() {
+                pending.persisted_len = text_len;
+                pending.persisted_has_duration = incoming_has_duration;
+                pending.unflushed_envelope = None;
+            }
+            return Ok(Some(offset));
+        }
+        if let Some(pending) = self.pending.as_mut() {
+            pending.unflushed_envelope = Some(envelope.clone());
         }
         Ok(None)
     }
@@ -154,28 +175,91 @@ impl SnapshotLogState {
         &mut self,
         open_file: &mut dyn FnMut() -> io::Result<File>,
     ) -> io::Result<Option<u64>> {
-        let Some(pending) = self.pending.as_mut() else {
+        let Some((envelope, persisted_len, persisted_has_duration)) =
+            self.pending.as_mut().and_then(|p| {
+                p.unflushed_envelope
+                    .take()
+                    .map(|e| (e, p.persisted_len, p.persisted_has_duration))
+            })
+        else {
             return Ok(None);
         };
-        let text_len = snapshot_text_len(&pending.envelope.event);
-        let incoming_has_duration = event_has_reasoning_duration(&pending.envelope.event);
-        if pending.persisted_len > 0
-            && text_len <= pending.persisted_len
-            && !(!pending.persisted_has_duration && incoming_has_duration)
+        let text_len = snapshot_text_len(&envelope.event);
+        let incoming_has_duration = event_has_reasoning_duration(&envelope.event);
+        if persisted_len > 0
+            && text_len <= persisted_len
+            && !(!persisted_has_duration && incoming_has_duration)
         {
             return Ok(None);
         }
+        let offset = match self.append_with_handle(open_file, &envelope, Instant::now()) {
+            Ok(offset) => offset,
+            Err(err) => {
+                if let Some(pending) = self.pending.as_mut() {
+                    pending.unflushed_envelope = Some(envelope);
+                }
+                return Err(err);
+            }
+        };
+        if let Some(pending) = self.pending.as_mut() {
+            pending.persisted_len = text_len;
+            pending.persisted_has_duration = incoming_has_duration;
+        }
+        Ok(Some(offset))
+    }
+
+    fn append_with_handle(
+        &mut self,
+        open_file: &mut dyn FnMut() -> io::Result<File>,
+        envelope: &AgentStreamEventEnvelope,
+        now: Instant,
+    ) -> io::Result<u64> {
         let offset =
             self.handle
-                .append_envelope(self.log_path.as_deref(), open_file, &pending.envelope)?;
-        pending.persisted_len = text_len;
-        pending.persisted_has_duration = incoming_has_duration;
-        Ok(Some(offset))
+                .append_envelope_at(self.log_path.as_deref(), open_file, envelope, now)?;
+        #[cfg(test)]
+        let trim_limits = self.trim_limits;
+        #[cfg(not(test))]
+        let trim_limits = None;
+        maybe_trim_after_write(self.log_path.as_deref(), &mut self.handle, trim_limits);
+        Ok(offset)
     }
 }
 
 fn open_append_log_file(log_path: &str) -> io::Result<File> {
     OpenOptions::new().create(true).write(true).open(log_path)
+}
+
+pub(crate) fn snapshot_key_matches(key: &SnapshotKey, event: &AgentStreamEvent) -> bool {
+    match (key, event) {
+        (
+            SnapshotKey::Assistant {
+                message_id,
+                subagent_id,
+            },
+            AgentStreamEvent::Timeline {
+                item:
+                    AgentTimelineItem::AssistantMessage {
+                        message_id: Some(in_id),
+                        subagent_id: in_sub,
+                        ..
+                    },
+                ..
+            },
+        ) => message_id == in_id && subagent_id == in_sub,
+        (
+            SnapshotKey::Reasoning { subagent_id },
+            AgentStreamEvent::Timeline {
+                item:
+                    AgentTimelineItem::Reasoning {
+                        subagent_id: in_sub,
+                        ..
+                    },
+                ..
+            },
+        ) => subagent_id == in_sub,
+        _ => false,
+    }
 }
 
 fn snapshot_key(event: &AgentStreamEvent) -> Option<SnapshotKey> {
@@ -227,202 +311,6 @@ fn event_has_reasoning_duration(event: &AgentStreamEvent) -> bool {
             ..
         }
     )
-}
-
-fn option_payload_exceeds_limit(field: &Option<String>) -> bool {
-    field
-        .as_ref()
-        .is_some_and(|text| text.len() > MAX_TOOL_PAYLOAD_BYTES)
-}
-
-fn truncate_option_payload(field: &mut Option<String>) {
-    if let Some(text) = field.as_mut() {
-        if let Some(truncated) = truncate_utf8_middle(text, MAX_TOOL_PAYLOAD_BYTES) {
-            *text = truncated;
-        }
-    }
-}
-
-fn search_matches_total_bytes(matches: &[String]) -> usize {
-    matches.iter().map(String::len).sum()
-}
-
-fn truncate_search_matches(matches: &[String], max_bytes: usize) -> Option<Vec<String>> {
-    let total_bytes = search_matches_total_bytes(matches);
-    if total_bytes <= max_bytes {
-        return None;
-    }
-    if matches.len() == 1 {
-        return truncate_utf8_middle(&matches[0], max_bytes).map(|item| vec![item]);
-    }
-
-    let worst_notice_len = format!(
-        "... [truncated {} matches / {total_bytes} bytes] ...",
-        matches.len()
-    )
-    .len();
-    if max_bytes <= worst_notice_len {
-        let end = floor_char_boundary(&matches[0], max_bytes);
-        return Some(vec![matches[0][..end].to_string()]);
-    }
-
-    let payload_budget = max_bytes - worst_notice_len;
-    let head_budget = payload_budget / 2;
-    let tail_budget = payload_budget - head_budget;
-
-    let mut head = Vec::new();
-    let mut head_bytes = 0usize;
-    for item in matches {
-        if head_bytes + item.len() > head_budget {
-            break;
-        }
-        head_bytes += item.len();
-        head.push(item.clone());
-    }
-    let complete_head_count = head.len();
-    if head.is_empty() {
-        if let Some(truncated) = truncate_utf8_middle(&matches[0], head_budget) {
-            head_bytes = truncated.len();
-            head.push(truncated);
-        }
-    }
-
-    let mut tail_rev = Vec::new();
-    let mut tail_bytes = 0usize;
-    for item in matches[head.len()..].iter().rev() {
-        if tail_bytes + item.len() > tail_budget {
-            break;
-        }
-        tail_bytes += item.len();
-        tail_rev.push(item.clone());
-    }
-
-    let omitted_matches = matches.len() - complete_head_count - tail_rev.len();
-    let omitted_bytes = total_bytes.saturating_sub(head_bytes + tail_bytes);
-    let notice = format!("... [truncated {omitted_matches} matches / {omitted_bytes} bytes] ...");
-
-    let mut result = head;
-    result.push(notice);
-    result.extend(tail_rev.into_iter().rev());
-    Some(result)
-}
-
-fn detail_needs_truncation(detail: &ToolCallDetail) -> bool {
-    match detail {
-        ToolCallDetail::Shell { output, .. }
-        | ToolCallDetail::Read {
-            content: output, ..
-        }
-        | ToolCallDetail::Edit { diff: output, .. }
-        | ToolCallDetail::Write {
-            content: output, ..
-        } => option_payload_exceeds_limit(output),
-        ToolCallDetail::Unknown {
-            raw_input,
-            raw_output,
-        } => option_payload_exceeds_limit(raw_input) || option_payload_exceeds_limit(raw_output),
-        ToolCallDetail::Search { matches, .. } => {
-            search_matches_total_bytes(matches) > MAX_TOOL_PAYLOAD_BYTES
-        }
-        _ => false,
-    }
-}
-
-pub(crate) fn truncate_oversize_tool_payload(
-    envelope: &AgentStreamEventEnvelope,
-) -> Cow<'_, AgentStreamEventEnvelope> {
-    let AgentStreamEvent::Timeline {
-        item: AgentTimelineItem::ToolCall { detail, .. },
-        ..
-    } = &envelope.event
-    else {
-        return Cow::Borrowed(envelope);
-    };
-
-    if !detail_needs_truncation(detail) {
-        return Cow::Borrowed(envelope);
-    }
-
-    let mut cloned = envelope.clone();
-    if let AgentStreamEvent::Timeline {
-        item: AgentTimelineItem::ToolCall { detail, .. },
-        ..
-    } = &mut cloned.event
-    {
-        match detail {
-            ToolCallDetail::Shell { output, .. }
-            | ToolCallDetail::Read {
-                content: output, ..
-            }
-            | ToolCallDetail::Edit { diff: output, .. }
-            | ToolCallDetail::Write {
-                content: output, ..
-            } => truncate_option_payload(output),
-            ToolCallDetail::Unknown {
-                raw_input,
-                raw_output,
-            } => {
-                truncate_option_payload(raw_input);
-                truncate_option_payload(raw_output);
-            }
-            ToolCallDetail::Search { matches, .. } => {
-                if let Some(truncated) = truncate_search_matches(matches, MAX_TOOL_PAYLOAD_BYTES) {
-                    *matches = truncated;
-                }
-            }
-            _ => {}
-        }
-    }
-    Cow::Owned(cloned)
-}
-
-fn truncate_utf8_middle(text: &str, max_bytes: usize) -> Option<String> {
-    if text.len() <= max_bytes {
-        return None;
-    }
-
-    let worst_notice_len = format!("\n... [truncated {} bytes] ...\n", text.len()).len();
-    if max_bytes <= worst_notice_len {
-        let end = floor_char_boundary(text, max_bytes);
-        return Some(text[..end].to_string());
-    }
-
-    let payload_budget = max_bytes - worst_notice_len;
-    let head_budget = payload_budget / 2;
-    let tail_budget = payload_budget - head_budget;
-
-    let head_end = floor_char_boundary(text, head_budget);
-    let tail_start = ceil_char_boundary(text, text.len().saturating_sub(tail_budget));
-    let omitted = tail_start.saturating_sub(head_end);
-    let notice = format!("\n... [truncated {omitted} bytes] ...\n");
-
-    let mut result = String::with_capacity(head_end + notice.len() + (text.len() - tail_start));
-    result.push_str(&text[..head_end]);
-    result.push_str(&notice);
-    result.push_str(&text[tail_start..]);
-    Some(result)
-}
-
-fn floor_char_boundary(text: &str, index: usize) -> usize {
-    if index >= text.len() {
-        return text.len();
-    }
-    let mut i = index;
-    while i > 0 && !text.is_char_boundary(i) {
-        i -= 1;
-    }
-    i
-}
-
-fn ceil_char_boundary(text: &str, index: usize) -> usize {
-    if index >= text.len() {
-        return text.len();
-    }
-    let mut i = index;
-    while i < text.len() && !text.is_char_boundary(i) {
-        i += 1;
-    }
-    i
 }
 
 #[cfg(test)]

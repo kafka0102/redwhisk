@@ -8,7 +8,7 @@ import {
 import { createElement, useEffect } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { I18nProvider, useI18n } from "../../../shared/i18n/i18n";
+import { I18nProvider, useAppPreferences } from "../../../shared/i18n/i18n";
 import type { ContentFontSize } from "../../../shared/i18n/i18n-constants";
 import {
   DiffViewer,
@@ -309,7 +309,7 @@ function makeWorkspaceDiffTab(filePath = "src/diff.ts"): WorkspaceDiffTab {
 }
 
 function FontSizeControl({ nextSize }: { nextSize: ContentFontSize }) {
-  const { setContentFontSize } = useI18n();
+  const { setContentFontSize } = useAppPreferences();
   return (
     <button
       data-testid="set-font-size"

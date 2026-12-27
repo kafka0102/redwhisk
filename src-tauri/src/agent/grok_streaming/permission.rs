@@ -39,6 +39,29 @@ impl PermissionLedger {
         Self::default()
     }
 
+    pub(super) fn is_empty(&self) -> bool {
+        self.pending
+            .lock()
+            .map(|pending| pending.is_empty())
+            .unwrap_or(false)
+    }
+
+    #[cfg(test)]
+    pub(super) fn insert_pending_for_test(&self, request_id: String, sender: mpsc::Sender<Value>) {
+        self.pending.lock().expect("pending").insert(
+            request_id,
+            PendingPermission {
+                sender,
+                options: Vec::new(),
+            },
+        );
+    }
+
+    #[cfg(test)]
+    pub(super) fn clear_pending_for_test(&self) {
+        self.pending.lock().expect("pending").clear();
+    }
+
     fn handle_request(
         &self,
         emitter: &AcpSessionEmitter<SessionState>,

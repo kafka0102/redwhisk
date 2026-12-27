@@ -55,6 +55,11 @@ impl SubagentTracker {
         self.active_subagents.contains(id)
     }
 
+    #[cfg(test)]
+    pub(in crate::agent::antigravity_streaming) fn insert_active_for_test(&mut self, id: String) {
+        self.active_subagents.insert(id);
+    }
+
     pub(in crate::agent::antigravity_streaming) fn drain_active(&mut self) -> Vec<String> {
         let mut ids: Vec<String> = self.active_subagents.drain().collect();
         ids.sort();

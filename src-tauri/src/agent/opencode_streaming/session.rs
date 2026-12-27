@@ -355,6 +355,10 @@ impl AgentSessionHandle for OpenCodeSessionHandle {
     fn thread_id(&self) -> Option<String> {
         OpenCodeSessionHandle::session_id(self)
     }
+
+    fn has_resident_process(&self) -> bool {
+        false
+    }
 }
 
 impl From<OpenCodeStreamingError> for AgentSessionError {

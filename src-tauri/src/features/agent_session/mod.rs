@@ -7,7 +7,7 @@ pub mod active_time_heartbeat;
 mod antigravity_session_id_capture;
 mod antigravity_tui_archive;
 mod attachment_storage;
-mod cancel_turn;
+pub(crate) mod cancel_turn;
 mod claude_tui_archive;
 mod claude_tui_session_id;
 mod codex_session_id_capture;
@@ -23,13 +23,14 @@ mod content_search;
 mod cross_project_list;
 mod grok_session_id_capture;
 mod grok_tui_archive;
+pub(crate) mod hibernation_reaper;
 mod issue_activity;
 mod issue_sessions;
 pub mod issue_sessions_commands;
 mod launch;
 mod launch_preference;
 pub mod launch_preference_commands;
-mod lifecycle;
+pub(crate) mod lifecycle;
 mod log_path;
 mod multi_session_launch;
 mod opencode_session_id_capture;
@@ -41,6 +42,8 @@ mod session_image_dimensions;
 mod session_image_preview;
 mod session_log_archive;
 mod session_log_assistant;
+pub mod session_log_gc;
+mod session_log_gzip;
 mod session_log_latest_output;
 mod session_log_line;
 mod session_log_lookup;
@@ -68,7 +71,8 @@ mod storage_cleanup;
 mod terminal_archive_clean;
 mod terminal_archive_render;
 pub mod termination_hooks;
-mod timeline;
+pub(crate) mod timeline;
+pub(crate) mod transparent_wake;
 mod tui_antigravity_question;
 mod tui_antigravity_turn_sync;
 mod tui_hook_dispatch;
@@ -127,6 +131,7 @@ pub(crate) use codex_session_id_capture::resolve_codex_home;
 pub use codex_tui_archive::TuiSessionLogSource;
 #[cfg(test)]
 pub(crate) use grok_tui_archive::TuiArchiveSource;
+pub use hibernation_reaper::SessionHibernationWorkerHandle;
 #[cfg(test)]
 pub(crate) use log_path::{build_issue_archive_log_path, build_issue_archive_path};
 pub(crate) use log_path::{
@@ -142,6 +147,7 @@ pub(crate) use service::agent_session_error_to_command_error;
 pub(crate) use service::spawn_agent_process;
 pub use service::AgentSessionService;
 pub(crate) use service::IssueSessionStartProgressSink;
+pub use session_log_gzip::compress_plain_archive_to_gzip_keep_source;
 pub(crate) use session_log_lookup::{
     read_assistant_texts_for_turn, read_timeline_item_at_log_offset,
 };
@@ -161,6 +167,7 @@ pub(super) fn register_replacing(
     if let Some(previous) = registry.register(project_id, session_id, handle) {
         previous.shutdown();
     }
+    hibernation_reaper::notify_active_hibernation_workers();
 }
 
 #[cfg(test)]
@@ -209,6 +216,14 @@ mod session_log_archive_coalesce_tests;
 mod session_log_archive_lossless_tests;
 #[cfg(test)]
 mod session_log_archive_replay_tests;
+#[cfg(test)]
+mod session_log_gc_tests;
+#[cfg(test)]
+mod session_log_gc_throttle_tests;
+#[cfg(test)]
+mod session_log_gzip_replay_tests;
+#[cfg(test)]
+mod session_log_gzip_tests;
 #[cfg(test)]
 mod session_log_latest_output_tests;
 #[cfg(test)]

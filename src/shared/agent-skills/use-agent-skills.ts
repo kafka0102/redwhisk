@@ -6,6 +6,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { toCommandError } from "../commands/command-error";
+import { evictLruEntries, touchLruEntry } from "../workspace/lru-map";
 import {
   listAgentSkills,
   refreshAgentSkills,
@@ -62,12 +63,34 @@ const IDLE_REFRESH_STATE: RefreshState = {
   error: null,
 };
 
+const MAX_SKILL_CACHE_ENTRIES = 64;
 const skillCache = new Map<string, SkillCacheEntry>();
 const inFlightRequests = new Map<string, Promise<SkillCacheEntry>>();
 const fetchSequenceByKey = new Map<string, number>();
 const storeListeners = new Set<() => void>();
 const activeUpdateSubscribers = new Set<SkillUpdateSubscriber>();
 let sharedUpdateUnlisten: (() => void) | null = null;
+
+function hasActiveSubscriber(cacheKey: string): boolean {
+  for (const subscriber of activeUpdateSubscribers) {
+    if (subscriber.cacheKey === cacheKey) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function writeSkillCacheEntry(cacheKey: string, entry: SkillCacheEntry): void {
+  touchLruEntry(skillCache, cacheKey, entry);
+  evictLruEntries(
+    skillCache,
+    MAX_SKILL_CACHE_ENTRIES,
+    (key) => inFlightRequests.has(key) || hasActiveSubscriber(key),
+    (evictedKey) => {
+      fetchSequenceByKey.delete(evictedKey);
+    },
+  );
+}
 
 function subscribeStore(listener: () => void): () => void {
   storeListeners.add(listener);
@@ -183,14 +206,14 @@ function fetchSkillsToCache(
         signature,
       };
       if (fetchSequenceByKey.get(cacheKey) === seq) {
-        skillCache.set(cacheKey, nextEntry);
+        writeSkillCacheEntry(cacheKey, nextEntry);
       }
       return nextEntry;
     } catch (error) {
       const prev = skillCache.get(cacheKey);
       const message = toCommandError(error).message;
       if (fetchSequenceByKey.get(cacheKey) === seq) {
-        skillCache.set(cacheKey, {
+        writeSkillCacheEntry(cacheKey, {
           skills: prev ? prev.skills : EMPTY_SKILLS,
           globalStatus: prev ? prev.globalStatus : "failed",
           projectStatus: prev ? prev.projectStatus : "failed",

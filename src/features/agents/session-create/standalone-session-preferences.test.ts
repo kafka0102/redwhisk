@@ -279,4 +279,49 @@ describe("standalone-session-preferences", () => {
     resetStandaloneCreatePreferencesForTests();
     expect(getStandaloneCreatePreferences(42)).toBeUndefined();
   });
+
+  it("caps preferencesByProject at 64 entries and refreshes LRU order on read", () => {
+    for (let projectId = 1; projectId <= 64; projectId += 1) {
+      saveStandaloneCreatePreferences(projectId, {
+        agentProfileId: 100 + projectId,
+        workspaceMode: "worktree",
+      });
+    }
+
+    // 读取 project 1 应刷新其 LRU 顺序到末尾。
+    expect(getStandaloneCreatePreferences(1)).toEqual({
+      agentProfileId: 101,
+      workspaceMode: "worktree",
+    });
+
+    // 写入第 65 个项目应淘汰最旧未读的 project 2。
+    saveStandaloneCreatePreferences(65, {
+      agentProfileId: 165,
+      workspaceMode: "current_branch",
+    });
+
+    expect(getStandaloneCreatePreferences(1)).toEqual({
+      agentProfileId: 101,
+      workspaceMode: "worktree",
+    });
+    expect(getStandaloneCreatePreferences(2)).toBeUndefined();
+    expect(getStandaloneCreatePreferences(65)).toEqual({
+      agentProfileId: 165,
+      workspaceMode: "current_branch",
+    });
+
+    // 更新已有项目不应淘汰其它项目。
+    saveStandaloneCreatePreferences(3, {
+      agentProfileId: 999,
+      workspaceMode: "current_branch",
+    });
+    expect(getStandaloneCreatePreferences(3)).toEqual({
+      agentProfileId: 999,
+      workspaceMode: "current_branch",
+    });
+    expect(getStandaloneCreatePreferences(4)).toEqual({
+      agentProfileId: 104,
+      workspaceMode: "worktree",
+    });
+  });
 });

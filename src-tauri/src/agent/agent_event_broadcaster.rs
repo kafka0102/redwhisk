@@ -6,7 +6,8 @@
 //! `agent-session-stream-event`。
 
 use std::borrow::Cow;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -17,6 +18,7 @@ use crate::agent::broadcaster_lifecycle::{
     TurnRunningDecision,
 };
 use crate::agent::broadcaster_persistence::{
+    append_log_envelope_with_locks, collect_active_log_paths, invalidate_session_log_handle,
     persist_stream_event_to_db, BroadcasterDbPool, SessionLogLocks, StreamDbPersistInput,
     UsageListBroadcastThrottle,
 };
@@ -519,33 +521,26 @@ impl AgentEventBroadcaster {
         output.should_refresh_list
     }
 
-    fn append_log_envelope_locked(&self, envelope: &mut AgentStreamEventEnvelope, log_path: &str) {
-        let session_lock = self.log_locks.lock_for(envelope.session_id);
-        let Ok(_write_guard) = session_lock.lock() else {
-            return;
-        };
-        let is_registered = self.cursors.lock().is_ok_and(|cursors| {
-            cursors
-                .get(&envelope.session_id)
-                .is_some_and(|cursor| cursor.registered)
-        });
-        if !is_registered {
-            let mut ephemeral = SnapshotLogState::default();
-            ephemeral.append_for_broadcaster(envelope, log_path);
-            return;
-        }
-        let Ok(mut snapshot_logs) = self.snapshot_logs.lock() else {
-            return;
-        };
-        let state_arc = Arc::clone(
-            snapshot_logs
-                .entry(envelope.session_id)
-                .or_insert_with(|| Arc::new(Mutex::new(SnapshotLogState::default()))),
+    pub fn invalidate_log_handle(&self, session_id: i64) {
+        invalidate_session_log_handle(&self.log_locks, &self.snapshot_logs, session_id);
+    }
+
+    pub fn active_log_paths(&self) -> HashSet<PathBuf> {
+        collect_active_log_paths(&self.persistence, &self.snapshot_logs)
+    }
+
+    pub(crate) fn append_log_envelope_locked(
+        &self,
+        envelope: &mut AgentStreamEventEnvelope,
+        log_path: &str,
+    ) {
+        append_log_envelope_with_locks(
+            &self.log_locks,
+            &self.cursors,
+            &self.snapshot_logs,
+            envelope,
+            log_path,
         );
-        drop(snapshot_logs);
-        if let Ok(mut state) = state_arc.lock() {
-            state.append_for_broadcaster(envelope, log_path);
-        };
     }
 
     fn resolve_log_path(&self, session_id: i64) -> Option<String> {

@@ -198,14 +198,16 @@ pub async fn inject_agent_session_prompt(
     })?;
     let pty_sessions = state.pty_sessions.clone();
     let agent_sessions = state.agent_sessions.clone();
+    let agent_event_broadcaster = state.agent_event_broadcaster.clone();
     let project_id = input.project_id;
     tauri::async_runtime::spawn_blocking(move || {
         let (result, has_issue) =
-            AgentSessionService::inject_session_prompt_with_issue_flag_in_data_dir(
+            AgentSessionService::inject_session_prompt_with_issue_flag_and_wake_in_data_dir(
                 data_dir,
                 input,
                 &pty_sessions,
                 &agent_sessions,
+                &agent_event_broadcaster,
             )?;
         // 注入成功后 attention 已清除。结构化 session 还会经 TurnStarted 触发刷新，
         // 但 PTY session 没有 turn 事件，这里统一广播，保证前端拿到最新状态
@@ -245,18 +247,24 @@ pub async fn inject_agent_session_prompt(
 // ---------------------------------------------------------------------------
 
 /// 从 registry 取回句柄；未注册时返回 `AgentSessionNotRunning`。
+pub(crate) fn no_structured_session_error(session_id: i64) -> CommandError {
+    CommandError::new(
+        CommandErrorCode::AgentSessionNotRunning,
+        "No running structured session for the current session.",
+    )
+    .with_reason("noStructuredSession")
+    .with_detail(ErrorDetail::new("AgentSession").with_value("sessionId", session_id))
+}
+
 pub(crate) fn require_structured_handle(
     agent_sessions: &AgentSessionRegistry,
     session_id: i64,
 ) -> Result<Arc<dyn AgentSessionHandle>, CommandError> {
-    agent_sessions.get(session_id).ok_or_else(|| {
-        CommandError::new(
-            CommandErrorCode::AgentSessionNotRunning,
-            "当前 Session 没有运行中的结构化会话。",
-        )
-        .with_reason("noStructuredSession")
-        .with_detail(ErrorDetail::new("AgentSession").with_value("sessionId", session_id))
-    })
+    let handle = agent_sessions
+        .get(session_id)
+        .ok_or_else(|| no_structured_session_error(session_id))?;
+    agent_sessions.touch_activity(session_id);
+    Ok(handle)
 }
 
 /// 在 `spawn_blocking` 闭包前调用：解析 data_dir 并完成幂等本地数据初始化。
@@ -535,15 +543,22 @@ pub async fn send_agent_message(
     state: State<'_, AppState>,
     input: SendAgentMessageInput,
 ) -> Result<(), CommandError> {
+    let data_dir = prepare_agent_session_data_dir(&app, &state)?;
     let agent_sessions = state.agent_sessions.clone();
+    let agent_event_broadcaster = state.agent_event_broadcaster.clone();
     let agent_skills = state.agent_skills.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let database = open_agent_session_database(&app)?;
         let service = build_agent_session_service(&database.connection);
         let project_id = input.project_id;
         let session_id = input.session_id;
-        let (title_updated, has_issue) =
-            service.send_agent_message(input, &agent_sessions, &agent_skills)?;
+        let (title_updated, has_issue) = service.send_agent_message_with_wake(
+            input,
+            &data_dir,
+            &agent_sessions,
+            &agent_event_broadcaster,
+            &agent_skills,
+        )?;
         if title_updated {
             emit_agent_session_list_changed(
                 &app,
@@ -579,11 +594,13 @@ pub async fn cancel_agent_turn(
     let broadcaster = state.agent_event_broadcaster.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let database = open_agent_session_database(&app)?;
-        super::cancel_turn::execute_cancel_agent_turn(
+        let broadcaster_for_cancel = broadcaster.clone();
+        super::cancel_turn::execute_cancel_agent_turn_with_broadcaster(
             &database.connection,
             &agent_sessions,
             input.project_id,
             input.session_id,
+            Some(&broadcaster_for_cancel),
             |event| broadcaster.emit_stream_event(input.project_id, input.session_id, event),
         )
     })
@@ -645,16 +662,22 @@ pub async fn set_agent_model(
     state: State<'_, AppState>,
     input: SetAgentModelInput,
 ) -> Result<(), CommandError> {
+    let data_dir = prepare_agent_session_data_dir(&app, &state)?;
     let agent_sessions = state.agent_sessions.clone();
+    let agent_event_broadcaster = state.agent_event_broadcaster.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let database = open_agent_session_database(&app)?;
         let service = build_agent_session_service(&database.connection);
         service.find_project_session_record(input.project_id, input.session_id)?;
-        let handle = require_structured_handle(&agent_sessions, input.session_id)?;
-        // 模型写盘由 handle adapter 内部完成（ADR-0011）。
-        handle
-            .set_model(input.model_id)
-            .map_err(super::service::agent_session_error_to_command_error)
+        super::transparent_wake::wake_and_set_model(
+            &service,
+            &data_dir,
+            input.project_id,
+            input.session_id,
+            input.model_id,
+            &agent_sessions,
+            &agent_event_broadcaster,
+        )
     })
     .await
     .map_err(|error| {
@@ -674,16 +697,22 @@ pub async fn set_agent_thinking(
     state: State<'_, AppState>,
     input: SetAgentThinkingInput,
 ) -> Result<(), CommandError> {
+    let data_dir = prepare_agent_session_data_dir(&app, &state)?;
     let agent_sessions = state.agent_sessions.clone();
+    let agent_event_broadcaster = state.agent_event_broadcaster.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let database = open_agent_session_database(&app)?;
         let service = build_agent_session_service(&database.connection);
         service.find_project_session_record(input.project_id, input.session_id)?;
-        let handle = require_structured_handle(&agent_sessions, input.session_id)?;
-        // effort 写盘由 handle adapter 内部完成（ADR-0011）；Claude 仍返回不支持。
-        handle
-            .set_effort(input.effort)
-            .map_err(super::service::agent_session_error_to_command_error)
+        super::transparent_wake::wake_and_set_effort(
+            &service,
+            &data_dir,
+            input.project_id,
+            input.session_id,
+            input.effort,
+            &agent_sessions,
+            &agent_event_broadcaster,
+        )
     })
     .await
     .map_err(|error| {
@@ -703,15 +732,22 @@ pub async fn set_agent_mode(
     state: State<'_, AppState>,
     input: SetAgentModeInput,
 ) -> Result<(), CommandError> {
+    let data_dir = prepare_agent_session_data_dir(&app, &state)?;
     let agent_sessions = state.agent_sessions.clone();
+    let agent_event_broadcaster = state.agent_event_broadcaster.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let database = open_agent_session_database(&app)?;
         let service = build_agent_session_service(&database.connection);
         service.find_project_session_record(input.project_id, input.session_id)?;
-        let handle = require_structured_handle(&agent_sessions, input.session_id)?;
-        handle
-            .set_mode(&input.mode_id)
-            .map_err(super::service::agent_session_error_to_command_error)
+        super::transparent_wake::wake_and_set_mode(
+            &service,
+            &data_dir,
+            input.project_id,
+            input.session_id,
+            &input.mode_id,
+            &agent_sessions,
+            &agent_event_broadcaster,
+        )
     })
     .await
     .map_err(|error| {
@@ -887,15 +923,17 @@ pub async fn read_agent_timeline(
     input: ReadAgentTimelineInput,
 ) -> Result<ReadAgentTimelineResult, CommandError> {
     let agent_sessions = state.agent_sessions.clone();
+    let broadcaster = state.agent_event_broadcaster.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let database = open_agent_session_database(&app)?;
         let service = build_agent_session_service(&database.connection);
-        service.read_agent_timeline_with_bounds(
+        service.read_agent_timeline_with_bounds_and_broadcaster(
             input.project_id,
             input.session_id,
             agent_sessions.get(input.session_id),
             input.since_log_offset,
             input.before_log_offset,
+            Some(&broadcaster),
         )
     })
     .await

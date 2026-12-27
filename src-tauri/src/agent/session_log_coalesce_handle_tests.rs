@@ -110,6 +110,7 @@ fn assert_envelope_eq(actual: &AgentStreamEventEnvelope, expected: &AgentStreamE
 fn state_for_path(dir: &tempfile::TempDir, name: &str) -> (std::path::PathBuf, SnapshotLogState) {
     let path = dir.path().join(name);
     let mut state = SnapshotLogState::default();
+    state.set_metadata_sync_policy(crate::agent::session_log_handle::MetadataSyncPolicy::always());
     state.reset_for_path(path.to_string_lossy().into_owned());
     (path, state)
 }

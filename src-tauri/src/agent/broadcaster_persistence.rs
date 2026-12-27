@@ -1,7 +1,7 @@
 //! Broadcaster 持久化、per-session 日志锁、连接复用与列表刷新收敛。
 
-use std::collections::HashMap;
-use std::path::Path;
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
 #[cfg(test)]
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -9,7 +9,9 @@ use std::time::{Duration, Instant};
 
 use rusqlite::Connection;
 
+use crate::agent::agent_event_broadcaster::{SessionCursor, SessionPersistenceState};
 use crate::agent::broadcaster_lifecycle::TurnRunningDecision;
+use crate::agent::session_log_coalesce::SnapshotLogState;
 use crate::agent::session_title_persist::persist_sanitized_title;
 use crate::agent::session_token_usage::{
     persist_session_token_usage_with, SessionTokenAccumulator,
@@ -18,7 +20,7 @@ use crate::db::agent_session_repository::AgentSessionRepository;
 use crate::db::connection::{open_initialized, open_initialized_fresh, DatabaseConfig};
 #[cfg(test)]
 use crate::db::connection::{pool_stats_for_dir, Database};
-use crate::types::agent_session_stream::AgentStreamEvent;
+use crate::types::agent_session_stream::{AgentStreamEvent, AgentStreamEventEnvelope};
 
 /// Usage 更新触发 `agent-session-list-changed` 的最小节流间隔（5 秒）。
 pub(super) const USAGE_LIST_BROADCAST_INTERVAL: Duration = Duration::from_secs(5);
@@ -326,6 +328,96 @@ pub(super) fn persist_stream_event_to_db(
         turn_source,
         should_refresh_list,
     })
+}
+
+pub(super) fn append_log_envelope_with_locks(
+    log_locks: &SessionLogLocks,
+    cursors: &Mutex<HashMap<i64, SessionCursor>>,
+    snapshot_logs: &Mutex<HashMap<i64, Arc<Mutex<SnapshotLogState>>>>,
+    envelope: &mut AgentStreamEventEnvelope,
+    log_path: &str,
+) {
+    let session_lock = log_locks.lock_for(envelope.session_id);
+    let Ok(_write_guard) = session_lock.lock() else {
+        return;
+    };
+    let is_registered = cursors.lock().is_ok_and(|map| {
+        map.get(&envelope.session_id)
+            .is_some_and(|cursor| cursor.registered)
+    });
+    if !is_registered {
+        let mut ephemeral = SnapshotLogState::default();
+        ephemeral.append_for_broadcaster(envelope, log_path);
+        return;
+    }
+    let Ok(mut logs) = snapshot_logs.lock() else {
+        return;
+    };
+    let state_arc = Arc::clone(
+        logs.entry(envelope.session_id)
+            .or_insert_with(|| Arc::new(Mutex::new(SnapshotLogState::default()))),
+    );
+    drop(logs);
+    if let Ok(mut state) = state_arc.lock() {
+        state.append_for_broadcaster(envelope, log_path);
+    };
+}
+
+pub(super) fn collect_active_log_paths(
+    persistence: &Mutex<HashMap<i64, SessionPersistenceState>>,
+    snapshot_logs: &Mutex<HashMap<i64, Arc<Mutex<SnapshotLogState>>>>,
+) -> HashSet<PathBuf> {
+    let mut paths = HashSet::new();
+    // 严格遵守既有锁序：先 persistence，释放后再锁 snapshot_logs 克隆 Arc，最后逐个锁 state_arc。
+    if let Ok(guard) = persistence.lock() {
+        for state in guard.values() {
+            if let Some(path) = state.log_path.as_deref() {
+                if !path.trim().is_empty() {
+                    paths.insert(PathBuf::from(path));
+                }
+            }
+        }
+    }
+    let log_states: Vec<Arc<Mutex<SnapshotLogState>>> = snapshot_logs
+        .lock()
+        .map(|logs| logs.values().cloned().collect())
+        .unwrap_or_default();
+    for state_arc in log_states {
+        if let Ok(state) = state_arc.lock() {
+            if let Some(path) = state.log_path() {
+                if !path.trim().is_empty() {
+                    paths.insert(PathBuf::from(path));
+                }
+            }
+        }
+    }
+    paths
+}
+
+pub(super) fn invalidate_session_log_handle(
+    log_locks: &SessionLogLocks,
+    snapshot_logs: &Mutex<HashMap<i64, Arc<Mutex<SnapshotLogState>>>>,
+    session_id: i64,
+) {
+    let has_entry = snapshot_logs
+        .lock()
+        .is_ok_and(|logs| logs.contains_key(&session_id));
+    if !has_entry {
+        return;
+    }
+    let session_lock = log_locks.lock_for(session_id);
+    let Ok(_write_guard) = session_lock.lock() else {
+        return;
+    };
+    let state_arc = snapshot_logs
+        .lock()
+        .ok()
+        .and_then(|logs| logs.get(&session_id).cloned());
+    if let Some(state_arc) = state_arc {
+        if let Ok(mut state) = state_arc.lock() {
+            state.invalidate_handle();
+        }
+    }
 }
 
 #[cfg(test)]

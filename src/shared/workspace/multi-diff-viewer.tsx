@@ -1,7 +1,7 @@
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { useI18n } from "../i18n/i18n";
+import { useAppPreferences, useI18n } from "../i18n/i18n";
 import { DiffSummaryView } from "./diff-summary-view";
 import { DiffViewer, type WorkspaceDiffTab } from "./diff-viewer";
 import { estimateDiffEditorContentHeightPx } from "./estimate-diff-editor-content-height";
@@ -250,7 +250,8 @@ const MultiDiffPanel = memo(function MultiDiffPanel({
   onToggle,
   onObserveBody,
 }: MultiDiffPanelProps) {
-  const { contentFontSize, messages } = useI18n();
+  const { messages } = useI18n();
+  const { contentFontSize } = useAppPreferences();
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const expandLabel = isCollapsed
     ? messages.agentsFeature.expandDiffPanel(file.fileName)

@@ -15,12 +15,9 @@ import {
 import type { AgentMessageAttachment } from "../agent-session-commands";
 import { getCommandErrorMessage } from "../../../shared/commands/command-error";
 import {
-  clearAllQueuedFollowUps,
-  deleteQueuedFollowUpEntry,
   notifyMessageSent,
   toPayloadAttachments,
   useQueuedFollowUp,
-  type QueuedFollowUp,
 } from "./composer-queued-follow-up";
 import { steerOrStartRunningTurn } from "./steer-running-turn";
 import { useI18n } from "../../../shared/i18n/i18n";
@@ -31,8 +28,14 @@ import {
 } from "./attachment-utils";
 import type { ComposerAttachment, ComposerEffort } from "./composer-types";
 import type { TurnStatus } from "../message-stream/message-stream-types";
+import * as composerDraftCache from "./composer-draft-cache";
+import type { QueuedFollowUp } from "./composer-draft-cache";
 
-export type { QueuedFollowUp };
+export {
+  clearComposerDraft,
+  clearComposerDraftCacheForTest,
+  type QueuedFollowUp,
+} from "./composer-draft-cache";
 
 interface UseAgentComposerArgs {
   projectId: number;
@@ -82,21 +85,6 @@ export interface UseAgentComposerResult {
   handleCancelQueuedFollowUp: () => void;
 }
 
-/** Session 输入草稿缓存：按 sessionId 隔离的内存 Map（见 ADR 0006：删除时须清理防 id 复用串号）。 */
-const composerDraftCache = new Map<number, string>();
-
-/** 清除指定 sessionId 的输入草稿与排队追问（供 deleteAgentSession 成功后调用）。 */
-export function clearComposerDraft(sessionId: number): void {
-  composerDraftCache.delete(sessionId);
-  deleteQueuedFollowUpEntry(sessionId);
-}
-
-/** 清空全部输入草稿与排队追问缓存，仅供测试隔离使用。 */
-export function clearComposerDraftCacheForTest(): void {
-  composerDraftCache.clear();
-  clearAllQueuedFollowUps();
-}
-
 export function useAgentComposer({
   projectId,
   sessionId,
@@ -110,14 +98,15 @@ export function useAgentComposer({
   onCustomSubmit,
 }: UseAgentComposerArgs): UseAgentComposerResult {
   const { t } = useI18n();
-  const [text, setTextState] = useState(
-    () => composerDraftCache.get(sessionId) ?? "",
+  // 文本初始值从草稿缓存读取（见 ADR 0006）。
+  const [text, setTextState] = useState(() =>
+    composerDraftCache.readComposerDraft(sessionId),
   );
   const textRef = useRef(text);
   const setText = useCallback(
     (value: string) => {
       textRef.current = value;
-      composerDraftCache.set(sessionId, value);
+      composerDraftCache.writeComposerDraft(sessionId, value, sessionId);
       setTextState(value);
     },
     [sessionId],
@@ -197,7 +186,7 @@ export function useAgentComposer({
       try {
         await onCustomSubmit({ message, attachments: savedAttachments });
         setText("");
-        clearComposerDraft(sessionId);
+        composerDraftCache.clearComposerDraft(sessionId);
         setAttachments([]);
         onMessageSent?.(message);
       } catch (error) {
@@ -212,7 +201,7 @@ export function useAgentComposer({
     if (isSending && canSteerRunningTurn && !isReadOnly) {
       setSubmitError(null);
       setText("");
-      clearComposerDraft(sessionId);
+      composerDraftCache.clearComposerDraft(sessionId);
       setAttachments([]);
       const outcome = await steerOrStartRunningTurn({
         projectId,
@@ -241,7 +230,7 @@ export function useAgentComposer({
       enqueueFollowUp(message, savedAttachments);
       setSubmitError(null);
       setText("");
-      composerDraftCache.delete(sessionId);
+      composerDraftCache.deleteComposerDraftText(sessionId);
       setAttachments([]);
       return;
     }
@@ -257,8 +246,8 @@ export function useAgentComposer({
         attachments: payloadAttachments,
       });
       setText("");
-      // 发送成功后从草稿缓存删除该项（见 ADR 0006）。
-      clearComposerDraft(sessionId);
+      // 发送成功后从草稿缓存删除该项（不留空串项、与 Session 删除清理一致，见 ADR 0006）。
+      composerDraftCache.clearComposerDraft(sessionId);
       setAttachments([]);
       notifyMessageSent(onMessageSent, message, payloadAttachments);
     } catch (error) {

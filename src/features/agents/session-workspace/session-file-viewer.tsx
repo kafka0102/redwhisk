@@ -6,7 +6,7 @@ import type { SessionWorkspaceFileTab } from "./session-workspace-types";
 import { useAlertDialog } from "../../../components/ui";
 import { CenteredLoading } from "@/components/ui/centered-loading";
 import { CodeMarkdownPreview } from "../../code/code-markdown-preview";
-import { useI18n } from "../../../shared/i18n/i18n";
+import { useAppPreferences, useI18n } from "../../../shared/i18n/i18n";
 import { useMonacoEditorReady } from "../../../shared/use-monaco-editor-ready";
 import { createEditorReadingLoadKey } from "../../../shared/workspace/editor-reading-position";
 import {
@@ -46,7 +46,8 @@ export const SessionFileViewer = memo(function SessionFileViewer({
   tab,
   workspacePath = null,
 }: SessionFileViewerProps) {
-  const { messages, contentFontSize, theme, t } = useI18n();
+  const { messages, t } = useI18n();
+  const { contentFontSize, theme } = useAppPreferences();
   const { alertDialog, showAlert } = useAlertDialog();
   const [svgView, setSvgView] = useState<{
     filePath: string;

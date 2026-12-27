@@ -100,8 +100,12 @@ fn build_issue_session_archive_keeps_subagent_source_without_roster_bookkeeping(
         codex_source(Some(PROVIDER_SESSION_ID), None),
     )
     .expect("build archive");
-    assert!(archive.archive_path.ends_with(".jsonl"));
-    let archived = fs::read_to_string(&archive.archive_path).expect("read archive");
+    assert!(archive.archive_path.ends_with(".jsonl.gz"));
+    let archived = String::from_utf8(
+        super::super::session_log_gzip::read_session_log_to_bytes(Path::new(&archive.archive_path))
+            .expect("read archive"),
+    )
+    .expect("utf8 archive");
     assert!(archived.contains("子路结论"));
     assert!(archived.contains("thr_child"));
     assert!(archived.contains("检查日志"));

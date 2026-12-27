@@ -77,6 +77,7 @@ pub fn run() {
                     terminal_log_snapshot,
                 );
                 features::agent_session::purge_legacy_replay_log_dir(&log_purge_data_dir);
+                db::backup_cleanup::cleanup_stale_sqlite_backups(&log_purge_data_dir, db::backup_cleanup::DEFAULT_MAX_SQLITE_BACKUPS);
                 features::issue::purge_expired_attachment_drafts(
                     &log_purge_data_dir,
                     std::time::SystemTime::now(),
@@ -441,6 +442,7 @@ pub fn run() {
 
 fn cleanup_runtimes_on_app_exit(state: &AppState) -> Vec<i64> {
     state.outbox_worker.shutdown();
+    state.hibernation_worker.shutdown();
     state.workflow_runtime.shutdown_all();
     let terminated_projects = state.terminate_all_project_runtimes();
     state.code_language_hosts.stop_all();

@@ -1,4 +1,5 @@
 pub mod closeout;
+pub(crate) mod commit_prompt_wake;
 pub mod effect_interpreter;
 pub(crate) mod flow;
 pub(crate) mod formatting;

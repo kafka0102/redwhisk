@@ -9,7 +9,7 @@ import {
 
 import { useAlertDialog } from "../../../components/ui";
 import { CodeMarkdownPreview } from "../../code/code-markdown-preview";
-import { useI18n } from "../../../shared/i18n/i18n";
+import { useAppPreferences, useI18n } from "../../../shared/i18n/i18n";
 import { DiffViewer } from "../../../shared/workspace/diff-viewer";
 import { getDiffAvailability } from "../../../shared/workspace/diff-availability";
 import {
@@ -37,7 +37,8 @@ export const SessionChangeDiff = memo(function SessionChangeDiff({
   tab,
   workspacePath = null,
 }: SessionChangeDiffProps): ReactElement {
-  const { contentFontSize, t, theme } = useI18n();
+  const { t } = useI18n();
+  const { contentFontSize, theme } = useAppPreferences();
   const { alertDialog, showAlert } = useAlertDialog();
   const availability = getDiffAvailability(tab);
   const diff = availability.kind === "content" ? availability.diff : null;
