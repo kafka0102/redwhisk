@@ -354,7 +354,6 @@ export function TeamCollabComposer({
         isReadOnly={vm.isInputReadOnly}
         placeholder={placeholder}
         readOnlyReason={vm.isInputReadOnly ? readOnlyReason : null}
-        showSavedAttachmentHint={false}
         steerTargetName={null}
         text={vm.text}
         textareaRef={textareaRef}

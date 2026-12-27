@@ -32,7 +32,6 @@ export interface UnifiedComposerShellProps {
   headerSlot?: ReactNode;
   attachments: ComposerAttachment[];
   onRemoveAttachment: (id: string) => void;
-  showSavedAttachmentHint?: boolean;
   textareaRef: RefObject<HTMLTextAreaElement | null>;
   text: string;
   placeholder: string;
@@ -59,7 +58,6 @@ export function UnifiedComposerShell({
   headerSlot,
   attachments,
   onRemoveAttachment,
-  showSavedAttachmentHint = true,
   textareaRef,
   text,
   placeholder,
@@ -114,7 +112,6 @@ export function UnifiedComposerShell({
       <ComposerAttachments
         attachments={attachments}
         onRemove={onRemoveAttachment}
-        showSavedHint={showSavedAttachmentHint}
       />
 
       <Textarea

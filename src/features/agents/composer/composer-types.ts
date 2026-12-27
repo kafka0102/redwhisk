@@ -5,8 +5,11 @@
 // message-stream 形成双订阅。本文件只定义类型，无运行时逻辑。
 
 import type { AgentType } from "../../../shared/agents/agent-type";
-import type { AgentAttachmentKindLiteral } from "../agent-stream-types";
-import type { AgentUsage } from "../agent-stream-types";
+import type { AgentMessageAttachment } from "../agent-session-commands";
+import type {
+  AgentAttachmentKindLiteral,
+  AgentUsage,
+} from "../agent-stream-types";
 import type { TurnStatus } from "../message-stream/message-stream-types";
 import type { AgentModelPickerAgentOption } from "./agent-model-picker-types";
 
@@ -66,7 +69,10 @@ export interface AgentComposerProps {
   /**
    * 可选：发送成功回调，供父组件做乐观用户消息合并（任务 6 用）。
    */
-  onMessageSent?: (message: string) => void;
+  onMessageSent?: (
+    message: string,
+    attachments?: AgentMessageAttachment[],
+  ) => void;
   /** 当前会话关联的 Agent Profile ID；省略时按默认单智能体回退。 */
   agentProfileId?: number | null;
   /** 当前会话关联的 Agent Profile 名称；省略时按 agentType / capabilities 回退。 */

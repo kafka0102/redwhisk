@@ -44,6 +44,7 @@ import { useI18n } from "../../../shared/i18n/i18n";
 import { isTerminalIssueStatus } from "../../../shared/issues/issue-stages";
 import {
   resumeAgentSession,
+  type AgentMessageAttachment,
   type AgentSessionAttention,
   type AgentSessionStatus,
   type AgentType,
@@ -291,7 +292,15 @@ function AgentSessionViewInner({
     [outputView.entries, state],
   );
   const handleMessageSent = useCallback(
-    (message: string) => {
+    (message: string, attachments?: AgentMessageAttachment[]) => {
+      if (attachments && attachments.length > 0) {
+        dispatch({
+          type: "OPTIMISTIC_USER_MESSAGE",
+          text: message,
+          attachments,
+        });
+        return;
+      }
       dispatch({ type: "OPTIMISTIC_USER_MESSAGE", text: message });
     },
     [dispatch],

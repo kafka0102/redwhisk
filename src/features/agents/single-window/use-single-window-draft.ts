@@ -266,15 +266,16 @@ export function useSingleWindowDraft({
   const hasNoEnabledProfiles =
     !isLoadingProfiles && loadError === null && profiles.length === 0;
 
+  const hasAttachments = draftAttachments.attachments.length > 0;
   const canSend =
-    draftText.trim().length > 0 &&
+    (draftText.trim().length > 0 || hasAttachments) &&
     !isSubmitting &&
     !isLoadingProfiles &&
     selectedProfileId !== null;
 
   const handleSubmit = useCallback(async () => {
     const trimmed = draftText.trim();
-    if (!trimmed || selectedProfileId == null) {
+    if ((!trimmed && !hasAttachments) || selectedProfileId == null) {
       return;
     }
     const selectedProfile = profiles.find(
@@ -353,6 +354,7 @@ export function useSingleWindowDraft({
     draftText,
     effectiveTargetBranch,
     finishStart,
+    hasAttachments,
     markSendingInitialMessage,
     onSessionCreated,
     profiles,

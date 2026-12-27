@@ -398,7 +398,7 @@ describe("UnifiedComposerShell & AgentComposer", () => {
     expect(input).toHaveValue("保留输入");
   });
 
-  it("disables send and blocks Enter submission when onCustomSubmit is omitted and only saved attachments exist", async () => {
+  it("enables send and allows Enter submission when onCustomSubmit is omitted and only saved attachments exist", async () => {
     const user = userEvent.setup();
     dialogMocks.open.mockResolvedValueOnce("/tmp/only-attachment.md");
     saveAgentAttachmentMock.mockResolvedValueOnce({
@@ -419,13 +419,23 @@ describe("UnifiedComposerShell & AgentComposer", () => {
     await user.click(screen.getByRole("button", { name: "添加附件" }));
     expect(await screen.findByText("only-attachment.md")).toBeInTheDocument();
 
-    expect(screen.getByRole("button", { name: "发送消息" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "发送消息" })).toBeEnabled();
 
     fireEvent.keyDown(textarea, { key: "Enter" });
-    await act(async () => {
-      await Promise.resolve();
+    await waitFor(() => {
+      expect(sendAgentMessageMock).toHaveBeenCalledWith({
+        projectId: 1,
+        sessionId: 11,
+        message: "",
+        attachments: [
+          {
+            path: "/data/att/only-attachment.md",
+            displayName: "only-attachment.md",
+            kind: "text",
+          },
+        ],
+      });
     });
-    expect(sendAgentMessageMock).not.toHaveBeenCalled();
   });
 
   it("UnifiedComposerShell merges custom className and defaults error role to status", () => {

@@ -467,7 +467,7 @@ describe("AgentComposer", () => {
     expect(screen.getByText("15% used")).toBeInTheDocument();
   });
 
-  it("添加附件后渲染 chip 与缺口提示文案", async () => {
+  it("添加附件后渲染 chip 且不渲染待发送提示或标记", async () => {
     dialogMocks.open.mockResolvedValue("/tmp/report.txt");
     const user = userEvent.setup();
     await renderComposer();
@@ -475,11 +475,11 @@ describe("AgentComposer", () => {
     await waitFor(() => {
       expect(screen.getByText("report.txt")).toBeInTheDocument();
     });
+    const wrapper = document.querySelector(".agents-composer__attachments");
+    expect(wrapper).not.toHaveAttribute("data-pending");
     expect(
-      screen.getByText(
-        "Attachments are saved but will not be sent with messages yet.",
-      ),
-    ).toBeInTheDocument();
+      document.querySelector(".agents-composer__attachments-hint"),
+    ).toBeNull();
   });
 
   it("点击 chip 移除按钮删除附件", async () => {
@@ -1309,40 +1309,28 @@ describe("ComposerAttachments", () => {
     status: "saved",
   };
 
-  it("省略 showSavedHint 时默认展示 attachmentsSavedHint 提示", () => {
-    render(
-      <ComposerAttachments
-        attachments={[sampleAttachment]}
-        onRemove={vi.fn()}
-      />,
-    );
-
-    expect(screen.getByText("report.txt")).toBeInTheDocument();
-    expect(
-      screen.getByText(
-        "Attachments are saved but will not be sent with messages yet.",
-      ),
-    ).toBeInTheDocument();
-  });
-
-  it("showSavedHint={false} 时不渲染 attachmentsSavedHint 提示", () => {
+  it("renders saved attachment chip without pending marker or hint", () => {
     const { container } = render(
       <ComposerAttachments
         attachments={[sampleAttachment]}
         onRemove={vi.fn()}
-        showSavedHint={false}
       />,
     );
 
     expect(screen.getByText("report.txt")).toBeInTheDocument();
+    const wrapper = container.querySelector(".agents-composer__attachments");
+    expect(wrapper).not.toHaveAttribute("data-pending");
     expect(
       container.querySelector(".agents-composer__attachments-hint"),
     ).toBeNull();
-    expect(
-      screen.queryByText(
-        "Attachments are saved but will not be sent with messages yet.",
-      ),
-    ).not.toBeInTheDocument();
+  });
+
+  it("returns null when attachment list is empty", () => {
+    const { container } = render(
+      <ComposerAttachments attachments={[]} onRemove={vi.fn()} />,
+    );
+
+    expect(container.firstChild).toBeNull();
   });
 });
 

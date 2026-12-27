@@ -14,7 +14,7 @@ import {
   useState,
   type KeyboardEvent,
 } from "react";
-import { X } from "lucide-react";
+import { Paperclip, X } from "lucide-react";
 
 import { findAgentModelByIdOrAlias } from "../../../shared/agent-models/agent-model-label";
 import { useI18n } from "../../../shared/i18n/i18n";
@@ -210,10 +210,12 @@ export const AgentComposer = memo(function AgentComposer({
   const hasSavedAttachment = attachments.some(
     (attachment) => attachment.status === "saved",
   );
-  const canSend =
-    !isReadOnly &&
-    (text.trim() !== "" ||
-      (onCustomSubmit !== undefined && hasSavedAttachment));
+  const canSend = !isReadOnly && (text.trim() !== "" || hasSavedAttachment);
+  const queuedAttachmentTitles = queuedFollowUp
+    ? queuedFollowUp.attachments
+        .map((attachment) => attachment.displayName)
+        .join(", ")
+    : "";
 
   const errors: UnifiedComposerErrorItem[] = [];
   if (submitError) {
@@ -255,9 +257,24 @@ export const AgentComposer = memo(function AgentComposer({
               <span className="agents-composer__chip-label">
                 {t("agentsFeature.queuedFollowUp")}
               </span>
-              <span className="agents-composer__chip-name">
-                {queuedFollowUp.message}
-              </span>
+              {queuedFollowUp.message ? (
+                <span className="agents-composer__chip-name">
+                  {queuedFollowUp.message}
+                </span>
+              ) : null}
+              {queuedFollowUp.attachments.length > 0 ? (
+                <span
+                  className="agents-composer__chip-attachments"
+                  title={queuedAttachmentTitles}
+                >
+                  <Paperclip aria-hidden="true" size={12} strokeWidth={2} />
+                  <span>
+                    {t("agentsFeature.queuedFollowUpAttachmentCount", {
+                      count: queuedFollowUp.attachments.length,
+                    })}
+                  </span>
+                </span>
+              ) : null}
               <button
                 type="button"
                 className="agents-composer__chip-remove"

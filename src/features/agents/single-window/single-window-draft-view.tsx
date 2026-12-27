@@ -228,7 +228,6 @@ export function SingleWindowDraftView({
           triggerMenuProps={triggerMenu.menuProps}
           attachments={draft.attachments}
           onRemoveAttachment={draft.handleRemoveAttachment}
-          showSavedAttachmentHint={false}
           textareaRef={textareaRef}
           text={draft.draftText}
           placeholder={t("agentsFeature.draftMessagePlaceholder")}

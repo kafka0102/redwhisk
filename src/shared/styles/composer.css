@@ -139,6 +139,20 @@
   max-width: 100%;
 }
 
+.agents-composer__chip--queued .agents-composer__chip-remove {
+  margin-left: auto;
+}
+
+.agents-composer__chip-attachments {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 3px;
+  color: var(--color-text-muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
 .agents-composer__chip-label {
   flex: 0 0 auto;
   white-space: nowrap;
@@ -179,11 +193,6 @@
 .agents-composer__chip-remove:hover {
   background: var(--color-border);
   color: var(--color-text);
-}
-
-.agents-composer__attachments-hint {
-  color: var(--color-text-subtle);
-  font-size: 11px;
 }
 
 /* 控制行 */

@@ -4,6 +4,7 @@
 import type { TFunction } from "i18next";
 
 import { getCommandErrorMessage } from "../../../shared/commands/command-error";
+import { notifyMessageSent } from "./composer-queued-follow-up";
 import { sendAgentMessage, steerAgentTurn } from "../agent-session-commands";
 import type {
   AgentMessageAttachment,
@@ -31,7 +32,10 @@ export interface SteerRunningTurnInput {
   message: string;
   attachments: AgentMessageAttachment[];
   onBeforeSend?: () => Promise<void>;
-  onMessageSent?: (message: string) => void;
+  onMessageSent?: (
+    message: string,
+    attachments?: AgentMessageAttachment[],
+  ) => void;
   t: TFunction;
 }
 
@@ -63,7 +67,7 @@ export async function steerOrStartRunningTurn(
       message: input.message,
       attachments: input.attachments,
     });
-    input.onMessageSent?.(input.message);
+    notifyMessageSent(input.onMessageSent, input.message, input.attachments);
     return { kind: "steered" };
   } catch (error) {
     if (!isNoSteerableTurn(error)) {
@@ -77,7 +81,7 @@ export async function steerOrStartRunningTurn(
       message: input.message,
       attachments: input.attachments,
     });
-    input.onMessageSent?.(input.message);
+    notifyMessageSent(input.onMessageSent, input.message, input.attachments);
     return { kind: "started" };
   } catch (error) {
     return {
