@@ -1,4 +1,8 @@
 import { resolveRememberedInitialProfileId } from "../../../shared/agents/agent-launch-preference";
+import {
+  evictLruEntries,
+  touchLruEntry,
+} from "../../../shared/workspace/lru-map";
 import type {
   StandaloneInitialAttachmentInput,
   StartStandaloneAgentSessionInput,
@@ -38,6 +42,8 @@ export interface BuildStartStandaloneAgentSessionInputArgs {
   initialAttachments?: readonly StandaloneInitialAttachmentInput[] | null;
   requestId?: string | null;
 }
+
+const MAX_STANDALONE_CREATE_PREFERENCES = 64;
 
 const preferencesByProject = new Map<number, StandaloneCreatePreferences>();
 
@@ -127,14 +133,24 @@ export function buildStartStandaloneAgentSessionInput({
 export function getStandaloneCreatePreferences(
   projectId: number,
 ): StandaloneCreatePreferences | undefined {
-  return preferencesByProject.get(projectId);
+  const preferences = preferencesByProject.get(projectId);
+  if (preferences === undefined) {
+    return undefined;
+  }
+  touchLruEntry(preferencesByProject, projectId, preferences);
+  return preferences;
 }
 
 export function saveStandaloneCreatePreferences(
   projectId: number,
   preferences: StandaloneCreatePreferences,
 ): void {
-  preferencesByProject.set(projectId, preferences);
+  touchLruEntry(preferencesByProject, projectId, preferences);
+  evictLruEntries(
+    preferencesByProject,
+    MAX_STANDALONE_CREATE_PREFERENCES,
+    () => false,
+  );
 }
 
 export function resetStandaloneCreatePreferencesForTests(): void {

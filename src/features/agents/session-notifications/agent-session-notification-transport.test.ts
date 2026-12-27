@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   isPermissionGranted,
   removeActive,
@@ -44,8 +44,11 @@ const toastInfoMock = vi.mocked(toast.info);
 const toastWarningMock = vi.mocked(toast.warning);
 
 describe("agentSessionNotificationTransport", () => {
+  let consoleInfoSpy: ReturnType<typeof vi.spyOn>;
+
   beforeEach(() => {
     vi.useFakeTimers();
+    consoleInfoSpy = vi.spyOn(console, "info").mockImplementation(() => {});
     isPermissionGrantedMock.mockReset();
     removeActiveMock.mockReset();
     requestPermissionMock.mockReset();
@@ -55,6 +58,11 @@ describe("agentSessionNotificationTransport", () => {
     toastWarningMock.mockReset();
     isPermissionGrantedMock.mockResolvedValue(true);
     removeActiveMock.mockResolvedValue(undefined);
+  });
+
+  afterEach(() => {
+    consoleInfoSpy.mockRestore();
+    vi.useRealTimers();
   });
 
   it("sends large notification content and removes it after the configured duration", async () => {
@@ -84,6 +92,7 @@ describe("agentSessionNotificationTransport", () => {
     await vi.advanceTimersByTimeAsync(300_000);
 
     expect(removeActiveMock).toHaveBeenCalledWith([{ id: notificationId }]);
+    expect(consoleInfoSpy).not.toHaveBeenCalled();
   });
 
   it("requests permission before sending a system notification", async () => {
@@ -99,6 +108,23 @@ describe("agentSessionNotificationTransport", () => {
 
     expect(requestPermissionMock).toHaveBeenCalledTimes(1);
     expect(sendNotificationMock).toHaveBeenCalled();
+    expect(consoleInfoSpy).not.toHaveBeenCalled();
+  });
+
+  it("skips sending system notification when permission request is denied without logging console.info", async () => {
+    isPermissionGrantedMock.mockResolvedValue(false);
+    requestPermissionMock.mockResolvedValue("denied");
+
+    await agentSessionNotificationTransport.sendSystemNotification({
+      body: "Needs approval",
+      key: "agent-session:1:epoch:2",
+      level: "urgent",
+      title: "RedWhisk needs your input",
+    });
+
+    expect(requestPermissionMock).toHaveBeenCalledTimes(1);
+    expect(sendNotificationMock).not.toHaveBeenCalled();
+    expect(consoleInfoSpy).not.toHaveBeenCalled();
   });
 
   it("应用内紧急通知忽略系统通知 5 分钟 durationMs、启用关闭按钮并使用 toastId", () => {
@@ -119,6 +145,7 @@ describe("agentSessionNotificationTransport", () => {
       },
     );
     expect(toastInfoMock).not.toHaveBeenCalled();
+    expect(consoleInfoSpy).not.toHaveBeenCalled();
   });
 
   it("应用内普通通知缺省 toastId 时回落 key 并启用关闭按钮", () => {
@@ -135,6 +162,7 @@ describe("agentSessionNotificationTransport", () => {
       id: "workflow-run:14:completed",
     });
     expect(toastWarningMock).not.toHaveBeenCalled();
+    expect(consoleInfoSpy).not.toHaveBeenCalled();
   });
 
   it("dismissInAppNotification 调用 toast.dismiss 关闭指定 toastId", () => {
@@ -143,5 +171,6 @@ describe("agentSessionNotificationTransport", () => {
     );
 
     expect(toastDismissMock).toHaveBeenCalledWith("workflow-run:13");
+    expect(consoleInfoSpy).not.toHaveBeenCalled();
   });
 });
