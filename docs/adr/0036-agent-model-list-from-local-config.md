@@ -3,6 +3,7 @@
 > **状态补充**：
 > - 本 ADR 第 2 条中「`display_name` 映射为展示名」的展示口径，已被 [ADR 0042](./0042-model-option-label-shows-raw-model-id.md) 取代；同条内 `slug` 为模型 id、effort 能力映射，以及其它决定仍适用。
 > - 本 ADR 第 1 条对 OpenCode / Grok 不调用 CLI 模型命令的限制、第 5 条「Grok 无别名表时按单条只读处理」及第 8 条中 OpenCode TUI 传 `-m` 的细节，已被 [ADR 0065](./0065-opencode-grok-cli-model-discovery-and-switching.md) 局部取代；第 9 条补充支持通过 [ADR 0064](./0064-standalone-session-creation-and-auto-title.md) 独立 Session 新建弹窗选模型与手动输入自定义模型 ID。
+> - 本 ADR 第 9 条中「加载中显示占位（覆盖已有候选）、加载失败显示错误文案」的显示规则，已被 [ADR 0079](./0079-persistent-swr-agent-model-catalog-cache.md) 局部演进：命中共享持久化缓存时 0ms 直接展示并后台常规刷新，自动加载与后台刷新失败静默不报错，仅手动刷新失败保留旧列表并展示错误；仅冷启动无缓存加载中保留加载占位。
 
 **状态**：采纳（待执行）
 

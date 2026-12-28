@@ -538,9 +538,10 @@ _Avoid_: 仅刷新内存索引不对账 DB、让 `reconcile` 覆盖托管技能�
 - **Claude**：官方别名（`opus` / `sonnet` / `haiku`，未配置 `model` 时默认 `sonnet`）或第三方网关下的单条只读真实模型；
 - **OpenCode**：读取 `~/.config/opencode/opencode.json` 当前 `model` 结合本机 `opencode models`（带进程内 120s TTL 缓存，支持 `forceRefresh` 穿透刷新）与 `~/.cache/opencode/models.json` 费用元数据（标注 `costTier`: `free` / `paid`，`-free` 后缀亦标 `free`）；CLI 不可用或超时时静默降级至已配置默认项或空列表；
 - **Grok**：优先读取 `~/.grok/config.toml` 的 `[model.<别名>]` 表与 `[models].default`；无别名表时调用本机 `grok models`（进程内 120s TTL 缓存 + `forceRefresh`），默认项按 `[models].default` → CLI `(default)` → 首项确定；活跃结构化会话优先返回 `session/new` 协商得到的实时模型目录；
-- **Antigravity**：读取 `~/.gemini/antigravity-cli/settings.json` 与内置目录回退，活跃结构化会话优先返回 ACP 实时模型目录。
+- **Antigravity**：读取 `~/.gemini/antigravity-cli/settings.json` 与本机 `agy models` CLI 探测（进程内 300s 正缓存 / 30s 负缓存，支持 `forceRefresh` 穿透刷新）及内置目录回退；缓存过期、负缓存命中或探测失败/空输出时优先保留历史真实探测结果并重套最新 `settings.json` 默认标定，仅冷启动无历史探测时回退内置目录并标记 `isFallback`；活跃结构化会话优先返回 ACP 实时模型目录。
 下拉与运行参数优先展示 `displayName`（`trim()` 非空），缺省依次回退 `wireModel` 与模型 id 原文（目录条目 `slug` / 配置别名 / 真实模型名，含内置模型回退条目 id）；仅当实际 ID 非空且与展示名不同时，悬停 `title` 提示实际 ID。执行、切换模型、记忆偏好与会话续接仍严格传递实际 `modelId` / `startup_model`（见 [ADR-0076 模型展示标签优先 displayName](docs/adr/0076-model-label-prefers-display-name.md)，取代 [ADR-0042](docs/adr/0042-model-option-label-shows-raw-model-id.md)）。共享模型选择器（`AgentModelCombobox`）支持关键词搜索（匹配 `displayName` / `wireModel` / `modelId`）、按 `costTier` 筛选（全部 / 仅免费 / 收费）、手动刷新（`forceRefresh: true`）与手动输入任意模型 ID。
-_Avoid_: 在线远端拉模型时阻塞启动、忽略本机配置覆盖、把显示名当作执行参数传递
+前端跨弹窗、跨页面与重启共用持久化模型目录 SWR 缓存（见 [ADR-0079](docs/adr/0079-persistent-swr-agent-model-catalog-cache.md)）：命中缓存时 0ms 直接展示可交互候选列表并在后台发常规异步刷新（沿用后端 TTL），冷启动无缓存保留加载占位；自动加载与后台刷新失败一律静默不报错（有缓存保旧，无缓存隐藏下拉或呈现空态且不阻断启动），仅手动刷新失败时保留旧列表并展示错误；后端冷启动静态回退不覆写已有非空缓存，无缓存时仅临时展示而不持久化。
+_Avoid_: 在线远端拉模型时阻塞启动、忽略本机配置覆盖、把显示名当作执行参数传递、用加载占位或报错覆盖已有缓存、用冷启动静态回退覆写历史真实探测缓存、把自动刷新失败弹成阻塞错误
 
 **内置模型回退列表**：
 仅当某 Agent 本机不存在模型目录文件时，RedWhisk 自带的候选模型集合；当前只有 Codex 与 Antigravity 有内置模型回退目录，其余 Agent（Claude 缺 `settings.json`、OpenCode/Grok 本机配置与 CLI 探测均空时）不虚构通用默认模型列表。
