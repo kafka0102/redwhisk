@@ -277,7 +277,14 @@ describe("StudioTeams 卸载取消与异步竞态隔离", () => {
 
     await screen.findByLabelText("成员名称");
     await selectShadcnOption(user, screen, "智能体", "FailAgent");
+    await user.click(screen.getByRole("combobox", { name: "默认模型" }));
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "刷新模型" })).toBeEnabled();
+    });
+    expect(screen.queryByText(/probe fail/)).toBeNull();
+    await user.click(screen.getByRole("button", { name: "刷新模型" }));
     expect(await screen.findByText(/probe fail/)).toBeInTheDocument();
+    await user.keyboard("{Escape}");
 
     // 切换到 SlowAgent 后，在返回前立刻切回 未指定
     await selectShadcnOption(user, screen, "智能体", "SlowAgent");

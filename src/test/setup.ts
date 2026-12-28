@@ -2,6 +2,8 @@ import { cleanup } from "@testing-library/react";
 import "@testing-library/jest-dom/vitest";
 import { afterEach, vi } from "vitest";
 
+import { clearAgentProfileModelsCache } from "../shared/agent-models/agent-profile-models-cache-store";
+
 // 限制 jsdom 失败时的默认 DOM dump 长度，避免代理/CI 输出被截断；调试时可用环境变量覆盖。
 if (
   typeof process !== "undefined" &&
@@ -58,4 +60,5 @@ if (typeof document !== "undefined") {
 
 afterEach(() => {
   cleanup();
+  clearAgentProfileModelsCache();
 });

@@ -6,6 +6,10 @@ import {
   type ListAgentModelsResult,
 } from "../commands/standalone-agent-session-commands";
 import { useI18n } from "../i18n/i18n";
+import {
+  readCachedProfileModels,
+  writeCachedProfileModels,
+} from "./agent-profile-models-cache-store";
 
 export interface ProfileModelsCacheEntry {
   status: "loading" | "ready" | "error";
@@ -23,6 +27,7 @@ export function useAgentProfileModelsCache() {
   const inFlightRef = useRef(
     new Map<number, Promise<ListAgentModelsResult | null>>(),
   );
+  const refreshedInSessionRef = useRef(new Set<number>());
   const mountedRef = useRef(true);
 
   useEffect(() => {
@@ -43,19 +48,46 @@ export function useAgentProfileModelsCache() {
           return inFlight;
         }
         const cached = cacheRef.current[profileId];
-        if (cached?.status === "ready") {
+        if (
+          refreshedInSessionRef.current.has(profileId) &&
+          cached?.status === "ready"
+        ) {
           return cached.result;
         }
       }
 
-      setModelsByProfileId((prev) => ({
-        ...prev,
-        [profileId]: {
-          status: "loading",
-          result: prev[profileId]?.result ?? null,
-          errorMessage: null,
-        },
-      }));
+      const existingResult =
+        cacheRef.current[profileId]?.result ??
+        readCachedProfileModels(profileId);
+
+      if (forceRefresh) {
+        setModelsByProfileId((prev) => ({
+          ...prev,
+          [profileId]: {
+            status: "loading",
+            result: existingResult,
+            errorMessage: null,
+          },
+        }));
+      } else if (existingResult !== null) {
+        setModelsByProfileId((prev) => ({
+          ...prev,
+          [profileId]: {
+            status: "ready",
+            result: existingResult,
+            errorMessage: null,
+          },
+        }));
+      } else {
+        setModelsByProfileId((prev) => ({
+          ...prev,
+          [profileId]: {
+            status: "loading",
+            result: null,
+            errorMessage: null,
+          },
+        }));
+      }
 
       const holder: { promise: Promise<ListAgentModelsResult | null> | null } =
         {
@@ -68,33 +100,49 @@ export function useAgentProfileModelsCache() {
             agentProfileId: profileId,
             forceRefresh,
           });
-          if (
-            mountedRef.current &&
-            inFlightRef.current.get(profileId) === holder.promise
-          ) {
+          if (inFlightRef.current.get(profileId) !== holder.promise) {
+            return result;
+          }
+          const { effectiveResult } = writeCachedProfileModels(
+            profileId,
+            result,
+          );
+          if (mountedRef.current) {
+            refreshedInSessionRef.current.add(profileId);
             setModelsByProfileId((prev) => ({
               ...prev,
               [profileId]: {
                 status: "ready",
-                result,
+                result: effectiveResult,
                 errorMessage: null,
               },
             }));
           }
-          return result;
+          return effectiveResult;
         } catch (error: unknown) {
           if (
             mountedRef.current &&
             inFlightRef.current.get(profileId) === holder.promise
           ) {
-            setModelsByProfileId((prev) => ({
-              ...prev,
-              [profileId]: {
-                status: "error",
-                result: null,
-                errorMessage: getCommandErrorMessage(error, t),
-              },
-            }));
+            if (forceRefresh) {
+              setModelsByProfileId((prev) => ({
+                ...prev,
+                [profileId]: {
+                  status: "error",
+                  result: existingResult,
+                  errorMessage: getCommandErrorMessage(error, t),
+                },
+              }));
+            } else {
+              setModelsByProfileId((prev) => ({
+                ...prev,
+                [profileId]: {
+                  status: "ready",
+                  result: existingResult,
+                  errorMessage: null,
+                },
+              }));
+            }
           }
           return null;
         } finally {
@@ -110,12 +158,27 @@ export function useAgentProfileModelsCache() {
     [t],
   );
 
-  const getCachedEntry = useCallback((profileId: number | null) => {
-    if (profileId === null) {
+  const getCachedEntry = useCallback(
+    (profileId: number | null): ProfileModelsCacheEntry | undefined => {
+      if (profileId === null) {
+        return undefined;
+      }
+      const inMemory = cacheRef.current[profileId];
+      if (inMemory !== undefined) {
+        return inMemory;
+      }
+      const persisted = readCachedProfileModels(profileId);
+      if (persisted !== null) {
+        return {
+          status: "ready",
+          result: persisted,
+          errorMessage: null,
+        };
+      }
       return undefined;
-    }
-    return cacheRef.current[profileId];
-  }, []);
+    },
+    [],
+  );
 
   return {
     modelsByProfileId,

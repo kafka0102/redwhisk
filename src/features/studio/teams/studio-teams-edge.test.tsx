@@ -326,16 +326,25 @@ describe("StudioTeams 边界分支、错误回退与工具单测", () => {
     ).toHaveAttribute("aria-selected", "true");
     expect(onConsume).toHaveBeenCalledTimes(1);
 
-    // 成员 Tab 验证模型加载失败 -> 刷新恢复 -> 取消指定智能体 -> 切回已缓存智能体
+    // 成员 Tab 验证：自动加载失败静默不报红 -> 主动点刷新失败显错 -> 恢复后再次刷新清错并展示模型 -> 取消指定智能体 -> 切回已缓存智能体
     await user.click(screen.getByRole("tab", { name: "成员配置 (1)" }));
+    await user.click(screen.getByRole("combobox", { name: "默认模型" }));
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "刷新模型" })).toBeEnabled();
+    });
+    expect(screen.queryByText(/models failed/)).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "刷新模型" }));
     expect(await screen.findByText(/models failed/)).toBeInTheDocument();
 
     failModels = false;
-    await user.click(screen.getByRole("combobox", { name: "默认模型" }));
     await user.click(screen.getByRole("button", { name: "刷新模型" }));
     await waitFor(() => {
       expect(screen.queryByText(/models failed/)).toBeNull();
     });
+    expect(
+      await screen.findByRole("option", { name: "m1" }),
+    ).toBeInTheDocument();
 
     await selectShadcnOption(user, screen, "智能体", "未指定");
     expect(
