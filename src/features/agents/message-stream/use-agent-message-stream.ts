@@ -1,13 +1,8 @@
 // 结构化消息流的 React hook。
 //
 // 进入会话时先 `readAgentTimeline` 拿历史 timeline 种子 reducer，再订阅
-// `agent-session-stream-event` 事件流。切换 session 时从缓存恢复。
-//
-// 沿用项目既有范式：`isDisposed` + `unlisten` 双标志，await 期间若已卸载则
-// 主动调用 unlisten 防泄漏（参考 `terminal-surface.tsx`、`agent-profile-form.tsx`）。
-//
-// 性能优化：使用 LRU 缓存最近访问的几个 session 的状态。
-// 进程内第一次进入才读打开回放；同一次运行里切回直接恢复缓存，不再重读。
+// `agent-session-stream-event` 事件流。切换 session / viewScope / subagentId 时
+// 按复合键从 LRU 缓存恢复并严格隔离，避免主视图与子代理视图互相污染。
 
 import {
   useCallback,
@@ -19,8 +14,10 @@ import {
 } from "react";
 import type { Dispatch } from "react";
 
-import type { AgentStreamEvent } from "../agent-stream-types";
-import { subscribeAgentSessionStream } from "./agent-stream-events";
+import type {
+  AgentStreamEvent,
+  TimelineViewScope,
+} from "../agent-stream-types";
 import {
   createHiddenStreamBuffer,
   drainHiddenStreamBuffer,
@@ -29,21 +26,11 @@ import {
   type BufferedStreamEvent,
   type HiddenStreamBuffer,
 } from "./hidden-stream-buffer";
-import {
-  catchupOrReplaySession,
-  runOverflowCatchup,
-} from "./replay-agent-timeline";
-import { createStreamEventFlusher } from "./stream-event-flusher";
+import { runOverflowCatchup } from "./replay-agent-timeline";
 import { useDeltaResync } from "./use-delta-resync";
 import { useLoadEarlierTimeline } from "./use-load-earlier-timeline";
-import {
-  clearSubscriptionStale,
-  coveredLogOffset,
-  deleteCachedSessionState,
-  getCachedSessionState,
-  markSubscriptionStale,
-  updateCachedSessionState,
-} from "./message-stream-cache";
+import { useLoadLaterTimeline } from "./use-load-later-timeline";
+import { updateCachedSessionState } from "./message-stream-cache";
 import {
   createInitialState,
   messageStreamReducer,
@@ -52,6 +39,11 @@ import type {
   MessageStreamAction,
   MessageStreamState,
 } from "./message-stream-types";
+import {
+  advanceMaxLogOffset,
+  startWindowStreamSession,
+  type StreamWindowSessionSnapshot,
+} from "./stream-window-sync";
 import { getCommandErrorMessage } from "../../../shared/commands/command-error";
 import { useI18n } from "../../../shared/i18n/i18n";
 import { useAppWindowFocus } from "../../../shared/window/use-app-window-focus";
@@ -66,21 +58,20 @@ interface UseAgentMessageStreamOptions {
   sessionId: number;
   readOnly?: boolean;
   isActive?: boolean;
+  viewScope?: TimelineViewScope;
+  subagentId?: string | null;
 }
 
 /**
- * 订阅并聚合单个 Agent session 的结构化消息流。
- *
- * 返回当前 `MessageStreamState` 与 `dispatch`；首次加载历史前 `isInitialized`
- * 为 false。`dispatch` 供父组件做乐观更新（如发送消息后立即插入用户消息）。
- *
- * 进程内第一次进入读打开回放。同一次运行里切回沿用缓存，不用新的末尾窗口替换。
+ * 订阅并聚合单个 Agent session（及可选 viewScope / subagentId）的结构化消息流。
  */
 export function useAgentMessageStream({
   projectId,
   sessionId,
   readOnly = false,
   isActive = true,
+  viewScope = "all",
+  subagentId = null,
 }: UseAgentMessageStreamOptions): {
   state: MessageStreamState;
   dispatch: Dispatch<MessageStreamAction>;
@@ -88,24 +79,29 @@ export function useAgentMessageStream({
   hasPendingHiddenSync: () => boolean;
   syncVersion: number;
   loadEarlier: () => void;
+  loadLater: () => void;
+  jumpToLatest: () => void;
 } {
   const { t } = useI18n();
+  const normalizedSubagentId = viewScope === "subagent" ? subagentId : null;
   const windowFocused = useAppWindowFocus();
   const windowFocusedRef = useRef(windowFocused);
   const flushPendingRef = useRef<(() => void) | null>(null);
   const replayingRef = useRef(false);
   const [isSyncing, setIsSyncing] = useState(false);
   const [syncVersion, setSyncVersion] = useState(0);
-  // 初始状态保持轻量。缓存恢复在 effect 中延迟到下一帧，保证 session tab
-  // 的选中态可以先完成提交。
   const [state, rawDispatch] = useReducer(
     messageStreamReducer,
     undefined,
     createInitialState,
   );
-  const stateSessionIdRef = useRef(sessionId);
-  const stateProjectIdRef = useRef(projectId);
-  const stateReadOnlyRef = useRef(readOnly);
+  const boundTargetRef = useRef<StreamWindowSessionSnapshot>({
+    projectId,
+    sessionId,
+    readOnly,
+    viewScope,
+    subagentId: normalizedSubagentId,
+  });
   const stateRef = useRef(state);
   const isActiveRef = useRef(isActive);
   const prevIsActiveRef = useRef(isActive);
@@ -117,6 +113,7 @@ export function useAgentMessageStream({
   const catchupQueueRef = useRef<BufferedStreamEvent[]>([]);
   const inFlightControlEventsRef = useRef<BufferedStreamEvent[]>([]);
   const catchupTokenRef = useRef(0);
+
   const syncIsSyncing = useCallback(
     () => setIsSyncing(replayingRef.current || catchingUpRef.current),
     [],
@@ -134,13 +131,10 @@ export function useAgentMessageStream({
   }, [windowFocused]);
 
   const advanceLogOffset = useCallback((offset: number | null | undefined) => {
-    if (offset == null) {
-      return;
-    }
-    lastKnownLogOffsetRef.current =
-      lastKnownLogOffsetRef.current == null
-        ? offset
-        : Math.max(lastKnownLogOffsetRef.current, offset);
+    lastKnownLogOffsetRef.current = advanceMaxLogOffset(
+      lastKnownLogOffsetRef.current,
+      offset,
+    );
   }, []);
 
   const advanceOffsetsFromEvents = useCallback(
@@ -162,6 +156,7 @@ export function useAgentMessageStream({
       if (action.type === "EVENT_BATCH") {
         advanceOffsetsFromEvents(action.events);
       } else if (action.type === "HYDRATE") {
+        advanceLogOffset(action.windowEndOffset);
         for (const rawItem of action.items) {
           if (!("type" in rawItem)) {
             advanceLogOffset(rawItem.logOffset);
@@ -179,49 +174,52 @@ export function useAgentMessageStream({
     };
   }, []);
 
+  // O(1) 读取 state.latestLogOffset，避免每帧对 entries 做 O(N) 扫描。
   useEffect(() => {
     stateRef.current = state;
-    if (
-      stateSessionIdRef.current === sessionId &&
-      stateProjectIdRef.current === projectId
-    ) {
-      advanceLogOffset(coveredLogOffset(state));
-    }
-  }, [advanceLogOffset, projectId, sessionId, state]);
+    advanceLogOffset(state.latestLogOffset);
+  }, [advanceLogOffset, state]);
 
-  // 监听 state 变化，更新缓存；用 stateReadOnlyRef 防范 readOnly: false -> true
-  // 瞬间在第二个 effect 重置前把旧 state 标成 readOnly: true 写回缓存。
+  // 监听 state 变化并按复合键写回缓存。
   useEffect(() => {
+    const bound = boundTargetRef.current;
     if (
-      stateSessionIdRef.current !== sessionId ||
-      stateProjectIdRef.current !== projectId ||
-      stateReadOnlyRef.current !== readOnly
+      bound.sessionId !== sessionId ||
+      bound.projectId !== projectId ||
+      bound.readOnly !== readOnly ||
+      bound.viewScope !== viewScope ||
+      bound.subagentId !== normalizedSubagentId ||
+      !state.isInitialized
     ) {
       return;
     }
-    if (!state.isInitialized) {
-      return;
-    }
-    updateCachedSessionState(projectId, sessionId, state, readOnly);
-  }, [projectId, readOnly, sessionId, state]);
+    updateCachedSessionState(
+      projectId,
+      sessionId,
+      state,
+      readOnly,
+      viewScope,
+      normalizedSubagentId,
+    );
+  }, [normalizedSubagentId, projectId, readOnly, sessionId, state, viewScope]);
+
+  const formatStreamError = useCallback(
+    (error: unknown) => getCommandErrorMessage(error, t),
+    [t],
+  );
+  const getFallbackOffset = useCallback(
+    () => lastKnownLogOffsetRef.current,
+    [],
+  );
+  const setReplaying = useCallback(
+    (value: boolean) => {
+      replayingRef.current = value;
+      syncIsSyncing();
+    },
+    [syncIsSyncing],
+  );
 
   useEffect(() => {
-    let isDisposed = false;
-    const previousSessionId = stateSessionIdRef.current;
-    const previousProjectId = stateProjectIdRef.current;
-    const previousReadOnly = stateReadOnlyRef.current;
-    if (
-      (previousSessionId !== sessionId || previousProjectId !== projectId) &&
-      stateRef.current.isInitialized
-    ) {
-      updateCachedSessionState(
-        previousProjectId,
-        previousSessionId,
-        stateRef.current,
-        previousReadOnly,
-      );
-    }
-
     catchupTokenRef.current += 1;
     replayingRef.current = false;
     catchingUpRef.current = false;
@@ -231,151 +229,58 @@ export function useAgentMessageStream({
     resetHiddenStreamBuffer(hiddenBuffer);
     lastKnownLogOffsetRef.current = undefined;
 
-    const rawCachedState = getCachedSessionState(projectId, sessionId);
-    const transitionedToReadOnly =
-      readOnly &&
-      rawCachedState !== undefined &&
-      rawCachedState.readOnly !== true;
-    if (transitionedToReadOnly) {
-      deleteCachedSessionState(projectId, sessionId);
-    }
-    const cachedState = transitionedToReadOnly ? undefined : rawCachedState;
-    const hasCachedInitialized = cachedState?.state.isInitialized ?? false;
-    // 进程内第一次进入（或从运行态切入只读归档）才清空并全量读。
-    if (!hasCachedInitialized) {
-      dispatch({ type: "RESET" });
-    } else {
-      advanceLogOffset(cachedState!.logOffset);
-      advanceLogOffset(coveredLogOffset(cachedState!.state));
-      dispatch({ type: "RESTORE", state: cachedState!.state });
-    }
-
-    let unlisten: (() => void) | null = null;
-    const flusher = createStreamEventFlusher({
-      isWindowFocused: () => windowFocusedRef.current,
-      isDisposed: () => isDisposed,
-      onFlush: (events) => {
-        if (!isActiveRef.current) {
-          for (const item of events) {
-            pushHiddenStreamEvent(hiddenBufferRef.current, item);
-          }
-          return;
-        }
-        dispatch({ type: "EVENT_BATCH", events });
-      },
-    });
-
-    flushPendingRef.current = flusher.flushNow;
-    stateSessionIdRef.current = sessionId;
-    stateProjectIdRef.current = projectId;
-    stateReadOnlyRef.current = readOnly;
-
-    // 所有事件走同一有序队列再按帧 flush。
-    // 隐藏态（!isActive）入有界 ref 缓冲；异步追平中入 catchupQueueRef。
-    const dispatchStreamEvent = (
-      event: AgentStreamEvent,
-      logOffset?: number,
-    ) => {
-      if (!isActiveRef.current) {
-        pushHiddenStreamEvent(hiddenBufferRef.current, { event, logOffset });
-        return;
-      }
-      if (catchingUpRef.current) {
-        catchupQueueRef.current.push({ event, logOffset });
-        return;
-      }
-      flusher.push({ event, logOffset });
-      flusher.schedule();
-    };
-
-    const subscribe = async () => {
-      try {
-        unlisten = await subscribeAgentSessionStream(
-          (envelope) => {
-            if (
-              envelope.projectId !== projectId ||
-              envelope.sessionId !== sessionId
-            ) {
-              return;
-            }
-            dispatchStreamEvent(envelope.event, envelope.logOffset);
-          },
-          { sessionId },
-        );
-        if (isDisposed) {
-          unlisten?.();
-          unlisten = null;
-        } else {
-          clearSubscriptionStale(projectId, sessionId);
-        }
-      } catch {
-        markSubscriptionStale(projectId, sessionId);
-      }
-    };
-
-    async function initialize() {
-      syncIsSyncing();
-      const shouldSubscribe = await catchupOrReplaySession({
+    const cleanup = startWindowStreamSession({
+      target: {
         projectId,
         sessionId,
-        cachedState: hasCachedInitialized ? cachedState : undefined,
         readOnly,
-        isStale: () => isDisposed,
-        dispatch,
-        advanceLogOffset,
-        getFallbackOffset: () => lastKnownLogOffsetRef.current,
-        setReplaying: (value) => {
-          replayingRef.current = value;
-          syncIsSyncing();
-        },
-        formatError: (error) => getCommandErrorMessage(error, t),
-      });
-      if (!shouldSubscribe) {
-        return;
-      }
-      await subscribe();
-    }
-
-    void initialize();
+        viewScope,
+        subagentId: normalizedSubagentId,
+      },
+      previous: boundTargetRef.current,
+      previousState: stateRef.current,
+      dispatch,
+      advanceLogOffset,
+      getFallbackOffset,
+      isWindowFocused: () => windowFocusedRef.current,
+      isActive: () => isActiveRef.current,
+      isCatchingUp: () => catchingUpRef.current,
+      pushCatchupEvent: (item) => catchupQueueRef.current.push(item),
+      hiddenBuffer,
+      setFlushNow: (fn) => {
+        flushPendingRef.current = fn;
+      },
+      setReplaying,
+      onSyncNeeded: syncIsSyncing,
+      onSessionBound: (target) => {
+        boundTargetRef.current = target;
+      },
+      formatError: formatStreamError,
+    });
 
     return () => {
-      isDisposed = true;
       replayingRef.current = false;
-      flushPendingRef.current = null;
       catchupTokenRef.current += 1;
       catchingUpRef.current = false;
       catchupQueueRef.current = [];
       inFlightControlEventsRef.current = [];
       resetHiddenStreamBuffer(hiddenBuffer);
-      flusher.cancel();
-      flusher.clear();
-      unlisten?.();
+      cleanup();
     };
   }, [
     advanceLogOffset,
     dispatch,
+    formatStreamError,
+    getFallbackOffset,
+    normalizedSubagentId,
     projectId,
     readOnly,
     sessionId,
+    setReplaying,
     syncIsSyncing,
-    t,
+    viewScope,
   ]);
 
-  const getFallbackOffset = useCallback(
-    () => lastKnownLogOffsetRef.current,
-    [],
-  );
-  const setResyncReplaying = useCallback(
-    (value: boolean) => {
-      replayingRef.current = value;
-      syncIsSyncing();
-    },
-    [syncIsSyncing],
-  );
-  const formatStreamError = useCallback(
-    (error: unknown) => getCommandErrorMessage(error, t),
-    [t],
-  );
   useDeltaResync({
     projectId,
     sessionId,
@@ -385,12 +290,28 @@ export function useAgentMessageStream({
     dispatch,
     advanceLogOffset,
     getFallbackOffset,
-    setReplaying: setResyncReplaying,
+    setReplaying,
     formatError: formatStreamError,
   });
+
   const loadEarlier = useLoadEarlierTimeline({
     projectId,
     sessionId,
+    viewScope,
+    subagentId: normalizedSubagentId,
+    readOnly,
+    stateRef,
+    dispatch,
+    advanceLogOffset,
+    getFallbackOffset,
+  });
+
+  const { loadLater, jumpToLatest } = useLoadLaterTimeline({
+    projectId,
+    sessionId,
+    viewScope,
+    subagentId: normalizedSubagentId,
+    readOnly,
     stateRef,
     dispatch,
     advanceLogOffset,
@@ -442,11 +363,14 @@ export function useAgentMessageStream({
     void runOverflowCatchup({
       projectId,
       sessionId,
+      viewScope,
+      subagentId: normalizedSubagentId,
+      readOnly,
       sinceLogOffset: lastKnownLogOffsetRef.current,
       isStale,
       dispatch,
       advanceLogOffset,
-      getFallbackOffset: () => lastKnownLogOffsetRef.current,
+      getFallbackOffset,
       consumeTrailingEvents: () => {
         const retainedControls = inFlightControlEventsRef.current;
         const queued = catchupQueueRef.current;
@@ -458,7 +382,7 @@ export function useAgentMessageStream({
         inFlightControlEventsRef.current = [];
         catchupQueueRef.current = [];
       },
-      formatError: (error) => getCommandErrorMessage(error, t),
+      formatError: formatStreamError,
       onDone: () => {
         if (catchupTokenRef.current === token) {
           catchingUpRef.current = false;
@@ -469,11 +393,15 @@ export function useAgentMessageStream({
   }, [
     advanceLogOffset,
     dispatch,
+    formatStreamError,
+    getFallbackOffset,
     isActive,
+    normalizedSubagentId,
     projectId,
+    readOnly,
     sessionId,
     syncIsSyncing,
-    t,
+    viewScope,
   ]);
 
   return useMemo(
@@ -484,6 +412,8 @@ export function useAgentMessageStream({
       hasPendingHiddenSync,
       syncVersion,
       loadEarlier,
+      loadLater,
+      jumpToLatest,
     }),
     [
       state,
@@ -492,6 +422,8 @@ export function useAgentMessageStream({
       hasPendingHiddenSync,
       syncVersion,
       loadEarlier,
+      loadLater,
+      jumpToLatest,
     ],
   );
 }

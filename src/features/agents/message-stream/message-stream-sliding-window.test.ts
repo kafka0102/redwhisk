@@ -902,6 +902,7 @@ describe("实时 EVENT_BATCH 历史窗口与 viewScope 隔离", () => {
       type: "PREPEND_HISTORY",
       hasEarlier: false,
       windowStartOffset: null,
+      windowEndOffset: 500,
       logSizeBytes: 2000,
       reasoningOmitted: true,
       items: [msg("m1", "old", 100)],
@@ -910,6 +911,18 @@ describe("实时 EVENT_BATCH 历史窗口与 viewScope 隔离", () => {
     expect(next.reasoningOmitted).toBe(true);
     expect(next.hasLaterHistory).toBe(true);
     expect(next.latestLogOffset).toBe(900);
+
+    expect(
+      messageStreamReducer(
+        { ...createInitialState(), latestLogOffset: 900 },
+        {
+          type: "PREPEND_HISTORY",
+          hasEarlier: false,
+          windowStartOffset: null,
+          items: [],
+        },
+      ).latestLogOffset,
+    ).toBe(900);
 
     expect(
       messageStreamReducer(

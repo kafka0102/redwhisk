@@ -357,10 +357,14 @@ export function prependEarlierHistory(
   const nextReasoningOmitted =
     action.reasoningOmitted === true || state.reasoningOmitted === true;
   const nextHasLater = action.hasLater ?? state.hasLaterHistory;
+  const candidateLatestOffset =
+    action.windowEndOffset ?? maxValidLogOffset(nextEntries);
   const nextLatestOffset =
-    action.windowEndOffset ??
-    state.latestLogOffset ??
-    maxValidLogOffset(nextEntries);
+    state.latestLogOffset == null
+      ? candidateLatestOffset
+      : candidateLatestOffset == null
+        ? state.latestLogOffset
+        : Math.max(state.latestLogOffset, candidateLatestOffset);
 
   return applyWindowBudgetToState(
     {

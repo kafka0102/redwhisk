@@ -1,7 +1,7 @@
-// 向上分页插入历史条目时的滚动位置锚定 Hook。
+// 向上分页插入历史条目与头部滑动窗口裁剪（trim_head）时的滚动位置锚定 Hook。
 //
 // `.agents-message-stream__scroll` 显式设置了 `overflow-anchor: none`，
-// 必须在触发加载前记录滚动高度与顶偏移并在 `useLayoutEffect` 中按高度差补偿。
+// 必须在触发加载前或首条变更时按 `scrollHeight` 差值补偿 `scrollTop` 以保持视口稳定。
 
 import { useLayoutEffect, useMemo, useRef, type RefObject } from "react";
 
@@ -18,6 +18,7 @@ interface UsePrependScrollAnchorArgs {
   scrollRef: RefObject<HTMLDivElement | null>;
   isPinnedRef: RefObject<boolean>;
   entries: readonly MessageStreamEntry[];
+  isActive?: boolean;
   isLoadingEarlier: boolean;
   onLoadEarlier?: () => void;
   rememberScrollPosition: (node: HTMLDivElement) => void;
@@ -28,38 +29,65 @@ export function usePrependScrollAnchor({
   scrollRef,
   isPinnedRef,
   entries,
+  isActive = true,
   isLoadingEarlier,
   onLoadEarlier,
   rememberScrollPosition,
   measureNav,
 }: UsePrependScrollAnchorArgs): (() => void) | undefined {
   const anchorRef = useRef<PrependAnchor | null>(null);
+  const prevSnapshotRef = useRef<{
+    firstId: string | null;
+    scrollHeight: number;
+  }>({ firstId: entries[0]?.id ?? null, scrollHeight: 0 });
   const firstEntryId = entries[0]?.id ?? null;
 
   useLayoutEffect(() => {
-    const anchor = anchorRef.current;
-    if (!anchor) {
+    if (!isActive) {
       return;
     }
-    if (firstEntryId !== anchor.prevFirstId) {
-      const node = scrollRef.current;
-      anchorRef.current = null;
-      if (node) {
-        const delta = node.scrollHeight - anchor.prevScrollHeight;
+    const node = scrollRef.current;
+    const anchor = anchorRef.current;
+    if (anchor) {
+      if (firstEntryId !== anchor.prevFirstId) {
+        anchorRef.current = null;
+        if (node) {
+          const delta = node.scrollHeight - anchor.prevScrollHeight;
+          markProgrammaticScroll(node);
+          node.scrollTop = Math.max(0, anchor.prevScrollTop + delta);
+          rememberScrollPosition(node);
+          measureNav();
+        }
+      } else if (!isLoadingEarlier) {
+        anchorRef.current = null;
+      }
+    } else if (
+      node &&
+      prevSnapshotRef.current.firstId !== null &&
+      firstEntryId !== null &&
+      firstEntryId !== prevSnapshotRef.current.firstId &&
+      !isPinnedRef.current
+    ) {
+      // 非 prepend 触发的首条变更（如 APPEND_HISTORY / EVENT_BATCH 头部裁剪）且高度变化时补偿视口。
+      const delta = node.scrollHeight - prevSnapshotRef.current.scrollHeight;
+      if (delta < 0) {
         markProgrammaticScroll(node);
-        node.scrollTop = Math.max(0, anchor.prevScrollTop + delta);
+        node.scrollTop = Math.max(0, node.scrollTop + delta);
         rememberScrollPosition(node);
         measureNav();
       }
-      return;
     }
-    if (!isLoadingEarlier) {
-      anchorRef.current = null;
-    }
+
+    prevSnapshotRef.current = {
+      firstId: firstEntryId,
+      scrollHeight: node?.scrollHeight ?? 0,
+    };
   }, [
     entries.length,
     firstEntryId,
+    isActive,
     isLoadingEarlier,
+    isPinnedRef,
     measureNav,
     rememberScrollPosition,
     scrollRef,
