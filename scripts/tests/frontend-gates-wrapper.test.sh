@@ -1596,6 +1596,35 @@ fi
 rel_stamp="$(cd "${related_repo}" && bash "${related_repo}/scripts/check-frontend-gates.sh" --print-stamp)"
 [[ "${rel_stamp}" == *"unit=related"* ]] || fail "--related-only 凭证应标 unit=related：${rel_stamp}"
 
+# --related-only 通过后仅修改单元测试并跑 --changed-tests-only -> 不回落全量、不取重锁，且保留 unit=related
+printf '%s\n' "it('r3', () => {});" >"${related_repo}/src/r.test.ts"
+: >"${calls_file}"
+rel_ct_out="$(
+  cd "${related_repo}" && PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
+    bash "${related_repo}/scripts/check-frontend-gates.sh" --changed-tests-only 2>&1
+)" || fail "--related-only 后纯测试 --changed-tests-only 应通过：${rel_ct_out}"
+if grep -Eq '^pnpm test --reporter=dot' "${calls_file}"; then
+  fail "--related-only 后纯测试 --changed-tests-only 不应回落全量 pnpm test：$(cat "${calls_file}")"
+fi
+grep -Eq '^pnpm exec vitest run .*src/r\.test\.ts$' "${calls_file}" ||
+  fail "--related-only 后纯测试 --changed-tests-only 应仅跑变更测试 src/r.test.ts：$(cat "${calls_file}")"
+rel_ct_stamp="$(cd "${related_repo}" && bash "${related_repo}/scripts/check-frontend-gates.sh" --print-stamp)"
+[[ "${rel_ct_stamp}" == *"unit=related"* ]] || fail "--changed-tests-only 命中 related 凭证时应保持 unit=related：${rel_ct_stamp}"
+[[ ! -f "${related_repo}/.git/redwhisk-full-frontend-test-stamp" ]] ||
+  fail "--changed-tests-only 命中 related 凭证时不得写入全量测试指纹"
+
+# --related-only 凭证后修改生产文件再跑 --changed-tests-only -> 非测试指纹变化，安全回落全量并写 unit=full
+printf '%s\n' "export const r = 3;" >"${related_repo}/src/r.ts"
+: >"${calls_file}"
+rel_ct_fb_out="$(
+  cd "${related_repo}" && PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
+    bash "${related_repo}/scripts/check-frontend-gates.sh" --changed-tests-only 2>&1
+)" || fail "--related-only 后改生产文件 --changed-tests-only 回落全量应通过：${rel_ct_fb_out}"
+grep -Eq '^pnpm test --reporter=dot' "${calls_file}" ||
+  fail "--related-only 后改生产文件 --changed-tests-only 应回落全量 pnpm test：$(cat "${calls_file}")"
+rel_ct_fb_stamp="$(cd "${related_repo}" && bash "${related_repo}/scripts/check-frontend-gates.sh" --print-stamp)"
+[[ "${rel_ct_fb_stamp}" == *"unit=full"* ]] || fail "回落全量后凭证应更新为 unit=full：${rel_ct_fb_stamp}"
+
 # 无 src/ 生产与测试改动（仅 README.md）→ 自动回落全量
 git -C "${related_repo}" checkout -- src/r.ts src/r.test.ts
 printf '%s\n' "README updated" >"${related_repo}/README.md"

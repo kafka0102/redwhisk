@@ -11,6 +11,7 @@ import noRawFormPrimitives from "./eslint-rules/no-raw-form-primitives.js";
 import noRawIssueStatusJsx from "./eslint-rules/no-raw-issue-status-jsx.js";
 import noRawSetInterval from "./eslint-rules/no-raw-set-interval.js";
 import noRawTerminalIssueStatus from "./eslint-rules/no-raw-terminal-issue-status.js";
+import noRefWriteInStateUpdater from "./eslint-rules/no-ref-write-in-state-updater.js";
 import noUnboundedGridFr from "./eslint-rules/no-unbounded-grid-fr.js";
 import noUnknownNegativeI18nText from "./eslint-rules/no-unknown-negative-i18n-text.js";
 import noUnguardedDecodeUriComponent from "./eslint-rules/no-unguarded-decode-uri-component.js";
@@ -46,6 +47,7 @@ export default tseslint.config(
           "no-raw-issue-status-jsx": noRawIssueStatusJsx,
           "no-raw-set-interval": noRawSetInterval,
           "no-raw-terminal-issue-status": noRawTerminalIssueStatus,
+          "no-ref-write-in-state-updater": noRefWriteInStateUpdater,
           "no-unbounded-grid-fr": noUnboundedGridFr,
           "no-unknown-negative-i18n-text": noUnknownNegativeI18nText,
           "no-unguarded-decode-uri-component": noUnguardedDecodeUriComponent,
@@ -67,6 +69,7 @@ export default tseslint.config(
       "local/no-raw-issue-status-jsx": "error",
       "local/no-raw-set-interval": "error",
       "local/no-raw-terminal-issue-status": "error",
+      "local/no-ref-write-in-state-updater": "error",
       "local/no-unbounded-grid-fr": "error",
       "local/no-unguarded-decode-uri-component": "error",
       "local/open-html-in-browser-result": "error",
@@ -95,6 +98,7 @@ export default tseslint.config(
       "local/no-raw-issue-status-jsx": "off",
       "local/no-raw-set-interval": "off",
       "local/no-raw-terminal-issue-status": "off",
+      "local/no-ref-write-in-state-updater": "off",
       "local/no-unbounded-grid-fr": "off",
       "local/no-unguarded-decode-uri-component": "off",
       "local/open-html-in-browser-result": "off",
@@ -300,6 +304,18 @@ export default tseslint.config(
     ],
     rules: {
       "local/no-raw-set-interval": "off",
+    },
+  },
+  {
+    name: "ratchet/local/no-ref-write-in-state-updater",
+    // 3 处存量 setState updater 内写 *.current 棘轮豁免；新增文件严格拦截，迁移后须从本表移除。
+    files: [
+      "src/app/single-window/use-single-window-workbench.ts",
+      "src/features/code/use-code-file-tree-path-actions.ts",
+      "src/features/issues/issue-run/use-run-agent-model.ts",
+    ],
+    rules: {
+      "local/no-ref-write-in-state-updater": "off",
     },
   },
   {
