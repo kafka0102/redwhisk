@@ -106,8 +106,8 @@ TUI 日志几乎没有“按行文本”，`max_bytes` 经常落在：
 
 修复（当前）：
 
-- **仅 layout + 文档可见时挂载 WebGL**（`terminal-webgl-session.setActive`）；隐藏 / 切走 / 休眠时 dispose addon，回退 canvas，**退出共享 atlas**。
-- 休眠恢复：`recreate()` 整实例重建 WebGL，而不仅 `clearTextureAtlas`。
+- **仅 layout + 文档可见时挂载 WebGL**（`terminal-webgl-session.setActive`）；隐藏 / 切走 / 休眠时 dispose addon，回退 DOM renderer，**退出共享 atlas**。
+- 普通切回可见时须在 `useLayoutEffect` 内同步调用 `syncSize()` 并立即挂载 WebGL（`src/features/terminals/terminal-surface-return-scroll.ts`），避免在首帧绘制前暴露 `@xterm/xterm@6` 于 `display: none` 下构造、`WidthCache` 测得 `offsetWidth === 0` 导致字距错乱的 `DomRenderer`（且避免改用遮蔽引发空白闪屏）；休眠恢复（`document.visibilitychange`）仍沿用 `src/features/terminals/terminal-visibility-frame.ts` 的双帧延后 `recreate()` 重建 WebGL，并在 `ResizeObserver` / `window.resize` 期间不重置挂起的双帧调度器。
 - `healTerminalViewport`：`clearTextureAtlas` + `refresh`；history 写完 / live ready / 累计 live 约 512 KiB / `pointerenter` 时调用。
 - context loss 后仅在仍 active 时有限次重建；耗尽则留在 canvas。
 

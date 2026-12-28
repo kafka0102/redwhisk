@@ -23,7 +23,7 @@ export interface TerminalWebglSession {
  * - `@xterm/addon-webgl` 的 CharAtlasCache 会按字体/主题/DPR **跨 Terminal 共享**
  *   同一份 texture atlas。隐藏 tab 若仍挂着 WebGL，任一实例清 atlas 或 GPU
  *   纹理损坏会让同配置的所有终端一起花屏（「一个乱、全家乱」）。
- * - dispose addon 后 xterm 回退默认 canvas renderer，不参与共享 atlas。
+ * - dispose addon 后 xterm 回退默认 DOM renderer，不参与共享 atlas。
  * - 因此默认不挂载；仅 `setActive(true)` 时挂载，隐藏时卸下。
  */
 export function createTerminalWebglSession(

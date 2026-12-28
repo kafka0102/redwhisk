@@ -7,13 +7,16 @@ export interface TerminalVisibilityFrameSchedulerOptions {
 
 export interface TerminalVisibilityFrameScheduler {
   scheduleVisibleRestore: (options?: { recreateWebgl?: boolean }) => void;
+  isMeasurePending: () => boolean;
+  isPending: () => boolean;
   cancel: () => void;
 }
 
 /**
- * 双帧终端可见恢复调度器：
+ * 系统休眠/文档隐藏恢复（`visibilitychange`）双帧调度器：
  * - Frame 1：执行尺寸测量与可见状态切换（暂不启用 WebGL）
  * - Frame 2：确认仍可见且未取消后，启用（或按休眠恢复要求重建）WebGL
+ * 普通切页恢复走 `useLayoutEffect` 同步挂载 WebGL，不使用本调度器延后。
  */
 export function createTerminalVisibilityFrameScheduler({
   requestFrame = (callback) => requestAnimationFrame(callback),
@@ -59,5 +62,8 @@ export function createTerminalVisibilityFrameScheduler({
     });
   };
 
-  return { scheduleVisibleRestore, cancel };
+  const isMeasurePending = (): boolean => frame1Id !== null;
+  const isPending = (): boolean => frame1Id !== null || frame2Id !== null;
+
+  return { scheduleVisibleRestore, isMeasurePending, isPending, cancel };
 }

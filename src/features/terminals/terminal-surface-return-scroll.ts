@@ -1,5 +1,5 @@
 import type { Terminal } from "@xterm/xterm";
-import { useCallback, useEffect, useRef, type RefObject } from "react";
+import { useCallback, useLayoutEffect, useRef, type RefObject } from "react";
 
 import {
   createTerminalViewStateWriter,
@@ -33,6 +33,7 @@ export interface TerminalSurfaceReturnScrollControllerDeps {
   readHostSize: () => { width: number; height: number };
   isTerminalVisible: () => boolean;
   isWindowFocused: () => boolean;
+  isRestorePending?: () => boolean;
   readScrollToBottomOnReturn: () => boolean | undefined;
   onSyncHiddenVisibility: () => void;
   onSyncVisibleVisibility: () => void;
@@ -97,7 +98,6 @@ export function createTerminalSurfaceReturnScrollController(
     deps.writer ?? createTerminalViewStateWriter(deps.viewStateKey);
   let isReconciling = false;
   let hasLatchedWhileUnfocused = false;
-  let isVisibleRestorePending = false;
 
   const persistSnapshot = (
     wasTurnRunning: boolean | undefined,
@@ -136,7 +136,7 @@ export function createTerminalSurfaceReturnScrollController(
   };
 
   const canApplyConfirmReturnScroll = (): boolean =>
-    !isVisibleRestorePending &&
+    !deps.isRestorePending?.() &&
     deps.isTerminalVisible() &&
     deps.isWindowFocused() &&
     deps.pipeline.hasLoaded() &&
@@ -169,7 +169,6 @@ export function createTerminalSurfaceReturnScrollController(
       previousScrollToBottomOnReturn,
     ) => {
       if (wasActive && !isActive) {
-        isVisibleRestorePending = false;
         if (canPersistActiveSurface()) {
           persistSnapshot(previousScrollToBottomOnReturn);
         }
@@ -178,7 +177,6 @@ export function createTerminalSurfaceReturnScrollController(
         return;
       }
       if (!wasActive && isActive) {
-        isVisibleRestorePending = true;
         hasLatchedWhileUnfocused = false;
         deps.onSyncVisibleVisibility();
       }
@@ -209,17 +207,14 @@ export function createTerminalSurfaceReturnScrollController(
       return false;
     },
     handleVisibilityHidden: () => {
-      isVisibleRestorePending = false;
       if (canPersistActiveSurface()) {
         persistSnapshot(deps.readScrollToBottomOnReturn());
       }
     },
     handleVisibilityVisible: () => {
-      isVisibleRestorePending = false;
       hasLatchedWhileUnfocused = false;
     },
     handleDispose: (wasDesiredVisible) => {
-      isVisibleRestorePending = false;
       if (wasDesiredVisible && canPersistActiveSurface()) {
         persistSnapshot(deps.readScrollToBottomOnReturn());
       }
@@ -288,6 +283,7 @@ export function attachTerminalVisibilityAndReturnScroll(
     }),
     isTerminalVisible,
     isWindowFocused: () => options.isWindowFocusedRef.current,
+    isRestorePending: visibilityScheduler.isMeasurePending,
     readScrollToBottomOnReturn: () => options.scrollToBottomOnReturnRef.current,
     onSyncHiddenVisibility: () => {
       visibilityScheduler.cancel();
@@ -296,7 +292,10 @@ export function attachTerminalVisibilityAndReturnScroll(
       options.statusPoll.sync(false);
     },
     onSyncVisibleVisibility: () => {
-      if (isOutputSubscribed) visibilityScheduler.scheduleVisibleRestore();
+      visibilityScheduler.cancel();
+      if (!isOutputSubscribed) return;
+      options.syncSize();
+      void refreshLiveVisibility();
     },
   });
 
@@ -305,12 +304,9 @@ export function attachTerminalVisibilityAndReturnScroll(
   });
 
   const syncAfterResize = () => {
-    if (isTerminalVisible()) {
-      visibilityScheduler.scheduleVisibleRestore();
-      return;
-    }
-    visibilityScheduler.cancel();
+    if (!isTerminalVisible()) visibilityScheduler.cancel();
     options.syncSize();
+    if (visibilityScheduler.isPending()) return;
     void refreshLiveVisibility();
   };
   const resizeObserver =
@@ -441,12 +437,12 @@ export function useTerminalSurfaceReturnScroll({
     [consumeConfirmReturnScroll],
   );
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     confirmReturnScrollRef.current = confirmReturnScroll;
     scrollToBottomOnReturnRef.current = effectiveScrollToBottomOnReturn;
   }, [confirmReturnScroll, effectiveScrollToBottomOnReturn]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     isActiveRef.current = isActive;
     const previous = previousActiveStateRef.current;
     previousActiveStateRef.current = {
@@ -460,7 +456,7 @@ export function useTerminalSurfaceReturnScroll({
     );
   }, [isActive, effectiveScrollToBottomOnReturn]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     isWindowFocusedRef.current = isWindowFocused;
     const previous = previousFocusStateRef.current;
     previousFocusStateRef.current = {
@@ -482,7 +478,7 @@ export function useTerminalSurfaceReturnScroll({
     effectiveScrollToBottomOnReturn,
   ]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     handleConfirmReturnScrollRequest(confirmReturnScroll);
   }, [confirmReturnScroll, handleConfirmReturnScrollRequest]);
 
