@@ -203,6 +203,7 @@ pub fn run() {
             features::project_terminal::commands::reset_project_terminals,
             features::project_terminal::commands::clear_project_terminals,
             features::project_terminal::commands::close_project_terminals,
+            features::project_terminal::commands::start_project_terminal,
             features::project_terminal::commands::list_project_terminal_shortcut_commands,
             features::project_terminal::commands::save_project_terminal_shortcut_command,
             features::project_terminal::commands::delete_project_terminal_shortcut_command,

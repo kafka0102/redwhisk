@@ -3006,6 +3006,17 @@
         "sessionId": "required"
       }
     },
+    "StartProjectTerminalInput": {
+      "fields": {
+        "configId": "required",
+        "projectId": "required"
+      }
+    },
+    "StartProjectTerminalResult": {
+      "fields": {
+        "terminal": "required"
+      }
+    },
     "StartStandaloneAgentSessionInput": {
       "fields": {
         "agentProfileId": "required",

@@ -215,3 +215,16 @@ pub struct CloseProjectTerminalsInput {
 pub struct CloseProjectTerminalsResult {
     pub closed_config_ids: Vec<i64>,
 }
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StartProjectTerminalInput {
+    pub project_id: i64,
+    pub config_id: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StartProjectTerminalResult {
+    pub terminal: ProjectTerminalSummary,
+}

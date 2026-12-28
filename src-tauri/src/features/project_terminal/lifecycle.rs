@@ -2,15 +2,18 @@ use std::path::Path;
 
 use crate::agent::pty_session_manager::PtySessionManager;
 use crate::db::project_repository::ProjectRepository;
-use crate::types::errors::CommandError;
+use crate::types::errors::{CommandError, CommandErrorCode};
 use crate::types::project_terminal::{
     ClearProjectTerminalsInput, ClearProjectTerminalsResult, CloseProjectTerminalsInput,
     CloseProjectTerminalsResult, EnsureProjectTerminalFailure, ListProjectTerminalsInput,
-    ResetProjectTerminalsInput, ResetProjectTerminalsResult,
+    ResetProjectTerminalsInput, ResetProjectTerminalsResult, StartProjectTerminalInput,
+    StartProjectTerminalResult,
 };
 
 use super::log::remove_terminal_log_file;
-use super::registry::ProjectTerminalRegistry;
+use super::registry::{
+    preferred_project_terminal_session, project_terminal_summary, ProjectTerminalRegistry,
+};
 use super::service::{
     next_project_terminal_name, open_project_database, project_terminal_database_error,
     project_terminal_delete_error, ProjectTerminalService,
@@ -217,6 +220,78 @@ impl<'connection> ProjectTerminalService<'connection> {
         let database = open_project_database(data_dir.as_ref())?;
         let repository = ProjectRepository::new(&database.connection);
         ProjectTerminalService::new(repository).close_project_terminals(
+            input,
+            registry,
+            pty_sessions,
+        )
+    }
+
+    /// 在配置锁下幂等启动单个已保存项目终端配置：已有活跃且存活 PTY 时直接复用，
+    /// 否则清理旧非活跃 registry 记录与旧日志并启动新 PTY，不波及其他配置、项目或临时终端。
+    pub fn start_project_terminal(
+        &self,
+        data_dir: impl AsRef<Path>,
+        input: StartProjectTerminalInput,
+        registry: &ProjectTerminalRegistry,
+        pty_sessions: &PtySessionManager,
+    ) -> Result<StartProjectTerminalResult, CommandError> {
+        self.project_by_id(input.project_id)?;
+        let terminal = registry.with_config_lock(input.project_id, input.config_id, || {
+            let Some(current_config) =
+                self.project_terminal_config_by_id(input.project_id, input.config_id)?
+            else {
+                return Err(CommandError::new(
+                    CommandErrorCode::ProjectTerminalValidationFailed,
+                    "Project terminal not found.",
+                )
+                .with_reason("terminalNotFound"));
+            };
+
+            let existing_sessions =
+                registry.sessions_by_config_id(input.project_id, current_config.id)?;
+            if let Some((session_id, session)) =
+                preferred_project_terminal_session(existing_sessions, pty_sessions)
+            {
+                if session.is_active && pty_sessions.contains(session_id) {
+                    return Ok(project_terminal_summary(
+                        current_config,
+                        Some((session_id, session)),
+                        pty_sessions,
+                    ));
+                }
+            }
+
+            clear_registry_and_logs(input.project_id, current_config.id, registry)?;
+            let _ = self.start_terminal_for_config(
+                data_dir.as_ref(),
+                &current_config,
+                registry,
+                pty_sessions,
+            )?;
+            let session = preferred_project_terminal_session(
+                registry.sessions_by_config_id(input.project_id, current_config.id)?,
+                pty_sessions,
+            );
+            Ok(project_terminal_summary(
+                current_config,
+                session,
+                pty_sessions,
+            ))
+        })?;
+
+        Ok(StartProjectTerminalResult { terminal })
+    }
+
+    pub fn start_project_terminal_in_data_dir(
+        data_dir: impl AsRef<Path>,
+        input: StartProjectTerminalInput,
+        registry: &ProjectTerminalRegistry,
+        pty_sessions: &PtySessionManager,
+    ) -> Result<StartProjectTerminalResult, CommandError> {
+        let database = open_project_database(data_dir.as_ref())?;
+        let repository = ProjectRepository::new(&database.connection);
+        ProjectTerminalService::new(repository).start_project_terminal(
+            data_dir,
             input,
             registry,
             pty_sessions,

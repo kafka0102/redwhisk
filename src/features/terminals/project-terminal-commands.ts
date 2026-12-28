@@ -144,6 +144,15 @@ export interface CloseProjectTerminalsResult {
   closedConfigIds: number[];
 }
 
+export interface StartProjectTerminalInput {
+  projectId: number;
+  configId: number;
+}
+
+export interface StartProjectTerminalResult {
+  terminal: ProjectTerminalSummary;
+}
+
 export function createProjectTerminal(
   input: CreateProjectTerminalInput,
 ): Promise<CreateProjectTerminalResult> {

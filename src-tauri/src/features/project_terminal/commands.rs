@@ -19,8 +19,8 @@ use crate::types::project_terminal::{
     ListProjectTerminalsInput, ListProjectTerminalsResult, ReadProjectTerminalInput,
     ReadProjectTerminalResult, ResetProjectTerminalsInput, ResetProjectTerminalsResult,
     ResizeProjectTerminalInput, RestoreProjectTerminalInput, RestoreProjectTerminalResult,
-    SubscribeProjectTerminalOutputInput, UpdateProjectTerminalConfigInput,
-    UpdateProjectTerminalConfigResult, WriteProjectTerminalInput,
+    StartProjectTerminalInput, StartProjectTerminalResult, SubscribeProjectTerminalOutputInput,
+    UpdateProjectTerminalConfigInput, UpdateProjectTerminalConfigResult, WriteProjectTerminalInput,
 };
 use crate::types::project_terminal_shortcut_command::{
     DeleteProjectTerminalShortcutCommandInput, ListProjectTerminalShortcutCommandsInput,
@@ -324,6 +324,25 @@ pub async fn close_project_terminals(
     let pty_sessions = state.pty_sessions.clone();
     run_project_terminal_blocking_with_data_dir(&app, &state, "saveFailed", move |data_dir| {
         ProjectTerminalService::close_project_terminals_in_data_dir(
+            data_dir,
+            input,
+            &project_terminals,
+            &pty_sessions,
+        )
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn start_project_terminal(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    input: StartProjectTerminalInput,
+) -> Result<StartProjectTerminalResult, CommandError> {
+    let project_terminals = state.project_terminals.clone();
+    let pty_sessions = state.pty_sessions.clone();
+    run_project_terminal_blocking_with_data_dir(&app, &state, "saveFailed", move |data_dir| {
+        ProjectTerminalService::start_project_terminal_in_data_dir(
             data_dir,
             input,
             &project_terminals,

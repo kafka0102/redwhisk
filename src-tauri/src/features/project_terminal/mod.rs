@@ -12,6 +12,9 @@ mod registry_cleanup_tests;
 mod service;
 mod shell_kind;
 mod shortcut;
+#[cfg(test)]
+#[path = "start_lifecycle_tests.rs"]
+mod start_lifecycle_tests;
 mod temporary_terminal;
 
 pub use log::{purge_terminal_log_dir, purge_terminal_log_snapshot, snapshot_terminal_log_dir};
