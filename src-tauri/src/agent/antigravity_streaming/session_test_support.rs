@@ -105,6 +105,8 @@ pub(super) fn base_config(
         transient_retry_delays_ms: None,
         detached_quiet_window_ms: None,
         stalled_bg_idle_quiet_window_ms: None,
+        startup_model_respawn_delays_ms: None,
+        startup_model_fallback_delays_ms: None,
     }
 }
 

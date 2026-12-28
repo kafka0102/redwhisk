@@ -296,6 +296,8 @@ for raw in sys.stdin:
         transient_retry_delays_ms: None,
         detached_quiet_window_ms: None,
         stalled_bg_idle_quiet_window_ms: None,
+        startup_model_respawn_delays_ms: None,
+        startup_model_fallback_delays_ms: None,
     };
     let handle = AntigravitySessionHandle::start(cfg).expect("start agy");
     handle.send_message("stall_tail".into()).expect("send");

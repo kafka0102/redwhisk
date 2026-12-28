@@ -411,6 +411,10 @@ fn start_antigravity_session(
         detached_quiet_window_ms: None,
         #[cfg(test)]
         stalled_bg_idle_quiet_window_ms: None,
+        #[cfg(test)]
+        startup_model_respawn_delays_ms: None,
+        #[cfg(test)]
+        startup_model_fallback_delays_ms: None,
     };
     let handle = AntigravitySessionHandle::start(config).map_err(AgentSessionError::from)?;
     let thread_id = handle.thread_id();

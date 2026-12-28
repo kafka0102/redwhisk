@@ -16,6 +16,7 @@
 //! - `summaries_db_cache`：`conversation_summaries.db` 只读连接复用与文件签名缓存
 //! - `transcript_tail`：`transcript.jsonl` 有界倒序扩块尾读共享 helper
 //! - `session_permission`：ACP 权限请求挂起与决策写回
+//! - `session_startup`：启动握手、空目录 `Unknown model ID` 重启自愈与兜底退避
 //! - `session`：长驻 `agy acp` 会话句柄与 `AgentSessionHandle` 实现
 
 pub mod argv;
@@ -30,6 +31,7 @@ mod session_control;
 mod session_emitter;
 mod session_permission;
 mod session_runtime;
+mod session_startup;
 pub mod subagent_discovery;
 mod subagent_role_cache;
 mod subagent_watcher;

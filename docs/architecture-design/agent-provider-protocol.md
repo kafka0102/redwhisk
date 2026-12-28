@@ -106,7 +106,7 @@ DeepSeek Harness 走 ACP，不走 SDK，也不启动 `dsh web`。
 
 Antigravity 支持 `json`（`agy acp`，ACP 长驻进程）与 `tui`（交互式 `agy` CLI），默认 `json`，见 [ADR-0063](../adr/0063-antigravity-cli-and-acp-json-mode.md) 与 [ADR-0068](../adr/0068-antigravity-acp-subagent-output-source.md)。
 
-- 进程为长驻 `agy acp`（`dangerous` 或 `full-access` 追加 `--dangerously-skip-permissions`），`cwd` 经 `fs::canonicalize` 规范化以与 TUI 共享会话存储。
+- 进程为长驻 `agy acp`（`dangerous` 或 `full-access` 追加 `--dangerously-skip-permissions`），`cwd` 经 `fs::canonicalize` 规范化以与 TUI 共享会话存储。启动握手与配置同步由 `src-tauri/src/agent/antigravity_streaming/session_startup.rs` 编排：当 `session/new` / `session/load` 因上游 `loadCodeAssist` 瞬时失败返回空模型目录且 `session/set_config_option(model)` 命中 `Unknown model ID` 时，先销毁被 10 秒负缓存污染的子进程并按 `500ms / 1500ms` 最多重启 2 次（新建会话复用首次创建的 `sessionId` 走 `session/load`，失败再回退 `session/new`；显式续接始终只复用原 `resume_session_id`），末次进程仍为空目录时按 `2s / 4s / 5s / 6s`（合计 17 秒 > 10 秒负缓存窗口）同进程退避兜底；目录非空或非 `Unknown model ID` 错误立即失败。
 - 权限走 ACP 反向请求，复用 `src-tauri/src/agent/acp_permission.rs`，未知反向请求回 JSON-RPC error（`-32601`）。
 - 启动前模型目录由 `antigravity_model_catalog` 通过 `agy models` 实时探测（按推理强度归组，带进程内缓存与 `force_refresh` 穿透，并发单飞）并结合 `~/.gemini/antigravity-cli/settings.json` 标注默认项；冷缓存无子进程热路径及探测失败时回退 `antigravity_config` 内置目录。活跃结构化会话优先取 ACP 实时目录，并支持会话内切换模型、推理强度（`thought_level`）与协作模式。
 - **本机只读发现**：仅在活跃 Turn 或仍有运行中子智能体期间以只读方式（`SQLITE_OPEN_READ_ONLY` + `busy_timeout(200ms)`）轮询 `<config_home>/.gemini/antigravity-cli/conversation_summaries.db`（`config_home` 缺失时回退 `HOME` / `USERPROFILE`），用 `WITH RECURSIVE` 沿 `parent_conversation_id` 发现全部子孙与 `swarm` worker，并解析父 `<cli_dir>/brain/<parent_id>/.system_generated/logs/transcript.jsonl` 关联角色；空闲且无活跃子智能体时阻塞休眠（零轮询）。

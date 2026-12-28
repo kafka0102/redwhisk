@@ -108,10 +108,7 @@ pub(super) fn open_session(
     })
 }
 
-/// agy 启动初期模型目录刷新失败（网络 EOF / 登录态未就绪）时会瞬时返回 `Unknown model ID`，退避重试的间隔。
-const UNKNOWN_MODEL_RETRY_DELAYS_MS: [u64; 3] = [1000, 2000, 4000];
-
-fn is_unknown_model_error(error: &AntigravityStreamingError) -> bool {
+pub(super) fn is_unknown_model_error(error: &AntigravityStreamingError) -> bool {
     matches!(error, AntigravityStreamingError::ServerError { message } if message.contains("Unknown model ID"))
 }
 
@@ -139,12 +136,13 @@ pub(super) fn sync_startup_config(
     session_id: &str,
     config: &AntigravitySessionConfig,
     catalog: &mut AntigravityCatalog,
+    unknown_model_retry_delays_ms: &[u64],
 ) -> Result<StartupSyncResult, AntigravityStreamingError> {
     let mut events = Vec::new();
 
     if let Some(model_id) = trimmed_non_empty(config.model.as_deref()) {
         let response =
-            retry_unknown_model(&UNKNOWN_MODEL_RETRY_DELAYS_MS, std::thread::sleep, || {
+            retry_unknown_model(unknown_model_retry_delays_ms, std::thread::sleep, || {
                 transport.request(
                     SESSION_SET_CONFIG_OPTION_METHOD,
                     json!({

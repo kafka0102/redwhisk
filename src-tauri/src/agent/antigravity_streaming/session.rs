@@ -10,32 +10,29 @@ use std::sync::{Arc, Mutex};
 
 use crate::agent::acp_session_flush::AcpSessionEmitter;
 use crate::agent::agent_event_broadcaster::AgentEventBroadcaster;
-use crate::agent::antigravity_streaming::argv::{
-    build_antigravity_acp_args, ANTIGRAVITY_FALLBACK_BINARY,
-};
 use crate::agent::antigravity_streaming::event_mapper::AntigravityStreamMapper;
-use crate::agent::antigravity_streaming::prompt::{build_prompt_blocks, declares_image_input};
+use crate::agent::antigravity_streaming::prompt::build_prompt_blocks;
 use crate::agent::antigravity_streaming::session_control::{
-    attach_early_commands_collector, backfill_early_commands, initialize_params, open_session,
-    resume_failure_fact, sync_startup_config, update_session_effort, update_session_mode,
-    update_session_model, INITIALIZE_METHOD,
+    backfill_early_commands, update_session_effort, update_session_mode, update_session_model,
 };
 use crate::agent::antigravity_streaming::session_runtime::{
     attach_transport_handlers, begin_prompt_turn_runtime, cancel_active_turn_runtime,
-    canonical_cwd, drain_ended_subagent_events, emit, now_ms, resolve_permission_request,
-    steer_active_turn_runtime, SessionState,
+    drain_ended_subagent_events, now_ms, resolve_permission_request, steer_active_turn_runtime,
+    SessionState,
+};
+use crate::agent::antigravity_streaming::session_startup::{
+    boot_antigravity_session, BootedAntigravitySession,
 };
 use crate::agent::antigravity_streaming::subagent_watcher::{SubagentTracker, SubagentWatcher};
 use crate::agent::antigravity_streaming::transient_retry::{spawn_prompt_waiter, RetryCoordinator};
 use crate::agent::antigravity_streaming::transport::{
     AntigravityStreamingError, AntigravityStreamingTransport,
 };
-use crate::agent::provider_spawn::{program_from_command_snapshot, ProviderSpawnOverrides};
+use crate::agent::provider_spawn::ProviderSpawnOverrides;
 use crate::agent::session_handle::{
     AgentMessageDispatchContext, AgentSessionError, AgentSessionHandle,
 };
 use crate::agent::skill_prompt::append_skill_instructions;
-use crate::types::agent_profile::AgentType;
 use crate::types::agent_session::{AgentMessageAttachment, AgentPermissionDecision};
 use crate::types::agent_session_stream::{
     AgentMode, AgentModel, AgentStreamEvent, AgentTimelineItem,
@@ -76,6 +73,10 @@ pub struct AntigravitySessionConfig {
     pub detached_quiet_window_ms: Option<u64>,
     #[cfg(test)]
     pub stalled_bg_idle_quiet_window_ms: Option<u64>,
+    #[cfg(test)]
+    pub startup_model_respawn_delays_ms: Option<Vec<u64>>,
+    #[cfg(test)]
+    pub startup_model_fallback_delays_ms: Option<Vec<u64>>,
 }
 
 /// 长驻 `agy acp` 结构化会话句柄。
@@ -92,67 +93,13 @@ pub struct AntigravitySessionHandle {
 impl AntigravitySessionHandle {
     /// 启动子进程并完成 ACP 握手、新建/续接与启动期配置同步。
     pub fn start(config: AntigravitySessionConfig) -> Result<Self, AntigravityStreamingError> {
-        let program = program_from_command_snapshot(&config.binary);
-        let program = if program.is_empty() {
-            ANTIGRAVITY_FALLBACK_BINARY
-        } else {
-            program
-        };
-        let mut args = build_antigravity_acp_args(config.dangerous, config.mode_id.as_deref());
-        args.extend(config.spawn_overrides.extra_args.iter().cloned());
-        let cwd = canonical_cwd(&config.cwd);
-        let transport = AntigravityStreamingTransport::spawn_with_env(
-            program,
-            &args,
-            Some(&cwd),
-            &config.spawn_overrides.extra_env,
-        )?;
-        config
-            .broadcaster
-            .register_session_agent_type(config.session_id, AgentType::Antigravity);
-        let early_commands = attach_early_commands_collector(&transport);
-
-        let initialize = match transport.request(INITIALIZE_METHOD, initialize_params()) {
-            Ok(value) => value,
-            Err(error) => {
-                transport.shutdown();
-                return Err(error);
-            }
-        };
-        let images_supported = declares_image_input(&initialize);
-
-        let mut opened = match open_session(
-            &transport,
-            &cwd,
-            config.resume_session_id.as_deref(),
-            &config.spawn_overrides.mcp_servers,
-        ) {
-            Ok(opened) => opened,
-            Err(error) => {
-                if resume_session_id_from(config.resume_session_id.as_deref()).is_some() {
-                    emit(
-                        &config,
-                        AgentStreamEvent::TurnFailed {
-                            turn_id: None,
-                            error: resume_failure_fact(&error),
-                            code: None,
-                        },
-                    );
-                }
-                transport.shutdown();
-                return Err(error);
-            }
-        };
-
-        let startup =
-            match sync_startup_config(&transport, &opened.session_id, &config, &mut opened.catalog)
-            {
-                Ok(startup) => startup,
-                Err(error) => {
-                    transport.shutdown();
-                    return Err(error);
-                }
-            };
+        let BootedAntigravitySession {
+            transport,
+            early_commands,
+            images_supported,
+            opened,
+            startup,
+        } = boot_antigravity_session(&config)?;
 
         let session_id = opened.session_id;
         let mut mapper = AntigravityStreamMapper::new();
