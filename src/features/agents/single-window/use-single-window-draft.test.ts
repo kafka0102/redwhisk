@@ -227,8 +227,8 @@ describe("useSingleWindowDraft", () => {
     });
   });
 
-  it("模型目录加载失败时写入错误并停止 loading；切换 project.id 后旧项目延迟 resolve/reject 均被忽略", async () => {
-    listModelsMock.mockRejectedValueOnce(new Error("models fetch failed"));
+  it("自动加载失败静默不报错、手动刷新失败写入错误；切换 project.id 后旧项目延迟 resolve/reject 均被忽略", async () => {
+    listModelsMock.mockRejectedValueOnce(new Error("auto models fetch failed"));
 
     const { result, rerender } = renderHook(
       ({ project }: { project: SingleWindowDraftProject }) =>
@@ -241,6 +241,17 @@ describe("useSingleWindowDraft", () => {
         wrapper,
       },
     );
+
+    await waitFor(() => {
+      expect(result.current.browsingModelsEntry.loaded).toBe(true);
+      expect(result.current.browsingModelsEntry.isLoading).toBe(false);
+      expect(result.current.browsingModelsEntry.error).toBeNull();
+    });
+
+    listModelsMock.mockRejectedValueOnce(new Error("models fetch failed"));
+    act(() => {
+      result.current.handleRefreshModels(101);
+    });
 
     await waitFor(() => {
       expect(result.current.browsingModelsEntry.loaded).toBe(true);

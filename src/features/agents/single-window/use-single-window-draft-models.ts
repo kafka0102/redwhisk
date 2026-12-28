@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
+  readCachedProfileModels,
+  writeCachedProfileModels,
+} from "../../../shared/agent-models/agent-profile-models-cache-store";
+import {
   deriveDefaultModelId,
   resolveAgentModelCatalogSelection,
 } from "../../../shared/agents/agent-launch-preference";
@@ -37,14 +41,40 @@ export function useSingleWindowDraftModels({
   const [isRememberedModelHit, setIsRememberedModelHit] = useState(false);
 
   const modelRequestSeqRef = useRef<Record<number, number>>({});
+  const modelsByAgentIdRef = useRef<
+    Record<number, SingleWindowDraftModelsEntry>
+  >({});
+  const attemptedInProjectRef = useRef<Set<number>>(new Set());
+  const mountedRef = useRef(true);
   const activeProjectIdRef = useRef(projectId);
   const selectedProfileIdRef = useRef<number | null>(selectedProfileId);
   const selectedModelIdRef = useRef<string | null>(selectedModelId);
   const isModelTouchedRef = useRef(isModelTouched);
+  const isTouchedFromCatalogRef = useRef(false);
   const isRememberedModelHitRef = useRef(isRememberedModelHit);
   const rememberedLaunchRef = useRef<LastUsedAgentLaunchPreference | null>(
     null,
   );
+
+  const updateModelsByAgentId = useCallback(
+    (
+      updater: (
+        current: Record<number, SingleWindowDraftModelsEntry>,
+      ) => Record<number, SingleWindowDraftModelsEntry>,
+    ) => {
+      const next = updater(modelsByAgentIdRef.current);
+      modelsByAgentIdRef.current = next;
+      setModelsByAgentId(next);
+    },
+    [],
+  );
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     activeProjectIdRef.current = projectId;
@@ -65,10 +95,25 @@ export function useSingleWindowDraftModels({
       const requestProjectId = projectId;
       const nextSeq = (modelRequestSeqRef.current[agentProfileId] ?? 0) + 1;
       modelRequestSeqRef.current[agentProfileId] = nextSeq;
+      attemptedInProjectRef.current.add(agentProfileId);
 
-      setModelsByAgentId((current) =>
+      const existing = modelsByAgentIdRef.current[agentProfileId];
+      const persisted = existing
+        ? null
+        : readCachedProfileModels(agentProfileId);
+      const hasCached =
+        persisted !== null || (existing?.models.length ?? 0) > 0;
+      const shouldShowLoading = forceRefresh || !hasCached;
+
+      updateModelsByAgentId((current) =>
         patchDraftModelsEntry(current, agentProfileId, {
-          isLoading: true,
+          ...(persisted !== null
+            ? {
+                models: persisted.models,
+                isReadOnly: persisted.isReadOnly === true,
+              }
+            : {}),
+          isLoading: shouldShowLoading,
           error: null,
         }),
       );
@@ -80,83 +125,102 @@ export function useSingleWindowDraftModels({
           ...(forceRefresh ? { forceRefresh: true } : {}),
         });
         if (
+          !mountedRef.current ||
           activeProjectIdRef.current !== requestProjectId ||
           modelRequestSeqRef.current[agentProfileId] !== nextSeq
         ) {
           return;
         }
-        setModelsByAgentId((current) =>
+        const { effectiveResult } = writeCachedProfileModels(
+          agentProfileId,
+          result,
+        );
+        updateModelsByAgentId((current) =>
           patchDraftModelsEntry(current, agentProfileId, {
-            models: result.models,
-            isReadOnly: result.isReadOnly === true,
+            models: effectiveResult.models,
+            isReadOnly: effectiveResult.isReadOnly === true,
             isLoading: false,
             error: null,
             loaded: true,
           }),
         );
-        if (
-          selectedProfileIdRef.current === agentProfileId &&
-          !isModelTouchedRef.current
-        ) {
-          const selection = resolveAgentModelCatalogSelection({
-            agentProfileId,
-            models: result.models,
-            forceRefresh,
-            currentModelId: selectedModelIdRef.current,
-            isRememberedHit: isRememberedModelHitRef.current,
-            remembered: rememberedLaunchRef.current,
-          });
-          rememberedLaunchRef.current = null;
-          selectedModelIdRef.current = selection.selectedModelId;
-          isRememberedModelHitRef.current = selection.isRememberedHit;
-          setSelectedModelId(selection.selectedModelId);
-          setIsRememberedModelHit(selection.isRememberedHit);
+        if (selectedProfileIdRef.current === agentProfileId) {
+          const currentSelected = selectedModelIdRef.current;
+          // 仅对从当前已知目录中选出的模型执行“被新列表移除时回落默认”，
+          // 保留用户异步加载期间输入的自定义模型 ID（既有 AC-1 契约）。
+          const keepTouchedSelection =
+            isModelTouchedRef.current &&
+            currentSelected !== null &&
+            (!isTouchedFromCatalogRef.current ||
+              effectiveResult.models.some(
+                (model) => model.modelId === currentSelected,
+              ));
+          if (!keepTouchedSelection) {
+            const selection = resolveAgentModelCatalogSelection({
+              agentProfileId,
+              models: effectiveResult.models,
+              forceRefresh,
+              currentModelId: currentSelected,
+              isRememberedHit: isRememberedModelHitRef.current,
+              remembered: rememberedLaunchRef.current,
+            });
+            rememberedLaunchRef.current = null;
+            selectedModelIdRef.current = selection.selectedModelId;
+            isModelTouchedRef.current = false;
+            isTouchedFromCatalogRef.current = false;
+            isRememberedModelHitRef.current = selection.isRememberedHit;
+            setSelectedModelId(selection.selectedModelId);
+            setIsModelTouched(false);
+            setIsRememberedModelHit(selection.isRememberedHit);
+          }
         }
       } catch (error) {
         if (
+          !mountedRef.current ||
           activeProjectIdRef.current !== requestProjectId ||
           modelRequestSeqRef.current[agentProfileId] !== nextSeq
         ) {
           return;
         }
-        setModelsByAgentId((current) =>
+        updateModelsByAgentId((current) =>
           patchDraftModelsEntry(current, agentProfileId, {
             isLoading: false,
-            error: getCommandErrorMessage(error, t),
+            error: forceRefresh ? getCommandErrorMessage(error, t) : null,
             loaded: true,
           }),
         );
       }
     },
-    [projectId, t],
+    [projectId, t, updateModelsByAgentId],
   );
 
   useEffect(() => {
-    if (selectedProfileId == null) {
-      return;
-    }
-    const existing = modelsByAgentId[selectedProfileId];
-    if (existing?.loaded || existing?.isLoading) {
+    if (
+      selectedProfileId == null ||
+      attemptedInProjectRef.current.has(selectedProfileId)
+    ) {
       return;
     }
     void loadModelsForAgent(selectedProfileId, false);
-  }, [loadModelsForAgent, modelsByAgentId, selectedProfileId]);
+  }, [loadModelsForAgent, selectedProfileId]);
 
   const resetForProject = useCallback(() => {
     modelRequestSeqRef.current = {};
+    attemptedInProjectRef.current.clear();
     selectedProfileIdRef.current = null;
     selectedModelIdRef.current = null;
     isModelTouchedRef.current = false;
+    isTouchedFromCatalogRef.current = false;
     isRememberedModelHitRef.current = false;
     rememberedLaunchRef.current = null;
 
     setSelectedProfileId(null);
     setBrowsingAgentId(null);
-    setModelsByAgentId({});
+    updateModelsByAgentId(() => ({}));
     setSelectedModelId(null);
     setIsModelTouched(false);
     setIsRememberedModelHit(false);
-  }, []);
+  }, [updateModelsByAgentId]);
 
   const applyInitialProfile = useCallback(
     (
@@ -166,13 +230,55 @@ export function useSingleWindowDraftModels({
       rememberedLaunchRef.current = rememberedLaunch;
       selectedProfileIdRef.current = initialProfileId;
       isModelTouchedRef.current = false;
+      isTouchedFromCatalogRef.current = false;
       isRememberedModelHitRef.current = false;
       setSelectedProfileId(initialProfileId);
       setBrowsingAgentId(initialProfileId);
       setIsModelTouched(false);
       setIsRememberedModelHit(false);
+
+      if (initialProfileId == null) {
+        selectedModelIdRef.current = null;
+        setSelectedModelId(null);
+        return;
+      }
+
+      const existing = modelsByAgentIdRef.current[initialProfileId];
+      const persisted = existing
+        ? null
+        : readCachedProfileModels(initialProfileId);
+      if (persisted !== null) {
+        updateModelsByAgentId((current) =>
+          patchDraftModelsEntry(current, initialProfileId, {
+            models: persisted.models,
+            isReadOnly: persisted.isReadOnly === true,
+            isLoading: false,
+            error: null,
+            loaded: false,
+          }),
+        );
+      }
+
+      const cachedModels = existing?.models ?? persisted?.models ?? null;
+      if (cachedModels !== null) {
+        const selection = resolveAgentModelCatalogSelection({
+          agentProfileId: initialProfileId,
+          models: cachedModels,
+          forceRefresh: false,
+          currentModelId: null,
+          isRememberedHit: false,
+          remembered: rememberedLaunch,
+        });
+        selectedModelIdRef.current = selection.selectedModelId;
+        isRememberedModelHitRef.current = selection.isRememberedHit;
+        setSelectedModelId(selection.selectedModelId);
+        setIsRememberedModelHit(selection.isRememberedHit);
+      } else {
+        selectedModelIdRef.current = null;
+        setSelectedModelId(null);
+      }
     },
-    [],
+    [updateModelsByAgentId],
   );
 
   const handleActiveAgentChange = useCallback(
@@ -180,26 +286,51 @@ export function useSingleWindowDraftModels({
       rememberedLaunchRef.current = null;
       selectedProfileIdRef.current = agentProfileId;
       isModelTouchedRef.current = false;
+      isTouchedFromCatalogRef.current = false;
       isRememberedModelHitRef.current = false;
       setSelectedProfileId(agentProfileId);
       setBrowsingAgentId(agentProfileId);
       setIsModelTouched(false);
       setIsRememberedModelHit(false);
 
-      const existing = modelsByAgentId[agentProfileId];
+      const existing = modelsByAgentIdRef.current[agentProfileId];
       if (existing?.loaded) {
         const nextDefaultModelId = deriveDefaultModelId(existing.models);
         selectedModelIdRef.current = nextDefaultModelId;
         setSelectedModelId(nextDefaultModelId);
         return;
       }
-      selectedModelIdRef.current = null;
-      setSelectedModelId(null);
-      if (!existing?.isLoading) {
+
+      const persisted = existing
+        ? null
+        : readCachedProfileModels(agentProfileId);
+      if (persisted !== null) {
+        updateModelsByAgentId((current) =>
+          patchDraftModelsEntry(current, agentProfileId, {
+            models: persisted.models,
+            isReadOnly: persisted.isReadOnly === true,
+            isLoading: false,
+            error: null,
+            loaded: false,
+          }),
+        );
+      }
+
+      const cachedModels = existing?.models ?? persisted?.models ?? null;
+      if (cachedModels !== null) {
+        const nextDefaultModelId = deriveDefaultModelId(cachedModels);
+        selectedModelIdRef.current = nextDefaultModelId;
+        setSelectedModelId(nextDefaultModelId);
+      } else {
+        selectedModelIdRef.current = null;
+        setSelectedModelId(null);
+      }
+
+      if (!attemptedInProjectRef.current.has(agentProfileId)) {
         void loadModelsForAgent(agentProfileId, false);
       }
     },
-    [loadModelsForAgent, modelsByAgentId],
+    [loadModelsForAgent, updateModelsByAgentId],
   );
 
   const handleSelectAgentAndModel = useCallback(
@@ -208,6 +339,10 @@ export function useSingleWindowDraftModels({
       selectedProfileIdRef.current = agentProfileId;
       selectedModelIdRef.current = modelId;
       isModelTouchedRef.current = true;
+      isTouchedFromCatalogRef.current =
+        modelsByAgentIdRef.current[agentProfileId]?.models.some(
+          (model) => model.modelId === modelId,
+        ) ?? false;
       isRememberedModelHitRef.current = false;
       setSelectedProfileId(agentProfileId);
       setBrowsingAgentId(agentProfileId);

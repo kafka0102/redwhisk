@@ -36,9 +36,13 @@ export function StudioAgentModelsCard({
           <p className="text-xs text-muted-foreground">
             {t("studio.agents.modelsLoading")}
           </p>
-        ) : modelsState.status === "error" || !modelsState.result ? (
+        ) : !modelsState.result && modelsState.status === "error" ? (
           <p role="alert" className="text-xs text-destructive">
             {modelsState.errorMessage}
+          </p>
+        ) : !modelsState.result ? (
+          <p className="text-xs text-muted-foreground">
+            {t("studio.agents.modelsEmpty")}
           </p>
         ) : (
           <>
@@ -75,6 +79,11 @@ export function StudioAgentModelsCard({
                 {t("studio.agents.modelsEmpty")}
               </p>
             )}
+            {modelsState.status === "error" && modelsState.errorMessage ? (
+              <p role="alert" className="text-xs text-destructive">
+                {modelsState.errorMessage}
+              </p>
+            ) : null}
           </>
         )}
       </div>

@@ -369,8 +369,9 @@ describe("StudioAgentDialogs and edge-case branches", () => {
       </I18nProvider>,
     );
 
-    // Models error
-    expect(await screen.findByRole("alert")).toHaveTextContent("models failed");
+    // 自动加载失败静默显示空态且不报 role="alert"
+    expect(await screen.findByText("暂无可用模型列表")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 
     // 详情名称超长、修改命令直接触发 onCommandChange 与测试成功（无 versionOutput）
     const nameInput = screen.getByRole("textbox", { name: "名称" });
@@ -686,9 +687,8 @@ describe("StudioAgentDialogs and edge-case branches", () => {
       });
       rejectModels2(new Error("grok model err"));
     });
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "grok model err",
-    );
+    expect(await screen.findByText("暂无可用模型列表")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 
     // 依次删除两个 profile 直到空列表（覆盖删选中项回退下一项及删空全部）
     await user.click(screen.getByRole("button", { name: "删除" }));

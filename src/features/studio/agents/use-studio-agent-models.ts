@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import {
+  readCachedProfileModels,
+  writeCachedProfileModels,
+} from "../../../shared/agent-models/agent-profile-models-cache-store";
 import { getCommandErrorMessage } from "../../../shared/commands/command-error";
 import {
   listAgentProfileModels,
@@ -23,12 +27,29 @@ const INITIAL_MODELS_STATE: AgentModelsState = {
   errorMessage: null,
 };
 
+function resolveExistingResult(
+  current: ProfileModelsEntry | null,
+  profileId: number,
+): ListAgentModelsResult | null {
+  if (current?.profileId === profileId && current.result !== null) {
+    return current.result;
+  }
+  return readCachedProfileModels(profileId);
+}
+
 export function useStudioAgentModels(activeProfileId: number | null) {
   const { t } = useI18n();
   const [modelsEntry, setModelsEntry] = useState<ProfileModelsEntry | null>(
     null,
   );
+  const modelsEntryRef = useRef<ProfileModelsEntry | null>(null);
   const requestIdRef = useRef(0);
+
+  useEffect(() => {
+    return () => {
+      requestIdRef.current += 1;
+    };
+  }, []);
 
   useEffect(() => {
     if (activeProfileId === null) {
@@ -43,21 +64,32 @@ export function useStudioAgentModels(activeProfileId: number | null) {
     })
       .then((result) => {
         if (cancelled || requestId !== requestIdRef.current) return;
-        setModelsEntry({
+        const { effectiveResult } = writeCachedProfileModels(
+          activeProfileId,
+          result,
+        );
+        const nextEntry: ProfileModelsEntry = {
           profileId: activeProfileId,
           status: "ready",
-          result,
+          result: effectiveResult,
           errorMessage: null,
-        });
+        };
+        modelsEntryRef.current = nextEntry;
+        setModelsEntry(nextEntry);
       })
-      .catch((error: unknown) => {
+      .catch(() => {
         if (cancelled || requestId !== requestIdRef.current) return;
-        setModelsEntry({
+        const nextEntry: ProfileModelsEntry = {
           profileId: activeProfileId,
-          status: "error",
-          result: null,
-          errorMessage: getCommandErrorMessage(error, t),
-        });
+          status: "ready",
+          result: resolveExistingResult(
+            modelsEntryRef.current,
+            activeProfileId,
+          ),
+          errorMessage: null,
+        };
+        modelsEntryRef.current = nextEntry;
+        setModelsEntry(nextEntry);
       });
 
     return () => {
@@ -68,12 +100,18 @@ export function useStudioAgentModels(activeProfileId: number | null) {
   const reprobeModels = useCallback(
     async (profileId: number) => {
       const requestId = ++requestIdRef.current;
-      setModelsEntry((current) => ({
+      const existingResult = resolveExistingResult(
+        modelsEntryRef.current,
+        profileId,
+      );
+      const loadingEntry: ProfileModelsEntry = {
         profileId,
         status: "loading",
-        result: current?.profileId === profileId ? current.result : null,
+        result: existingResult,
         errorMessage: null,
-      }));
+      };
+      modelsEntryRef.current = loadingEntry;
+      setModelsEntry(loadingEntry);
       try {
         const result = await listAgentProfileModels({
           projectId: null,
@@ -81,20 +119,25 @@ export function useStudioAgentModels(activeProfileId: number | null) {
           forceRefresh: true,
         });
         if (requestId !== requestIdRef.current) return;
-        setModelsEntry({
+        const { effectiveResult } = writeCachedProfileModels(profileId, result);
+        const nextEntry: ProfileModelsEntry = {
           profileId,
           status: "ready",
-          result,
+          result: effectiveResult,
           errorMessage: null,
-        });
+        };
+        modelsEntryRef.current = nextEntry;
+        setModelsEntry(nextEntry);
       } catch (error: unknown) {
         if (requestId !== requestIdRef.current) return;
-        setModelsEntry({
+        const errorEntry: ProfileModelsEntry = {
           profileId,
           status: "error",
-          result: null,
+          result: existingResult,
           errorMessage: getCommandErrorMessage(error, t),
-        });
+        };
+        modelsEntryRef.current = errorEntry;
+        setModelsEntry(errorEntry);
       }
     },
     [t],
@@ -109,6 +152,14 @@ export function useStudioAgentModels(activeProfileId: number | null) {
         status: modelsEntry.status,
         result: modelsEntry.result,
         errorMessage: modelsEntry.errorMessage,
+      };
+    }
+    const persisted = readCachedProfileModels(activeProfileId);
+    if (persisted !== null) {
+      return {
+        status: "ready",
+        result: persisted,
+        errorMessage: null,
       };
     }
     return { status: "loading", result: null, errorMessage: null };
