@@ -1,4 +1,9 @@
 import type { AgentSkillRecord } from "../../../shared/agent-skills/agent-skill-commands";
+import {
+  buildPrioritizedSkillRankMap,
+  normalizeSkillKey,
+  type SkillUsageRankingData,
+} from "../../../shared/agent-skills/skill-usage-ranking";
 import type { AgentSlashCommand } from "../agent-slash-commands";
 
 const CURRENCY_AMOUNT_REGEX =
@@ -103,16 +108,23 @@ export function applyComposerTriggerSelection(
 export function filterAndRankSkills(
   skills: readonly AgentSkillRecord[],
   query: string,
+  usageRanking?: SkillUsageRankingData | null,
 ): RankedAgentSkill[] {
   const uniqueSkills = deduplicateByLowerName(
     skills.filter((skill) => skill.userInvocable),
   );
+  const prioritizedRankMap = buildPrioritizedSkillRankMap(
+    uniqueSkills.map((skill) => skill.name),
+    usageRanking,
+  );
+  const compareRankedSkills = (a: RankedAgentSkill, b: RankedAgentSkill) =>
+    compareSkills(a, b, prioritizedRankMap);
   const normalizedQuery = query.trim().toLowerCase();
 
   if (normalizedQuery === "") {
     return uniqueSkills
       .map((skill) => ({ ...skill, score: 0 }))
-      .sort(compareSkills);
+      .sort(compareRankedSkills);
   }
 
   const ranked: RankedAgentSkill[] = [];
@@ -122,7 +134,7 @@ export function filterAndRankSkills(
       ranked.push({ ...skill, score });
     }
   }
-  return ranked.sort(compareSkills);
+  return ranked.sort(compareRankedSkills);
 }
 
 /**
@@ -244,9 +256,22 @@ function isSubsequence(query: string, target: string): boolean {
   return false;
 }
 
-function compareSkills(a: RankedAgentSkill, b: RankedAgentSkill): number {
+function compareSkills(
+  a: RankedAgentSkill,
+  b: RankedAgentSkill,
+  prioritizedRankMap: ReadonlyMap<string, number>,
+): number {
   if (a.score !== b.score) {
     return a.score - b.score;
+  }
+  const aRank =
+    prioritizedRankMap.get(normalizeSkillKey(a.name)) ??
+    Number.POSITIVE_INFINITY;
+  const bRank =
+    prioritizedRankMap.get(normalizeSkillKey(b.name)) ??
+    Number.POSITIVE_INFINITY;
+  if (aRank !== bRank) {
+    return aRank < bRank ? -1 : 1;
   }
   if (a.scope !== b.scope) {
     return a.scope === "project" ? -1 : 1;

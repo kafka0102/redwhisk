@@ -9,6 +9,7 @@ import {
 } from "react";
 
 import { useAgentSkills } from "../../../shared/agent-skills/use-agent-skills";
+import { useSkillUsageRanking } from "../../../shared/agent-skills/use-skill-usage-ranking";
 import type { AgentType } from "../../../shared/agents/agent-type";
 import {
   applyComposerTriggerSelection,
@@ -131,6 +132,10 @@ export function useComposerTriggerMenu({
     workspacePath,
     enabled: !disabled,
   });
+  const usageRanking = useSkillUsageRanking({
+    scene: "session_composer",
+    enabled: !disabled,
+  });
 
   const contextKey = `${agentType ?? "none"}::${sessionId ?? "none"}::${agentProfileId ?? "none"}`;
   const [prevContextKey, setPrevContextKey] = useState(contextKey);
@@ -178,8 +183,8 @@ export function useComposerTriggerMenu({
   const isOpen = activeTrigger !== null;
 
   const totalSkills = useMemo(
-    () => filterAndRankSkills(skillsResult.skills, ""),
-    [skillsResult.skills],
+    () => filterAndRankSkills(skillsResult.skills, "", usageRanking),
+    [skillsResult.skills, usageRanking],
   );
   const totalCommands = useMemo(
     () => filterAndRankSlashCommands(commandsResult.commands, ""),
@@ -189,9 +194,13 @@ export function useComposerTriggerMenu({
   const rankedSkills = useMemo(
     () =>
       activeTrigger?.kind === "skill"
-        ? filterAndRankSkills(skillsResult.skills, activeTrigger.query)
+        ? filterAndRankSkills(
+            skillsResult.skills,
+            activeTrigger.query,
+            usageRanking,
+          )
         : EMPTY_RANKED_SKILLS,
-    [activeTrigger, skillsResult.skills],
+    [activeTrigger, skillsResult.skills, usageRanking],
   );
 
   const rankedCommands = useMemo(

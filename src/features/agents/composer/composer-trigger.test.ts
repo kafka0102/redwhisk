@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AgentSkillRecord } from "../../../shared/agent-skills/agent-skill-commands";
+import type { SkillUsageRankingData } from "../../../shared/agent-skills/skill-usage-ranking";
 import type { AgentSlashCommand } from "../agent-slash-commands";
 import {
   applyComposerTriggerSelection,
@@ -440,5 +441,237 @@ describe("filterAndRankSlashCommands", () => {
       "rev",
     );
     expect(descSubVsFuzzy.map((item) => item.name)).toEqual(["zzz", "r_a_e_v"]);
+  });
+});
+
+describe("filterAndRankSkills usage ranking", () => {
+  it("prioritizes recent usage over project scope on empty query and preserves project-first alphabetical order for remaining skills", () => {
+    const ranking: SkillUsageRankingData = {
+      recentUsage: [
+        {
+          skillKey: "zeta",
+          skillName: "zeta",
+          usageCount: 3,
+          lastUsedAt: 100,
+        },
+        {
+          skillKey: "beta",
+          skillName: "beta",
+          usageCount: 5,
+          lastUsedAt: 90,
+        },
+      ],
+      teamRoleSkills: [],
+    };
+
+    const ranked = filterAndRankSkills(
+      [
+        makeSkill({ name: "proj-b", scope: "project" }),
+        makeSkill({ name: "zeta", scope: "global" }),
+        makeSkill({ name: "global-a", scope: "global" }),
+        makeSkill({ name: "proj-a", scope: "project" }),
+        makeSkill({ name: "beta", scope: "global" }),
+      ],
+      "",
+      ranking,
+    );
+
+    expect(ranked.map((item) => item.name)).toEqual([
+      "beta",
+      "zeta",
+      "proj-a",
+      "proj-b",
+      "global-a",
+    ]);
+  });
+
+  it("keeps relevance score primary on non-empty query and breaks equal-score ties using prioritized rank before project scope", () => {
+    const ranking: SkillUsageRankingData = {
+      recentUsage: [
+        {
+          skillKey: "alpha-tdd",
+          skillName: "alpha-tdd",
+          usageCount: 2,
+          lastUsedAt: 100,
+        },
+        {
+          skillKey: "zzz-tdd",
+          skillName: "zzz-tdd",
+          usageCount: 8,
+          lastUsedAt: 100,
+        },
+      ],
+      teamRoleSkills: [],
+    };
+
+    // Exact match (score 0) beats prioritized prefix/boundary match (score 2/4),
+    // and among equal-score matches zzz-tdd (rank 0) beats alpha-tdd (rank 1)
+    // and both beat unprioritized project/global skills.
+    const ranked = filterAndRankSkills(
+      [
+        makeSkill({ name: "proj-tdd", scope: "project" }),
+        makeSkill({ name: "alpha-tdd", scope: "global" }),
+        makeSkill({ name: "global-tdd", scope: "global" }),
+        makeSkill({ name: "zzz-tdd", scope: "global" }),
+        makeSkill({ name: "tdd", scope: "global" }),
+        makeSkill({ name: "other-tdd", scope: "project" }),
+      ],
+      "tdd",
+      ranking,
+    );
+
+    expect(ranked.map((item) => item.name)).toEqual([
+      "tdd",
+      "zzz-tdd",
+      "alpha-tdd",
+      "other-tdd",
+      "proj-tdd",
+      "global-tdd",
+    ]);
+  });
+
+  it("keeps all recent hits without team fallback when 5 or more available skills match usage history", () => {
+    const ranking: SkillUsageRankingData = {
+      recentUsage: [
+        { skillKey: "s1", skillName: "s1", usageCount: 6, lastUsedAt: 10 },
+        { skillKey: "s2", skillName: "s2", usageCount: 5, lastUsedAt: 10 },
+        { skillKey: "s3", skillName: "s3", usageCount: 4, lastUsedAt: 10 },
+        { skillKey: "s4", skillName: "s4", usageCount: 3, lastUsedAt: 10 },
+        { skillKey: "s5", skillName: "s5", usageCount: 2, lastUsedAt: 10 },
+        { skillKey: "s6", skillName: "s6", usageCount: 1, lastUsedAt: 10 },
+      ],
+      teamRoleSkills: [
+        {
+          skillKey: "team-hot",
+          skillName: "team-hot",
+          memberCount: 20,
+          requiredMemberCount: 20,
+        },
+      ],
+    };
+
+    const ranked = filterAndRankSkills(
+      [
+        makeSkill({ name: "team-hot", scope: "project" }),
+        makeSkill({ name: "s6", scope: "global" }),
+        makeSkill({ name: "s5", scope: "global" }),
+        makeSkill({ name: "s4", scope: "global" }),
+        makeSkill({ name: "s3", scope: "global" }),
+        makeSkill({ name: "s2", scope: "global" }),
+        makeSkill({ name: "s1", scope: "global" }),
+      ],
+      "",
+      ranking,
+    );
+
+    expect(ranked.map((item) => item.name)).toEqual([
+      "s1",
+      "s2",
+      "s3",
+      "s4",
+      "s5",
+      "s6",
+      "team-hot",
+    ]);
+  });
+
+  it("skips deleted and non-userInvocable skills when filling top 5 slots from team role skills", () => {
+    const ranking: SkillUsageRankingData = {
+      recentUsage: [
+        {
+          skillKey: "deleted-recent",
+          skillName: "deleted-recent",
+          usageCount: 99,
+          lastUsedAt: 999,
+        },
+        {
+          skillKey: "hidden-recent",
+          skillName: "hidden-recent",
+          usageCount: 50,
+          lastUsedAt: 998,
+        },
+        { skillKey: "b", skillName: "B", usageCount: 3, lastUsedAt: 200 },
+        { skillKey: "a", skillName: "a", usageCount: 3, lastUsedAt: 100 },
+      ],
+      teamRoleSkills: [
+        {
+          skillKey: "deleted-team",
+          skillName: "deleted-team",
+          memberCount: 99,
+          requiredMemberCount: 99,
+        },
+        {
+          skillKey: "hidden-team",
+          skillName: "hidden-team",
+          memberCount: 80,
+          requiredMemberCount: 80,
+        },
+        {
+          skillKey: "c",
+          skillName: "c",
+          memberCount: 4,
+          requiredMemberCount: 2,
+        },
+        {
+          skillKey: "d",
+          skillName: "d",
+          memberCount: 4,
+          requiredMemberCount: 1,
+        },
+        {
+          skillKey: "e",
+          skillName: "e",
+          memberCount: 1,
+          requiredMemberCount: 0,
+        },
+        {
+          skillKey: "f",
+          skillName: "f",
+          memberCount: 1,
+          requiredMemberCount: 1,
+        },
+      ],
+    };
+
+    const ranked = filterAndRankSkills(
+      [
+        makeSkill({ name: "hidden-recent", userInvocable: false }),
+        makeSkill({ name: "hidden-team", userInvocable: false }),
+        makeSkill({ name: "e", scope: "project" }),
+        makeSkill({ name: "f", scope: "global" }),
+        makeSkill({ name: "d", scope: "global" }),
+        makeSkill({ name: "c", scope: "global" }),
+        makeSkill({ name: "a", scope: "global" }),
+        makeSkill({ name: "B", scope: "global" }),
+      ],
+      "",
+      ranking,
+    );
+
+    expect(ranked.map((item) => item.name)).toEqual([
+      "B",
+      "a",
+      "c",
+      "d",
+      "f",
+      "e",
+    ]);
+  });
+
+  it("keeps default project-first alphabetical order when usageRanking is omitted or null", () => {
+    const skills = [
+      makeSkill({ name: "zeta", scope: "project" }),
+      makeSkill({ name: "alpha", scope: "global" }),
+      makeSkill({ name: "beta", scope: "project" }),
+    ];
+
+    expect(filterAndRankSkills(skills, "").map((item) => item.name)).toEqual([
+      "beta",
+      "zeta",
+      "alpha",
+    ]);
+    expect(
+      filterAndRankSkills(skills, "", null).map((item) => item.name),
+    ).toEqual(["beta", "zeta", "alpha"]);
   });
 });
