@@ -84,7 +84,9 @@ export function useProjectTerminalsSync({
   const hasHydratedRef = useRef(hasHydrated);
   const pendingVisibleRefreshRef = useRef(false);
   const didEnsureDuringHydrateRef = useRef(false);
-  const requestSeqRef = useRef(0);
+  const hydrateSeqRef = useRef(0);
+  const visibleRefreshSeqRef = useRef(0);
+  const isHydratingRef = useRef(false);
   const sessionTerminalsRef = useRef(sessionTerminals);
   const onSyncRef = useRef(onSyncActiveSessionTerminalIds);
   const tRef = useRef(t);
@@ -155,7 +157,7 @@ export function useProjectTerminalsSync({
   );
 
   const refreshTerminalsOnVisible = useCallback(async () => {
-    const seq = ++requestSeqRef.current;
+    const seq = ++visibleRefreshSeqRef.current;
     const candidateSessionTerminalIds = captureCandidateSessionTerminalIds();
 
     try {
@@ -163,7 +165,7 @@ export function useProjectTerminalsSync({
       if (
         !isMountedRef.current ||
         !isVisibleRef.current ||
-        seq !== requestSeqRef.current
+        seq !== visibleRefreshSeqRef.current
       ) {
         return;
       }
@@ -177,7 +179,7 @@ export function useProjectTerminalsSync({
       if (
         isMountedRef.current &&
         isVisibleRef.current &&
-        seq === requestSeqRef.current
+        seq === visibleRefreshSeqRef.current
       ) {
         setTerminalStatusMessage(getCommandErrorMessage(error, tRef.current));
       }
@@ -191,7 +193,9 @@ export function useProjectTerminalsSync({
   ]);
 
   const hydrateTerminals = useCallback(async () => {
-    const seq = ++requestSeqRef.current;
+    const seq = ++hydrateSeqRef.current;
+    visibleRefreshSeqRef.current += 1;
+    isHydratingRef.current = true;
     const candidateSessionTerminalIds = captureCandidateSessionTerminalIds();
     didEnsureDuringHydrateRef.current = false;
     setHydratingTerminals(true);
@@ -199,7 +203,7 @@ export function useProjectTerminalsSync({
 
     try {
       const listResult = await listProjectTerminals({ projectId });
-      if (!isMountedRef.current || seq !== requestSeqRef.current) {
+      if (!isMountedRef.current || seq !== hydrateSeqRef.current) {
         return;
       }
 
@@ -213,7 +217,7 @@ export function useProjectTerminalsSync({
           attempt += 1
         ) {
           const ensured = await ensureProjectTerminals({ projectId });
-          if (!isMountedRef.current || seq !== requestSeqRef.current) {
+          if (!isMountedRef.current || seq !== hydrateSeqRef.current) {
             return;
           }
           terminals = ensured.terminals;
@@ -223,20 +227,21 @@ export function useProjectTerminalsSync({
           }
           if (attempt + 1 < SHELL_ENSURE_MAX_ATTEMPTS) {
             await sleep(SHELL_ENSURE_RETRY_DELAY_MS);
-            if (!isMountedRef.current || seq !== requestSeqRef.current) {
+            if (!isMountedRef.current || seq !== hydrateSeqRef.current) {
               return;
             }
           }
         }
       }
 
+      visibleRefreshSeqRef.current += 1;
       applyTerminalList(terminals);
       syncActiveSessionTerminalsIfPresent(
         listResult.activeTemporarySessionIds,
         candidateSessionTerminalIds,
       );
     } catch (error: unknown) {
-      if (isMountedRef.current && seq === requestSeqRef.current) {
+      if (isMountedRef.current && seq === hydrateSeqRef.current) {
         setTerminalStatusMessage(getCommandErrorMessage(error, tRef.current));
         hasHydratedRef.current = true;
         onStateChange((currentState) => ({
@@ -245,7 +250,8 @@ export function useProjectTerminalsSync({
         }));
       }
     } finally {
-      if (isMountedRef.current && seq === requestSeqRef.current) {
+      if (isMountedRef.current && seq === hydrateSeqRef.current) {
+        isHydratingRef.current = false;
         setHydratingTerminals(false);
         if (pendingVisibleRefreshRef.current && isVisibleRef.current) {
           pendingVisibleRefreshRef.current = false;
@@ -272,6 +278,7 @@ export function useProjectTerminalsSync({
 
     return () => {
       isMountedRef.current = false;
+      isHydratingRef.current = false;
       window.clearTimeout(timeoutId);
     };
   }, [hydrateTerminals]);
@@ -281,7 +288,7 @@ export function useProjectTerminalsSync({
     const wasVisible = prevIsVisibleRef.current;
     prevIsVisibleRef.current = isVisible;
     if (!wasVisible && isVisible) {
-      if (hasHydratedRef.current) {
+      if (hasHydratedRef.current && !isHydratingRef.current) {
         void refreshTerminalsOnVisible();
       } else {
         pendingVisibleRefreshRef.current = true;
