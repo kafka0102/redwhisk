@@ -121,46 +121,6 @@ pub(crate) fn read_structured_timeline_log_with_archive_threshold(
     Ok(Some(replay.history))
 }
 
-/// 向上分页读取 `[prev_start, before_log_offset)` 区间内的最近 50 次主智能体工具调用窗口。
-/// 历史页剥离全部工具调用正文并忽略花名册与待审批，避免覆盖当前实时态。
-pub(super) fn read_structured_timeline_log_before(
-    path: &Path,
-    before_log_offset: u64,
-) -> Result<StructuredTimelineHistory, CommandError> {
-    let mut replay = OpenReplay {
-        strip_all_tool_bodies: true,
-        ignore_subagent_roster: true,
-        ..OpenReplay::default()
-    };
-    let window_start = match for_each_session_log_line_in_tool_call_window_until(
-        path,
-        OPEN_REPLAY_TOOL_CALL_LIMIT,
-        Some(before_log_offset),
-        |offset, line| replay.apply_line(offset, line),
-    ) {
-        Ok(start) => start,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            return Ok(StructuredTimelineHistory::default());
-        }
-        Err(error) => return Err(agent_session_start_error(error)),
-    };
-    if !replay.saw_structured_line {
-        return Ok(StructuredTimelineHistory::default());
-    }
-    hydrate_assistant_snapshots(path, &mut replay.history.items)
-        .map_err(agent_session_start_error)?;
-    replay.history.pending_permissions.clear();
-    if window_start > 0 {
-        let has_earlier = has_renderable_timeline_before(path, window_start)
-            .map_err(agent_session_start_error)?;
-        if has_earlier {
-            replay.history.has_earlier = true;
-            replay.history.window_start_offset = Some(window_start);
-        }
-    }
-    Ok(replay.history)
-}
-
 fn has_renderable_timeline_before(path: &Path, end_offset: u64) -> io::Result<bool> {
     has_matching_line_before(path, end_offset, line_is_renderable_timeline)
 }
@@ -356,7 +316,7 @@ impl OpenReplay {
     }
 }
 
-pub(super) fn hydrate_assistant_snapshots(
+pub(in crate::features::agent_session) fn hydrate_assistant_snapshots(
     path: &Path,
     items: &mut [TimelineHistoryItem],
 ) -> io::Result<()> {
@@ -403,7 +363,9 @@ pub(super) fn hydrate_assistant_snapshots(
 
 /// 打开回放时将子智能体的工具调用正文收成占位，仅保留摘要字段与回读 `log_offset`。
 /// 若摘要字段为空则保留原正文，避免触发前端 `isEmptyToolCall` 把该条目过滤掉。
-fn strip_subagent_tool_call_body(item: &mut AgentTimelineItem) {
+pub(in crate::features::agent_session) fn strip_subagent_tool_call_body(
+    item: &mut AgentTimelineItem,
+) {
     let AgentTimelineItem::ToolCall {
         detail,
         subagent_id,
@@ -421,7 +383,7 @@ fn strip_subagent_tool_call_body(item: &mut AgentTimelineItem) {
     strip_tool_call_detail_body(detail);
 }
 
-fn strip_all_tool_call_body(item: &mut AgentTimelineItem) {
+pub(in crate::features::agent_session) fn strip_all_tool_call_body(item: &mut AgentTimelineItem) {
     let AgentTimelineItem::ToolCall { detail, .. } = item else {
         return;
     };

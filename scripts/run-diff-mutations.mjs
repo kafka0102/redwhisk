@@ -9,8 +9,8 @@
 // 与调试期增量重跑幸存项（--rerun-survived / --only）。
 //
 // 用法:
-//   node scripts/run-diff-mutations.mjs [--scope frontend] --tests <t1> [t2 ...] [--cached | --from <ref> | --base <ref> | --files f1 ...] [--rerun-survived | --only <file[:line]> ...] [--dry-run] [--json]
-//   node scripts/run-diff-mutations.mjs --scope rust --cargo-filter <f1> [f2 ...] [--cached | --from <ref> | --base <ref> | --files f1 ...] [--rerun-survived | --only <file[:line]> ...] [--dry-run] [--json]
+//   node scripts/run-diff-mutations.mjs [--scope frontend] --tests <t1> [t2 ...] [--cached | --from <ref> | --base <ref> | --files f1 ...] [--rerun-survived | --only <file[:line]> ... [--merge-stamp]] [--dry-run] [--json]
+//   node scripts/run-diff-mutations.mjs --scope rust --cargo-filter <f1> [f2 ...] [--cached | --from <ref> | --base <ref> | --files f1 ...] [--rerun-survived | --only <file[:line]> ... [--merge-stamp]] [--dry-run] [--json]
 //   node scripts/run-diff-mutations.mjs [--scope <frontend|rust>] --print-stamp [--json]
 
 import { execFileSync, spawnSync } from "node:child_process";
@@ -44,7 +44,8 @@ function printHelp() {
       "  --from / --base <ref>     变异 <ref>..HEAD diff 检出项",
       "  --files <f1> [f2 ...]     变异显式指定的生产文件",
       "  --rerun-survived          读取凭证，仅重跑上轮 SURVIVED 项及新增项（生产代码或模式变更自动回落全量）",
-      "  --only <file[:line]> ...  仅执行指定文件（可选精确行号）的变异，不覆写完整凭证（与 --rerun-survived 互斥）",
+      "  --only <file[:line]> ...  仅执行指定文件（可选精确行号）的变异，默认不覆写完整凭证（与 --rerun-survived 互斥）",
+      "  --merge-stamp             配合 --only 按相同 prodFingerprint 增量合并写入凭证；全部变异覆齐时置 complete=true",
       "  --print-stamp             只读查询当前树态与最近一次变异凭证及逐项 KILLED/SURVIVED 明细",
       "  --dry-run                 仅列出计划变异项与跳过项，不修改文件也不跑测试",
       "  --json                    以 JSON 格式输出变异汇总或凭证结果",
@@ -77,6 +78,7 @@ function parseArgs(argv) {
   let dryRun = false;
   let json = false;
   let rerunSurvived = false;
+  let mergeStamp = false;
   let autoTests = false;
   let printStamp = false;
 
@@ -129,6 +131,8 @@ function parseArgs(argv) {
       fromRef = arg.slice(arg.indexOf("=") + 1);
     } else if (arg === "--rerun-survived") {
       rerunSurvived = true;
+    } else if (arg === "--merge-stamp") {
+      mergeStamp = true;
     } else if (arg === "--auto-tests") {
       autoTests = true;
     } else if (arg === "--print-stamp") {
@@ -156,17 +160,26 @@ function parseArgs(argv) {
       cargoFilters.length > 0 ||
       dryRun ||
       rerunSurvived ||
+      mergeStamp ||
       autoTests ||
       onlySpecs.length > 0 ||
       mode !== "worktree")
   ) {
     console.error(
-      "参数冲突: --print-stamp 不能与 --tests / --cargo-filter / --auto-tests / --dry-run / --rerun-survived / --only / --cached / --from / --files 同时使用",
+      "参数冲突: --print-stamp 不能与 --tests / --cargo-filter / --auto-tests / --dry-run / --rerun-survived / --merge-stamp / --only / --cached / --from / --files 同时使用",
     );
     process.exit(2);
   }
   if (rerunSurvived && onlySpecs.length > 0) {
     console.error("参数冲突: --rerun-survived 不能与 --only 同时使用");
+    process.exit(2);
+  }
+  if (mergeStamp && onlySpecs.length === 0) {
+    console.error("参数冲突: --merge-stamp 必须与 --only 配合使用");
+    process.exit(2);
+  }
+  if (mergeStamp && dryRun) {
+    console.error("参数冲突: --merge-stamp 不能与 --dry-run 同时使用");
     process.exit(2);
   }
   if (scope === "frontend" && cargoFilters.length > 0) {
@@ -205,6 +218,7 @@ function parseArgs(argv) {
     dryRun,
     json,
     rerunSurvived,
+    mergeStamp,
     autoTests,
     printStamp,
   };
@@ -1299,7 +1313,15 @@ function isSameStringList(a, b) {
   return sa.every((v, i) => v === sb[i]);
 }
 
-function buildStampPayload(opts, headSha, treeFingerprint, prodFingerprint, skipped, results) {
+function buildStampPayload(
+  opts,
+  headSha,
+  treeFingerprint,
+  prodFingerprint,
+  skipped,
+  results,
+  complete = true,
+) {
   const killed = results.filter((r) => r.status === "KILLED").length;
   const survived = results.filter((r) => r.status === "SURVIVED").length;
   const payload = {
@@ -1311,7 +1333,7 @@ function buildStampPayload(opts, headSha, treeFingerprint, prodFingerprint, skip
     treeFingerprint,
     prodFingerprint,
     updatedAt: new Date().toISOString(),
-    complete: true,
+    complete,
     tests: opts.tests,
     total: results.length,
     killed,
@@ -1400,13 +1422,15 @@ function main() {
   let targets = mutations;
   const carriedKilledById = new Map();
   let reusedAll = false;
-  let shouldWriteStamp = opts.onlySpecs.length === 0;
+  let shouldWriteStamp = opts.onlySpecs.length === 0 || opts.mergeStamp;
   let modeNote = "";
 
   if (opts.onlySpecs.length > 0) {
     const parsedOnly = parseOnlySpecs(opts.onlySpecs);
     targets = mutations.filter((m) => matchesOnlySpec(m, parsedOnly));
-    modeNote = `only(${opts.onlySpecs.join(",")})`;
+    modeNote = opts.mergeStamp
+      ? `only-merge(${opts.onlySpecs.join(",")})`
+      : `only(${opts.onlySpecs.join(",")})`;
   } else if (opts.rerunSurvived) {
     const canReuse =
       prevStamp &&
@@ -1614,10 +1638,45 @@ function main() {
   const survived = survivors.length;
 
   if (shouldWriteStamp) {
-    writeStampFile(
-      stampPath,
-      buildStampPayload(opts, headSha, treeFingerprint, prodFingerprint, skipped, finalResults),
-    );
+    if (opts.onlySpecs.length > 0 && opts.mergeStamp) {
+      const mergedById = new Map();
+      const canMergePrev =
+        prevStamp &&
+        (prevStamp.scope ?? "frontend") === opts.scope &&
+        prevStamp.mode === opts.mode &&
+        (prevStamp.fromRef ?? "") === opts.fromRef &&
+        prevStamp.prodFingerprint === prodFingerprint &&
+        Array.isArray(prevStamp.results);
+      if (canMergePrev) {
+        for (const r of prevStamp.results) {
+          if (r && r.id) mergedById.set(r.id, r);
+        }
+      }
+      for (const r of finalResults) {
+        if (r && r.id) mergedById.set(r.id, r);
+      }
+      const mergedResults = mutations
+        .map((m) => mergedById.get(m.id))
+        .filter(Boolean);
+      const isComplete = mutations.every((m) => mergedById.has(m.id));
+      writeStampFile(
+        stampPath,
+        buildStampPayload(
+          opts,
+          headSha,
+          treeFingerprint,
+          prodFingerprint,
+          skipped,
+          mergedResults,
+          isComplete,
+        ),
+      );
+    } else {
+      writeStampFile(
+        stampPath,
+        buildStampPayload(opts, headSha, treeFingerprint, prodFingerprint, skipped, finalResults),
+      );
+    }
   }
 
   if (opts.json) {
@@ -1656,7 +1715,8 @@ function main() {
     }
   }
 
-  process.exit(survived > 0 ? 1 : 0);
+  process.exitCode = survived > 0 ? 1 : 0;
+  return;
 }
 
 main();

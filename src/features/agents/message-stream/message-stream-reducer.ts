@@ -17,6 +17,7 @@
 // reducer 为纯函数，不依赖 React，便于单测。
 
 import type { AgentTimelineItem } from "../agent-stream-types";
+import { appendLaterHistoryEntries } from "./message-stream-append";
 import { createCopyOnWriteDraft } from "./message-stream-draft";
 import { hydrateTimelineDraft } from "./message-stream-draft-apply";
 import {
@@ -24,6 +25,11 @@ import {
   foldState,
   isCleanStopReason,
 } from "./message-stream-event-batch";
+import {
+  applyWindowBudgetToState,
+  maxValidLogOffset,
+  mergeSubagentSummariesIntoRoster,
+} from "./message-stream-memory";
 import { prependEarlierHistory } from "./message-stream-prepend";
 import type {
   MessageStreamAction,
@@ -60,6 +66,16 @@ export function createInitialState(): MessageStreamState {
     isLoadingEarlier: false,
     loadEarlierError: null,
     needsDeltaResync: false,
+    viewScope: "all",
+    subagentId: null,
+    hasLaterHistory: false,
+    latestLogOffset: null,
+    isLoadingLater: false,
+    loadLaterError: null,
+    logSizeBytes: 0,
+    reasoningOmitted: false,
+    estimatedMemoryBytes: 0,
+    readOnly: false,
   };
 }
 
@@ -83,6 +99,8 @@ export function messageStreamReducer(
         turnStatus: "idle",
         isLoadingEarlier: false,
         loadEarlierError: null,
+        isLoadingLater: false,
+        loadLaterError: null,
       };
 
     case "SYNC_PENDING_PERMISSIONS":
@@ -93,22 +111,38 @@ export function messageStreamReducer(
 
     case "HYDRATE": {
       const hydrated = hydrateTimelineDraft(action.items);
-      return foldState({
-        ...createInitialState(),
-        entries: hydrated.entries,
-        subagents: hydrated.subagents,
-        effort: action.effort ?? null,
-        model: action.model ?? null,
-        pendingPermissions: action.pendingPermissions ?? [],
-        expandedEntryIds: state.expandedEntryIds,
-        isInitialized: true,
-        hasEarlierHistory:
-          action.hasEarlier === true && action.windowStartOffset != null,
-        earliestLogOffset:
-          action.hasEarlier === true
-            ? (action.windowStartOffset ?? null)
-            : null,
-      });
+      const subagents = mergeSubagentSummariesIntoRoster(
+        hydrated.subagents,
+        action.subagentSummaries,
+      );
+      const latestOffset =
+        action.windowEndOffset ?? maxValidLogOffset(hydrated.entries);
+      return applyWindowBudgetToState(
+        foldState({
+          ...createInitialState(),
+          entries: hydrated.entries,
+          subagents,
+          effort: action.effort ?? null,
+          model: action.model ?? null,
+          pendingPermissions: action.pendingPermissions ?? [],
+          expandedEntryIds: state.expandedEntryIds,
+          isInitialized: true,
+          hasEarlierHistory:
+            action.hasEarlier === true && action.windowStartOffset != null,
+          earliestLogOffset:
+            action.hasEarlier === true
+              ? (action.windowStartOffset ?? null)
+              : null,
+          hasLaterHistory: action.hasLater === true,
+          latestLogOffset: latestOffset,
+          logSizeBytes: action.logSizeBytes ?? 0,
+          reasoningOmitted: action.reasoningOmitted === true,
+          viewScope: action.viewScope ?? "all",
+          subagentId: action.subagentId ?? null,
+          readOnly: action.readOnly === true,
+        }),
+        "trim_head",
+      );
     }
 
     case "HYDRATE_FAILED":
@@ -125,6 +159,20 @@ export function messageStreamReducer(
         ...state,
         isLoadingEarlier: false,
         loadEarlierError: action.error,
+      };
+
+    case "LOAD_LATER_START":
+    case "JUMP_TO_LATEST_START":
+      return { ...state, isLoadingLater: true, loadLaterError: null };
+
+    case "APPEND_HISTORY":
+      return foldState(appendLaterHistoryEntries(state, action));
+
+    case "LOAD_LATER_FAILED":
+      return {
+        ...state,
+        isLoadingLater: false,
+        loadLaterError: action.error,
       };
 
     case "EVENT": {

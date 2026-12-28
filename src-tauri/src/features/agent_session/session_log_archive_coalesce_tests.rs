@@ -170,25 +170,19 @@ fn json_archive_coalesces_adjacent_snapshots_and_preserves_cross_tool_segments()
             _ => None,
         })
         .collect();
-    assert_eq!(items.len(), 7);
+    assert_eq!(items.len(), 5);
     assert!(
         matches!(items[0], AgentTimelineItem::AssistantMessage { text, .. } if text == "part 1 final")
     );
     assert!(
-        matches!(items[1], AgentTimelineItem::Reasoning { text, duration_ms: Some(420), .. } if text == "sub think done")
+        matches!(items[1], AgentTimelineItem::Todo { items } if items.len() == 1 && items[0].text == "latest")
     );
     assert!(
-        matches!(items[2], AgentTimelineItem::Reasoning { text, duration_ms: Some(250), .. } if text == "main think")
+        matches!(items[2], AgentTimelineItem::AssistantMessage { text, .. } if text == "before tool")
     );
+    assert!(matches!(items[3], AgentTimelineItem::ToolCall { call_id, .. } if call_id == "c1"));
     assert!(
-        matches!(items[3], AgentTimelineItem::Todo { items } if items.len() == 1 && items[0].text == "latest")
-    );
-    assert!(
-        matches!(items[4], AgentTimelineItem::AssistantMessage { text, .. } if text == "before tool")
-    );
-    assert!(matches!(items[5], AgentTimelineItem::ToolCall { call_id, .. } if call_id == "c1"));
-    assert!(
-        matches!(items[6], AgentTimelineItem::AssistantMessage { text, .. } if text == "after tool")
+        matches!(items[4], AgentTimelineItem::AssistantMessage { text, .. } if text == "after tool")
     );
 }
 
@@ -298,26 +292,12 @@ fn json_archive_ignores_permissions_during_snapshot_coalescing_and_controls_duri
     .lines()
     .map(|l| serde_json::from_str(l).expect("parse"))
     .collect();
-    assert_eq!(parsed.len(), 4);
+    assert_eq!(parsed.len(), 2);
     assert!(
         matches!(&parsed[0].event, AgentStreamEvent::Timeline { item: AgentTimelineItem::AssistantMessage { text, .. }, .. } if text == "draft final")
     );
-    assert!(matches!(
-        &parsed[1].event,
-        AgentStreamEvent::Timeline {
-            item: AgentTimelineItem::Reasoning {
-                duration_ms: Some(180),
-                ..
-            },
-            ..
-        }
-    ));
-    assert!(matches!(
-        &parsed[2].event,
-        AgentStreamEvent::UsageUpdated { .. }
-    ));
     assert!(
-        matches!(&parsed[3].event, AgentStreamEvent::Timeline { item: AgentTimelineItem::ToolCall { call_id, .. }, .. } if call_id == "c1")
+        matches!(&parsed[1].event, AgentStreamEvent::Timeline { item: AgentTimelineItem::ToolCall { call_id, .. }, .. } if call_id == "c1")
     );
 }
 
@@ -396,24 +376,9 @@ fn json_archive_coalesces_reasoning_across_deferred_usage_and_backfills_total_du
     .lines()
     .map(|l| serde_json::from_str(l).expect("parse"))
     .collect();
-    assert_eq!(parsed.len(), 3);
+    assert_eq!(parsed.len(), 1);
     assert!(matches!(
         &parsed[0].event,
-        AgentStreamEvent::Timeline {
-            item: AgentTimelineItem::Reasoning {
-                text,
-                duration_ms: Some(180),
-                subagent_id: None,
-            },
-            ..
-        } if text == "step 1 and step 2"
-    ));
-    assert!(matches!(
-        &parsed[1].event,
-        AgentStreamEvent::UsageUpdated { .. }
-    ));
-    assert!(matches!(
-        &parsed[2].event,
         AgentStreamEvent::Timeline {
             item: AgentTimelineItem::ToolCall { call_id, .. },
             ..

@@ -11,7 +11,6 @@ import {
   type SubagentDisplayItem,
 } from "../message-stream/subagent-roster";
 import { useAgentMessageStream } from "../message-stream/use-agent-message-stream";
-import { useExpandTimelineEntry } from "../message-stream/use-expand-timeline-entry";
 import { SessionSubagentTabView } from "../session-workspace/session-subagent-tab-view";
 import {
   SessionWorkspaceTabs,
@@ -109,13 +108,8 @@ export function JsonSessionWorkspaceHost({
     sessionId: workspace.sessionId,
     readOnly: isReadOnlySession,
     isActive: isStreamVisible,
+    viewScope: "main",
   });
-  const onEntryExpandedChange = useExpandTimelineEntry(
-    projectId,
-    workspace.sessionId,
-    stream.state,
-    stream.dispatch,
-  );
   const canUseExternalTurnRunning =
     !isReadOnlySession && workspace.sessionStatus === "running";
   const effectiveTurnStatus = useMemo(
@@ -238,13 +232,13 @@ export function JsonSessionWorkspaceHost({
             agentLabel={agentLabel}
             agentType={workspace.agentType}
             isActive={isCurrent && workspace.activeWorkspaceTab === tabId}
-            onBackToMain={handleBackToMain}
-            onEntryExpandedChange={onEntryExpandedChange}
-            onLoadEarlier={stream.loadEarlier}
+            projectId={projectId}
+            readOnly={isReadOnlySession}
             sessionFileLinks={sessionFileLinks}
-            streamState={stream.state}
+            sessionId={workspace.sessionId}
             subagent={subagent}
             subagentId={subagentId}
+            onBackToMain={handleBackToMain}
           />
         ),
       };
@@ -253,14 +247,14 @@ export function JsonSessionWorkspaceHost({
     agentLabel,
     handleBackToMain,
     isCurrent,
-    onEntryExpandedChange,
+    isReadOnlySession,
     openSubagentIds,
+    projectId,
     sessionFileLinks,
-    stream.loadEarlier,
-    stream.state,
     subagentsById,
     workspace.activeWorkspaceTab,
     workspace.agentType,
+    workspace.sessionId,
   ]);
   const subagentTabs = useMemo<SessionWorkspaceSubagentTab[]>(() => {
     if (!extraSubagentTabs || extraSubagentTabs.length === 0) {

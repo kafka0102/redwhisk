@@ -68,6 +68,8 @@ export interface AgentSessionStreamHandle {
   hasPendingHiddenSync?: () => boolean;
   syncVersion?: number;
   loadEarlier?: () => void;
+  loadLater?: () => void;
+  jumpToLatest?: () => void;
 }
 
 interface AgentSessionViewProps {
@@ -332,6 +334,8 @@ function AgentSessionViewInner({
         sessionId={sessionId}
         onEntryExpandedChange={onEntryExpandedChange}
         onLoadEarlier={stream.loadEarlier}
+        onLoadLater={stream.loadLater}
+        onJumpToLatest={stream.jumpToLatest}
         sessionFileLinks={sessionFileLinks}
         subagents={subagents}
         agentLabel={agentLabel}

@@ -127,6 +127,7 @@ pub(crate) fn close_running_subagents_from_items_in_log(
     )
 }
 
+#[cfg(test)]
 pub(crate) fn close_running_subagents_from_items_in_log_with_broadcaster(
     log_path: &str,
     items: &[TimelineHistoryItem],

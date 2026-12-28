@@ -21,6 +21,7 @@ import type {
   ListAgentModesResult,
   ReadAgentTimelineResult,
   SaveAgentAttachmentResult,
+  TimelineViewScope,
 } from "./agent-stream-types";
 
 // 保持既有导入路径，同时让 AgentType 与跨 feature 共享会话命令由中性共享模块承载。
@@ -357,8 +358,18 @@ export interface ReadAgentTimelineInput {
   sessionId: number;
   /** 已覆盖到的会话日志字节。不传则回放整个打开窗口。 */
   sinceLogOffset?: number;
-  /** 向上分页的独占字节上界。传入时读取该偏移之前的最近 50 次主智能体工具调用窗口。 */
+  /** 向上分页的独占字节上界。传入时读取该偏移之前的窗口。 */
   beforeLogOffset?: number;
+  /** 向下分页的独占字节下界。传入时读取起始偏移严格大于该值的后续窗口。 */
+  afterLogOffset?: number;
+  /** 视图过滤范围：all（默认）、main 或 subagent。 */
+  viewScope?: TimelineViewScope;
+  /** 当 viewScope 为 subagent 时必填的子智能体标识。 */
+  subagentId?: string;
+  /** 可选单页最大估算字节覆盖（仅用于收紧默认 2 MiB 预算）。 */
+  maxBytes?: number;
+  /** 可选单页最大条目数覆盖（仅用于收紧默认 80 条预算）。 */
+  maxItems?: number;
 }
 
 export interface SwitchAgentSessionDisplayModeInput {

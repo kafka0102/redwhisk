@@ -11,7 +11,8 @@ use crate::db::issue_completion_flow_repository::{
 };
 use crate::db::issue_repository::IssueRepository;
 use crate::db::issue_stage_repository::IssueStageRepository;
-use crate::features::issue::archive::{cleanup_runtime_issue_log, rollback_issue_archive};
+use crate::features::agent_session::ArchiveRollbackGuard;
+use crate::features::issue::archive::cleanup_runtime_issue_log;
 use crate::features::issue::time::current_epoch_millis_for_db;
 use crate::features::issue::validation::{issue_database_error, issue_not_found};
 use crate::git::status::GitSnapshot;
@@ -74,7 +75,7 @@ impl<'connection> CompletionFlow<'_, 'connection> {
             .ok_or_else(|| issue_not_found(issue.id))?
         };
 
-        let issue_archive = if session.status != AgentSessionStatus::Closed {
+        let archive_guard = if session.status != AgentSessionStatus::Closed {
             let closed_opt = if session.closed_at.is_none() {
                 AgentSessionRepository::mark_terminated_in_transaction(
                     &transaction,
@@ -92,18 +93,19 @@ impl<'connection> CompletionFlow<'_, 'connection> {
                 .map_err(issue_database_error)?
             };
             if let Some(closed_session) = closed_opt {
-                let issue_archive = self.service.archive_issue_session_in_transaction(
-                    &transaction,
-                    &completed_issue,
-                    &closed_session,
-                )?;
+                let guard =
+                    ArchiveRollbackGuard::new(self.service.archive_issue_session_in_transaction(
+                        &transaction,
+                        &completed_issue,
+                        &closed_session,
+                    )?);
                 let session_event_payload = json!({
                     "sessionId": closed_session.id,
                     "issueId": closed_session.issue_id,
                     "status": "closed",
                     "reason": completion_session_close_reason(option),
                     "commitHash": commit_hash,
-                    "logPath": issue_archive
+                    "logPath": guard
                         .as_ref()
                         .map(|archive| archive.archive_path.as_str())
                         .unwrap_or(closed_session.log_path.as_str()),
@@ -117,20 +119,20 @@ impl<'connection> CompletionFlow<'_, 'connection> {
                     completed_issue.updated_at,
                 )
                 .map_err(issue_database_error)?;
-                issue_archive
+                guard
             } else {
-                self.service.archive_issue_session_in_transaction(
+                ArchiveRollbackGuard::new(self.service.archive_issue_session_in_transaction(
                     &transaction,
                     &completed_issue,
                     session,
-                )?
+                )?)
             }
         } else {
-            self.service.archive_issue_session_in_transaction(
+            ArchiveRollbackGuard::new(self.service.archive_issue_session_in_transaction(
                 &transaction,
                 &completed_issue,
                 session,
-            )?
+            )?)
         };
 
         let extra_closed_ids = close_extra_issue_sessions_and_mark_worktree_cleaned(
@@ -141,7 +143,6 @@ impl<'connection> CompletionFlow<'_, 'connection> {
             commit_hash,
             completed_issue.updated_at,
             worktree_reconciled,
-            issue_archive.as_ref(),
         )?;
 
         let issue_action_payload = json!({
@@ -211,10 +212,8 @@ impl<'connection> CompletionFlow<'_, 'connection> {
 
         IssueCompletionFlowRepository::clear_in_transaction(&transaction, issue.id)
             .map_err(issue_database_error)?;
-        if let Err(error) = transaction.commit() {
-            rollback_issue_archive(issue_archive.as_ref());
-            return Err(issue_database_error(error));
-        }
+        transaction.commit().map_err(issue_database_error)?;
+        let issue_archive = archive_guard.defuse();
 
         crate::features::workflow::telemetry::run_eval::refresh_terminal_run_evals_for_issue(
             self.service.issue_repository.connection(),
@@ -304,7 +303,6 @@ fn close_extra_issue_sessions_and_mark_worktree_cleaned(
     commit_hash: Option<&str>,
     updated_at: i64,
     worktree_reconciled: bool,
-    issue_archive: Option<&crate::features::agent_session::IssueSessionArchive>,
 ) -> Result<Vec<i64>, CommandError> {
     let all_issue_sessions =
         AgentSessionMultiRepository::list_non_deleted_by_issue_id_in_transaction(
@@ -368,16 +366,12 @@ fn close_extra_issue_sessions_and_mark_worktree_cleaned(
                 .is_some_and(|path| !std::path::Path::new(path).exists()));
     if worktree_cleaned_on_disk {
         if let Some(workspace_path) = primary_session.workspace_path.as_deref() {
-            if let Err(error) =
-                crate::features::agent_session::worktree_cleanup_gate::mark_worktree_cleaned_in_transaction(
-                    transaction,
-                    workspace_path,
-                    updated_at,
-                )
-            {
-                rollback_issue_archive(issue_archive);
-                return Err(issue_database_error(error));
-            }
+            crate::features::agent_session::worktree_cleanup_gate::mark_worktree_cleaned_in_transaction(
+                transaction,
+                workspace_path,
+                updated_at,
+            )
+            .map_err(issue_database_error)?;
         }
     }
     Ok(closed_ids)

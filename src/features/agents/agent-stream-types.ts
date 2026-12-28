@@ -264,6 +264,17 @@ export interface SaveAgentAttachmentResult {
   kind: AgentAttachmentKindLiteral;
 }
 
+export type TimelineViewScope = "all" | "main" | "subagent";
+
+export interface TimelineSubagentSummary {
+  subagentId: string;
+  status: SubagentRosterStatus;
+  latestSummary?: string | null;
+  startedAtMs?: number | null;
+  endedAtMs?: number | null;
+  lastActivityOrder?: number | null;
+}
+
 export interface TimelineHistoryItem {
   item: AgentTimelineItem;
   /** 这一条最新一次快照在会话日志中的起始字节。 */
@@ -282,8 +293,16 @@ export interface ReadAgentTimelineResult {
   windowStartOffset?: number | null;
   /** 本次窗口之前是否仍有可渲染的历史时间轴条目。 */
   hasEarlier?: boolean;
+  /** 本次窗口之后是否仍有可渲染的较新时间轴条目。 */
+  hasLater?: boolean;
   /** 游标对不上当前日志时，调用方应整份替换。 */
   resetRequired?: boolean;
+  /** 会话日志逻辑字节大小（明文文件大小、分块 gzip 解压大小或旧单流 gzip 估计大小）。 */
+  logSizeBytes?: number | null;
+  /** 本次读取是否因归档或运行态超阈值策略省略了部分 reasoning 条目。 */
+  reasoningOmitted?: boolean;
   /** 打开窗口内仍待用户审批的请求（已被解决的不会出现）。 */
   pendingPermissions?: AgentPermissionRequest[];
+  /** Main 视图沿途汇聚的子智能体轻量摘要。 */
+  subagentSummaries?: TimelineSubagentSummary[];
 }

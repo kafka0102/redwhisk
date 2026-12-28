@@ -11,6 +11,9 @@ import type { MessageStreamEntry } from "./message-stream-types";
 /** 与后端打开回放相同：最近 50 个 Turn。 */
 export const FOLD_HOT_TURN_LIMIT = 50;
 
+/** 单 Turn 内常驻正文的已完成工具调用上限；超出部分剥离正文并保留 logOffset。 */
+export const FOLD_HOT_TOOL_CALL_LIMIT = 40;
+
 export function countTurns(entries: readonly MessageStreamEntry[]): number {
   let turns = 0;
   for (const entry of entries) {
@@ -22,31 +25,53 @@ export function countTurns(entries: readonly MessageStreamEntry[]): number {
 }
 
 /**
- * 超出最近 50 个 Turn 的可折叠项丢掉正文。
- * `expandedIds` 里的条目保持原样，直到用户收起。
+ * 超出最近 50 个 Turn 的可折叠项，或超出最近 40 条已完成 tool_call 的条目丢掉正文。
+ * `expandedIds` 与未完成 `running` 工具保持原样。
  */
 export function foldColdCollapsibleEntries(
   entries: readonly MessageStreamEntry[],
   expandedIds: ReadonlySet<string>,
 ): readonly MessageStreamEntry[] {
   const turns = countTurns(entries);
-  if (turns <= FOLD_HOT_TURN_LIMIT) {
-    return entries;
-  }
-  let seenFromEnd = 0;
-  let hotStart = entries.length;
-  for (let index = entries.length - 1; index >= 0; index -= 1) {
-    if (entries[index].kind === "turn_boundary") {
-      seenFromEnd += 1;
-      if (seenFromEnd === FOLD_HOT_TURN_LIMIT) {
-        hotStart = index;
-        break;
+  let hotStart = 0;
+  if (turns > FOLD_HOT_TURN_LIMIT) {
+    let seenFromEnd = 0;
+    hotStart = entries.length;
+    for (let index = entries.length - 1; index >= 0; index -= 1) {
+      if (entries[index].kind === "turn_boundary") {
+        seenFromEnd += 1;
+        if (seenFromEnd === FOLD_HOT_TURN_LIMIT) {
+          hotStart = index;
+          break;
+        }
       }
     }
   }
+
+  const coldToolIndices = new Set<number>();
+  let completedToolsInTurn = 0;
+  for (let index = entries.length - 1; index >= 0; index -= 1) {
+    const entry = entries[index];
+    if (entry.kind === "turn_boundary") {
+      completedToolsInTurn = 0;
+      continue;
+    }
+    if (entry.item.type === "tool_call" && entry.item.status !== "running") {
+      completedToolsInTurn += 1;
+      if (completedToolsInTurn > FOLD_HOT_TOOL_CALL_LIMIT) {
+        coldToolIndices.add(index);
+      }
+    }
+  }
+
+  if (hotStart === 0 && coldToolIndices.size === 0) {
+    return entries;
+  }
+
   let changed = false;
   const next = entries.map((entry, index) => {
-    if (index >= hotStart || expandedIds.has(entry.id)) {
+    const isCold = index < hotStart || coldToolIndices.has(index);
+    if (!isCold || expandedIds.has(entry.id)) {
       return entry;
     }
     const folded = foldEntryToPlaceholder(entry);

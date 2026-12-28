@@ -1,6 +1,6 @@
 //! 会话日志 gzip 压缩、原子写入与透明解压读取辅助。
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::VecDeque;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufRead, BufReader, BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
@@ -12,30 +12,37 @@ use flate2::Compression;
 
 use crate::types::agent_session_stream::AgentStreamEvent;
 
-use super::session_log_line::line_starts_mid_record;
+pub(super) use super::session_log_gzip_window::for_each_gzip_tool_call_window_until;
+pub use super::session_log_gzip_window::{
+    for_each_gzip_tool_call_window_with_meta_until, GzipWindowScanMeta,
+};
+#[cfg(test)]
+pub(super) use super::session_log_gzip_window::{
+    for_each_legacy_gzip_tool_call_window_with_limit, gzip_window_passes, reset_gzip_window_passes,
+};
+use super::session_log_line::{
+    line_starts_mid_record, read_bounded_line_raw_with_limit, skip_reader_bytes,
+    SESSION_LOG_LINE_MAX_BYTES,
+};
 use super::timeline::{
     bytes_contain, structured_events_from_log_line, EFFORT_CHANGED_MARKER, MODEL_CHANGED_MARKER,
 };
 
 const GZIP_MAGIC: [u8; 2] = [0x1f, 0x8b];
-const SESSION_LOG_LINE_MAX_BYTES: usize = 32 * 1024 * 1024;
 static TEMP_FILE_SEQ: AtomicU64 = AtomicU64::new(0);
 
-struct TempFileGuard {
+pub(super) struct TempFileGuard {
     path: PathBuf,
     active: bool,
 }
-
 impl TempFileGuard {
     fn new(path: PathBuf) -> Self {
         Self { path, active: true }
     }
-
     fn defuse(&mut self) {
         self.active = false;
     }
 }
-
 impl Drop for TempFileGuard {
     fn drop(&mut self) {
         if self.active {
@@ -110,7 +117,7 @@ pub(super) fn open_session_log_reader_range(
         };
     }
     let mut reader = BufReader::new(MultiGzDecoder::new(BufReader::new(file)));
-    let _ = skip_bytes(&mut reader, start)?;
+    let _ = skip_reader_bytes(&mut reader, start)?;
     match limit {
         Some(len) => Ok(Box::new(reader.take(len))),
         None => Ok(Box::new(reader)),
@@ -126,7 +133,7 @@ pub(crate) fn read_session_log_to_bytes(path: &Path) -> io::Result<Vec<u8>> {
 
 pub(crate) fn read_gzip_session_log_line_at(path: &Path, offset: u64) -> io::Result<String> {
     let mut reader = open_session_log_reader(path)?;
-    let skipped = skip_bytes(&mut reader, offset)?;
+    let skipped = skip_reader_bytes(&mut reader, offset)?;
     if skipped < offset {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -134,7 +141,7 @@ pub(crate) fn read_gzip_session_log_line_at(path: &Path, offset: u64) -> io::Res
         ));
     }
     let mut line = Vec::new();
-    let _ = read_bounded_line_raw(&mut reader, &mut line)?;
+    let _ = read_bounded_line_raw_with_limit(&mut reader, &mut line, SESSION_LOG_LINE_MAX_BYTES)?;
     if line_starts_mid_record(&line) {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
@@ -144,14 +151,38 @@ pub(crate) fn read_gzip_session_log_line_at(path: &Path, offset: u64) -> io::Res
     String::from_utf8(line).map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
 }
 
-fn next_temp_path(target_path: &Path) -> PathBuf {
-    let parent = target_path.parent().unwrap_or_else(|| Path::new("."));
-    let file_name = target_path
+pub(super) fn create_atomic_temp_file<E>(
+    target: &Path,
+    on_io_error: &impl Fn(io::Error) -> E,
+) -> Result<(File, TempFileGuard), E> {
+    let parent = target.parent().filter(|d| !d.as_os_str().is_empty());
+    if let Some(dir) = parent {
+        fs::create_dir_all(dir).map_err(on_io_error)?;
+    }
+    let name = target
         .file_name()
-        .map(|name| name.to_string_lossy())
+        .map(|n| n.to_string_lossy())
         .unwrap_or_else(|| "archive".into());
     let seq = TEMP_FILE_SEQ.fetch_add(1, Ordering::Relaxed);
-    parent.join(format!("{file_name}.{}.{seq}.tmp", std::process::id()))
+    let tmp = parent
+        .unwrap_or_else(|| Path::new("."))
+        .join(format!("{name}.{}.{seq}.tmp", std::process::id()));
+    let file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&tmp)
+        .map_err(on_io_error)?;
+    Ok((file, TempFileGuard::new(tmp)))
+}
+
+pub(super) fn commit_atomic_temp_file<E>(
+    guard: &mut TempFileGuard,
+    target: &Path,
+    on_io_error: &impl Fn(io::Error) -> E,
+) -> Result<(), E> {
+    fs::rename(&guard.path, target).map_err(on_io_error)?;
+    guard.defuse();
+    Ok(())
 }
 
 pub(super) fn with_atomic_gzip_writer<T, E>(
@@ -159,29 +190,17 @@ pub(super) fn with_atomic_gzip_writer<T, E>(
     on_io_error: impl Fn(io::Error) -> E,
     f: impl FnOnce(&mut GzEncoder<BufWriter<File>>) -> Result<T, E>,
 ) -> Result<T, E> {
-    if let Some(parent) = target_path
-        .parent()
-        .filter(|dir| !dir.as_os_str().is_empty())
-    {
-        fs::create_dir_all(parent).map_err(&on_io_error)?;
-    }
-    let temp_path = next_temp_path(target_path);
-    let file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&temp_path)
-        .map_err(&on_io_error)?;
-    let mut guard = TempFileGuard::new(temp_path);
+    let (file, mut guard) = create_atomic_temp_file(target_path, &on_io_error)?;
     let mut encoder = GzEncoder::new(BufWriter::new(file), Compression::default());
     let value = f(&mut encoder)?;
     let mut writer = encoder.finish().map_err(&on_io_error)?;
     writer.flush().map_err(&on_io_error)?;
     drop(writer);
-    fs::rename(&guard.path, target_path).map_err(&on_io_error)?;
-    guard.defuse();
+    commit_atomic_temp_file(&mut guard, target_path, &on_io_error)?;
     Ok(value)
 }
 
+#[cfg(test)]
 pub(crate) fn write_gzip_atomic(target_path: &Path, bytes: &[u8]) -> io::Result<()> {
     with_atomic_gzip_writer(target_path, |error| error, |enc| enc.write_all(bytes))
 }
@@ -202,86 +221,31 @@ pub fn compress_plain_archive_to_gzip_keep_source(
     Ok(fs::metadata(target_path)?.len())
 }
 
-pub(super) fn session_log_logical_len(path: &Path) -> io::Result<u64> {
+fn scan_logical_len(path: &Path, limit: Option<u64>) -> io::Result<(u64, bool)> {
     let mut reader = open_session_log_reader(path)?;
     let mut total = 0u64;
     loop {
-        let buf = reader.fill_buf()?;
-        if buf.is_empty() {
-            return Ok(total);
+        let len = reader.fill_buf()?.len();
+        if len == 0 {
+            return Ok((total, false));
         }
-        let len = buf.len();
         total = total.saturating_add(len as u64);
         reader.consume(len);
+        if limit.is_some_and(|max| total > max) {
+            return Ok((total, true));
+        }
     }
+}
+
+pub(super) fn session_log_logical_len(path: &Path) -> io::Result<u64> {
+    scan_logical_len(path, None).map(|(total, _)| total)
 }
 
 pub(super) fn session_log_decompressed_len_exceeds(path: &Path, limit: u64) -> io::Result<bool> {
-    let mut reader = open_session_log_reader(path)?;
-    let mut total = 0u64;
-    loop {
-        let buf = reader.fill_buf()?;
-        if buf.is_empty() {
-            return Ok(false);
-        }
-        let len = buf.len();
-        total = total.saturating_add(len as u64);
-        reader.consume(len);
-        if total > limit {
-            return Ok(true);
-        }
-    }
+    scan_logical_len(path, Some(limit)).map(|(_, exceeded)| exceeded)
 }
 
-fn skip_bytes(reader: &mut impl BufRead, count: u64) -> io::Result<u64> {
-    let mut remaining = count;
-    while remaining > 0 {
-        let buf = reader.fill_buf()?;
-        if buf.is_empty() {
-            break;
-        }
-        let step = (buf.len() as u64).min(remaining) as usize;
-        reader.consume(step);
-        remaining -= step as u64;
-    }
-    Ok(count - remaining)
-}
-
-fn read_bounded_line_raw(reader: &mut impl BufRead, out: &mut Vec<u8>) -> io::Result<usize> {
-    out.clear();
-    let mut total_read = 0usize;
-    loop {
-        let buf = reader.fill_buf()?;
-        if buf.is_empty() {
-            break;
-        }
-        let (chunk, found_nl) = match buf.iter().position(|byte| *byte == b'\n') {
-            Some(pos) => (buf.get(..pos + 1).unwrap_or(buf), true),
-            None => (buf, false),
-        };
-        let chunk_len = chunk.len();
-        let payload = if found_nl {
-            chunk.get(..chunk_len - 1).unwrap_or(&[])
-        } else {
-            chunk
-        };
-        if out.len().saturating_add(payload.len()) > SESSION_LOG_LINE_MAX_BYTES {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "session log line exceeds read limit",
-            ));
-        }
-        out.extend_from_slice(payload);
-        reader.consume(chunk_len);
-        total_read = total_read.saturating_add(chunk_len);
-        if found_nl {
-            break;
-        }
-    }
-    Ok(total_read)
-}
-
-fn for_each_gzip_log_line_until(
+pub(super) fn for_each_gzip_log_line_until(
     path: &Path,
     start_offset: u64,
     end_offset: Option<u64>,
@@ -292,10 +256,10 @@ fn for_each_gzip_log_line_until(
         return Ok(());
     }
     let mut reader = open_session_log_reader_range(path, start_offset, limit)?;
-    let mut line = Vec::new();
-    let mut offset = start_offset;
+    let (mut line, mut offset) = (Vec::new(), start_offset);
     loop {
-        let read = read_bounded_line_raw(&mut reader, &mut line)?;
+        let read =
+            read_bounded_line_raw_with_limit(&mut reader, &mut line, SESSION_LOG_LINE_MAX_BYTES)?;
         if read == 0 {
             break;
         }
@@ -332,38 +296,6 @@ pub(super) fn for_each_gzip_turn_window(
     Ok(start)
 }
 
-pub(super) fn for_each_gzip_tool_call_window_until(
-    path: &Path,
-    tool_call_limit: usize,
-    end_offset: Option<u64>,
-    mut extract_call_id: impl for<'a> FnMut(&'a [u8]) -> Option<&'a [u8]>,
-    visit: &mut impl FnMut(u64, &[u8]) -> io::Result<()>,
-) -> io::Result<u64> {
-    if end_offset == Some(0) {
-        return Ok(0);
-    }
-    let mut latest_by_call_id = HashMap::<Vec<u8>, u64>::new();
-    for_each_gzip_log_line_until(path, 0, end_offset, |offset, line| {
-        if let Some(call_id) = extract_call_id(line) {
-            if let Some(existing) = latest_by_call_id.get_mut(call_id) {
-                *existing = offset;
-            } else {
-                latest_by_call_id.insert(call_id.to_vec(), offset);
-            }
-        }
-        Ok(())
-    })?;
-    let mut offsets: Vec<u64> = latest_by_call_id.into_values().collect();
-    offsets.sort_unstable_by(|a, b| b.cmp(a));
-    let start = if offsets.len() < tool_call_limit {
-        0
-    } else {
-        offsets.get(tool_call_limit - 1).copied().unwrap_or(0)
-    };
-    for_each_gzip_log_line_until(path, start, end_offset, |off, line| visit(off, line))?;
-    Ok(start)
-}
-
 pub(super) fn has_matching_gzip_line_before(
     path: &Path,
     end_offset: u64,
@@ -375,7 +307,8 @@ pub(super) fn has_matching_gzip_line_before(
     let mut reader = open_session_log_reader_range(path, 0, Some(end_offset))?;
     let mut line = Vec::new();
     loop {
-        let read = read_bounded_line_raw(&mut reader, &mut line)?;
+        let read =
+            read_bounded_line_raw_with_limit(&mut reader, &mut line, SESSION_LOG_LINE_MAX_BYTES)?;
         if read == 0 {
             return Ok(false);
         }
@@ -385,27 +318,35 @@ pub(super) fn has_matching_gzip_line_before(
     }
 }
 
+pub(super) fn update_latest_effort_and_model(
+    line: &[u8],
+    effort: &mut Option<String>,
+    model: &mut Option<String>,
+) {
+    let hit =
+        bytes_contain(line, EFFORT_CHANGED_MARKER) || bytes_contain(line, MODEL_CHANGED_MARKER);
+    let Some(events) = hit
+        .then(|| std::str::from_utf8(line).ok())
+        .flatten()
+        .and_then(|text| structured_events_from_log_line(text.trim()))
+    else {
+        return;
+    };
+    for event in events {
+        match event {
+            AgentStreamEvent::EffortChanged { effort: next } => *effort = next,
+            AgentStreamEvent::ModelChanged { model_id } => *model = Some(model_id),
+            _ => {}
+        }
+    }
+}
+
 pub(super) fn scan_gzip_latest_effort_and_model(
     path: &Path,
 ) -> io::Result<(Option<String>, Option<String>)> {
     let (mut effort, mut model) = (None, None);
     for_each_gzip_log_line_until(path, 0, None, |_, line| {
-        let hit =
-            bytes_contain(line, EFFORT_CHANGED_MARKER) || bytes_contain(line, MODEL_CHANGED_MARKER);
-        let Some(events) = hit
-            .then(|| std::str::from_utf8(line).ok())
-            .flatten()
-            .and_then(|text| structured_events_from_log_line(text.trim()))
-        else {
-            return Ok(());
-        };
-        for event in events {
-            match event {
-                AgentStreamEvent::EffortChanged { effort: next } => effort = next,
-                AgentStreamEvent::ModelChanged { model_id } => model = Some(model_id),
-                _ => {}
-            }
-        }
+        update_latest_effort_and_model(line, &mut effort, &mut model);
         Ok(())
     })?;
     Ok((effort, model))
@@ -433,21 +374,18 @@ pub(super) fn read_terminal_snapshot_compat(
         return crate::agent::pty_session_manager::read_terminal_snapshot(path, max_bytes);
     }
     let mut reader = open_session_log_reader(path).map_err(|error| error.to_string())?;
-    let mut tail = VecDeque::new();
-    let mut chunk = [0u8; 8192];
+    let (mut tail, mut chunk) = (VecDeque::new(), [0u8; 8192]);
     loop {
-        let read = reader.read(&mut chunk).map_err(|error| error.to_string())?;
-        if read == 0 {
+        let n = reader.read(&mut chunk).map_err(|error| error.to_string())?;
+        if n == 0 {
             break;
         }
-        for &byte in chunk.get(..read).unwrap_or(&[]) {
-            if max_bytes == 0 {
-                continue;
-            }
-            if tail.len() == max_bytes {
-                tail.pop_front();
-            }
-            tail.push_back(byte);
+        if max_bytes == 0 {
+            continue;
+        }
+        tail.extend(&chunk[..n]);
+        if tail.len() > max_bytes {
+            tail.drain(..tail.len() - max_bytes);
         }
     }
     let bytes: Vec<u8> = tail.into_iter().collect();

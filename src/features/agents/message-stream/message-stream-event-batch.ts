@@ -23,6 +23,11 @@ import {
   nextSubagentOrderFromDraft,
 } from "./message-stream-draft-subagents";
 import { foldColdCollapsibleEntries } from "./message-stream-fold";
+import {
+  applyWindowBudgetToState,
+  estimateEntriesBytes,
+  maxValidLogOffset,
+} from "./message-stream-memory";
 import type {
   MessageStreamEntry,
   MessageStreamState,
@@ -46,16 +51,21 @@ function lastEntryIsCompletedToolCall(entries: MessageStreamEntry[]): boolean {
   );
 }
 
-function timelineItemBelongsToSubagent(item: AgentTimelineItem): boolean {
+function timelineItemSubagentId(item: AgentTimelineItem): string | null {
   if (
     item.type !== "assistant_message" &&
     item.type !== "reasoning" &&
     item.type !== "tool_call" &&
     item.type !== "compaction"
   ) {
-    return false;
+    return null;
   }
-  return Boolean(item.subagentId?.trim());
+  const trimmed = item.subagentId?.trim();
+  return trimmed ? trimmed : null;
+}
+
+function timelineItemBelongsToSubagent(item: AgentTimelineItem): boolean {
+  return timelineItemSubagentId(item) !== null;
 }
 
 /** timeline item 是否代表主 agent 正在产出（用于在误判中断后恢复 running）。 */
@@ -87,7 +97,35 @@ export function foldState(state: MessageStreamState): MessageStreamState {
   if (entries === state.entries) {
     return state;
   }
-  return { ...state, entries: entries.slice() };
+  const nextEntries = entries.slice();
+  return {
+    ...state,
+    entries: nextEntries,
+    estimatedMemoryBytes: estimateEntriesBytes(nextEntries),
+  };
+}
+
+function advanceLogSize(
+  current: number | undefined,
+  offset: number | undefined,
+): number | undefined {
+  if (offset == null || offset <= 0) {
+    return current;
+  }
+  return current == null ? offset : Math.max(current, offset);
+}
+
+function shouldIsolateTimelineFromEntries(
+  state: MessageStreamState,
+  itemSubagentId: string | null,
+): boolean {
+  if (state.viewScope === "main") {
+    return itemSubagentId !== null;
+  }
+  if (state.viewScope === "subagent") {
+    return itemSubagentId !== (state.subagentId ?? null);
+  }
+  return false;
 }
 
 export function applyEventsWithDraft(
@@ -99,6 +137,7 @@ export function applyEventsWithDraft(
   let acc = state;
   let changed = false;
   let needsFold = false;
+  const isHistoricalWindow = state.hasLaterHistory === true;
 
   const ensureMutableAcc = (): MessageStreamState => {
     if (!changed) {
@@ -115,6 +154,7 @@ export function applyEventsWithDraft(
     const replayed = queued.replayed === true;
 
     if (
+      !isHistoricalWindow &&
       isBatch &&
       (event.type === "turn_started" || event.type === "timeline")
     ) {
@@ -128,15 +168,17 @@ export function applyEventsWithDraft(
         break;
 
       case "turn_started": {
-        appendTurnBoundaryToDraft(draft, event.turnId);
+        if (!isHistoricalWindow) {
+          appendTurnBoundaryToDraft(draft, event.turnId);
+          if (!isBatch) {
+            needsFold = true;
+          }
+        }
         const target = ensureMutableAcc();
         target.turnStatus = "running";
         target.turnInterrupted = false;
         target.interruptedStopReason = null;
         target.subagentInterrupted = false;
-        if (!isBatch) {
-          needsFold = true;
-        }
         break;
       }
 
@@ -145,7 +187,8 @@ export function applyEventsWithDraft(
         const stopReason = event.stopReason ?? null;
         const reasonAbnormal = !isCleanStopReason(stopReason);
         const interrupted =
-          reasonAbnormal || lastEntryIsCompletedToolCall(draft.entries);
+          reasonAbnormal ||
+          (!isHistoricalWindow && lastEntryIsCompletedToolCall(draft.entries));
         const target = ensureMutableAcc();
         target.turnStatus = "idle";
         target.usage = usage;
@@ -157,11 +200,13 @@ export function applyEventsWithDraft(
       }
 
       case "turn_failed": {
-        const errorEntry = toEntry(
-          { type: "error", message: event.error },
-          draft.entries.length,
-        );
-        pushEntry(draft, errorEntry);
+        if (!isHistoricalWindow) {
+          const errorEntry = toEntry(
+            { type: "error", message: event.error },
+            draft.entries.length,
+          );
+          pushEntry(draft, errorEntry);
+        }
         const target = ensureMutableAcc();
         target.turnStatus = "failed";
         target.lastError = event.error;
@@ -184,7 +229,9 @@ export function applyEventsWithDraft(
             subagentId,
             status: "ended",
           };
-          closeEndedCollabLaunchesInDraft(draft, item);
+          if (!isHistoricalWindow) {
+            closeEndedCollabLaunchesInDraft(draft, item);
+          }
           foldSubagentRosterIntoDraft(draft, item, {
             order: nextSubagentOrderFromDraft(draft),
           });
@@ -196,6 +243,7 @@ export function applyEventsWithDraft(
       }
 
       case "timeline": {
+        const itemLogOffset = event.logOffset ?? envelopeLogOffset;
         foldSubagentRosterIntoDraft(draft, event.item, {
           order: nextSubagentOrderFromDraft(draft, event.seq),
           timestampMs: event.timestamp > 0 ? event.timestamp : null,
@@ -203,9 +251,30 @@ export function applyEventsWithDraft(
         const nextLastSeq =
           event.seq > (acc.lastSeq ?? -1) ? event.seq : acc.lastSeq;
         if (event.item.type === "subagent_roster") {
-          closeEndedCollabLaunchesInDraft(draft, event.item);
+          if (!isHistoricalWindow) {
+            closeEndedCollabLaunchesInDraft(draft, event.item);
+          }
           const target = ensureMutableAcc();
           target.lastSeq = nextLastSeq;
+          target.logSizeBytes = advanceLogSize(
+            target.logSizeBytes,
+            itemLogOffset,
+          );
+          break;
+        }
+        if (
+          isHistoricalWindow ||
+          shouldIsolateTimelineFromEntries(
+            state,
+            timelineItemSubagentId(event.item),
+          )
+        ) {
+          const target = ensureMutableAcc();
+          target.lastSeq = nextLastSeq;
+          target.logSizeBytes = advanceLogSize(
+            target.logSizeBytes,
+            itemLogOffset,
+          );
           break;
         }
         // 仅非补读的产出事件可清除中断态；正常 end_turn 后的迟到收尾保持 idle。
@@ -218,10 +287,14 @@ export function applyEventsWithDraft(
         const applied = applyTimelineItemToDraft(
           draft,
           event.item,
-          event.logOffset ?? envelopeLogOffset,
+          itemLogOffset,
         );
         const target = ensureMutableAcc();
         target.lastSeq = nextLastSeq;
+        target.logSizeBytes = advanceLogSize(
+          target.logSizeBytes,
+          itemLogOffset,
+        );
         if (activeWorkClearsInterrupt) {
           applyInterruptCleared(acc, target);
         }
@@ -252,12 +325,30 @@ export function applyEventsWithDraft(
       }
 
       case "timeline_delta": {
+        const deltaSubagentId = event.subagentId?.trim() || null;
+        if (
+          isHistoricalWindow ||
+          shouldIsolateTimelineFromEntries(state, deltaSubagentId)
+        ) {
+          const nextSize = advanceLogSize(acc.logSizeBytes, envelopeLogOffset);
+          if (nextSize !== acc.logSizeBytes) {
+            const target = ensureMutableAcc();
+            target.logSizeBytes = nextSize;
+          }
+          break;
+        }
         const result = applyTimelineDeltaToDraft(
           draft,
-          event,
+          deltaSubagentId !== (event.subagentId ?? null)
+            ? { ...event, subagentId: deltaSubagentId ?? undefined }
+            : event,
           envelopeLogOffset,
         );
         const target = ensureMutableAcc();
+        target.logSizeBytes = advanceLogSize(
+          target.logSizeBytes,
+          envelopeLogOffset,
+        );
         if (result === "resync") {
           target.needsDeltaResync = true;
           break;
@@ -265,7 +356,7 @@ export function applyEventsWithDraft(
         const clearsInterrupt =
           !replayed &&
           event.delta.length > 0 &&
-          !event.subagentId?.trim() &&
+          !deltaSubagentId &&
           (acc.turnInterrupted || acc.subagentInterrupted);
         if (clearsInterrupt) {
           applyInterruptCleared(acc, target);
@@ -324,7 +415,18 @@ export function applyEventsWithDraft(
   }
   acc.entries = draft.entries;
   acc.subagents = draft.subagents;
-  return needsFold ? foldState(acc) : acc;
+  if (isHistoricalWindow) {
+    return acc;
+  }
+  const latestOffset = maxValidLogOffset(draft.entries);
+  if (latestOffset !== null) {
+    acc.latestLogOffset =
+      acc.latestLogOffset == null
+        ? latestOffset
+        : Math.max(acc.latestLogOffset, latestOffset);
+  }
+  const folded = needsFold ? foldState(acc) : acc;
+  return applyWindowBudgetToState(folded, "trim_head");
 }
 
 function applyInterruptCleared(

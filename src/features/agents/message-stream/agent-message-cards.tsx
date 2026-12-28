@@ -91,13 +91,19 @@ export const AgentMessageCards = memo(function AgentMessageCards({
       MESSAGE_STREAM_INITIAL_WINDOW_BLOCKS,
     ).visibleBlocks;
   }, [blocks, entries]);
+  const expandedEntryIdSet = useMemo(
+    () => new Set(expandedEntryIds),
+    [expandedEntryIds],
+  );
+  // 使用未裁剪的 sourceEntries（窗口已封顶 <= 300 条）以保留跨 turn_boundary / 子智能体工具的 HTML 原型预览契约。
+  const htmlPreviewSourceEntries = sourceEntries ?? entries;
   const workspaceHtmlPreviewPathsByEntryId = useMemo(
     () =>
       deriveAssistantWorkspaceHtmlPreviewPaths(
-        sourceEntries ?? entries,
+        htmlPreviewSourceEntries,
         sessionFileLinks,
       ),
-    [entries, sessionFileLinks, sourceEntries],
+    [htmlPreviewSourceEntries, sessionFileLinks],
   );
   const [lightboxState, setLightboxState] = useState<{
     images: MessageLightboxImage[];
@@ -160,7 +166,7 @@ export const AgentMessageCards = memo(function AgentMessageCards({
               blockIndex === renderedBlocks.length - 1 &&
               block.entry.item.type === "assistant_message"
             }
-            isDetailOpen={expandedEntryIds.includes(block.entry.id)}
+            isDetailOpen={expandedEntryIdSet.has(block.entry.id)}
             loadError={entryLoadErrors[block.entry.id]}
             onEntryExpandedChange={onEntryExpandedChange}
             sessionFileLinks={sessionFileLinks}

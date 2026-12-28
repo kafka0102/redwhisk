@@ -15,6 +15,9 @@ vi.mock("../../../shared/paths/use-home-path", () => ({
   useHomePath: () => "/Users/tester",
 }));
 
+const mockLoadLater = vi.fn();
+const mockJumpToLatest = vi.fn();
+
 vi.mock("../message-stream/use-agent-message-stream", () => ({
   useAgentMessageStream: (args: unknown) => {
     useAgentMessageStreamSpy(args);
@@ -32,6 +35,8 @@ vi.mock("../message-stream/use-agent-message-stream", () => ({
         subagentInterrupted: false,
       },
       dispatch: vi.fn(),
+      loadLater: mockLoadLater,
+      jumpToLatest: mockJumpToLatest,
     };
   },
 }));
@@ -189,12 +194,16 @@ describe("TeamSubagentTabHost", () => {
       sessionId: 501,
       readOnly: false,
       isActive: true,
+      viewScope: "subagent",
+      subagentId: "sub-1",
     });
     expect(tabViewSpy).toHaveBeenLastCalledWith(
       expect.objectContaining({
         agentLabel: "显式名称",
         agentType: "codex",
         onEntryExpandedChange: mockExpandHandler,
+        onJumpToLatest: mockJumpToLatest,
+        onLoadLater: mockLoadLater,
         sessionFileLinks: expect.objectContaining({
           projectId: 9,
           sessionId: 501,
@@ -225,6 +234,8 @@ describe("TeamSubagentTabHost", () => {
       sessionId: 501,
       readOnly: true,
       isActive: false,
+      viewScope: "subagent",
+      subagentId: "sub-1",
     });
     expect(tabViewSpy).toHaveBeenLastCalledWith(
       expect.objectContaining({
@@ -254,6 +265,8 @@ describe("TeamSubagentTabHost", () => {
       sessionId: 501,
       readOnly: true,
       isActive: true,
+      viewScope: "subagent",
+      subagentId: "sub-1",
     });
     expect(tabViewSpy).toHaveBeenLastCalledWith(
       expect.objectContaining({
@@ -281,6 +294,8 @@ describe("TeamSubagentTabHost", () => {
       sessionId: 501,
       readOnly: true,
       isActive: true,
+      viewScope: "subagent",
+      subagentId: "sub-1",
     });
   });
 });

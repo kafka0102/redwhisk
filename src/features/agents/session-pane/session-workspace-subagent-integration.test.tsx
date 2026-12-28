@@ -311,12 +311,25 @@ describe("SessionWorkspacePane Subagent 集成", () => {
       </I18nProvider>,
     );
 
-    // 仍然只调用过一次 readAgentTimeline（无双订阅）
-    expect(streamMocks.readAgentTimeline).toHaveBeenCalledTimes(1);
+    // 主会话流订阅 1 次（viewScope: "main"），打开 Subagent Tab 按需独立订阅 1 次（viewScope: "subagent"）
+    await waitFor(() => {
+      expect(streamMocks.readAgentTimeline).toHaveBeenCalledTimes(2);
+    });
+    expect(streamMocks.readAgentTimeline).toHaveBeenNthCalledWith(1, {
+      projectId: 1,
+      sessionId: 10,
+      viewScope: "main",
+    });
+    expect(streamMocks.readAgentTimeline).toHaveBeenNthCalledWith(2, {
+      projectId: 1,
+      sessionId: 10,
+      viewScope: "subagent",
+      subagentId: "sub-1",
+    });
 
     const subTab = screen.getByRole("tab", { name: "Sub One" });
     expect(subTab).toHaveAttribute("aria-selected", "true");
-    expect(screen.getByText("Sub One 前序推理完成")).toBeInTheDocument();
+    expect(await screen.findByText("Sub One 前序推理完成")).toBeInTheDocument();
     expect(screen.queryByText("Sub Two 前序推理完成")).toBeNull();
 
     // 主会话面板保活挂载且带 hidden
@@ -631,7 +644,7 @@ describe("SessionWorkspacePane Subagent 集成", () => {
         "aria-selected",
         "true",
       );
-      fireEvent.click(screen.getByText("src/archived.ts"));
+      fireEvent.click(await screen.findByText("src/archived.ts"));
       expect(await screen.findByText("lazy archive body")).toBeInTheDocument();
       expect(streamMocks.readTimelineItemAtOffset).toHaveBeenCalledWith({
         projectId: 1,

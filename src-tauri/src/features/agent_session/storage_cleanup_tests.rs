@@ -315,6 +315,7 @@ fn complete_standalone_session_removes_tui_attachments_and_keeps_json_attachment
         )
         .expect("complete json standalone");
     assert_eq!(res_json.action, CompleteIssueFlowAction::Completed);
+    super::super::async_archive::wait_for_async_archives_for_test();
     let json_archive =
         build_standalone_archive_path(&data_dir, 1, 2, "json").expect("json archive");
     assert!(Path::new(&json_archive).is_file() && !json_rt.exists());

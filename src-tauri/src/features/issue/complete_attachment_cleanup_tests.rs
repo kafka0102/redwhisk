@@ -8,7 +8,7 @@ use crate::agent::pty_session_manager::PtySessionManager;
 use crate::agent::session_registry::AgentSessionRegistry;
 use crate::db::issue_repository::IssueRepository;
 use crate::features::agent_session::{
-    build_issue_archive_log_path, build_issue_archive_path, IssueSessionArchive,
+    build_issue_archive_log_path, build_issue_plain_archive_path, IssueSessionArchive,
 };
 use crate::types::issue::{AdvanceIssueStatusInput, IssueStatus};
 use crate::types::issue_completion::{CompleteIssueFlowAction, CompleteIssueFlowInput};
@@ -181,8 +181,7 @@ fn complete_issue_flow_removes_tui_attachments_and_keeps_json_attachments() {
         )
         .expect("complete json issue flow");
     assert_eq!(res_json.action, CompleteIssueFlowAction::Completed);
-    let json_archive =
-        build_issue_archive_path(&data_dir, 1, 32, 32, "json").expect("json archive");
+    let json_archive = build_issue_plain_archive_path(&data_dir, 1, 32, 32).expect("json archive");
     assert!(Path::new(&json_archive).is_file() && !json_rt.exists());
     assert!(json_att.is_file(), "json attachments must be preserved");
 
@@ -195,6 +194,7 @@ fn complete_issue_flow_removes_tui_attachments_and_keeps_json_attachments() {
             display_mode: "tui".to_string(),
             archive_path: tui_archive.clone(),
             runtime_path: tui_archive.clone(),
+            staged_from_runtime_path: None,
             latest_output: None,
         }),
     );

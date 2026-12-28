@@ -13,10 +13,14 @@ use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
 use crate::types::issue_completion::CompleteIssueFlowAction;
 use crate::types::session_event::SessionEventType;
 
+use super::archive_rollback_guard::ArchiveRollbackGuard;
+use super::async_archive::{
+    build_standalone_plain_archive_path, enqueue_async_json_archive_compression,
+    is_plain_jsonl_path, stage_json_session_archive_sync,
+};
 use super::codex_session_id_capture::resolve_codex_home;
 use super::log_path::{
-    build_standalone_session_archive, is_archived_issue_log_path, remove_session_log_file,
-    IssueSessionArchive,
+    build_standalone_session_archive, is_archived_issue_log_path, IssueSessionArchive,
 };
 use super::service::{agent_session_database_error, current_epoch_millis, AgentSessionService};
 use super::standalone_complete::{project_standalone_result, StandaloneCompleteCtx};
@@ -39,6 +43,9 @@ impl AgentSessionService<'_> {
         );
 
         let archive = self.build_archive_for_standalone_session(ctx.data_dir, ctx.session)?;
+        let archive_path = archive.archive_path.clone();
+        let latest_output = archive.latest_output.clone();
+        let archive_guard = ArchiveRollbackGuard::new(Some(archive));
         let completed_at = current_epoch_millis()?;
 
         let transaction = self
@@ -50,13 +57,12 @@ impl AgentSessionService<'_> {
             &transaction,
             ctx.session.id,
             completed_at,
-            &archive.archive_path,
-            archive.latest_output.as_deref(),
+            &archive_path,
+            latest_output.as_deref(),
         )
         .map_err(agent_session_database_error)?;
 
         let Some(updated_session) = completed_session else {
-            rollback_standalone_temp_archive(&archive);
             return Err(CommandError::new(
                 CommandErrorCode::AgentSessionPersistenceFailed,
                 "Failed to mark standalone Agent Session as completed.",
@@ -72,51 +78,52 @@ impl AgentSessionService<'_> {
             "issueId": updated_session.issue_id,
             "status": "closed",
             "reason": "standalone_session_completed",
-            "logPath": archive.archive_path,
+            "logPath": archive_path,
         })
         .to_string();
-        if let Err(error) = EventRepository::insert_session_event_in_transaction(
+        EventRepository::insert_session_event_in_transaction(
             &transaction,
             updated_session.id,
             SessionEventType::SessionClosed,
             &payload,
             completed_at,
-        ) {
-            rollback_standalone_temp_archive(&archive);
-            return Err(agent_session_database_error(error));
-        }
+        )
+        .map_err(agent_session_database_error)?;
 
         if worktree_cleaned {
-            if let Err(error) =
-                super::standalone_complete_git::mark_standalone_worktree_cleaned_in_transaction(
-                    &transaction,
-                    ctx.session.workspace_path.as_deref(),
-                    completed_at,
-                )
-            {
-                rollback_standalone_temp_archive(&archive);
-                return Err(agent_session_database_error(error));
+            super::standalone_complete_git::mark_standalone_worktree_cleaned_in_transaction(
+                &transaction,
+                ctx.session.workspace_path.as_deref(),
+                completed_at,
+            )
+            .map_err(agent_session_database_error)?;
+        }
+
+        transaction.commit().map_err(agent_session_database_error)?;
+        if let Some(archive) = archive_guard.defuse() {
+            super::storage_cleanup::cleanup_completed_session_storage(
+                ctx.data_dir,
+                ctx.session.id,
+                &ctx.session.display_mode,
+                &archive.runtime_path,
+                &archive.archive_path,
+            );
+            super::storage_cleanup::invalidate_and_prune_project_sessions(
+                self.issue_repository.connection(),
+                ctx.data_dir,
+                ctx.session.project_id,
+                completed_at,
+            );
+            if ctx.session.display_mode != "tui" && is_plain_jsonl_path(&archive.archive_path) {
+                let _ = enqueue_async_json_archive_compression(
+                    ctx.data_dir,
+                    ctx.session.id,
+                    ctx.session.project_id,
+                    &archive.archive_path,
+                    ctx.session.provider_session_id.as_deref(),
+                );
             }
         }
-
-        if let Err(error) = transaction.commit() {
-            rollback_standalone_temp_archive(&archive);
-            return Err(agent_session_database_error(error));
-        }
-
-        super::storage_cleanup::cleanup_completed_session_storage(
-            ctx.data_dir,
-            ctx.session.id,
-            &ctx.session.display_mode,
-            &archive.runtime_path,
-            &archive.archive_path,
-        );
-        super::storage_cleanup::invalidate_and_prune_project_sessions(
-            self.issue_repository.connection(),
-            ctx.data_dir,
-            ctx.session.project_id,
-            completed_at,
-        );
 
         Ok(project_standalone_result(
             ctx,
@@ -124,7 +131,7 @@ impl AgentSessionService<'_> {
             "Standalone session completed.",
             None,
             None,
-            Some(archive.archive_path),
+            Some(archive_path),
             worktree_cleaned,
         ))
     }
@@ -140,8 +147,19 @@ impl AgentSessionService<'_> {
                 display_mode: session.display_mode.clone(),
                 archive_path: session.log_path.clone(),
                 runtime_path: session.log_path.clone(),
+                staged_from_runtime_path: None,
                 latest_output: session.latest_output.clone(),
             });
+        }
+        if session.display_mode != "tui" {
+            let plain =
+                build_standalone_plain_archive_path(data_dir, session.project_id, session.number)?;
+            return stage_json_session_archive_sync(
+                plain,
+                &session.log_path,
+                session.id,
+                &session.display_mode,
+            );
         }
         let agent_type = self
             .agent_profile_repository
@@ -187,12 +205,6 @@ fn shutdown_standalone_runtime_sessions(
     }
     if let Some(handle) = agent_sessions.unregister(session_id) {
         handle.shutdown();
-    }
-}
-
-fn rollback_standalone_temp_archive(archive: &IssueSessionArchive) {
-    if archive.runtime_path != archive.archive_path {
-        remove_session_log_file(Some(archive.archive_path.as_str()));
     }
 }
 

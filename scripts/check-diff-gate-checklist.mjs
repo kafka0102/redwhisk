@@ -3224,33 +3224,26 @@ function main() {
   if (totalFindings === 0) {
     if (opts.json) {
       console.log(
-        JSON.stringify(
-          {
-            totalFindings: 0,
-            stackedCount: 0,
-            duplicateDefaultCount: 0,
-            files: [],
-          },
-          null,
-          2,
-        ),
+        JSON.stringify({
+          totalFindings: 0,
+          stackedCount: 0,
+          duplicateDefaultCount: 0,
+          files: [],
+        }),
       );
     }
-    process.exit(0);
+    process.exitCode = 0;
+    return;
   }
 
   if (opts.json) {
     console.log(
-      JSON.stringify(
-        {
-          totalFindings,
-          stackedCount,
-          duplicateDefaultCount,
-          files: grouped,
-        },
-        null,
-        2,
-      ),
+      JSON.stringify({
+        totalFindings,
+        stackedCount,
+        duplicateDefaultCount,
+        files: grouped,
+      }),
     );
     if (stackedCount > 0 || duplicateDefaultCount > 0) {
       const prefix = opts.failOnStacking ? "错误" : "警告";
@@ -3267,11 +3260,13 @@ function main() {
       }
       if (opts.failOnStacking) {
         for (const msg of msgs) console.error(msg);
-        process.exit(1);
+        process.exitCode = 1;
+        return;
       }
       for (const msg of msgs) console.warn(msg);
     }
-    process.exit(0);
+    process.exitCode = 0;
+    return;
   }
 
   console.log(

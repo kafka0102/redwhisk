@@ -20,12 +20,12 @@ use super::{bytes_contain, structured_events_from_log_line, StructuredTimelineHi
 use crate::types::agent_session_stream::AgentStreamEvent;
 use crate::types::errors::CommandError;
 
-pub(in crate::features::agent_session) use cache::TimelineState;
-pub(super) use cache::{
-    cursor_needs_full_replace, preflight_cursor, prepend_missing_roster,
-    record_full_or_window_state, roster_id, CursorPreflight, StateDelta,
+pub(in crate::features::agent_session) use cache::{
+    cursor_needs_full_replace, prepend_missing_roster, record_full_or_window_state, StateDelta,
+    TimelineState,
 };
 use cache::{evict_cached_state, file_identity, lookup_cached_state, store_cached_state};
+pub(super) use cache::{preflight_cursor, roster_id, CursorPreflight};
 #[cfg(test)]
 pub(in crate::features::agent_session) use cache::{test_file_identity, StateCache};
 
@@ -286,7 +286,7 @@ fn read_tail_from_cursor(
     }
 }
 
-pub(super) fn scan_prefix_state_range(
+pub(in crate::features::agent_session) fn scan_prefix_state_range(
     path: &Path,
     start: u64,
     end: u64,

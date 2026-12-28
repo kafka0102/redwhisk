@@ -3581,7 +3581,7 @@ describe("AgentSessionView 只读门控隔离、审批卡隐藏与历史 3 类 J
     ).not.toBeInTheDocument();
   });
 
-  it("只读完成态保留 WorkLog 折叠与按 logOffset 懒展开详情、思考块展开及 Subagent 点击跳转", async () => {
+  it("只读完成态保留 WorkLog 折叠与按 logOffset 懒展开详情、隐藏思考块及 Subagent 点击跳转", async () => {
     const user = userEvent.setup();
     const onOpenSubagentTab = vi.fn();
     setupTimeline([]);
@@ -3663,11 +3663,10 @@ describe("AgentSessionView 只读门控隔离、审批卡隐藏与历史 3 类 J
     });
     expect(worklogToggle).toHaveAttribute("aria-expanded", "false");
 
-    const reasoningSummary = container.querySelector(
-      ".agents-message__reasoning-summary",
-    ) as HTMLElement;
-    await user.click(reasoningSummary);
-    expect(screen.getByText("详细归档推理步骤")).toBeInTheDocument();
+    expect(
+      container.querySelector(".agents-message__reasoning-summary"),
+    ).toBeNull();
+    expect(screen.queryByText("详细归档推理步骤")).toBeNull();
 
     await user.click(worklogToggle);
     expect(worklogToggle).toHaveAttribute("aria-expanded", "true");

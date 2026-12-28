@@ -49,6 +49,8 @@ function ConnectedTeamSubagentTabHost({
     sessionId: sourceSessionId,
     readOnly: isClosedOrTerminal,
     isActive,
+    viewScope: "subagent",
+    subagentId,
   });
   const onEntryExpandedChange = useExpandTimelineEntry(
     sourceSession.projectId,
@@ -98,6 +100,9 @@ function ConnectedTeamSubagentTabHost({
       isActive={isActive}
       onBackToMain={onBackToMain}
       onEntryExpandedChange={onEntryExpandedChange}
+      onJumpToLatest={stream.jumpToLatest}
+      onLoadEarlier={stream.loadEarlier}
+      onLoadLater={stream.loadLater}
       sessionFileLinks={sessionFileLinks}
       streamState={stream.state}
       subagent={subagent}

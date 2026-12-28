@@ -243,10 +243,9 @@ export default tseslint.config(
   },
   {
     name: "ratchet/@typescript-eslint/no-non-null-assertion",
-    // 19 处既有存量非空断言棘轮豁免；新增与未豁免生产文件禁止使用 `!` 非空断言。
+    // 18 处既有存量非空断言棘轮豁免；新增与未豁免生产文件禁止使用 `!` 非空断言。
     files: [
       "src/app/single-window/single-window-terminals-host-model.ts",
-      "src/features/agents/message-stream/use-agent-message-stream.ts",
       "src/features/issues/issue-run/issue-run-dialog.tsx",
       "src/features/issues/issue-run/issue-run-submit.ts",
       "src/features/issues/issue-run/launch-workflow-panel.tsx",

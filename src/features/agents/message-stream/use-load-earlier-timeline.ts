@@ -14,15 +14,23 @@ import {
 import { getCommandErrorMessage } from "../../../shared/commands/command-error";
 import { useI18n } from "../../../shared/i18n/i18n";
 import { readAgentTimeline } from "../agent-session-commands";
+import type { TimelineViewScope } from "../agent-stream-types";
 import { rememberLogOffset } from "./message-stream-cache";
 import type {
   MessageStreamAction,
   MessageStreamState,
 } from "./message-stream-types";
+import {
+  buildTimelineScopeParams,
+  createTimelineHydrateAction,
+} from "./stream-window-sync";
 
 interface UseLoadEarlierTimelineArgs {
   projectId: number;
   sessionId: number;
+  viewScope?: TimelineViewScope;
+  subagentId?: string | null;
+  readOnly?: boolean;
   stateRef: RefObject<MessageStreamState>;
   dispatch: Dispatch<MessageStreamAction>;
   advanceLogOffset: (offset: number | null | undefined) => void;
@@ -32,6 +40,9 @@ interface UseLoadEarlierTimelineArgs {
 export function useLoadEarlierTimeline({
   projectId,
   sessionId,
+  viewScope,
+  subagentId,
+  readOnly,
   stateRef,
   dispatch,
   advanceLogOffset,
@@ -53,7 +64,7 @@ export function useLoadEarlierTimeline({
       requestTokenRef.current += 1;
       inFlightRef.current = false;
     };
-  }, [projectId, sessionId]);
+  }, [projectId, sessionId, subagentId, viewScope]);
 
   return useCallback(() => {
     const current = stateRef.current;
@@ -71,6 +82,7 @@ export function useLoadEarlierTimeline({
     requestTokenRef.current = token;
     inFlightRef.current = true;
     dispatch({ type: "LOAD_EARLIER_START" });
+    const scopeParams = buildTimelineScopeParams(viewScope, subagentId);
 
     void (async () => {
       try {
@@ -78,12 +90,17 @@ export function useLoadEarlierTimeline({
           projectId,
           sessionId,
           beforeLogOffset,
+          ...scopeParams,
         });
         if (requestTokenRef.current !== token) {
           return;
         }
         if (result.resetRequired) {
-          const full = await readAgentTimeline({ projectId, sessionId });
+          const full = await readAgentTimeline({
+            projectId,
+            sessionId,
+            ...scopeParams,
+          });
           if (requestTokenRef.current !== token) {
             return;
           }
@@ -91,19 +108,19 @@ export function useLoadEarlierTimeline({
             advanceLogOffset(entry.logOffset);
           }
           advanceLogOffset(full.windowEndOffset);
-          dispatch({
-            type: "HYDRATE",
-            items: full.items,
-            effort: full.effort,
-            model: full.model,
-            pendingPermissions: full.pendingPermissions ?? [],
-            hasEarlier: full.hasEarlier,
-            windowStartOffset: full.windowStartOffset,
-          });
+          dispatch(
+            createTimelineHydrateAction(full, {
+              viewScope,
+              subagentId,
+              readOnly,
+            }),
+          );
           rememberLogOffset(
             projectId,
             sessionId,
             full.windowEndOffset ?? getFallbackOffset(),
+            viewScope,
+            subagentId,
           );
           return;
         }
@@ -119,6 +136,15 @@ export function useLoadEarlierTimeline({
           items: result.items,
           hasEarlier: canContinue,
           windowStartOffset: canContinue ? nextStart : null,
+          hasLater: result.hasLater,
+          // 旧页的 windowEndOffset 小于当前窗口尾部偏移；仅在当前窗口尚无 latestLogOffset 时采纳。
+          windowEndOffset:
+            current.latestLogOffset == null
+              ? result.windowEndOffset
+              : undefined,
+          logSizeBytes: result.logSizeBytes,
+          reasoningOmitted: result.reasoningOmitted,
+          subagentSummaries: result.subagentSummaries,
         });
       } catch (error) {
         if (requestTokenRef.current !== token) {
@@ -139,7 +165,10 @@ export function useLoadEarlierTimeline({
     dispatch,
     getFallbackOffset,
     projectId,
+    readOnly,
     sessionId,
     stateRef,
+    subagentId,
+    viewScope,
   ]);
 }

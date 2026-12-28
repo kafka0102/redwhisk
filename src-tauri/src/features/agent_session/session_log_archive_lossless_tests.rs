@@ -213,6 +213,16 @@ fn json_archive_preserves_events_metadata_truncates_tools_backfills_reasoning_fi
     .expect("utf8 archive");
     assert!(!archived.contains("permission_requested"));
     assert!(!archived.contains("permission_resolved"));
+    assert!(!archived.contains("usage_updated"));
+    assert!(!archived.contains("\"type\":\"reasoning\""));
+
+    let mut gz_file = fs::File::open(&archive.archive_path).expect("open chunked archive");
+    assert!(
+        super::session_log_chunked_gzip::read_chunk_index(&mut gz_file)
+            .expect("read chunk index")
+            .is_some(),
+        "archive must include RWIDX001 chunk index"
+    );
 
     let parsed: Vec<AgentStreamEventEnvelope> = archived
         .lines()
@@ -224,7 +234,7 @@ fn json_archive_preserves_events_metadata_truncates_tools_backfills_reasoning_fi
         |e| matches!(&e.event, AgentStreamEvent::ModelChanged { model_id } if model_id == "gpt-5")
     ));
     assert!(parsed.iter().any(|e| matches!(&e.event, AgentStreamEvent::EffortChanged { effort: Some(eff) } if eff == "high")));
-    assert!(parsed
+    assert!(!parsed
         .iter()
         .any(|e| matches!(&e.event, AgentStreamEvent::UsageUpdated { .. })));
     assert!(parsed
@@ -241,19 +251,13 @@ fn json_archive_preserves_events_metadata_truncates_tools_backfills_reasoning_fi
         }
     )));
 
-    let reasoning_duration = parsed.iter().find_map(|e| match &e.event {
+    assert!(!parsed.iter().any(|e| matches!(
+        &e.event,
         AgentStreamEvent::Timeline {
-            item: AgentTimelineItem::Reasoning { duration_ms, .. },
-            timestamp,
-            turn_id,
+            item: AgentTimelineItem::Reasoning { .. },
             ..
-        } => Some((*duration_ms, *timestamp, turn_id.clone())),
-        _ => None,
-    });
-    assert_eq!(
-        reasoning_duration,
-        Some((Some(350), 1000, Some("turn-1".to_string())))
-    );
+        }
+    )));
 
     let tool_output = parsed.iter().find_map(|e| match &e.event {
         AgentStreamEvent::Timeline {

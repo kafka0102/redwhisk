@@ -687,4 +687,43 @@ node -e 'const d = JSON.parse(process.argv[1]); if (d.total !== 1 || d.killed !=
 rust_after_only="$(DIFF_MUTATIONS_REPO_ROOT="${rust_repo}" node "${script}" --scope rust --print-stamp --json)"
 node -e 'const d = JSON.parse(process.argv[1]); if (d.total !== 3 || d.killed !== 3 || !d.complete) process.exit(1);' "${rust_after_only}"
 
+echo "==> --only --merge-stamp 支持分批增量合并并在全部覆齐后置 complete=true"
+merge_repo="${tmp_dir}/merge-repo"
+mkdir -p "${merge_repo}/src/demo" "${merge_repo}/node_modules"
+ln -s "${repo_root}/node_modules/typescript" "${merge_repo}/node_modules/typescript"
+git -C "${merge_repo}" init -q
+git -C "${merge_repo}" config user.email "redwhisk@example.test"
+git -C "${merge_repo}" config user.name "RedWhisk Test"
+printf '%s\n' "export const seed = 0;" >"${merge_repo}/src/demo/seed.ts"
+git -C "${merge_repo}" add src
+git -C "${merge_repo}" commit -q -m "init"
+
+cat >"${merge_repo}/src/demo/part-a.ts" <<'TS'
+export function partA(a: boolean, b: boolean): boolean {
+  return a && b;
+}
+TS
+cat >"${merge_repo}/src/demo/part-b.ts" <<'TS'
+export function partB(x: boolean, y: boolean): boolean {
+  return x || y;
+}
+TS
+merge_cmd='node --input-type=module -e "import { readFileSync } from \"node:fs\"; const a = readFileSync(\"src/demo/part-a.ts\", \"utf8\"); const b = readFileSync(\"src/demo/part-b.ts\", \"utf8\"); if (!a.includes(\"a && b\") || !b.includes(\"x || y\")) process.exit(1);"'
+
+DIFF_MUTATIONS_REPO_ROOT="${merge_repo}" \
+  DIFF_MUTATIONS_TEST_CMD="${merge_cmd}" \
+  node "${script}" --tests src/demo/merge.test.ts --only src/demo/part-a.ts --merge-stamp --json >/dev/null ||
+  fail "第 1 批 --only --merge-stamp 应退出 0"
+stamp_part1="$(DIFF_MUTATIONS_REPO_ROOT="${merge_repo}" node "${script}" --print-stamp --json)"
+node -e 'const d = JSON.parse(process.argv[1]); if (!d.found || d.complete !== false || d.total !== 2 || d.killed !== 2) { console.error(d); process.exit(1); }' "${stamp_part1}" ||
+  fail "第 1 批合并后应为 complete=false 且 total=2：${stamp_part1}"
+
+DIFF_MUTATIONS_REPO_ROOT="${merge_repo}" \
+  DIFF_MUTATIONS_TEST_CMD="${merge_cmd}" \
+  node "${script}" --tests src/demo/merge.test.ts --only src/demo/part-b.ts --merge-stamp --json >/dev/null ||
+  fail "第 2 批 --only --merge-stamp 应退出 0"
+stamp_part2="$(DIFF_MUTATIONS_REPO_ROOT="${merge_repo}" node "${script}" --print-stamp --json)"
+node -e 'const d = JSON.parse(process.argv[1]); if (!d.found || d.complete !== true || d.total !== 4 || d.killed !== 4 || d.survived !== 0) { console.error(d); process.exit(1); }' "${stamp_part2}" ||
+  fail "第 2 批合并后应为 complete=true 且 total=4：${stamp_part2}"
+
 echo "PASS: run-diff-mutations.mjs 契约测试全部通过"

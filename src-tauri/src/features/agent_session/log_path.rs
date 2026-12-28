@@ -31,6 +31,7 @@ pub struct IssueSessionArchive {
     pub display_mode: String,
     pub archive_path: String,
     pub runtime_path: String,
+    pub staged_from_runtime_path: Option<String>,
     pub latest_output: Option<String>,
 }
 
@@ -324,6 +325,7 @@ fn build_tui_session_archive(
         display_mode: "tui".to_string(),
         archive_path,
         runtime_path: runtime_log_path.to_string(),
+        staged_from_runtime_path: None,
         latest_output: latest_output_from_archive_text(&body),
     })
 }

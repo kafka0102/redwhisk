@@ -30,6 +30,7 @@ import { useExpandTimelineEntry } from "./use-expand-timeline-entry";
 import { AgentMessageCards } from "./agent-message-cards";
 import { MessageStreamActiveContext } from "./message-stream-active-context";
 import { LoadEarlierHistoryBar } from "./load-earlier-history-bar";
+import { LoadLaterHistoryBar } from "./load-later-history-bar";
 import { useMessageStreamRenderWindow } from "./use-message-stream-render-window";
 import { usePrependScrollAnchor } from "./use-prepend-scroll-anchor";
 import { installSelectionDragClamp } from "./selection-drag-clamp";
@@ -63,10 +64,11 @@ export function AgentMessageStream({
   sessionId,
   sessionFileLinks,
 }: AgentMessageStreamProps) {
-  const { state, dispatch, isSyncing, loadEarlier } = useAgentMessageStream({
-    projectId,
-    sessionId,
-  });
+  const { state, dispatch, isSyncing, loadEarlier, loadLater, jumpToLatest } =
+    useAgentMessageStream({
+      projectId,
+      sessionId,
+    });
   const onEntryExpandedChange = useExpandTimelineEntry(
     projectId,
     sessionId,
@@ -85,6 +87,8 @@ export function AgentMessageStream({
       autoScrollOnActivate={autoScrollOnActivate}
       onEntryExpandedChange={onEntryExpandedChange}
       onLoadEarlier={loadEarlier}
+      onLoadLater={loadLater}
+      onJumpToLatest={jumpToLatest}
       sessionFileLinks={sessionFileLinks}
     />
   );
@@ -123,6 +127,10 @@ interface AgentMessageStreamViewProps {
   onEntryExpandedChange?: (entryId: string, expanded: boolean) => void;
   /** 向上分页加载更早历史回调。缺省时不渲染顶部加载按钮。 */
   onLoadEarlier?: () => void;
+  /** 向下分页加载更新历史回调。 */
+  onLoadLater?: () => void;
+  /** 无游标跳到最新窗口回调。 */
+  onJumpToLatest?: () => void;
   /**
    * 本地文件链接能力（由 `AgentSessionView` 组装后透传）。
    * 必填但可为 `undefined`：调用方必须显式声明本流是否接侧栏，
@@ -158,6 +166,8 @@ export const AgentMessageStreamView = memo(function AgentMessageStreamView({
   sessionId,
   onEntryExpandedChange,
   onLoadEarlier,
+  onLoadLater,
+  onJumpToLatest,
   sessionFileLinks,
   subagents,
   agentLabel,
@@ -181,8 +191,11 @@ export const AgentMessageStreamView = memo(function AgentMessageStreamView({
     interruptedStopReason,
     subagentInterrupted,
   } = state;
+  const hasLaterHistory = state.hasLaterHistory === true;
   const isClaude = agentType === "claude" || agentType === "claude_code";
-  const isTurnActive = turnStatus === "running" || isTurnRunning;
+  // 历史分页窗口（尾部仍有更新记录）强制禁止活跃思考/流式状态，避免误显示「正在思考」。
+  const isTurnActive =
+    !hasLaterHistory && (turnStatus === "running" || isTurnRunning);
   // Claude 一旦有任意产出就永久隐藏首轮等待占位行；非 Claude 若末尾已有一张
   // 活跃的无时长思考卡且未发生 5 分钟停滞，同样隐藏底部重复的「正在思考…」。
   const hasClaudeOutput =
@@ -261,6 +274,7 @@ export const AgentMessageStreamView = memo(function AgentMessageStreamView({
     scrollRef,
     isPinnedRef,
     entries,
+    isActive,
     isLoadingEarlier: state.isLoadingEarlier === true,
     onLoadEarlier,
     rememberScrollPosition,
@@ -330,9 +344,18 @@ export const AgentMessageStreamView = memo(function AgentMessageStreamView({
     rememberScrollPosition(node);
     const distanceFromBottom =
       node.scrollHeight - node.scrollTop - node.clientHeight;
-    isPinnedRef.current = distanceFromBottom <= PIN_TO_BOTTOM_THRESHOLD_PX;
+    const isNearBottom = distanceFromBottom <= PIN_TO_BOTTOM_THRESHOLD_PX;
+    isPinnedRef.current = isNearBottom;
     trackScrollDirection(node);
     handleWindowScroll(node);
+    if (
+      isNearBottom &&
+      hasLaterHistory &&
+      state.isLoadingLater !== true &&
+      onLoadLater
+    ) {
+      onLoadLater();
+    }
   }
 
   return (
@@ -367,6 +390,11 @@ export const AgentMessageStreamView = memo(function AgentMessageStreamView({
             {lastError}
           </p>
         ) : null}
+        {isInitialized && state.reasoningOmitted === true ? (
+          <p className="agents-message-stream__empty text-xs" role="status">
+            {t("agentsFeature.reasoningOmittedNotice")}
+          </p>
+        ) : null}
         {isInitialized &&
         hiddenBlockCount === 0 &&
         state.hasEarlierHistory === true &&
@@ -393,6 +421,14 @@ export const AgentMessageStreamView = memo(function AgentMessageStreamView({
             onOpenSubagentTab={onOpenSubagentTab}
           />
         </MessageStreamActiveContext.Provider>
+        {isInitialized && hasLaterHistory && onLoadLater ? (
+          <LoadLaterHistoryBar
+            isLoading={state.isLoadingLater === true}
+            error={state.loadLaterError}
+            onLoadLater={onLoadLater}
+            onJumpToLatest={onJumpToLatest}
+          />
+        ) : null}
         {turnInterrupted ? (
           <div className="agents-message__entry agents-message__entry--interrupted">
             <p className="agents-message-stream__interrupted" role="status">

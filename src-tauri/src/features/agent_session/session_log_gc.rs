@@ -6,14 +6,16 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-use rusqlite::Connection;
+use rusqlite::{params, Connection};
 
 use crate::db::agent_session_log_queries::{
     list_active_session_log_references, list_plain_archive_jsonl_sessions,
     update_archive_log_path_if_matches,
 };
 
-use super::session_log_gzip::compress_plain_archive_to_gzip_keep_source;
+use super::async_archive::{active_archive_paths, try_register_active_archive};
+use super::session_log_archive::build_lossless_json_archive;
+use super::session_log_gzip::is_gzip_log_path;
 use super::storage_cleanup::{is_managed_session_log_path, resolve_safe_path};
 
 #[path = "session_log_gc_throttle.rs"]
@@ -100,9 +102,32 @@ struct SurvivingLogFile {
     can_evict: bool,
 }
 
+fn merge_active_paths(active_log_paths: &HashSet<PathBuf>) -> HashSet<PathBuf> {
+    active_log_paths
+        .iter()
+        .cloned()
+        .chain(active_archive_paths())
+        .filter_map(|path| resolve_safe_path(&path))
+        .collect()
+}
+
+fn query_archive_compression_meta(
+    connection: &Connection,
+    session_id: i64,
+) -> (i64, Option<String>) {
+    connection
+        .query_row(
+            "SELECT project_id, provider_session_id FROM agent_sessions WHERE id = ?1",
+            params![session_id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap_or((0, None))
+}
+
 fn compress_legacy_plain_archives(
     data_dir: &Path,
     connection: &Connection,
+    active_paths: &HashSet<PathBuf>,
     batch_limit: usize,
     report: &mut SessionLogGcReport,
     before_cas: &mut impl FnMut(i64, &Path, &Path),
@@ -119,10 +144,14 @@ fn compress_legacy_plain_archives(
             continue;
         }
         let src_path = PathBuf::from(&row.log_path);
+        let resolved_src = resolve_safe_path(&src_path).unwrap_or_else(|| src_path.clone());
+        if active_paths.contains(&resolved_src) {
+            continue;
+        }
         let Ok(meta) = fs::symlink_metadata(&src_path) else {
             continue;
         };
-        if !meta.file_type().is_file() {
+        if !meta.file_type().is_file() || is_gzip_log_path(&src_path) {
             continue;
         }
         let target_path = PathBuf::from(format!("{}.gz", row.log_path));
@@ -142,11 +171,27 @@ fn compress_legacy_plain_archives(
     candidates.truncate(batch_limit);
 
     for item in candidates {
-        if compress_plain_archive_to_gzip_keep_source(&item.src_path, &item.target_path).is_err() {
+        let Some(_guard) = try_register_active_archive(&item.src_path) else {
+            continue;
+        };
+        if fs::symlink_metadata(&item.target_path).is_ok() {
+            continue;
+        }
+        let (project_id, provider_session_id) = query_archive_compression_meta(connection, item.id);
+        let target_str = item.target_path.to_string_lossy().to_string();
+        if build_lossless_json_archive(
+            target_str.clone(),
+            project_id,
+            item.id,
+            "json",
+            &item.log_path,
+            provider_session_id.as_deref(),
+        )
+        .is_err()
+        {
             continue;
         }
         before_cas(item.id, &item.src_path, &item.target_path);
-        let target_str = item.target_path.to_string_lossy();
         match update_archive_log_path_if_matches(connection, item.id, &item.log_path, &target_str) {
             Ok(true) => {
                 let _ = fs::remove_file(&item.src_path);
@@ -160,10 +205,7 @@ fn compress_legacy_plain_archives(
     }
 }
 
-fn build_reference_sets(
-    connection: &Connection,
-    active_log_paths: &HashSet<PathBuf>,
-) -> Option<(HashSet<PathBuf>, HashSet<PathBuf>, HashSet<PathBuf>)> {
+fn build_reference_sets(connection: &Connection) -> Option<(HashSet<PathBuf>, HashSet<PathBuf>)> {
     let rows = list_active_session_log_references(connection).ok()?;
     let mut referenced_paths = HashSet::new();
     let mut running_paths = HashSet::new();
@@ -184,11 +226,7 @@ fn build_reference_sets(
             }
         }
     }
-    let active_paths = active_log_paths
-        .iter()
-        .filter_map(|path| resolve_safe_path(path))
-        .collect();
-    Some((referenced_paths, running_paths, active_paths))
+    Some((referenced_paths, running_paths))
 }
 
 fn scan_and_clean_orphans(
@@ -294,6 +332,9 @@ fn evict_over_quota(
         if !file.can_evict {
             continue;
         }
+        let Some(_guard) = try_register_active_archive(&file.path) else {
+            continue;
+        };
         if fs::remove_file(&file.path).is_ok() {
             total_bytes = total_bytes.saturating_sub(file.len);
             report.reclaimed_bytes = report.reclaimed_bytes.saturating_add(file.len);
@@ -341,17 +382,17 @@ pub(super) fn run_session_log_gc_with_cas_hook(
     mut before_cas: impl FnMut(i64, &Path, &Path),
 ) -> SessionLogGcReport {
     let mut report = SessionLogGcReport::default();
+    let active_paths = merge_active_paths(active_log_paths);
     compress_legacy_plain_archives(
         data_dir,
         connection,
+        &active_paths,
         config.legacy_compress_batch,
         &mut report,
         &mut before_cas,
     );
 
-    let Some((referenced_paths, running_paths, active_paths)) =
-        build_reference_sets(connection, active_log_paths)
-    else {
+    let Some((referenced_paths, running_paths)) = build_reference_sets(connection) else {
         return report;
     };
 

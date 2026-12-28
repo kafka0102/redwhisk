@@ -485,9 +485,50 @@ describe("LoadEarlierHistoryBar 与滚动锚点补偿", () => {
     expect(subLoadEarlier).toHaveBeenCalledTimes(1);
   });
 
-  it("JsonSessionWorkspaceHost 将 stream.loadEarlier 透传给 SessionSubagentTabView", async () => {
-    readAgentTimelineMock
-      .mockResolvedValueOnce({
+  it("JsonSessionWorkspaceHost 主流按 viewScope=main 订阅，Subagent Tab 按 viewScope=subagent 独立订阅与分页", async () => {
+    readAgentTimelineMock.mockImplementation(async (params) => {
+      if (params.beforeLogOffset === 500 && params.viewScope === "subagent") {
+        return {
+          items: [
+            {
+              logOffset: 100,
+              turnId: "turn-1",
+              item: {
+                type: "assistant_message",
+                messageId: "sm-0",
+                subagentId: "sub-host",
+                text: "子代理更早正文",
+              },
+            },
+          ],
+          effort: null,
+          model: null,
+          windowEndOffset: 100,
+          hasEarlier: false,
+        };
+      }
+      if (params.viewScope === "subagent") {
+        return {
+          items: [
+            {
+              logOffset: 520,
+              turnId: "turn-1",
+              item: {
+                type: "assistant_message",
+                messageId: "sm-1",
+                subagentId: "sub-host",
+                text: "子代理正文",
+              },
+            },
+          ],
+          effort: null,
+          model: null,
+          windowEndOffset: 520,
+          windowStartOffset: 500,
+          hasEarlier: true,
+        };
+      }
+      return {
         items: [
           {
             logOffset: 500,
@@ -498,41 +539,14 @@ describe("LoadEarlierHistoryBar 与滚动锚点补偿", () => {
               status: "ended",
             },
           },
-          {
-            logOffset: 520,
-            turnId: "turn-1",
-            item: {
-              type: "assistant_message",
-              messageId: "sm-1",
-              subagentId: "sub-host",
-              text: "子代理正文",
-            },
-          },
         ],
         effort: null,
         model: null,
-        windowEndOffset: 520,
+        windowEndOffset: 500,
         windowStartOffset: 500,
-        hasEarlier: true,
-      })
-      .mockResolvedValueOnce({
-        items: [
-          {
-            logOffset: 100,
-            turnId: "turn-1",
-            item: {
-              type: "assistant_message",
-              messageId: "sm-0",
-              subagentId: "sub-host",
-              text: "子代理更早正文",
-            },
-          },
-        ],
-        effort: null,
-        model: null,
-        windowEndOffset: 100,
         hasEarlier: false,
-      });
+      };
+    });
 
     renderWithI18n(
       <JsonSessionWorkspaceHost
@@ -572,8 +586,93 @@ describe("LoadEarlierHistoryBar 与滚动锚点补偿", () => {
       expect(readAgentTimelineMock).toHaveBeenCalledWith({
         projectId: 1,
         sessionId: 903,
+        viewScope: "main",
+      });
+      expect(readAgentTimelineMock).toHaveBeenCalledWith({
+        projectId: 1,
+        sessionId: 903,
+        viewScope: "subagent",
+        subagentId: "sub-host",
+      });
+      expect(readAgentTimelineMock).toHaveBeenCalledWith({
+        projectId: 1,
+        sessionId: 903,
         beforeLogOffset: 500,
+        viewScope: "subagent",
+        subagentId: "sub-host",
       });
     });
+  });
+
+  it("AgentMessageStream 与 AgentSessionView 均正确透传 loadLater 与 jumpToLatest", async () => {
+    readAgentTimelineMock
+      .mockResolvedValueOnce({
+        items: [
+          {
+            logOffset: 200,
+            turnId: "turn-1",
+            item: {
+              type: "assistant_message",
+              messageId: "m-200",
+              text: "窗口中段",
+            },
+          },
+        ],
+        effort: null,
+        model: null,
+        windowEndOffset: 200,
+        hasLater: true,
+      })
+      .mockResolvedValueOnce({
+        items: [],
+        effort: null,
+        model: null,
+        windowEndOffset: 300,
+        hasLater: true,
+      })
+      .mockResolvedValueOnce({
+        items: [],
+        effort: null,
+        model: null,
+        windowEndOffset: 500,
+        hasLater: false,
+      });
+
+    renderWithI18n(<AgentMessageStream projectId={1} sessionId={904} />);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "加载更新记录" }),
+    );
+    await waitFor(() => {
+      expect(readAgentTimelineMock).toHaveBeenCalledWith({
+        projectId: 1,
+        sessionId: 904,
+        afterLogOffset: 200,
+      });
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "跳到最新" }));
+    await waitFor(() => {
+      expect(readAgentTimelineMock).toHaveBeenCalledTimes(3);
+    });
+
+    const loadLater = vi.fn();
+    const jumpToLatest = vi.fn();
+    renderWithI18n(
+      <AgentSessionView
+        projectId={1}
+        sessionId={905}
+        agentType="codex"
+        readOnly={true}
+        stream={{
+          state: makeState({ hasLaterHistory: true }),
+          dispatch: vi.fn(),
+          loadLater,
+          jumpToLatest,
+        }}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "加载更新记录" }));
+    fireEvent.click(screen.getByRole("button", { name: "跳到最新" }));
+    expect(loadLater).toHaveBeenCalledTimes(1);
+    expect(jumpToLatest).toHaveBeenCalledTimes(1);
   });
 });

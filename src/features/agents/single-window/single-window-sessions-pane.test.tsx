@@ -1614,7 +1614,7 @@ describe("SingleWindowSessionsPane", () => {
       );
     });
     expect(
-      screen.getByRole("button", { name: "更多会话操作" }),
+      screen.getByText("选择左侧会话，或新建一条会话开始工作。"),
     ).toBeInTheDocument();
 
     // 2. 切到有 worktree 的独立 Session -> 弹确认窗（展示工作分支与目标分支）

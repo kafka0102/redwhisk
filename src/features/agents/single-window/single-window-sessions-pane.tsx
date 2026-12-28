@@ -300,6 +300,7 @@ export const SingleWindowSessionsPane = memo(function SingleWindowSessionsPane(
     removeCachedSession: actions.removeCachedSession,
     resolveProjectIdForSession,
     useRefreshSessionsOnAttention: true,
+    onSelectSessionAfterCompletion: onSelectSession,
     onSelectSessionAfterLinkedDelete: onSelectSession,
     onLinkedIssueDeleted,
     onLinkedIssueReturnedToBacklog,

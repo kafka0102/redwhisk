@@ -231,8 +231,8 @@ fn read_json_timeline_persists_ended_only_when_stopped_non_reset_non_archive() {
     let rst = read(&live, Some(orig.len() as u64 + 100));
     assert!(rst.reset_required && fs::read_to_string(&live).expect("r") == orig);
     let res = read(&live, None);
-    assert!(!res.reset_required && latest_status(&res.items, "sub-live") == Some(RS::Ended));
-    assert_eq!(ended_count(&live, "sub-live"), 1);
+    assert!(!res.reset_required && fs::read_to_string(&live).expect("r") == orig);
+    assert_eq!(ended_count(&live, "sub-live"), 0);
     let arc_dir = dir.path().join("session-logs").join("archive");
     fs::create_dir_all(&arc_dir).expect("md");
     let arc_log = arc_dir.join("archived.jsonl");

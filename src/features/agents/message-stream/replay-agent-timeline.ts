@@ -6,12 +6,17 @@
 import type { Dispatch } from "react";
 
 import { readAgentTimeline } from "../agent-session-commands";
+import type { TimelineViewScope } from "../agent-stream-types";
 import type { BufferedStreamEvent } from "./hidden-stream-buffer";
 import {
   markSubscriptionStale,
   rememberLogOffset,
 } from "./message-stream-cache";
 import type { MessageStreamAction } from "./message-stream-types";
+import {
+  buildTimelineScopeParams,
+  createTimelineHydrateAction,
+} from "./stream-window-sync";
 
 function toReplayedEvents(
   items: Awaited<ReturnType<typeof readAgentTimeline>>["items"],
@@ -32,6 +37,9 @@ function toReplayedEvents(
 async function replayAgentTimelineIncremental({
   projectId,
   sessionId,
+  viewScope,
+  subagentId,
+  readOnly,
   sinceLogOffset,
   isStale,
   dispatch,
@@ -40,17 +48,22 @@ async function replayAgentTimelineIncremental({
 }: {
   projectId: number;
   sessionId: number;
+  viewScope?: TimelineViewScope;
+  subagentId?: string | null;
+  readOnly?: boolean;
   sinceLogOffset: number | undefined;
   isStale: () => boolean;
   dispatch: Dispatch<MessageStreamAction>;
   advanceLogOffset: (offset: number | null | undefined) => void;
   getFallbackOffset: () => number | undefined;
 }): Promise<void> {
+  const scopeParams = buildTimelineScopeParams(viewScope, subagentId);
   if (sinceLogOffset != null) {
     const replay = await readAgentTimeline({
       projectId,
       sessionId,
       sinceLogOffset,
+      ...scopeParams,
     });
     if (isStale()) {
       return;
@@ -69,10 +82,18 @@ async function replayAgentTimelineIncremental({
           projectId,
           sessionId,
           replay.windowEndOffset ?? getFallbackOffset(),
+          viewScope,
+          subagentId,
         );
       } else if (replay.windowEndOffset != null) {
         advanceLogOffset(replay.windowEndOffset);
-        rememberLogOffset(projectId, sessionId, replay.windowEndOffset);
+        rememberLogOffset(
+          projectId,
+          sessionId,
+          replay.windowEndOffset,
+          viewScope,
+          subagentId,
+        );
       }
       // 审批事件不是时间轴条目：离开期间挂起的审批即使没有新正文也要补回来，
       // 否则用户回来只看到空白的待审批状态，agent 会一直卡在等写回。
@@ -86,7 +107,11 @@ async function replayAgentTimelineIncremental({
     }
   }
 
-  const full = await readAgentTimeline({ projectId, sessionId });
+  const full = await readAgentTimeline({
+    projectId,
+    sessionId,
+    ...scopeParams,
+  });
   if (isStale()) {
     return;
   }
@@ -94,25 +119,24 @@ async function replayAgentTimelineIncremental({
     advanceLogOffset(entry.logOffset);
   }
   advanceLogOffset(full.windowEndOffset);
-  dispatch({
-    type: "HYDRATE",
-    items: full.items,
-    effort: full.effort,
-    model: full.model,
-    pendingPermissions: full.pendingPermissions ?? [],
-    hasEarlier: full.hasEarlier,
-    windowStartOffset: full.windowStartOffset,
-  });
+  dispatch(
+    createTimelineHydrateAction(full, { viewScope, subagentId, readOnly }),
+  );
   rememberLogOffset(
     projectId,
     sessionId,
     full.windowEndOffset ?? getFallbackOffset(),
+    viewScope,
+    subagentId,
   );
 }
 
 async function hydrateInitialAgentTimeline({
   projectId,
   sessionId,
+  viewScope,
+  subagentId,
+  readOnly,
   isStale,
   dispatch,
   advanceLogOffset,
@@ -120,35 +144,34 @@ async function hydrateInitialAgentTimeline({
 }: {
   projectId: number;
   sessionId: number;
+  viewScope?: TimelineViewScope;
+  subagentId?: string | null;
+  readOnly?: boolean;
   isStale: () => boolean;
   dispatch: Dispatch<MessageStreamAction>;
   advanceLogOffset: (offset: number | null | undefined) => void;
   formatError: (error: unknown) => string;
 }): Promise<void> {
   try {
-    const {
-      items,
-      effort,
-      model,
-      windowEndOffset,
-      windowStartOffset,
-      hasEarlier,
-      pendingPermissions,
-    } = await readAgentTimeline({ projectId, sessionId });
+    const result = await readAgentTimeline({
+      projectId,
+      sessionId,
+      ...buildTimelineScopeParams(viewScope, subagentId),
+    });
     if (isStale()) {
       return;
     }
-    advanceLogOffset(windowEndOffset);
-    dispatch({
-      type: "HYDRATE",
-      items,
-      effort,
-      model,
-      pendingPermissions: pendingPermissions ?? [],
-      hasEarlier,
-      windowStartOffset,
-    });
-    rememberLogOffset(projectId, sessionId, windowEndOffset ?? undefined);
+    advanceLogOffset(result.windowEndOffset);
+    dispatch(
+      createTimelineHydrateAction(result, { viewScope, subagentId, readOnly }),
+    );
+    rememberLogOffset(
+      projectId,
+      sessionId,
+      result.windowEndOffset ?? undefined,
+      viewScope,
+      subagentId,
+    );
   } catch (error) {
     if (isStale()) {
       return;
@@ -163,6 +186,8 @@ async function hydrateInitialAgentTimeline({
 export async function catchupOrReplaySession({
   projectId,
   sessionId,
+  viewScope,
+  subagentId,
   cachedState,
   readOnly,
   isStale,
@@ -174,6 +199,8 @@ export async function catchupOrReplaySession({
 }: {
   projectId: number;
   sessionId: number;
+  viewScope?: TimelineViewScope;
+  subagentId?: string | null;
   cachedState:
     | {
         lastAccessTime: number;
@@ -202,6 +229,9 @@ export async function catchupOrReplaySession({
         await replayAgentTimelineIncremental({
           projectId,
           sessionId,
+          viewScope,
+          subagentId,
+          readOnly,
           sinceLogOffset,
           isStale,
           dispatch,
@@ -209,7 +239,7 @@ export async function catchupOrReplaySession({
           getFallbackOffset,
         });
       } catch {
-        markSubscriptionStale(projectId, sessionId);
+        markSubscriptionStale(projectId, sessionId, viewScope, subagentId);
       } finally {
         if (!isStale()) {
           setReplaying(false);
@@ -222,6 +252,9 @@ export async function catchupOrReplaySession({
   await hydrateInitialAgentTimeline({
     projectId,
     sessionId,
+    viewScope,
+    subagentId,
+    readOnly,
     isStale,
     dispatch,
     advanceLogOffset,
@@ -233,6 +266,9 @@ export async function catchupOrReplaySession({
 export async function runOverflowCatchup({
   projectId,
   sessionId,
+  viewScope,
+  subagentId,
+  readOnly,
   sinceLogOffset,
   isStale,
   dispatch,
@@ -245,6 +281,9 @@ export async function runOverflowCatchup({
 }: {
   projectId: number;
   sessionId: number;
+  viewScope?: TimelineViewScope;
+  subagentId?: string | null;
+  readOnly?: boolean;
   sinceLogOffset: number | undefined;
   isStale: () => boolean;
   dispatch: Dispatch<MessageStreamAction>;
@@ -259,6 +298,9 @@ export async function runOverflowCatchup({
     await replayAgentTimelineIncremental({
       projectId,
       sessionId,
+      viewScope,
+      subagentId,
+      readOnly,
       sinceLogOffset,
       isStale,
       dispatch,
@@ -277,7 +319,7 @@ export async function runOverflowCatchup({
       return;
     }
     clearPendingOnError();
-    markSubscriptionStale(projectId, sessionId);
+    markSubscriptionStale(projectId, sessionId, viewScope, subagentId);
     dispatch({
       type: "HYDRATE_FAILED",
       error: formatError(error),

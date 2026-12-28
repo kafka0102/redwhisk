@@ -1,5 +1,5 @@
-//! JSON 无损结构化归档：流式扫描 runtime 日志，规整连续快照、截尾超大工具载荷、
-//! 补算缺失推理耗时、剔除临时审批事件、收口未结束子代理并写入标准 NDJSON。
+//! JSON 结构化归档：流式扫描 runtime 日志，在合并前剔除推理与遥测噪声，
+//! 规整连续快照、截尾超大工具载荷、收口未结束子代理并写入分块多成员 gzip NDJSON。
 
 use std::fs::{self, File};
 use std::io::{self, BufRead, BufReader, BufWriter, Write};
@@ -13,13 +13,11 @@ use crate::types::errors::CommandError;
 
 use super::log_path::IssueSessionArchive;
 use super::service::agent_session_start_error;
-use super::session_log_gzip::{has_gzip_extension, with_atomic_gzip_writer, write_gzip_atomic};
-use super::timeline::{
-    latest_output_from_timeline_item, merge_reasoning_timeline_item,
-    structured_events_from_log_line,
-};
-
-const MAX_DEFERRED_CONTROL_EVENTS: usize = 32;
+use super::session_log_archive_filter::should_retain_archive_event;
+use super::session_log_chunked_gzip::with_atomic_chunked_gzip_writer;
+use super::session_log_gzip::has_gzip_extension;
+use super::session_log_line::SESSION_LOG_LINE_MAX_BYTES;
+use super::timeline::{latest_output_from_timeline_item, structured_events_from_log_line};
 
 pub(super) fn build_lossless_json_archive(
     archive_path: String,
@@ -36,17 +34,16 @@ pub(super) fn build_lossless_json_archive(
     } else {
         match File::open(runtime_log_path) {
             Ok(file) => Some(file),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => None,
             Err(error) => return Err(agent_session_start_error(error)),
         }
     };
     let Some(runtime_file) = runtime_file else {
-        let res = if is_gz {
-            write_gzip_atomic(target_path, b"")
+        if is_gz {
+            with_atomic_chunked_gzip_writer(target_path, agent_session_start_error, |_| Ok(()))?;
         } else {
-            fs::write(target_path, "")
-        };
-        res.map_err(agent_session_start_error)?;
+            fs::write(target_path, "").map_err(agent_session_start_error)?;
+        }
         return Ok(empty_archive(
             session_id,
             display_mode,
@@ -65,7 +62,7 @@ pub(super) fn build_lossless_json_archive(
         )
     };
     let latest_output = if is_gz {
-        with_atomic_gzip_writer(target_path, agent_session_start_error, |enc| run(enc))?
+        with_atomic_chunked_gzip_writer(target_path, agent_session_start_error, |enc| run(enc))?
     } else {
         let mut out = BufWriter::new(File::create(target_path).map_err(agent_session_start_error)?);
         run(&mut out)?
@@ -75,8 +72,43 @@ pub(super) fn build_lossless_json_archive(
         display_mode: display_mode.to_string(),
         archive_path,
         runtime_path: runtime_log_path.to_string(),
+        staged_from_runtime_path: None,
         latest_output,
     })
+}
+
+fn read_line_skipping_oversize(
+    reader: &mut impl BufRead,
+    out: &mut Vec<u8>,
+    max_bytes: usize,
+) -> io::Result<Option<bool>> {
+    out.clear();
+    let mut read_any = false;
+    let mut oversized = false;
+    loop {
+        let buf = reader.fill_buf()?;
+        if buf.is_empty() {
+            return Ok(read_any.then_some(oversized));
+        }
+        read_any = true;
+        let (chunk_len, found_nl) = match buf.iter().position(|byte| *byte == b'\n') {
+            Some(pos) => (pos + 1, true),
+            None => (buf.len(), false),
+        };
+        if !oversized {
+            let payload_len = if found_nl { chunk_len - 1 } else { chunk_len };
+            if out.len().saturating_add(payload_len) > max_bytes {
+                *out = Vec::new();
+                oversized = true;
+            } else if payload_len > 0 {
+                out.extend_from_slice(&buf[..payload_len]);
+            }
+        }
+        reader.consume(chunk_len);
+        if found_nl {
+            return Ok(Some(oversized));
+        }
+    }
 }
 
 fn write_lossless_archive_stream<W: Write>(
@@ -91,13 +123,12 @@ fn write_lossless_archive_stream<W: Write>(
     let mut raw_line = Vec::new();
     let mut fallback_seq = 0u64;
 
-    loop {
-        raw_line.clear();
-        let read = reader
-            .read_until(b'\n', &mut raw_line)
-            .map_err(agent_session_start_error)?;
-        if read == 0 {
-            break;
+    while let Some(oversized) =
+        read_line_skipping_oversize(&mut reader, &mut raw_line, SESSION_LOG_LINE_MAX_BYTES)
+            .map_err(agent_session_start_error)?
+    {
+        if oversized {
+            continue;
         }
         let Ok(text) = std::str::from_utf8(&raw_line) else {
             continue;
@@ -126,6 +157,7 @@ fn empty_archive(
         display_mode: display_mode.to_string(),
         archive_path,
         runtime_path: runtime_log_path.to_string(),
+        staged_from_runtime_path: None,
         latest_output: None,
     }
 }
@@ -165,16 +197,12 @@ enum SnapshotKey {
         message_id: String,
         subagent_id: Option<String>,
     },
-    Reasoning {
-        subagent_id: Option<String>,
-    },
     Todo,
 }
 
 struct PendingSnapshot {
     key: SnapshotKey,
     envelope: AgentStreamEventEnvelope,
-    reasoning_started_at: Option<i64>,
 }
 
 struct LosslessArchiveWriter<W: Write> {
@@ -183,7 +211,6 @@ struct LosslessArchiveWriter<W: Write> {
     session_id: i64,
     parent_thread_id: Option<String>,
     pending: Option<PendingSnapshot>,
-    deferred_controls: Vec<AgentStreamEventEnvelope>,
     roster: Vec<(String, SubagentRosterStatus)>,
     max_seq: u64,
     latest_output: Option<String>,
@@ -200,7 +227,6 @@ impl<W: Write> LosslessArchiveWriter<W> {
                 .filter(|id| !id.is_empty())
                 .map(str::to_string),
             pending: None,
-            deferred_controls: Vec::new(),
             roster: Vec::new(),
             max_seq: 0,
             latest_output: None,
@@ -211,7 +237,8 @@ impl<W: Write> LosslessArchiveWriter<W> {
         &mut self,
         mut envelope: AgentStreamEventEnvelope,
     ) -> Result<(), CommandError> {
-        if !should_keep_archive_event(&envelope.event) {
+        // 先过滤噪声事件，确保被 UsageUpdated/Reasoning 打断的连续助手快照仍能合并。
+        if !should_retain_archive_event(&envelope.event) {
             return Ok(());
         }
         envelope.log_offset = None;
@@ -225,89 +252,44 @@ impl<W: Write> LosslessArchiveWriter<W> {
             envelope = truncate_oversize_tool_payload(&envelope).into_owned();
         }
 
-        if let AgentStreamEvent::Timeline {
-            item, timestamp, ..
-        } = &envelope.event
-        {
-            let ts = *timestamp;
+        if let AgentStreamEvent::Timeline { item, .. } = &envelope.event {
             self.record_roster(item);
             if let Some(key) = snapshot_key(item) {
-                self.push_snapshot(key, envelope, ts)?;
+                self.push_snapshot(key, envelope)?;
                 return Ok(());
             }
-            self.flush_pending(Some(ts))?;
-            self.write_envelope_line(&envelope)?;
-            return Ok(());
+            self.flush_pending()?;
+            return self.write_envelope_line(&envelope);
         }
 
-        let is_turn_boundary = matches!(
-            envelope.event,
-            AgentStreamEvent::TurnStarted { .. }
-                | AgentStreamEvent::TurnCompleted { .. }
-                | AgentStreamEvent::TurnCanceled { .. }
-                | AgentStreamEvent::TurnFailed { .. }
-        );
-        if !is_turn_boundary
-            && self
-                .pending
-                .as_ref()
-                .is_some_and(|pending| pending.reasoning_started_at.is_some())
-            && self.deferred_controls.len() < MAX_DEFERRED_CONTROL_EVENTS
-        {
-            self.deferred_controls.push(envelope);
-            return Ok(());
-        }
-
-        self.flush_pending(None)?;
+        self.flush_pending()?;
         self.write_envelope_line(&envelope)
     }
 
     fn push_snapshot(
         &mut self,
         key: SnapshotKey,
-        mut envelope: AgentStreamEventEnvelope,
-        ts: i64,
+        envelope: AgentStreamEventEnvelope,
     ) -> Result<(), CommandError> {
         let same_pending = self
             .pending
             .as_ref()
             .is_some_and(|pending| pending.key == key);
         if same_pending {
-            let pending = self.pending.as_mut().expect("checked same_pending");
-            if matches!(key, SnapshotKey::Reasoning { .. }) {
-                merge_pending_reasoning(&mut pending.envelope, &mut envelope);
-                pending.reasoning_started_at =
-                    next_reasoning_start(pending.reasoning_started_at, &envelope.event, ts);
+            if let Some(pending) = self.pending.as_mut() {
+                pending.envelope = envelope;
             }
-            pending.envelope = envelope;
             return Ok(());
         }
 
-        let flush_ts = (!matches!(key, SnapshotKey::Reasoning { .. })).then_some(ts);
-        self.flush_pending(flush_ts)?;
-        let reasoning_started_at = next_reasoning_start(None, &envelope.event, ts);
-        self.pending = Some(PendingSnapshot {
-            key,
-            envelope,
-            reasoning_started_at,
-        });
+        self.flush_pending()?;
+        self.pending = Some(PendingSnapshot { key, envelope });
         Ok(())
     }
 
-    fn flush_pending(&mut self, next_non_reasoning_ts: Option<i64>) -> Result<(), CommandError> {
-        if let Some(mut pending) = self.pending.take() {
-            if let Some(next_ts) = next_non_reasoning_ts {
-                backfill_reasoning_duration(
-                    &mut pending.envelope.event,
-                    pending.reasoning_started_at,
-                    next_ts,
-                );
-            }
+    fn flush_pending(&mut self) -> Result<(), CommandError> {
+        if let Some(pending) = self.pending.take() {
             self.write_envelope_line(&pending.envelope)?;
-        }
-        let controls = std::mem::take(&mut self.deferred_controls);
-        for control in controls {
-            self.write_envelope_line(&control)?;
         }
         Ok(())
     }
@@ -349,7 +331,7 @@ impl<W: Write> LosslessArchiveWriter<W> {
     }
 
     fn finish(mut self) -> Result<Option<String>, CommandError> {
-        self.flush_pending(None)?;
+        self.flush_pending()?;
         let running = self
             .roster
             .iter()
@@ -381,21 +363,6 @@ impl<W: Write> LosslessArchiveWriter<W> {
     }
 }
 
-fn should_keep_archive_event(event: &AgentStreamEvent) -> bool {
-    matches!(
-        event,
-        AgentStreamEvent::TurnStarted { .. }
-            | AgentStreamEvent::TurnCompleted { .. }
-            | AgentStreamEvent::TurnCanceled { .. }
-            | AgentStreamEvent::TurnFailed { .. }
-            | AgentStreamEvent::ModelChanged { .. }
-            | AgentStreamEvent::EffortChanged { .. }
-            | AgentStreamEvent::UsageUpdated { .. }
-            | AgentStreamEvent::ThreadStarted { .. }
-            | AgentStreamEvent::Timeline { .. }
-    )
-}
-
 fn snapshot_key(item: &AgentTimelineItem) -> Option<SnapshotKey> {
     match item {
         AgentTimelineItem::AssistantMessage {
@@ -406,83 +373,7 @@ fn snapshot_key(item: &AgentTimelineItem) -> Option<SnapshotKey> {
             message_id: message_id.clone(),
             subagent_id: subagent_id.clone(),
         }),
-        AgentTimelineItem::Reasoning { subagent_id, .. } => Some(SnapshotKey::Reasoning {
-            subagent_id: subagent_id.clone(),
-        }),
         AgentTimelineItem::Todo { .. } => Some(SnapshotKey::Todo),
         _ => None,
-    }
-}
-
-fn merge_pending_reasoning(
-    previous_envelope: &mut AgentStreamEventEnvelope,
-    incoming_envelope: &mut AgentStreamEventEnvelope,
-) {
-    let (
-        AgentStreamEvent::Timeline {
-            item: prev_item, ..
-        },
-        AgentStreamEvent::Timeline {
-            item: incoming_item,
-            ..
-        },
-    ) = (&mut previous_envelope.event, &mut incoming_envelope.event)
-    else {
-        return;
-    };
-    let prev_owned = std::mem::replace(
-        prev_item,
-        AgentTimelineItem::Error {
-            message: String::new(),
-        },
-    );
-    let next_owned = std::mem::replace(
-        incoming_item,
-        AgentTimelineItem::Error {
-            message: String::new(),
-        },
-    );
-    *incoming_item = merge_reasoning_timeline_item(prev_owned, next_owned);
-}
-
-fn next_reasoning_start(
-    existing_start: Option<i64>,
-    event: &AgentStreamEvent,
-    ts: i64,
-) -> Option<i64> {
-    match event {
-        AgentStreamEvent::Timeline {
-            item: AgentTimelineItem::Reasoning { duration_ms, .. },
-            ..
-        } => {
-            if duration_ms.is_some() {
-                None
-            } else {
-                existing_start.or_else(|| (ts > 0).then_some(ts))
-            }
-        }
-        _ => None,
-    }
-}
-
-fn backfill_reasoning_duration(
-    event: &mut AgentStreamEvent,
-    started_at: Option<i64>,
-    end_timestamp: i64,
-) {
-    let Some(start_ts) = started_at else {
-        return;
-    };
-    if end_timestamp <= start_ts {
-        return;
-    }
-    if let AgentStreamEvent::Timeline {
-        item: AgentTimelineItem::Reasoning { duration_ms, .. },
-        ..
-    } = event
-    {
-        if duration_ms.is_none() {
-            *duration_ms = Some((end_timestamp - start_ts) as u64);
-        }
     }
 }
