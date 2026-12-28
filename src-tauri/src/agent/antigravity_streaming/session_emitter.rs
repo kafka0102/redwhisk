@@ -104,13 +104,20 @@ pub(super) fn canonical_cwd(cwd: &str) -> String {
 }
 
 pub(super) fn is_idle_for_hibernation(
+    transport: &std::sync::Mutex<Option<AntigravityStreamingTransport>>,
     state: &std::sync::Mutex<SessionState>,
     retry: &RetryCoordinator,
 ) -> bool {
     !retry.is_sleeping()
+        && transport.lock().is_ok_and(|guard| {
+            guard
+                .as_ref()
+                .is_some_and(AntigravityStreamingTransport::has_no_pending_requests)
+        })
         && state.lock().is_ok_and(|guard| {
             !guard.mapper.is_turn_active()
                 && !guard.mapper.has_pending_question()
+                && !guard.mapper.has_running_tool()
                 && guard.pending_permissions.is_empty()
                 && guard.subagents.active_count() == 0
                 && !guard.detached.is_active()

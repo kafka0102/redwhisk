@@ -10,7 +10,9 @@ use crate::agent::acp_text_accumulator::AcpTextAccumulator;
 use crate::agent::antigravity_streaming::pending_question::PendingQuestion;
 use crate::agent::antigravity_streaming::usage::AntigravityUsageTracker;
 use crate::agent::session_token_usage::SessionTokenUsage;
-use crate::types::agent_session_stream::{AgentStreamEvent, AgentTimelineItem};
+use crate::types::agent_session_stream::{
+    AgentStreamEvent, AgentTimelineItem, ToolCallDetail, ToolCallStatus,
+};
 use crate::types::agent_slash_command::AgentSlashCommand;
 
 #[path = "event_mapper_subagent.rs"]
@@ -42,6 +44,7 @@ pub struct AntigravityStreamMapper {
     pending_collab_launches: Vec<subagent::PendingCollabLaunch>,
     collab_launches: HashMap<String, subagent::CollabLaunchState>,
     pending_question: PendingQuestion,
+    finished_running_tool: bool,
     available_slash_commands: Vec<AgentSlashCommand>,
     has_commands_update: bool,
 }
@@ -70,6 +73,7 @@ impl AntigravityStreamMapper {
             pending_collab_launches: Vec::new(),
             collab_launches: HashMap::new(),
             pending_question: PendingQuestion::default(),
+            finished_running_tool: false,
             available_slash_commands: Vec::new(),
             has_commands_update: false,
         }
@@ -97,6 +101,7 @@ impl AntigravityStreamMapper {
         self.clear_all_text_buffers();
         self.tools.clear();
         self.usage.reset_turn_carried();
+        self.finished_running_tool = false;
         self.seq = 0;
         AgentStreamEvent::TurnStarted {
             turn_id: Some(local_turn_id),
@@ -132,6 +137,16 @@ impl AntigravityStreamMapper {
     /// 主会话 `ask_question` 是否仍在等用户回答。
     pub fn has_pending_question(&self) -> bool {
         self.pending_question.is_pending()
+    }
+
+    pub(super) fn has_running_tool(&self) -> bool {
+        self.tools
+            .values()
+            .any(|tool| tool.status == Some(ToolCallStatus::Running))
+    }
+
+    pub(super) fn take_finished_running_tool(&mut self) -> bool {
+        std::mem::take(&mut self.finished_running_tool)
     }
 
     pub(super) fn has_running_non_shell_async_tool(&self) -> bool {
@@ -333,15 +348,30 @@ impl AntigravityStreamMapper {
 
     fn push_tool(&mut self, update: &Value, opening: bool, now: Instant) -> Vec<AgentStreamEvent> {
         let mut events = self.flush_pending_at(now);
+        let incoming_call_id = string_field(update, "toolCallId")
+            .filter(|id| !id.is_empty())
+            .unwrap_or_else(|| "tool".to_string());
+        let prev_running = self
+            .tools
+            .get(&incoming_call_id)
+            .is_some_and(|tool| tool.status == Some(ToolCallStatus::Running));
         let (call_id, name, detail, status, error) =
             apply_tool_update_to_state(&mut self.tools, update, opening);
         let tool_name = self
             .tools
             .get(&call_id)
             .and_then(|tool| tool.name.as_deref());
+        let is_ask_question = tool_name == Some("ask_question");
         self.pending_question
             .observe_tool_update(&call_id, tool_name, update);
         let (name, detail) = self.apply_parent_collab_tracking(&call_id, name, detail);
+        if prev_running
+            && status != ToolCallStatus::Running
+            && !is_ask_question
+            && !matches!(detail, ToolCallDetail::CollabAgent { .. })
+        {
+            self.finished_running_tool = true;
+        }
 
         events.push(self.timeline(AgentTimelineItem::ToolCall {
             call_id,

@@ -185,6 +185,7 @@ pub(super) fn observe_parent_notification_lifecycle(
     if is_child {
         return;
     }
+    let finished_running_tool = guard.mapper.take_finished_running_tool();
     if guard.mapper.is_turn_active() && is_parent_self_recovery_notification(method, params) {
         if let Some(turn_id) = guard.mapper.current_turn_id() {
             if retry.cancel_sleeping_turn(&turn_id) {
@@ -197,7 +198,8 @@ pub(super) fn observe_parent_notification_lifecycle(
         }
     }
     if !guard.mapper.is_turn_active()
-        && (stream_events_indicate_parent_active_work(events)
+        && (finished_running_tool
+            || stream_events_indicate_parent_active_work(events)
             || is_parent_active_work_notification(method, params))
     {
         if guard.detached.record_activity(Instant::now()) {

@@ -343,3 +343,52 @@ fn guard_blocks_settle_for_waiting_steps_non_final_transcript_and_steer_reset() 
         handle.shutdown();
     }
 }
+
+#[test]
+fn guard_blocks_settle_when_preceding_transcript_step_is_running_background_task() {
+    let dir = tempfile::tempdir().expect("temp");
+    let event_log = Arc::new(Mutex::new(Vec::<AgentStreamEvent>::new()));
+    let (handle, cli_dir, conn) = start_stalled_handle(dir.path(), &[], None, None, &event_log);
+    upsert_full_summary(
+        &conn,
+        "parent-bg-1",
+        "",
+        "",
+        "CASCADE_RUN_STATUS_IDLE",
+        1,
+        0,
+        0,
+        "01",
+    );
+    let logs_dir = cli_dir
+        .join("brain")
+        .join("parent-bg-1")
+        .join(".system_generated")
+        .join("logs");
+    std::fs::create_dir_all(&logs_dir).expect("mkdir logs");
+    let transcript = format!(
+        "{}\n{}\n{}\n",
+        json!({
+            "step_index": 123,
+            "source": "MODEL",
+            "type": "PLANNER_RESPONSE",
+            "status": "DONE",
+            "tool_calls": [{"name": "run_command"}]
+        }),
+        json!({
+            "step_index": 124,
+            "source": "MODEL",
+            "type": "GENERIC",
+            "status": "RUNNING",
+            "content": "Tool is running as a background task with task id: parent-bg-1/task-124"
+        }),
+        done_planner_line("committing changes while pre-commit runs")
+    );
+    std::fs::write(logs_dir.join("transcript.jsonl"), transcript).expect("write transcript");
+
+    handle.send_message("leaked_bg_shell".into()).expect("send");
+    assert_never_settles(&event_log, 220, "immediate running background task");
+    assert!(handle.is_turn_active());
+    assert!(!AgentSessionHandle::is_idle_for_hibernation(&handle));
+    handle.shutdown();
+}

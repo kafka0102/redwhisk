@@ -434,7 +434,7 @@ impl AgentSessionHandle for AntigravitySessionHandle {
         true
     }
     fn is_idle_for_hibernation(&self) -> bool {
-        super::session_emitter::is_idle_for_hibernation(&self.state, &self.retry)
+        super::session_emitter::is_idle_for_hibernation(&self.transport, &self.state, &self.retry)
     }
     fn hibernation_snapshot(&self) -> crate::agent::session_handle::HibernatedRuntimeSnapshot {
         super::session_emitter::hibernation_snapshot(&self.state)

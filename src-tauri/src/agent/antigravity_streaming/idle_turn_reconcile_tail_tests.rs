@@ -180,6 +180,71 @@ fn does_not_backtrack_past_invalid_utf8_tail() {
 }
 
 #[test]
+fn rejects_planner_response_immediately_following_running_background_generic_step() {
+    let dir = tempfile::tempdir().expect("temp");
+    let root = dir.path();
+
+    let running_generic = json!({
+        "step_index": 124,
+        "source": "MODEL",
+        "type": "GENERIC",
+        "status": "RUNNING",
+        "content": "Tool is running as a background task with task id: sess/task-124"
+    })
+    .to_string();
+    let call_planner = json!({
+        "step_index": 123,
+        "source": "MODEL",
+        "type": "PLANNER_RESPONSE",
+        "status": "DONE",
+        "tool_calls": [{"name": "run_command"}]
+    })
+    .to_string();
+    let progress_done = plain_done_line("running pre-commit checks");
+
+    // 1) 紧邻的后台 run_command 仍处于 GENERIC RUNNING 时，绝不能误判为终态可收口。
+    let direct_wait = root.join("direct-wait.jsonl");
+    write_bytes(
+        &direct_wait,
+        format!("{call_planner}\n{running_generic}\n{progress_done}\n").as_bytes(),
+    );
+    assert!(!is_transcript_tail_plain_done(&direct_wait));
+
+    // 2) 同一步并行工具里包含任一 GENERIC RUNNING + 其余 GENERIC DONE，也必须拦截。
+    let parallel_wait = root.join("parallel-wait.jsonl");
+    write_bytes(
+        &parallel_wait,
+        format!(
+            "{call_planner}\n{running_generic}\n{}\n{progress_done}\n",
+            generic_line("update_steps ok")
+        )
+        .as_bytes(),
+    );
+    assert!(!is_transcript_tail_plain_done(&parallel_wait));
+
+    // 3) 历史步骤遗留的 GENERIC RUNNING（中间已被后续 PLANNER_RESPONSE + GENERIC DONE 隔开，#623 场景）仍允许收口。
+    let leaked_earlier = root.join("leaked-earlier.jsonl");
+    write_bytes(
+        &leaked_earlier,
+        format!(
+            "{running_generic}\n{call_planner}\n{}\n{}\n",
+            generic_line("later read_file done"),
+            plain_done_line("all done, reply 1-3")
+        )
+        .as_bytes(),
+    );
+    assert!(is_transcript_tail_plain_done(&leaked_earlier));
+
+    // 4) 紧邻的坏 JSON 行会中止回溯，不被更早的 RUNNING 污染。
+    let corrupt_sep = root.join("corrupt-sep.jsonl");
+    write_bytes(
+        &corrupt_sep,
+        format!("{running_generic}\n{{not-json\n{progress_done}\n").as_bytes(),
+    );
+    assert!(is_transcript_tail_plain_done(&corrupt_sep));
+}
+
+#[test]
 fn probe_source_has_no_read_to_string_fallback() {
     let source = include_str!("idle_turn_reconcile_probe.rs");
     assert!(

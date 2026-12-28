@@ -270,8 +270,30 @@ pub(super) fn resolve_transcript_with_sig(
     sig.exists.then_some((path, sig))
 }
 
+#[cfg(test)]
 pub(super) fn read_tail_text(path: &Path) -> Option<String> {
     transcript_tail::read_tail_text(path).map(|(text, _)| text)
+}
+
+pub(super) fn read_tail_lines(path: &Path, max_lines: usize) -> Option<Vec<String>> {
+    transcript_tail::read_tail_lines(path, max_lines)
+}
+
+/// 倒序检查紧邻当前 `PLANNER_RESPONSE` 的连续 `GENERIC` 工具批次中是否存在 `status == "RUNNING"`。
+/// 遇到非 `GENERIC` 步骤或无法解析的行即停止，避免被历史遗留后台任务永久拦截。
+pub(super) fn has_immediate_running_generic_step(preceding_lines: &[String]) -> bool {
+    for line in preceding_lines.iter().rev() {
+        let Ok(value) = serde_json::from_str::<Value>(line.trim()) else {
+            break;
+        };
+        if value.get("type").and_then(Value::as_str) != Some("GENERIC") {
+            break;
+        }
+        if value.get("status").and_then(Value::as_str) == Some("RUNNING") {
+            return true;
+        }
+    }
+    false
 }
 
 /// 判定 transcript 最后一条非空记录是否为不含工具调用、已完成且有正文的模型最终回复。

@@ -2,7 +2,8 @@ use std::fs;
 use std::io::{self, Cursor, Read, Seek, SeekFrom};
 
 use super::{
-    read_tail_text, read_tail_text_bounded, read_tail_text_from_reader, TRANSCRIPT_TAIL_READ_BYTES,
+    read_tail_lines, read_tail_lines_bounded, read_tail_lines_from_reader, read_tail_text,
+    read_tail_text_bounded, read_tail_text_from_reader, TRANSCRIPT_TAIL_READ_BYTES,
     TRANSCRIPT_TAIL_READ_MAX_BYTES,
 };
 
@@ -313,4 +314,97 @@ fn does_not_backtrack_past_corrupt_partial_line_or_invalid_utf8() {
     let mut reader = CountingReader::new(invalid_with_nl);
     let len = reader.inner.get_ref().len() as u64;
     assert_eq!(read_tail_text_from_reader(&mut reader, len, 64, 1024), None);
+}
+
+#[test]
+fn read_tail_lines_handles_bounds_blank_lines_expansion_and_corrupt_entries() {
+    let dir = tempfile::tempdir().expect("temp");
+    let root = dir.path();
+
+    let missing = root.join("missing.jsonl");
+    assert_eq!(read_tail_lines(&missing, 4), None);
+
+    let empty = root.join("empty.jsonl");
+    fs::write(&empty, b"").expect("write empty");
+    assert_eq!(read_tail_lines(&empty, 4), None);
+
+    let multi = root.join("multi.jsonl");
+    let payload = "{\"s\":1}\n\n{\"s\":2}\n  \n{\"s\":3}\n{\"s\":4}\n";
+    fs::write(&multi, payload).expect("write multi");
+    assert_eq!(read_tail_lines_bounded(&multi, 0, 64, 1024), None);
+    assert_eq!(read_tail_lines_bounded(&multi, 4, 64, 0), None);
+    assert_eq!(
+        read_tail_lines(&multi, 3),
+        Some(vec![
+            "{\"s\":2}".to_string(),
+            "{\"s\":3}".to_string(),
+            "{\"s\":4}".to_string()
+        ])
+    );
+
+    // Expands window when an earlier requested line crosses the initial boundary.
+    let expand_bytes = b"{\"s\":1}\n{\"s\":2,\"pad\":\"aaaaaaaaaaaa\"}\n{\"s\":3}\n".to_vec();
+    let expand_len = expand_bytes.len() as u64;
+    let mut expand_reader = CountingReader::new(expand_bytes);
+    assert_eq!(
+        read_tail_lines_from_reader(&mut expand_reader, expand_len, 3, 24, 1024),
+        Some(vec![
+            "{\"s\":1}".to_string(),
+            "{\"s\":2,\"pad\":\"aaaaaaaaaaaa\"}".to_string(),
+            "{\"s\":3}".to_string()
+        ])
+    );
+    assert!(expand_reader.read_calls >= 2);
+
+    // Drops incomplete head line when capped at max_bytes while keeping complete tail lines.
+    let capped_bytes = b"{\"s\":1,\"pad\":\"bbbbbbbbbbbbbbbb\"}\n{\"s\":2}\n{\"s\":3}\n".to_vec();
+    let capped_len = capped_bytes.len() as u64;
+    let mut capped_reader = CountingReader::new(capped_bytes);
+    assert_eq!(
+        read_tail_lines_from_reader(&mut capped_reader, capped_len, 3, 24, 24),
+        Some(vec!["{\"s\":2}".to_string(), "{\"s\":3}".to_string()])
+    );
+
+    // Rejects invalid UTF-8 tail line, and stops cleanly before invalid UTF-8 in an earlier line.
+    let mut bad_tail = b"{\"s\":1}\n".to_vec();
+    bad_tail.extend_from_slice(&[0xff, 0xfe]);
+    let bad_tail_len = bad_tail.len() as u64;
+    let mut bad_tail_reader = CountingReader::new(bad_tail);
+    assert_eq!(
+        read_tail_lines_from_reader(&mut bad_tail_reader, bad_tail_len, 3, 64, 1024),
+        None
+    );
+
+    let mut bad_prev = b"{\"s\":0}\n".to_vec();
+    bad_prev.extend_from_slice(&[0xff, 0xfe]);
+    bad_prev.extend_from_slice(b"\n{\"s\":2}\n");
+    let bad_prev_len = bad_prev.len() as u64;
+    let mut bad_prev_reader = CountingReader::new(bad_prev);
+    assert_eq!(
+        read_tail_lines_from_reader(&mut bad_prev_reader, bad_prev_len, 3, 64, 1024),
+        Some(vec!["{\"s\":2}".to_string()])
+    );
+
+    // Rejects unterminated single line exceeding max_bytes.
+    let over = b"prefix\n"
+        .iter()
+        .copied()
+        .chain(std::iter::repeat_n(b'z', 100))
+        .collect::<Vec<_>>();
+    let over_len = over.len() as u64;
+    let mut over_reader = CountingReader::new(over);
+    assert_eq!(
+        read_tail_lines_from_reader(&mut over_reader, over_len, 2, 16, 32),
+        None
+    );
+
+    // Single-line file without trailing newline succeeds in one read when start == 0.
+    let single = b"{\"s\":1}".to_vec();
+    let single_len = single.len() as u64;
+    let mut single_reader = CountingReader::new(single);
+    assert_eq!(
+        read_tail_lines_from_reader(&mut single_reader, single_len, 4, 64, 1024),
+        Some(vec!["{\"s\":1}".to_string()])
+    );
+    assert_eq!(single_reader.read_calls, 1);
 }

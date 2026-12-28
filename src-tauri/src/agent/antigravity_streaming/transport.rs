@@ -291,6 +291,13 @@ impl AntigravityStreamingTransport {
         self.client().is_closed()
     }
 
+    pub(super) fn has_no_pending_requests(&self) -> bool {
+        self.state
+            .pending
+            .lock()
+            .is_ok_and(|pending| pending.is_empty())
+    }
+
     /// 同步校验通道并发送 JSON-RPC 请求，返回在途响应凭证而不阻塞等待响应。
     pub fn start_request(
         &self,

@@ -120,6 +120,9 @@ mod session_retry_edge_tests;
 mod session_detached_continuation_tests;
 
 #[cfg(test)]
+mod session_detached_tool_wake_tests;
+
+#[cfg(test)]
 mod session_detached_retry_tests;
 
 #[cfg(test)]

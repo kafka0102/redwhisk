@@ -440,7 +440,7 @@ _Avoid_: 仅 Codex 语义的 id、前端伪造 id、与 RedWhisk session 主键�
 _Avoid_: 冷启动全新对话冒充续接、只读归档面板续接、无 providerSessionId 时静默新开会话、一刀切拒绝未归档独立 Session 续接
 
 **空闲子进程透明休眠**：
-针对常驻型结构化 Provider（Codex / Antigravity / Grok / DeepSeek，不含 Claude / OpenCode 单轮派生型）的纯内存生命周期回收机制：在 `src-tauri/src/agent/session_hibernation.rs` 定义默认空闲 TTL `DEFAULT_IDLE_HIBERNATION_TTL`（15 分钟）、最大常驻槽位 `DEFAULT_MAX_RESIDENT_SESSIONS`（4 个）与扫描周期 `DEFAULT_HIBERNATION_SWEEP_INTERVAL`（30 秒）；跳过无 `provider_session_id`、有活跃 Turn、未决审批、Antigravity 待答问题、活跃子代理或重试休眠中的会话，锁外校验后优雅关闭空闲或超槽位常驻进程并在注册表保留 `HibernatedSessionEntry` 与 `HibernatedRuntimeSnapshot` 占位（SQLite `agent_sessions.status` 保持 `running`，不新增持久化状态值、不触发退出审计）。后续发消息、注入提示词或修改模型/思考强度/模式时，经 `src-tauri/src/features/agent_session/transparent_wake.rs` 按 per-session 单飞锁透明唤醒续接并还原运行时覆盖态（`steer_agent_turn` 与 `cancel_agent_turn` 不唤醒）。
+针对常驻型结构化 Provider（Codex / Antigravity / Grok / DeepSeek，不含 Claude / OpenCode 单轮派生型）的纯内存生命周期回收机制：在 `src-tauri/src/agent/session_hibernation.rs` 定义默认空闲 TTL `DEFAULT_IDLE_HIBERNATION_TTL`（15 分钟）、最大常驻槽位 `DEFAULT_MAX_RESIDENT_SESSIONS`（4 个）与扫描周期 `DEFAULT_HIBERNATION_SWEEP_INTERVAL`（30 秒）；跳过无 `provider_session_id`、有活跃 Turn、未决审批、Antigravity 待答问题/在途 ACP RPC 请求/运行中主会话工具、活跃子代理或重试休眠中的会话，锁外校验后优雅关闭空闲或超槽位常驻进程并在注册表保留 `HibernatedSessionEntry` 与 `HibernatedRuntimeSnapshot` 占位（SQLite `agent_sessions.status` 保持 `running`，不新增持久化状态值、不触发退出审计）。后续发消息、注入提示词或修改模型/思考强度/模式时，经 `src-tauri/src/features/agent_session/transparent_wake.rs` 按 per-session 单飞锁透明唤醒续接并还原运行时覆盖态（`steer_agent_turn` 与 `cancel_agent_turn` 不唤醒）。
 _Avoid_: 将休眠写入 SQLite 为新状态值、休眠期间误把会话对账标为 `stopped`、对单轮派生型 Provider 或有未决审批/待答问题的会话执行休眠、为 `steer_agent_turn` / `cancel_agent_turn` 空起子进程
 
 **Agent 启用状态**（enabled）：

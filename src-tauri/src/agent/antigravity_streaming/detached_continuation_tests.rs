@@ -251,3 +251,47 @@ fn handoff_and_complete_detached_preserves_turn_id_and_merges_carried_with_tree_
         other => panic!("unexpected completion event: {other:?}"),
     }
 }
+
+#[test]
+fn finished_running_tool_flag_requires_transition_out_of_running() {
+    let mut mapper = AntigravityStreamMapper::new();
+    let _ = mapper.on_notification(
+        METHOD_SESSION_UPDATE,
+        &json!({
+            "update": {
+                "sessionUpdate": "tool_call",
+                "toolCallId": "call-t1",
+                "name": "shell",
+                "status": "in_progress"
+            }
+        }),
+    );
+    assert!(!mapper.take_finished_running_tool());
+
+    // Remaining Running must not set finished_running_tool.
+    let _ = mapper.on_notification(
+        METHOD_SESSION_UPDATE,
+        &json!({
+            "update": {
+                "sessionUpdate": "tool_call_update",
+                "toolCallId": "call-t1",
+                "status": "in_progress"
+            }
+        }),
+    );
+    assert!(!mapper.take_finished_running_tool());
+
+    // Transitioning Running -> Completed sets the flag once and clears on take.
+    let _ = mapper.on_notification(
+        METHOD_SESSION_UPDATE,
+        &json!({
+            "update": {
+                "sessionUpdate": "tool_call_update",
+                "toolCallId": "call-t1",
+                "status": "completed"
+            }
+        }),
+    );
+    assert!(mapper.take_finished_running_tool());
+    assert!(!mapper.take_finished_running_tool());
+}

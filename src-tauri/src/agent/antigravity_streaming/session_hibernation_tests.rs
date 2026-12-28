@@ -21,6 +21,14 @@ while IFS= read -r line; do
     session/new)
       printf '{"jsonrpc":"2.0","id":%s,"result":{"sessionId":"ag-hib-1"}}\n' "$id"
       ;;
+    session/prompt)
+      if printf '%s' "$line" | grep -q "hold_prompt" && [ -n "${FAKE_RELEASE_FILE:-}" ]; then
+        while [ ! -f "$FAKE_RELEASE_FILE" ]; do
+          sleep 0.01
+        done
+      fi
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"stopReason":"end_turn"}}\n' "$id"
+      ;;
     *)
       if [ -n "$id" ]; then
         printf '{"jsonrpc":"2.0","id":%s,"result":{}}\n' "$id"
@@ -57,7 +65,7 @@ fn antigravity_reports_resident_and_isolates_every_busy_condition_and_snapshot()
         .on_prompt_result("turn-1", &json!({ "stopReason": "end_turn" }));
     assert!(iface.is_idle_for_hibernation());
 
-    // 2. mapper.has_pending_question()
+    // 2. mapper.has_pending_question() isolated from has_running_tool()
     {
         let mut state = handle.state.lock().expect("state");
         let _ = state.mapper.on_notification(
@@ -73,6 +81,11 @@ fn antigravity_reports_resident_and_isolates_every_busy_condition_and_snapshot()
                 }
             }),
         );
+        // Clear tools via begin_turn/on_prompt_result while keeping pending question intact.
+        let _ = state.mapper.begin_turn("turn-q-clear".into());
+        let _ = state
+            .mapper
+            .on_prompt_result("turn-q-clear", &json!({ "stopReason": "end_turn" }));
         assert!(!state.mapper.is_turn_active());
         assert!(state.mapper.has_pending_question());
     }
@@ -161,5 +174,90 @@ fn antigravity_reports_resident_and_isolates_every_busy_condition_and_snapshot()
             last_known_cwd: None,
         }
     );
+    handle.shutdown();
+}
+
+#[test]
+fn blocks_hibernation_while_prompt_rpc_in_flight_even_after_synthetic_turn_close() {
+    let temp = tempdir().expect("tempdir");
+    let release_file = temp.path().join("release.flag");
+    let script = write_script(temp.path(), "fake-ag-hib-rpc.sh", FAKE_ACP_SCRIPT);
+    let mut cfg = base_config(&script, temp.path(), Arc::new(Mutex::new(Vec::new())));
+    cfg.spawn_overrides.extra_env.push((
+        "FAKE_RELEASE_FILE".into(),
+        release_file.to_string_lossy().into_owned(),
+    ));
+    let handle = AntigravitySessionHandle::start(cfg).expect("start antigravity handle");
+    let iface: &dyn AgentSessionHandle = &handle;
+
+    handle
+        .send_message("hold_prompt".into())
+        .expect("send hold_prompt");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    while !handle.is_turn_active() {
+        assert!(std::time::Instant::now() < deadline, "turn did not start");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+
+    // Simulate idle_turn_reconcile closing mapper.turn_open while session/prompt RPC is still in flight.
+    handle.state.lock().expect("state").mapper.turn_open = false;
+    assert!(!iface.is_idle_for_hibernation());
+
+    std::fs::write(&release_file, "go").expect("write release flag");
+    let rpc_deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    while !iface.is_idle_for_hibernation() {
+        assert!(
+            std::time::Instant::now() < rpc_deadline,
+            "session did not become idle after RPC finished"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+
+    handle.shutdown();
+    assert!(!iface.is_idle_for_hibernation());
+}
+
+#[test]
+fn blocks_hibernation_while_running_parent_tool_exists_without_active_turn() {
+    let temp = tempdir().expect("tempdir");
+    let script = write_script(temp.path(), "fake-ag-hib-tool.sh", FAKE_ACP_SCRIPT);
+    let cfg = base_config(&script, temp.path(), Arc::new(Mutex::new(Vec::new())));
+    let handle = AntigravitySessionHandle::start(cfg).expect("start antigravity handle");
+    let iface: &dyn AgentSessionHandle = &handle;
+
+    assert!(iface.is_idle_for_hibernation());
+    {
+        let mut state = handle.state.lock().expect("state");
+        let _ = state.mapper.on_notification(
+            METHOD_SESSION_UPDATE,
+            &json!({
+                "update": {
+                    "sessionUpdate": "tool_call",
+                    "toolCallId": "call_bg",
+                    "name": "shell",
+                    "status": "in_progress",
+                    "kind": "execute",
+                    "rawInput": { "command": "git commit" }
+                }
+            }),
+        );
+        assert!(!state.mapper.is_turn_active());
+    }
+    assert!(!iface.is_idle_for_hibernation());
+
+    {
+        let mut state = handle.state.lock().expect("state");
+        let _ = state.mapper.on_notification(
+            METHOD_SESSION_UPDATE,
+            &json!({
+                "update": {
+                    "sessionUpdate": "tool_call_update",
+                    "toolCallId": "call_bg",
+                    "status": "completed"
+                }
+            }),
+        );
+    }
+    assert!(iface.is_idle_for_hibernation());
     handle.shutdown();
 }
