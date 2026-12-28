@@ -1,4 +1,7 @@
 import {
+  useCallback,
+  useEffect,
+  useRef,
   useState,
   type Dispatch,
   type MutableRefObject,
@@ -13,6 +16,7 @@ import type { CompletionProgressDialogProps } from "../../shared/issues/completi
 import { isTerminalIssueStatus } from "../../shared/issues/issue-stages";
 import type { AgentSessionListItem } from "./agent-session-commands";
 import { isSessionCompleted } from "./agent-session-completed";
+import { cleanupAndCloseCompletedSessionView } from "./close-completed-session-view";
 import type { LinkedSessionIssue } from "./session-pane/agents-session-pane";
 import { useAgentSessionCompletionFlow } from "./use-agent-session-completion-flow";
 import { useLinkedIssueBacklogReturn } from "./use-linked-issue-backlog-return";
@@ -70,6 +74,7 @@ export interface UseSessionLifecycleActionsOptions {
   removeCachedSession: (sessionId: number) => void;
   resolveProjectIdForSession?: (sessionId: number) => number | undefined;
   useRefreshSessionsOnAttention?: boolean;
+  onSelectSessionAfterCompletion?: (sessionId: number | null) => void;
   onSelectSessionAfterLinkedDelete?: (sessionId: number | null) => void;
   resolveNextSelectedSessionIdAfterLinkedDelete?: (
     refreshedSessions: AgentSessionListItem[],
@@ -113,6 +118,7 @@ export function useSessionLifecycleActions({
   removeCachedSession,
   resolveProjectIdForSession,
   useRefreshSessionsOnAttention = false,
+  onSelectSessionAfterCompletion,
   onSelectSessionAfterLinkedDelete,
   resolveNextSelectedSessionIdAfterLinkedDelete,
   onLinkedIssueDeleted,
@@ -173,6 +179,37 @@ export function useSessionLifecycleActions({
   const isDeletingAnySession =
     isDeletingStandaloneSession || linkedIssueDelete.isDeletingLinkedIssue;
 
+  const currentSessionIdRef = useRef<number | null>(currentSessionId);
+  useEffect(() => {
+    currentSessionIdRef.current = currentSessionId;
+  }, [currentSessionId]);
+
+  const handleSessionCompleted = useCallback(
+    (completedSessionId: number) => {
+      const targetProjectId =
+        resolveProjectIdForSession?.(completedSessionId) ?? projectId;
+      cleanupAndCloseCompletedSessionView({
+        projectId: targetProjectId,
+        completedSessionId,
+        currentSessionIdRef,
+        clearShellTerminalsForSession,
+        clearToolTabsForSession,
+        clearSubagentsForSession,
+        removeCachedSession,
+        onSelectSession: onSelectSessionAfterCompletion,
+      });
+    },
+    [
+      clearShellTerminalsForSession,
+      clearSubagentsForSession,
+      clearToolTabsForSession,
+      onSelectSessionAfterCompletion,
+      projectId,
+      removeCachedSession,
+      resolveProjectIdForSession,
+    ],
+  );
+
   const issueCompletion = useAgentSessionCompletionFlow({
     projectId,
     locale,
@@ -193,7 +230,7 @@ export function useSessionLifecycleActions({
     closedSessionIdsRef,
     resolveProjectIdForSession,
     useRefreshSessionsOnAttention,
-    onSessionCompleted: clearShellTerminalsForSession,
+    onSessionCompleted: handleSessionCompleted,
     onWorkflowMergeConflictDispatched,
     onReturnToBacklog: linkedIssueBacklogReturn.handleReturnToBacklog,
     isReturningToBacklog: linkedIssueBacklogReturn.isReturningToBacklog,
@@ -210,7 +247,7 @@ export function useSessionLifecycleActions({
     setIsTransitionMenuOpen,
     closedSessionIdsRef,
     resolveProjectIdForSession,
-    onSessionCompleted: clearShellTerminalsForSession,
+    onSessionCompleted: handleSessionCompleted,
   });
 
   const dirtyWorkspaceDialog =
