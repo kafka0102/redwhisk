@@ -213,19 +213,13 @@ fn read_timeline_opens_from_the_50th_tool_call_and_keeps_the_last_snapshot() {
 
     let history =
         read_timeline_from_log_path(log_path.to_str().expect("utf8 path")).expect("read timeline");
-    assert_eq!(history.items.len(), 99);
+    assert_eq!(history.items.len(), 80);
+    assert!(history.has_earlier);
     assert_eq!(
         history.items.first().map(|entry| &entry.item),
-        Some(&AgentTimelineItem::ToolCall {
-            call_id: "call-10".to_string(),
-            name: "shell".to_string(),
-            detail: ToolCallDetail::Shell {
-                command: "echo".to_string(),
-                output: Some("done-10".to_string()),
-                exit_code: Some(0),
-            },
-            status: ToolCallStatus::Completed,
-            error: None,
+        Some(&AgentTimelineItem::AssistantMessage {
+            text: "final-20".to_string().into(),
+            message_id: Some("msg-20".to_string()),
             subagent_id: None,
         })
     );

@@ -54,6 +54,7 @@ mod session_log_latest_output;
 mod session_log_line;
 mod session_log_lookup;
 mod session_log_tail;
+pub(crate) mod session_log_window;
 pub mod session_monitor_commands;
 mod seven_stage_resume;
 mod skill_materialization;
@@ -79,6 +80,8 @@ mod terminal_archive_render;
 pub mod termination_hooks;
 pub(crate) mod timeline;
 pub mod timeline_compact;
+pub(crate) mod timeline_filter;
+pub(crate) mod timeline_window_replay;
 pub(crate) mod transparent_wake;
 mod tui_antigravity_question;
 mod tui_antigravity_turn_sync;
@@ -311,6 +314,12 @@ mod start_progress_tests;
 mod storage_prune_throttle_tests;
 #[cfg(test)]
 mod structured_starting_race_tests;
+#[cfg(test)]
+mod timeline_bidirectional_window_edge_tests;
+#[cfg(test)]
+mod timeline_bidirectional_window_guard_tests;
+#[cfg(test)]
+mod timeline_bidirectional_window_tests;
 #[cfg(test)]
 mod timeline_cursor_tests;
 #[cfg(test)]

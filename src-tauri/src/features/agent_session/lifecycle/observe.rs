@@ -11,6 +11,7 @@ use crate::features::agent_session::service::agent_session_error_to_command_erro
 use crate::features::agent_session::timeline::{
     is_empty_standalone_thread_timeline_error, latest_effort_and_model_from_session_log,
 };
+use crate::features::agent_session::timeline_filter::TimelineQueryOptions;
 use crate::types::agent_session::{
     AgentSessionRecord, AgentSessionStatus, ReadAgentTimelineResult, TimelineHistoryItem,
 };
@@ -42,6 +43,30 @@ pub(crate) fn read_timeline_for_session_with_bounds(
     )
 }
 
+pub(crate) fn read_timeline_for_session_with_options(
+    session: &AgentSessionRecord,
+    handle: Option<Arc<dyn AgentSessionHandle>>,
+    since_log_offset: Option<u64>,
+    before_log_offset: Option<u64>,
+    after_log_offset: Option<u64>,
+    options: &TimelineQueryOptions,
+    broadcaster: Option<&AgentEventBroadcaster>,
+) -> Result<ReadAgentTimelineResult, CommandError> {
+    let _ = broadcaster;
+    match runtime_transport_from_raw(&session.display_mode)? {
+        RuntimeTransport::InteractiveTui => Ok(empty_timeline_result()),
+        RuntimeTransport::StructuredJson => read_json_timeline_with_options(
+            session,
+            handle,
+            since_log_offset,
+            before_log_offset,
+            after_log_offset,
+            options,
+        ),
+    }
+}
+
+#[cfg(test)]
 pub(crate) fn read_timeline_for_session_with_bounds_and_broadcaster(
     session: &AgentSessionRecord,
     handle: Option<Arc<dyn AgentSessionHandle>>,
@@ -49,84 +74,120 @@ pub(crate) fn read_timeline_for_session_with_bounds_and_broadcaster(
     before_log_offset: Option<u64>,
     broadcaster: Option<&AgentEventBroadcaster>,
 ) -> Result<ReadAgentTimelineResult, CommandError> {
-    match runtime_transport_from_raw(&session.display_mode)? {
-        RuntimeTransport::InteractiveTui => Ok(ReadAgentTimelineResult {
-            items: Vec::new(),
-            effort: None,
-            model: None,
-            window_end_offset: None,
-            window_start_offset: None,
-            has_earlier: false,
-            reset_required: false,
-            pending_permissions: Vec::new(),
-        }),
-        RuntimeTransport::StructuredJson => read_json_timeline(
-            session,
-            handle,
-            since_log_offset,
-            before_log_offset,
-            broadcaster,
-        ),
+    read_timeline_for_session_with_options(
+        session,
+        handle,
+        since_log_offset,
+        before_log_offset,
+        None,
+        &TimelineQueryOptions::default(),
+        broadcaster,
+    )
+}
+
+fn empty_timeline_result() -> ReadAgentTimelineResult {
+    ReadAgentTimelineResult {
+        items: Vec::new(),
+        effort: None,
+        model: None,
+        window_end_offset: None,
+        window_start_offset: None,
+        has_earlier: false,
+        has_later: false,
+        reset_required: false,
+        log_size_bytes: None,
+        reasoning_omitted: false,
+        pending_permissions: Vec::new(),
+        subagent_summaries: Vec::new(),
     }
 }
 
-fn read_json_timeline(
+fn read_json_timeline_with_options(
     session: &AgentSessionRecord,
     handle: Option<Arc<dyn AgentSessionHandle>>,
     since_log_offset: Option<u64>,
     before_log_offset: Option<u64>,
-    broadcaster: Option<&AgentEventBroadcaster>,
+    after_log_offset: Option<u64>,
+    options: &TimelineQueryOptions,
 ) -> Result<ReadAgentTimelineResult, CommandError> {
-    if let Some(before) = before_log_offset {
-        let (mut history, reset_required) =
-            crate::features::agent_session::timeline::read_timeline_from_log_path_before(
-                &session.log_path,
-                before,
-            )?;
-        history.items =
-            without_session_thread_roster(history.items, session.provider_session_id.as_deref());
-        if session.status != AgentSessionStatus::Running {
-            crate::features::agent_session::timeline::close_running_subagents_in_memory(
-                &mut history.items,
-            );
-        }
-        return Ok(timeline_result(history, reset_required));
-    }
     let is_archive_log =
         super::super::log_path::is_archive_session_log_path_segment(&session.log_path);
-    let (mut history, reset_required) =
-        crate::features::agent_session::timeline::read_timeline_from_log_path_since(
+    let is_running = session.status == AgentSessionStatus::Running && !is_archive_log;
+    let is_paged = before_log_offset.is_some() || after_log_offset.is_some();
+    let (mut history, reset_required) = if let Some(before) = before_log_offset {
+        crate::features::agent_session::timeline::read_timeline_from_log_path_window(
+            &session.log_path,
+            crate::features::agent_session::timeline_window_replay::TimelineWindowMode::Before(
+                before,
+            ),
+            options,
+            is_archive_log,
+            is_running,
+        )?
+    } else if let Some(after) = after_log_offset {
+        crate::features::agent_session::timeline::read_timeline_from_log_path_window(
+            &session.log_path,
+            crate::features::agent_session::timeline_window_replay::TimelineWindowMode::After(
+                after,
+            ),
+            options,
+            is_archive_log,
+            is_running,
+        )?
+    } else if since_log_offset.is_some() {
+        crate::features::agent_session::timeline_window_replay::read_timeline_since_with_options(
             &session.log_path,
             since_log_offset,
-        )?;
+            options,
+            is_archive_log,
+            is_running,
+        )?
+    } else {
+        crate::features::agent_session::timeline::read_timeline_from_log_path_window(
+            &session.log_path,
+            crate::features::agent_session::timeline_window_replay::TimelineWindowMode::Open,
+            options,
+            is_archive_log,
+            is_running,
+        )?
+    };
     history.items =
         without_session_thread_roster(history.items, session.provider_session_id.as_deref());
+    if let Some(session_thread_id) = session
+        .provider_session_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+    {
+        history
+            .subagent_summaries
+            .retain(|s| s.subagent_id != session_thread_id);
+    }
     if reset_required {
         return Ok(timeline_result(history, true));
     }
-    if session.status != AgentSessionStatus::Running {
-        if !is_archive_log {
-            crate::features::agent_session::timeline::close_running_subagents_from_items_in_log_with_broadcaster(
-                &session.log_path,
-                &history.items,
-                session.provider_session_id.as_deref(),
-                session.project_id,
-                session.id,
-                broadcaster,
-            )?;
-        }
+    if session.status != AgentSessionStatus::Running || is_archive_log {
+        // 仅在内存收口孤儿子智能体，不再向已关闭或归档日志文件 append 写回。
         crate::features::agent_session::timeline::close_running_subagents_in_memory(
             &mut history.items,
         );
+        crate::features::agent_session::timeline_filter::close_running_subagent_summaries(
+            &mut history.subagent_summaries,
+        );
     }
-    if !history.items.is_empty() || history.effort.is_some() || history.model.is_some() {
+    if is_paged
+        || !history.items.is_empty()
+        || history.effort.is_some()
+        || history.model.is_some()
+        || !history.subagent_summaries.is_empty()
+    {
         return Ok(timeline_result(history, false));
     }
 
     if let Some(handle) = handle {
         match handle.read_timeline() {
             Ok(items) => {
-                let items = without_session_thread_roster(
+                let mut items = without_session_thread_roster(
                     items
                         .into_iter()
                         .map(|item| TimelineHistoryItem {
@@ -137,16 +198,23 @@ fn read_json_timeline(
                         .collect(),
                     session.provider_session_id.as_deref(),
                 );
+                if options.view_scope
+                    != crate::types::agent_session_timeline::TimelineViewScope::All
+                {
+                    items.retain(|entry| {
+                        crate::features::agent_session::timeline_filter::item_matches_scope(
+                            &entry.item,
+                            options.view_scope,
+                            options.subagent_id.as_deref(),
+                        )
+                    });
+                }
                 let (effort, model) = latest_effort_and_model_from_session_log(session);
                 return Ok(ReadAgentTimelineResult {
                     items,
                     effort,
                     model,
-                    window_end_offset: None,
-                    window_start_offset: None,
-                    has_earlier: false,
-                    reset_required: false,
-                    pending_permissions: Vec::new(),
+                    ..empty_timeline_result()
                 });
             }
             Err(AgentSessionError::NotRunning(_)) => {}
@@ -156,14 +224,9 @@ fn read_json_timeline(
             {
                 let (effort, model) = latest_effort_and_model_from_session_log(session);
                 return Ok(ReadAgentTimelineResult {
-                    items: Vec::new(),
                     effort,
                     model,
-                    window_end_offset: None,
-                    window_start_offset: None,
-                    has_earlier: false,
-                    reset_required: false,
-                    pending_permissions: Vec::new(),
+                    ..empty_timeline_result()
                 });
             }
             Err(error) => return Err(agent_session_error_to_command_error(error)),
@@ -210,8 +273,12 @@ fn timeline_result(
         window_end_offset,
         window_start_offset: history.window_start_offset,
         has_earlier: history.has_earlier,
+        has_later: history.has_later,
         reset_required,
+        log_size_bytes: history.log_size_bytes,
+        reasoning_omitted: history.reasoning_omitted,
         pending_permissions: history.pending_permissions,
+        subagent_summaries: history.subagent_summaries,
     }
 }
 

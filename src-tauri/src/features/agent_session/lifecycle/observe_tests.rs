@@ -260,7 +260,7 @@ fn stopped_json_session_reopen_ends_subagent_left_running_when_the_app_died() {
             line.contains("\"subagentId\":\"thr_live\"") && line.contains("\"status\":\"ended\"")
         })
         .count();
-    assert_eq!(ended_live, 1, "重启收口应把仍在跑的子智能体写回日志");
+    assert_eq!(ended_live, 0, "已停止会话只做内存收口，不再向日志写回");
 }
 
 #[test]

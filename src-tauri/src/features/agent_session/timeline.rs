@@ -15,8 +15,8 @@ mod timeline_orphan_subagents;
 #[cfg(test)]
 pub(crate) use timeline_orphan_subagents::close_running_subagents_from_items_in_log;
 pub(crate) use timeline_orphan_subagents::{
-    close_running_subagents_from_items_in_log_with_broadcaster, close_running_subagents_in_log,
-    close_running_subagents_in_log_with_broadcaster, close_running_subagents_in_memory,
+    close_running_subagents_in_log, close_running_subagents_in_log_with_broadcaster,
+    close_running_subagents_in_memory,
 };
 
 use super::service::{agent_session_start_error, strip_terminal_control_sequences};
@@ -28,15 +28,21 @@ mod timeline_replay;
 mod timeline_tool_merge;
 
 use super::timeline_compact::push_compacted_timeline_item;
-use timeline_incremental::{cursor_needs_full_replace, preflight_cursor, CursorPreflight};
+pub(super) use timeline_incremental::{
+    cursor_needs_full_replace, discard_line_until_newline, prepend_missing_roster,
+    read_bounded_line, record_full_or_window_state, scan_prefix_state_range, StateDelta,
+    TimelineState,
+};
+use timeline_incremental::{preflight_cursor, CursorPreflight};
 #[cfg(test)]
 pub(super) use timeline_incremental::{
-    discard_line_until_newline, read_bounded_line, take_last_incremental_read_stats,
-    test_file_identity, IncrementalReadStats, StateCache, TimelineState,
+    take_last_incremental_read_stats, test_file_identity, IncrementalReadStats, StateCache,
 };
-use timeline_replay::read_structured_timeline_log;
 #[cfg(test)]
 pub(super) use timeline_replay::read_structured_timeline_log_with_archive_threshold;
+pub(super) use timeline_replay::{
+    hydrate_assistant_snapshots, strip_all_tool_call_body, strip_subagent_tool_call_body,
+};
 
 pub(super) fn merge_tool_call_timeline_item(
     previous: AgentTimelineItem,
@@ -68,6 +74,15 @@ pub(crate) struct StructuredTimelineHistory {
     pub(crate) window_start_offset: Option<u64>,
     /// 窗口之前是否仍有可渲染的历史条目。
     pub(crate) has_earlier: bool,
+    /// 窗口之后是否仍有可渲染的较新条目。
+    pub(crate) has_later: bool,
+    /// 会话日志逻辑字节大小。
+    pub(crate) log_size_bytes: Option<u64>,
+    /// 本次读取是否因过滤策略省略了部分 reasoning 条目。
+    pub(crate) reasoning_omitted: bool,
+    /// Main 视图沿途汇聚的子智能体轻量摘要。
+    pub(crate) subagent_summaries:
+        Vec<crate::types::agent_session_timeline::TimelineSubagentSummary>,
 }
 
 #[cfg(test)]
@@ -98,10 +113,73 @@ pub(crate) fn read_timeline_from_log_path_since(
         }
     }
     let is_archive_log = super::log_path::is_archive_session_log_path_segment(log_path);
-    if let Some(history) = read_structured_timeline_log(path, since_log_offset, is_archive_log)? {
-        return Ok((history, false));
+    if since_log_offset.is_some() {
+        if let Some(history) =
+            timeline_replay::read_structured_timeline_log(path, since_log_offset, is_archive_log)?
+        {
+            return Ok((history, false));
+        }
+        return read_terminal_history(path);
     }
-    read_terminal_history(path)
+    let (history, reset) = super::timeline_window_replay::read_timeline_window(
+        path,
+        super::timeline_window_replay::TimelineWindowMode::Open,
+        &super::timeline_filter::TimelineQueryOptions::default(),
+        is_archive_log,
+        !is_archive_log,
+    )?;
+    if reset || !history.items.is_empty() || history.model.is_some() || history.effort.is_some() {
+        return Ok((history, reset));
+    }
+    if path.exists() {
+        if let Ok((fallback, _)) = read_terminal_history(path) {
+            if !fallback.items.is_empty() {
+                return Ok((fallback, false));
+            }
+        }
+    }
+    Ok((history, false))
+}
+
+pub(crate) fn read_timeline_from_log_path_window(
+    log_path: &str,
+    mode: super::timeline_window_replay::TimelineWindowMode,
+    options: &super::timeline_filter::TimelineQueryOptions,
+    is_archive_log: bool,
+    is_running: bool,
+) -> Result<(StructuredTimelineHistory, bool), CommandError> {
+    if log_path.trim().is_empty() {
+        return Ok((StructuredTimelineHistory::default(), false));
+    }
+    let path = Path::new(log_path);
+    let (history, reset) = super::timeline_window_replay::read_timeline_window(
+        path,
+        mode,
+        options,
+        is_archive_log,
+        is_running,
+    )?;
+    if reset
+        || !matches!(
+            mode,
+            super::timeline_window_replay::TimelineWindowMode::Open
+        )
+        || !history.items.is_empty()
+        || history.model.is_some()
+        || history.effort.is_some()
+        || !history.subagent_summaries.is_empty()
+        || options.view_scope != crate::types::agent_session_timeline::TimelineViewScope::All
+    {
+        return Ok((history, reset));
+    }
+    if path.exists() {
+        if let Ok((fallback, _)) = read_terminal_history(path) {
+            if !fallback.items.is_empty() {
+                return Ok((fallback, false));
+            }
+        }
+    }
+    Ok((history, false))
 }
 
 fn read_terminal_history(path: &Path) -> Result<(StructuredTimelineHistory, bool), CommandError> {
@@ -121,11 +199,16 @@ fn read_terminal_history(path: &Path) -> Result<(StructuredTimelineHistory, bool
             pending_permissions: Vec::new(),
             window_start_offset: None,
             has_earlier: false,
+            has_later: false,
+            log_size_bytes: None,
+            reasoning_omitted: false,
+            subagent_summaries: Vec::new(),
         },
         false,
     ))
 }
 
+#[cfg(test)]
 pub(crate) fn read_timeline_from_log_path_before(
     log_path: &str,
     before_log_offset: u64,
@@ -134,11 +217,14 @@ pub(crate) fn read_timeline_from_log_path_before(
         return Ok((StructuredTimelineHistory::default(), false));
     }
     let path = Path::new(log_path);
-    if cursor_needs_full_replace(path, Some(before_log_offset)) {
-        return Ok((StructuredTimelineHistory::default(), true));
-    }
-    let history = timeline_replay::read_structured_timeline_log_before(path, before_log_offset)?;
-    Ok((history, false))
+    let is_archive_log = super::log_path::is_archive_session_log_path_segment(log_path);
+    super::timeline_window_replay::read_timeline_window(
+        path,
+        super::timeline_window_replay::TimelineWindowMode::Before(before_log_offset),
+        &super::timeline_filter::TimelineQueryOptions::default(),
+        is_archive_log,
+        !is_archive_log,
+    )
 }
 
 pub(super) fn structured_events_from_log_line(line: &str) -> Option<Vec<AgentStreamEvent>> {

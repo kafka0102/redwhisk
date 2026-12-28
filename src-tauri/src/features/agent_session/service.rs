@@ -1451,7 +1451,32 @@ impl<'connection> AgentSessionService<'connection> {
         before_log_offset: Option<u64>,
         broadcaster: Option<&AgentEventBroadcaster>,
     ) -> Result<ReadAgentTimelineResult, CommandError> {
-        let session = self.find_project_session(project_id, session_id)?;
+        self.read_agent_timeline_with_options(
+            &crate::types::agent_session_timeline::ReadAgentTimelineInput {
+                project_id,
+                session_id,
+                since_log_offset,
+                before_log_offset,
+                after_log_offset: None,
+                view_scope: None,
+                subagent_id: None,
+                max_bytes: None,
+                max_items: None,
+            },
+            handle,
+            &super::timeline_filter::TimelineQueryOptions::default(),
+            broadcaster,
+        )
+    }
+
+    pub(crate) fn read_agent_timeline_with_options(
+        &self,
+        input: &crate::types::agent_session_timeline::ReadAgentTimelineInput,
+        handle: Option<Arc<dyn AgentSessionHandle>>,
+        options: &super::timeline_filter::TimelineQueryOptions,
+        broadcaster: Option<&AgentEventBroadcaster>,
+    ) -> Result<ReadAgentTimelineResult, CommandError> {
+        let session = self.find_project_session(input.project_id, input.session_id)?;
         if !session.log_path.trim().is_empty()
             && !super::log_path::is_archive_session_log_path_segment(&session.log_path)
         {
@@ -1459,11 +1484,13 @@ impl<'connection> AgentSessionService<'connection> {
                 broadcaster.flush_session_log(session.id);
             }
         }
-        super::lifecycle::read_timeline_for_session_with_bounds_and_broadcaster(
+        super::lifecycle::read_timeline_for_session_with_options(
             &session,
             handle,
-            since_log_offset,
-            before_log_offset,
+            input.since_log_offset,
+            input.before_log_offset,
+            input.after_log_offset,
+            options,
             broadcaster,
         )
     }

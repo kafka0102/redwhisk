@@ -408,7 +408,8 @@ fn ac06_invalidate_log_handle_after_external_append_prevents_overwrite() {
     let mut obs_after = tool_call_env(2, "after-obs");
     obs_broadcaster.append_log_envelope_locked(&mut obs_after, &obs_log);
     assert_eq!(obs_after.log_offset, Some(obs_eof));
-    assert_eq!(read_all_envelopes(&obs_path).len(), 3);
+    // Stopped sessions only close orphan subagents in memory without appending to disk.
+    assert_eq!(read_all_envelopes(&obs_path).len(), 2);
 
     let cancel_path = dir.path().join("cancel.jsonl");
     let cancel_log = cancel_path.to_string_lossy().into_owned();

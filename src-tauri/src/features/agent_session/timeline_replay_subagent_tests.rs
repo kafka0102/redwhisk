@@ -187,7 +187,20 @@ fn open_replay_keeps_main_timeline_when_subagent_exceeds_50_tool_calls() {
     let path_str = log_path.to_str().expect("utf8 path");
     let history = read_timeline_from_log_path(path_str).expect("replay");
 
-    let main_items: Vec<&AgentTimelineItem> = history
+    let main_history =
+        crate::features::agent_session::timeline::read_timeline_from_log_path_window(
+            path_str,
+            crate::features::agent_session::timeline_window_replay::TimelineWindowMode::Open,
+            &crate::features::agent_session::timeline_filter::TimelineQueryOptions {
+                view_scope: crate::types::agent_session_timeline::TimelineViewScope::Main,
+                ..Default::default()
+            },
+            false,
+            true,
+        )
+        .expect("main replay")
+        .0;
+    let main_items: Vec<&AgentTimelineItem> = main_history
         .items
         .iter()
         .map(|entry| &entry.item)
@@ -221,7 +234,8 @@ fn open_replay_keeps_main_timeline_when_subagent_exceeds_50_tool_calls() {
             )
         })
         .collect();
-    assert_eq!(sub_tools.len(), 60);
+    assert_eq!(sub_tools.len(), 50);
+    assert!(history.has_earlier);
     assert!(sub_tools.iter().all(|entry| entry.log_offset.is_some()));
     assert!(history.items.iter().any(|entry| matches!(
         &entry.item,
@@ -283,14 +297,18 @@ fn open_replay_keeps_main_timeline_when_subagent_exceeds_50_tool_calls() {
         }
     }
 
-    let restored = read_timeline_item_at_log_offset(path_str, sub_tools[0].log_offset.unwrap())
+    let first_shell = sub_tools
+        .iter()
+        .find(|entry| matches!(&entry.item, AgentTimelineItem::ToolCall { call_id, .. } if call_id == "sub-call-12"))
+        .expect("sub-call-12");
+    let restored = read_timeline_item_at_log_offset(path_str, first_shell.log_offset.unwrap())
         .expect("read at offset");
     assert!(matches!(
         restored,
         AgentTimelineItem::ToolCall {
             detail: ToolCallDetail::Shell { output: Some(ref out), .. },
             ..
-        } if out == "shell-output-0"
+        } if out == "shell-output-12"
     ));
 }
 
@@ -341,10 +359,10 @@ fn open_replay_caps_main_tool_calls_at_50_and_keeps_main_bodies_with_interleaved
             _ => None,
         })
         .collect();
-    assert_eq!(main_tools.len(), 50);
+    assert_eq!(main_tools.len(), 25);
     assert_eq!(
         main_tools.first().copied(),
-        Some(("main-10", Some("main-out-10")))
+        Some(("main-35", Some("main-out-35")))
     );
     assert_eq!(
         main_tools.last().copied(),
@@ -364,8 +382,8 @@ fn open_replay_caps_main_tool_calls_at_50_and_keeps_main_bodies_with_interleaved
             _ => None,
         })
         .collect();
-    assert_eq!(sub_tools.len(), 50);
-    assert_eq!(sub_tools.first().copied(), Some(("sub-10", None)));
+    assert_eq!(sub_tools.len(), 25);
+    assert_eq!(sub_tools.first().copied(), Some(("sub-35", None)));
     assert_eq!(sub_tools.last().copied(), Some(("sub-59", None)));
 }
 

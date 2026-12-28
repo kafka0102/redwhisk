@@ -377,6 +377,6 @@ fn before_log_offset_handles_zero_and_invalid_cursors_and_archive_full_replay() 
     let archive_session = sample_session(&archive_path, AgentSessionStatus::Closed);
     let archive_page =
         read_timeline_for_session_with_bounds(&archive_session, None, None, None).expect("archive");
-    assert!(!archive_page.has_earlier);
-    assert_eq!(archive_page.window_start_offset, None);
+    assert!(archive_page.has_earlier);
+    assert!(archive_page.window_start_offset.is_some());
 }

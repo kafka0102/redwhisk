@@ -2288,20 +2288,29 @@
     },
     "ReadAgentTimelineInput": {
       "fields": {
+        "afterLogOffset": "optional",
         "beforeLogOffset": "optional",
+        "maxBytes": "optional",
+        "maxItems": "optional",
         "projectId": "required",
         "sessionId": "required",
-        "sinceLogOffset": "optional"
+        "sinceLogOffset": "optional",
+        "subagentId": "optional",
+        "viewScope": "optional"
       }
     },
     "ReadAgentTimelineResult": {
       "fields": {
         "effort": "required",
         "hasEarlier": "optional",
+        "hasLater": "optional",
         "items": "required",
+        "logSizeBytes": "optional",
         "model": "required",
         "pendingPermissions": "optional",
+        "reasoningOmitted": "optional",
         "resetRequired": "optional",
+        "subagentSummaries": "optional",
         "windowEndOffset": "optional",
         "windowStartOffset": "optional"
       }
@@ -3117,6 +3126,16 @@
         "item": "required",
         "logOffset": "optional",
         "turnId": "optional"
+      }
+    },
+    "TimelineSubagentSummary": {
+      "fields": {
+        "endedAtMs": "optional",
+        "lastActivityOrder": "optional",
+        "latestSummary": "optional",
+        "startedAtMs": "optional",
+        "status": "required",
+        "subagentId": "required"
       }
     },
     "TodoItem": {
@@ -4594,6 +4613,14 @@
         "light",
         "dark",
         "system"
+      ]
+    },
+    "TimelineViewScope": {
+      "rename": "snake_case",
+      "variants": [
+        "all",
+        "main",
+        "subagent"
       ]
     },
     "ToolCallDetail": {
