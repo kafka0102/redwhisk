@@ -1077,4 +1077,27 @@ if (commented) {
 NODE
 rm -f "${sample}/src-tauri/src/std_fallbacks.rs" "${sample}/src-tauri/src/rust_mut_meta.rs"
 
+echo "==> 大规模 --json 输出经非 TTY 管道不得在 64 KiB 处截断"
+node - "${sample}/src-tauri/src/big_pipe_check.rs" <<'NODE'
+import fs from "node:fs";
+const lines = ["pub fn big_pipe(a: bool, b: bool, c: bool) -> bool {"];
+for (let i = 0; i < 260; i += 1) {
+  lines.push(`    let _v${i} = (a && b && c) || (a && !b && !c); // ${"x".repeat(40)}`);
+}
+lines.push("    a && b");
+lines.push("}");
+fs.writeFileSync(process.argv[2], `${lines.join("\n")}\n`, "utf8");
+NODE
+DIFF_GATE_CHECKLIST_REPO_ROOT="${sample}" node "${script}" --scope rust --json | node -e '
+  const raw = require("node:fs").readFileSync(0, "utf8");
+  if (Buffer.byteLength(raw, "utf8") <= 100 * 1024) {
+    throw new Error(`预期 JSON 输出 > 100 KiB，实际 ${Buffer.byteLength(raw, "utf8")} bytes`);
+  }
+  const parsed = JSON.parse(raw);
+  if (!parsed || parsed.totalFindings < 200) {
+    throw new Error(`JSON 解析结果异常: totalFindings=${parsed?.totalFindings}`);
+  }
+' || fail "大规模 --json 管道输出被截断或无法完整解析"
+rm -f "${sample}/src-tauri/src/big_pipe_check.rs"
+
 echo "PASS: diff 静态核对清单脚本符合预期"

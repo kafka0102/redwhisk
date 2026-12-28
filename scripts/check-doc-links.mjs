@@ -1264,6 +1264,30 @@ if (
   process.exit(1);
 }
 
+if (mode === "from") {
+  const skippedMd = new Set();
+  const hasHead = tryExecGit(["rev-parse", "--verify", "HEAD"]) !== null;
+  if (hasHead) {
+    for (const line of (
+      tryExecGit(["diff", "--name-only", "--diff-filter=ACMR", "HEAD"]) ?? ""
+    ).split(/\r?\n/)) {
+      const trimmed = line.trim();
+      if (trimmed.endsWith(".md")) skippedMd.add(trimmed);
+    }
+  }
+  for (const line of (
+    tryExecGit(["ls-files", "--others", "--exclude-standard"]) ?? ""
+  ).split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (trimmed.endsWith(".md")) skippedMd.add(trimmed);
+  }
+  if (skippedMd.size > 0) {
+    console.warn(
+      `[告警] --from ${fromRef} 仅校验 ${fromRef}..HEAD 已提交改动，已跳过工作区 ${skippedMd.size} 个未提交/未跟踪 Markdown 改动；提交前请运行不带 --from 的 node scripts/check-doc-links.mjs`,
+    );
+  }
+}
+
 console.log(
   `文档相对链接检查通过（${targetFiles.length} 个文件，0 断链，现行文档/新增 ADR 代码路径、显式符号归属、新增裸文件名/未导出符号与 EOF 换行符 0 违规）`,
 );

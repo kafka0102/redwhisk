@@ -441,4 +441,25 @@ git -C "${sample}" commit -q -m "align adr status and readme"
 DOC_LINKS_ROOT="${sample}" node "${gate}" --from HEAD~1 >/dev/null ||
   fail "ADR 0099 与 README 状态对齐后 --from 应通过"
 
+echo "==> --from 模式遇到未跟踪/未提交 md 改动时打印告警，裸跑仍拦出裸文件名"
+cat >"${sample}/docs/adr/0100-untracked.md" <<'MD'
+# 0100. 未跟踪
+
+## 状态
+
+采纳（已执行）。
+
+引用裸文件名 `demo.tsx`。
+MD
+from_warn_out="$(DOC_LINKS_ROOT="${sample}" node "${gate}" --from HEAD~1 2>&1)" ||
+  fail "--from 遇未跟踪 md 应仅告警并退出 0：${from_warn_out}"
+grep -Fq '[告警] --from HEAD~1 仅校验 HEAD~1..HEAD 已提交改动' <<<"${from_warn_out}" ||
+  fail "--from 缺少未跟踪 md 跳过告警：${from_warn_out}"
+grep -Fq '个未提交/未跟踪 Markdown 改动' <<<"${from_warn_out}" ||
+  fail "--from 告警文案不正确：${from_warn_out}"
+if DOC_LINKS_ROOT="${sample}" node "${gate}" >/dev/null 2>&1; then
+  fail "裸跑 check-doc-links.mjs 应拦出未跟踪 ADR 中的裸文件名"
+fi
+rm -f "${sample}/docs/adr/0100-untracked.md"
+
 echo "PASS: doc links gate"
