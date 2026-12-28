@@ -41,12 +41,13 @@ pub(super) fn build_models_result_with_refresh(
     command: &str,
     force_refresh: bool,
 ) -> ListAgentModelsResult {
-    let models = descriptor.list_models_with_refresh(home_dir, command, force_refresh);
+    let fetch = descriptor.list_models_catalog_with_refresh(home_dir, command, force_refresh);
     // 第三方接口（Claude 配置了 base_url / auth_token）不允许切换，前端展示只读标签。
     let is_read_only = descriptor.is_model_list_read_only(home_dir);
     ListAgentModelsResult {
-        models,
+        models: fetch.models,
         is_read_only: Some(is_read_only),
+        is_fallback: fetch.is_fallback.then_some(true),
         capabilities: descriptor.ui_capabilities(),
     }
 }
@@ -69,12 +70,18 @@ pub(super) fn build_session_models_result(
     } else {
         None
     };
-    let models = live_models
-        .unwrap_or_else(|| descriptor.list_models_with_refresh(home_dir, command, false));
+    let (models, is_fallback) = match live_models {
+        Some(models) => (models, None),
+        None => {
+            let fetch = descriptor.list_models_catalog_with_refresh(home_dir, command, false);
+            (fetch.models, fetch.is_fallback.then_some(true))
+        }
+    };
     let is_read_only = descriptor.is_model_list_read_only(home_dir);
     ListAgentModelsResult {
         models,
         is_read_only: Some(is_read_only),
+        is_fallback,
         capabilities: descriptor.ui_capabilities(),
     }
 }
@@ -291,6 +298,11 @@ mod tests {
 
         assert_eq!(result.models, vec![live_model]);
         assert_eq!(result.is_read_only, Some(false));
+        assert_eq!(result.is_fallback, None);
+        assert!(serde_json::to_value(&result)
+            .unwrap()
+            .get("isFallback")
+            .is_none());
         assert_eq!(result.capabilities.model_type_label, "Antigravity");
     }
 
@@ -424,9 +436,27 @@ mod tests {
         );
 
         let descriptor = descriptor_for(&AgentType::Antigravity);
+        let cold_fail = build_models_result_with_refresh(descriptor, temp.path(), "agy", false);
+        assert_eq!(cold_fail.is_fallback, Some(true));
+        assert_eq!(
+            serde_json::to_value(&cold_fail).unwrap()["isFallback"],
+            serde_json::json!(true)
+        );
+        let cold_session = build_session_models_result(descriptor, temp.path(), "agy", None);
+        assert_eq!(cold_session.is_fallback, Some(true));
+        assert_eq!(
+            serde_json::to_value(&cold_session).unwrap()["isFallback"],
+            serde_json::json!(true)
+        );
+
         let cmd = script.to_string_lossy().into_owned();
 
         let first = build_models_result_with_refresh(descriptor, temp.path(), &cmd, false);
+        assert_eq!(first.is_fallback, None);
+        assert!(serde_json::to_value(&first)
+            .unwrap()
+            .get("isFallback")
+            .is_none());
         assert!(first.models.iter().any(|m| m.model_id == "gemini-helium"));
         let default = first
             .models
@@ -436,6 +466,11 @@ mod tests {
         assert_eq!(default.model_id, "gemini-pro-orchestrator-neon");
 
         let fallback = build_session_models_result(descriptor, temp.path(), &cmd, None);
+        assert_eq!(fallback.is_fallback, None);
+        assert!(serde_json::to_value(&fallback)
+            .unwrap()
+            .get("isFallback")
+            .is_none());
         assert!(fallback
             .models
             .iter()

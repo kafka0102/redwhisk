@@ -50,6 +50,13 @@ pub struct RuntimeConfig {
     pub config_home: Option<PathBuf>,
 }
 
+/// 模型目录查询结果（含是否来自内置静态回退的标记）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ModelCatalogFetch {
+    pub models: Vec<AgentModel>,
+    pub is_fallback: bool,
+}
+
 /// TUI 启动期模型透传覆盖（改写 command + 附加环境变量）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TuiLaunchOverrides {
@@ -197,6 +204,19 @@ pub trait AgentProviderDescriptor: Send + Sync {
         _force_refresh: bool,
     ) -> Vec<AgentModel> {
         self.list_models(home_dir, command)
+    }
+
+    /// 带回退来源标记的模型查询；默认委托 `list_models_with_refresh`。
+    fn list_models_catalog_with_refresh(
+        &self,
+        home_dir: &Path,
+        command: &str,
+        force_refresh: bool,
+    ) -> ModelCatalogFetch {
+        ModelCatalogFetch {
+            models: self.list_models_with_refresh(home_dir, command, force_refresh),
+            is_fallback: false,
+        }
     }
 
     /// TUI 启动期模型透传覆盖（默认追加 `tui_model_flag()` + model，不注入 env）。

@@ -62,6 +62,8 @@ export interface ListAgentModelsResult {
   models: AgentModel[];
   /** 模型列表是否只读（第三方接口不允许切换）。 */
   isReadOnly?: boolean;
+  /** 模型目录是否回退自内置静态表（仅冷启动无历史探测且回退时为 true）。 */
+  isFallback?: boolean;
   /** Provider UI 能力（模型展示 / Think / modes 等）。 */
   capabilities: AgentUiCapabilities;
 }

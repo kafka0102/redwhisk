@@ -321,20 +321,21 @@ fn cache_handles_ttl_negative_cache_empty_output_and_force_refresh() {
     assert_eq!(calls.load(Ordering::SeqCst), 2);
     assert_eq!(recovered[0].model_id, "gemini-new");
 
-    // 让正缓存过期后，重新触发探测；若输出为空或仅注释，则回退内置目录并写负缓存。
+    // 让正缓存过期后，重新触发探测；若输出为空或仅注释，则保留历史探测模型并写负缓存。
     let key = cache_key(dir.path(), "agy");
     {
         let mut guard = cache.entries.lock().unwrap();
         let entry = guard.get_mut(&key).unwrap();
         entry.fetched_at = Some(Instant::now() - ANTIGRAVITY_CACHE_TTL - Duration::from_secs(1));
     }
-    let empty_fallback =
+    let empty_retained =
         list_antigravity_models_with_cache_and_runner(dir.path(), "agy", false, &cache, |_| {
             calls.fetch_add(1, Ordering::SeqCst);
             Ok("# only comment\n\n".to_string())
         });
     assert_eq!(calls.load(Ordering::SeqCst), 3);
-    assert!(empty_fallback.iter().any(|m| m.model_id == "gemini-helium"));
+    assert_eq!(empty_retained.len(), 1);
+    assert_eq!(empty_retained[0].model_id, "gemini-new");
 
     // 负缓存过期后再次允许非强制探测。
     {

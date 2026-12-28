@@ -445,6 +445,9 @@ pub struct ListAgentModelsResult {
     /// Codex / Claude 官方模型为 false；Claude 第三方接口为 true。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub is_read_only: Option<bool>,
+    /// 模型目录是否回退自内置静态表（仅冷启动无历史探测且回退时为 `Some(true)`）。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub is_fallback: Option<bool>,
     /// Provider UI 能力（模型展示 / Think / modes 等）。
     pub capabilities: AgentUiCapabilities,
 }

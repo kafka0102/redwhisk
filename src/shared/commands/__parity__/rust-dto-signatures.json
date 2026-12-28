@@ -1650,6 +1650,7 @@
     "ListAgentModelsResult": {
       "fields": {
         "capabilities": "required",
+        "isFallback": "optional",
         "isReadOnly": "optional",
         "models": "required"
       }
