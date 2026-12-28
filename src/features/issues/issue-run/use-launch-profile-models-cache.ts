@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { getCommandErrorMessage } from "../../../shared/commands/command-error";
+import {
+  readCachedProfileModels,
+  writeCachedProfileModels,
+} from "../../../shared/agent-models/agent-profile-models-cache-store";
 import type { ListAgentModelsResult } from "../../../shared/commands/standalone-agent-session-commands";
-import { useI18n } from "../../../shared/i18n/i18n";
 import type { LaunchProfileModelsEntry } from "./launch-workflow-panel";
 
 interface ProjectModelsCacheState {
@@ -20,14 +22,15 @@ interface UseLaunchProfileModelsCacheArgs {
 }
 
 /**
- * 按项目隔离并缓存 LaunchWorkflowPanel 各智能体 Profile 的可用模型列表；
- * 失败后自动清理 in-flight 占位以便重试，切换 projectId 时清空旧缓存并忽略过时响应。
+ * 按项目隔离并接入全局共享持久化模型缓存（SWR）：
+ * - 命中持久化缓存时 0ms 展示并在后台常规刷新；
+ * - 自动刷新失败静默不报错且保留已有列表（无缓存时允许后续重试）；
+ * - 切换 projectId 时清空会话态并忽略旧项目过时响应。
  */
 export function useLaunchProfileModelsCache({
   projectId,
   listProfileModels,
 }: UseLaunchProfileModelsCacheArgs) {
-  const { t } = useI18n();
   const [modelsState, setModelsState] = useState<ProjectModelsCacheState>(
     () => ({ projectId, byProfileId: {} }),
   );
@@ -35,7 +38,8 @@ export function useLaunchProfileModelsCache({
     projectId,
     byProfileId: {},
   });
-  const modelsFetchInFlightRef = useRef(new Set<string>());
+  const modelsFetchInFlightRef = useRef(new Map<string, object>());
+  const refreshedInSessionRef = useRef(new Set<string>());
   const activeProjectIdRef = useRef(projectId);
   const mountedRef = useRef(true);
 
@@ -48,9 +52,14 @@ export function useLaunchProfileModelsCache({
 
   useEffect(() => {
     activeProjectIdRef.current = projectId;
-    for (const key of modelsFetchInFlightRef.current) {
+    for (const key of modelsFetchInFlightRef.current.keys()) {
       if (!key.startsWith(`${projectId}:`)) {
         modelsFetchInFlightRef.current.delete(key);
+      }
+    }
+    for (const key of refreshedInSessionRef.current) {
+      if (!key.startsWith(`${projectId}:`)) {
+        refreshedInSessionRef.current.delete(key);
       }
     }
     if (modelsCacheRef.current.projectId !== projectId) {
@@ -97,54 +106,85 @@ export function useLaunchProfileModelsCache({
         modelsCacheRef.current.projectId === requestProjectId
           ? modelsCacheRef.current.byProfileId[agentProfileId]
           : undefined;
-      if (
-        existingEntry &&
-        !existingEntry.isLoading &&
-        existingEntry.error === null
-      ) {
+      if (refreshedInSessionRef.current.has(requestKey)) {
         return;
       }
-      modelsFetchInFlightRef.current.add(requestKey);
-      writeEntry(requestProjectId, agentProfileId, {
-        isLoading: true,
-        isReadOnly: false,
-        models: [],
-        error: null,
-      });
+
+      const persisted = readCachedProfileModels(agentProfileId);
+      const fallbackEntry: LaunchProfileModelsEntry | null =
+        existingEntry && existingEntry.models.length > 0
+          ? {
+              isLoading: false,
+              isReadOnly: existingEntry.isReadOnly,
+              models: existingEntry.models,
+              error: null,
+            }
+          : persisted !== null
+            ? {
+                isLoading: false,
+                isReadOnly: persisted.isReadOnly === true,
+                models: persisted.models,
+                error: null,
+              }
+            : null;
+
+      writeEntry(
+        requestProjectId,
+        agentProfileId,
+        fallbackEntry ?? {
+          isLoading: true,
+          isReadOnly: false,
+          models: [],
+          error: null,
+        },
+      );
+
+      const requestToken = {};
+      const isCurrentRequest = () =>
+        mountedRef.current &&
+        activeProjectIdRef.current === requestProjectId &&
+        modelsFetchInFlightRef.current.get(requestKey) === requestToken;
+      modelsFetchInFlightRef.current.set(requestKey, requestToken);
       void listProfileModels({ projectId: requestProjectId, agentProfileId })
         .then((result) => {
-          if (
-            !mountedRef.current ||
-            activeProjectIdRef.current !== requestProjectId
-          ) {
+          if (!isCurrentRequest()) {
             return;
           }
+          const { effectiveResult } = writeCachedProfileModels(
+            agentProfileId,
+            result,
+          );
+          refreshedInSessionRef.current.add(requestKey);
           writeEntry(requestProjectId, agentProfileId, {
             isLoading: false,
-            isReadOnly: result.isReadOnly === true,
-            models: result.models,
+            isReadOnly: effectiveResult.isReadOnly === true,
+            models: effectiveResult.models,
             error: null,
           });
         })
-        .catch((error: unknown) => {
-          if (
-            !mountedRef.current ||
-            activeProjectIdRef.current !== requestProjectId
-          ) {
+        .catch(() => {
+          if (!isCurrentRequest()) {
             return;
           }
-          writeEntry(requestProjectId, agentProfileId, {
-            isLoading: false,
-            isReadOnly: false,
-            models: [],
-            error: getCommandErrorMessage(error, t),
-          });
+          // 自动加载与后台刷新失败静默不报错，也不标记会话已刷新以便后续重试。
+          writeEntry(
+            requestProjectId,
+            agentProfileId,
+            fallbackEntry ?? {
+              isLoading: false,
+              isReadOnly: false,
+              models: [],
+              error: null,
+            },
+          );
         })
         .finally(() => {
-          modelsFetchInFlightRef.current.delete(requestKey);
+          if (modelsFetchInFlightRef.current.get(requestKey) === requestToken) {
+            modelsFetchInFlightRef.current.delete(requestKey);
+          }
         });
     },
-    [listProfileModels, projectId, t, writeEntry],
+    [listProfileModels, projectId, writeEntry],
   );
 
   const modelsByProfileId = useMemo(

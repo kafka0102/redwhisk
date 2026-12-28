@@ -10,6 +10,7 @@ import {
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { clearAgentProfileModelsCache } from "../../../shared/agent-models/agent-profile-models-cache-store";
 import { startWorkflowRun } from "../../../shared/commands/workflow-run-commands";
 import { getLastUsedAgentLaunch } from "../../../shared/commands/agent-launch-preference-commands";
 import { I18nProvider } from "../../../shared/i18n/i18n";
@@ -882,6 +883,7 @@ describe("IssueRunDialog edge & keyboard coverage", () => {
         within(dialog).getByRole("button", { name: "开始" }),
       ).toBeEnabled(),
     );
+    clearAgentProfileModelsCache();
     listAgentProfileModelsMock.mockClear();
     listAgentProfileModelsMock
       .mockRejectedValueOnce(new Error("transient failure"))
@@ -954,9 +956,10 @@ describe("IssueRunDialog edge & keyboard coverage", () => {
     );
 
     await waitFor(() => {
+      // 全局共享持久化缓存按 profile 复用：切换项目时 0ms 保留共享缓存并向新项目重新发起拉取
       expect(
-        within(dialog).queryByRole("combobox", { name: "Step One 模型" }),
-      ).toBeNull();
+        within(dialog).getByRole("combobox", { name: "Step One 模型" }),
+      ).toHaveTextContent("p2-a");
       expect(listAgentProfileModelsMock).toHaveBeenCalledWith(
         expect.objectContaining({ projectId: 3 }),
       );

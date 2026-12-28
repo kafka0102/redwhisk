@@ -7424,21 +7424,31 @@ describe("Run Dialog 启动期模型选择", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("shows load failure but still starts without a model", async () => {
+  it("silences auto-load failure, hides model selector, and still starts without a model", async () => {
     const user = userEvent.setup();
     seedRunDialog();
-    listAgentProfileModelsMock.mockRejectedValue({
-      code: "AGENT_SESSION_MODEL_UNAVAILABLE",
-      message: "读取模型失败。",
+    let rejectModels!: (error: unknown) => void;
+    const modelsPromise = new Promise<never>((_, reject) => {
+      rejectModels = reject;
     });
+    listAgentProfileModelsMock.mockReturnValueOnce(modelsPromise);
 
     renderIssuesActivity();
 
     const { dialog } = await openExistingIssueRunDialog(user);
-    expect(await within(dialog).findByText(/读取模型失败/)).toBeInTheDocument();
-
+    await act(async () => {
+      rejectModels({
+        code: "AGENT_SESSION_MODEL_UNAVAILABLE",
+        message: "读取模型失败。",
+      });
+      await modelsPromise.catch(() => undefined);
+    });
     const startButton = within(dialog).getByRole("button", { name: "Start" });
     await waitFor(() => expect(startButton).toBeEnabled());
+    expect(within(dialog).queryByText(/读取模型失败/)).not.toBeInTheDocument();
+    expect(
+      within(dialog).queryByRole("combobox", { name: "Select model" }),
+    ).not.toBeInTheDocument();
     await user.click(startButton);
 
     expect(startAgentSessionMock).toHaveBeenCalledTimes(1);

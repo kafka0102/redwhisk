@@ -1,7 +1,7 @@
 // Run Dialog 的启动期模型下拉（独立单元，避免继续撑大 Run Dialog 主文件）。
 // 遵循 ADR-0076：优先展示 displayName，其次 wireModel，再其次 modelId；悬停提示实际 modelId。
-// 展示规则（ADR-0036 第 9 条）：候选 >=2 条且列表非只读才渲染下拉；1 条 / 0 条 /
-// 只读整块不渲染；加载中显示占位；加载失败显示错误文案但不阻断启动。
+// 展示规则：冷启动无缓存加载中渲染占位；候选 >=2 条且非只读时始终渲染下拉（手动刷新期间与失败后
+// 仍保持下拉可见并在下方展示错误）；1 条 / 0 条 / 只读整块不渲染。
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -36,15 +36,7 @@ export function RunModelSelect({
 }: RunModelSelectProps) {
   const { messages } = useI18n();
 
-  if (error) {
-    return (
-      <p className="text-xs text-destructive" role="status">
-        {messages.agentsFeature.modelLoadFailed(error)}
-      </p>
-    );
-  }
-
-  if (isLoading) {
+  if (isLoading && models.length === 0) {
     return (
       <div className="grid gap-1.5">
         <Label

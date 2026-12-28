@@ -1,14 +1,19 @@
 // 按「项目 + Agent Profile」加载启动期模型候选的 hook。
 //
-// Run Dialog 选定 Agent 后用它取该 Agent 的本机模型目录候选（ADR-0036 第 9 条）：
-// 加载中清空旧候选（不展示过期数据），失败只报错不阻断启动；命中全局记住启动
-// 配置且模型仍在目录时默认选中并置 `shouldSubmitModel=true`，否则回退后端标默认
-// 条目（无默认标记取首条）。「用户是否主动改过」由 `isTouched` 表达。
+// 接入全局共享持久化模型目录缓存（SWR）：
+// - 挂载或切换 Agent 时若命中缓存，同步首帧即输出缓存列表与默认/记住选中项，
+//   并在后台静默发起常规刷新（forceRefresh: false）；
+// - 后台刷新回来时，若用户期间已手动选择且新列表仍含该模型则保留选择；
+// - 自动加载与后台刷新失败静默不报错；仅手动刷新失败保留旧列表并透出 error。
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { listAgentProfileModels } from "../../agents/agent-session-commands";
 import type { AgentModel } from "../../agents/agent-stream-types";
+import {
+  readCachedProfileModels,
+  writeCachedProfileModels,
+} from "../../../shared/agent-models/agent-profile-models-cache-store";
 import { resolveInitialAgentModelSelection } from "../../../shared/agents/agent-launch-preference";
 import type { LastUsedAgentLaunchPreference } from "../../../shared/commands/agent-launch-preference-commands";
 import { getCommandErrorMessage } from "../../../shared/commands/command-error";
@@ -37,88 +42,256 @@ export interface UseRunAgentModelResult {
   refreshModels: () => void;
 }
 
+interface RememberedSelectionRef {
+  agentProfileId: number | null;
+  modelId: string | null;
+}
+
+interface RunAgentModelState {
+  projectId: number;
+  agentProfileId: number | null;
+  models: AgentModel[];
+  isReadOnly: boolean;
+  selectedModelId: string | null;
+  isTouched: boolean;
+  isRememberedHit: boolean;
+  isLoading: boolean;
+  error: string | null;
+}
+
+function readHydratedState(
+  projectId: number,
+  agentProfileId: number | null,
+  remembered: RememberedSelectionRef,
+): RunAgentModelState {
+  if (agentProfileId === null) {
+    return {
+      projectId,
+      agentProfileId: null,
+      models: [],
+      isReadOnly: false,
+      selectedModelId: null,
+      isTouched: false,
+      isRememberedHit: false,
+      isLoading: false,
+      error: null,
+    };
+  }
+  const cached = readCachedProfileModels(agentProfileId);
+  if (cached !== null) {
+    const selection = resolveInitialAgentModelSelection({
+      agentProfileId,
+      models: cached.models,
+      remembered,
+    });
+    return {
+      projectId,
+      agentProfileId,
+      models: cached.models,
+      isReadOnly: cached.isReadOnly === true,
+      selectedModelId: selection.selectedModelId,
+      isTouched: false,
+      isRememberedHit: selection.isRememberedHit,
+      isLoading: false,
+      error: null,
+    };
+  }
+  return {
+    projectId,
+    agentProfileId,
+    models: [],
+    isReadOnly: false,
+    selectedModelId: null,
+    isTouched: false,
+    isRememberedHit: false,
+    isLoading: true,
+    error: null,
+  };
+}
+
 export function useRunAgentModel({
   projectId,
   agentProfileId,
   rememberedLaunch = null,
 }: UseRunAgentModelArgs): UseRunAgentModelResult {
   const { t } = useI18n();
-  const [models, setModels] = useState<AgentModel[]>([]);
-  const [isReadOnly, setIsReadOnly] = useState(false);
-  const [selectedModelId, setSelectedModelId] = useState<string | null>(null);
-  const [isTouched, setIsTouched] = useState(false);
-  const [isRememberedHit, setIsRememberedHit] = useState(false);
-  const [isLoading, setIsLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const requestSeqRef = useRef(0);
-  const selectedModelIdRef = useRef<string | null>(null);
-
   const rememberedProfileId = rememberedLaunch?.agentProfileId ?? null;
   const rememberedModelId = rememberedLaunch?.modelId ?? null;
+
+  const [state, setState] = useState<RunAgentModelState>(() =>
+    readHydratedState(projectId, agentProfileId, {
+      agentProfileId: rememberedProfileId,
+      modelId: rememberedModelId,
+    }),
+  );
+  const requestSeqRef = useRef(0);
+  const selectedModelIdRef = useRef<string | null>(state.selectedModelId);
+  const isTouchedRef = useRef(false);
+  const rememberedRef = useRef<RememberedSelectionRef>({
+    agentProfileId: rememberedProfileId,
+    modelId: rememberedModelId,
+  });
+
+  const isScopeMatched =
+    state.projectId === projectId && state.agentProfileId === agentProfileId;
+  const effectiveState = isScopeMatched
+    ? state
+    : readHydratedState(projectId, agentProfileId, {
+        agentProfileId: rememberedProfileId,
+        modelId: rememberedModelId,
+      });
+
+  const applyFetchedModels = useCallback(
+    (
+      targetProjectId: number,
+      targetProfileId: number,
+      models: AgentModel[],
+      isReadOnly: boolean,
+      preserveExistingSelection: boolean,
+    ) => {
+      const currentSelected = selectedModelIdRef.current;
+      const keepCurrentSelection =
+        preserveExistingSelection &&
+        currentSelected !== null &&
+        models.some((model) => model.modelId === currentSelected);
+
+      if (keepCurrentSelection) {
+        setState((prev) => ({
+          ...prev,
+          projectId: targetProjectId,
+          agentProfileId: targetProfileId,
+          models,
+          isReadOnly,
+          selectedModelId: currentSelected,
+          isTouched: isTouchedRef.current,
+          isLoading: false,
+          error: null,
+        }));
+        return;
+      }
+
+      const selection = resolveInitialAgentModelSelection({
+        agentProfileId: targetProfileId,
+        models,
+        remembered: rememberedRef.current,
+      });
+      selectedModelIdRef.current = selection.selectedModelId;
+      isTouchedRef.current = false;
+      setState({
+        projectId: targetProjectId,
+        agentProfileId: targetProfileId,
+        models,
+        isReadOnly,
+        selectedModelId: selection.selectedModelId,
+        isTouched: false,
+        isRememberedHit: selection.isRememberedHit,
+        isLoading: false,
+        error: null,
+      });
+    },
+    [],
+  );
 
   useEffect(() => {
     const profileId = agentProfileId;
     const requestSeq = requestSeqRef.current + 1;
     requestSeqRef.current = requestSeq;
 
-    async function loadInitialModels() {
-      // Profile 切换：先清空旧候选与选择，避免残留上一个 Agent 的模型。
-      selectedModelIdRef.current = null;
-      setModels([]);
-      setIsReadOnly(false);
-      setSelectedModelId(null);
-      setIsTouched(false);
-      setIsRememberedHit(false);
-      setError(null);
-      if (profileId === null) {
-        setIsLoading(false);
-        return;
-      }
-      setIsLoading(true);
+    const hydrated = readHydratedState(
+      projectId,
+      profileId,
+      rememberedRef.current,
+    );
+    selectedModelIdRef.current = hydrated.selectedModelId;
+    isTouchedRef.current = false;
+    setState((prev) =>
+      prev.projectId === projectId && prev.agentProfileId === profileId
+        ? prev
+        : hydrated,
+    );
+
+    if (profileId === null) {
+      return () => {
+        requestSeqRef.current += 1;
+      };
+    }
+
+    async function refreshInBackground(targetProfileId: number) {
       try {
         const result = await listAgentProfileModels({
           projectId,
-          agentProfileId: profileId,
+          agentProfileId: targetProfileId,
         });
         if (requestSeqRef.current !== requestSeq) {
           return;
         }
-        const selection = resolveInitialAgentModelSelection({
-          agentProfileId: profileId,
-          models: result.models,
-          remembered: {
-            agentProfileId: rememberedProfileId,
-            modelId: rememberedModelId,
-          },
-        });
-        selectedModelIdRef.current = selection.selectedModelId;
-        setModels(result.models);
-        setIsReadOnly(result.isReadOnly === true);
-        setSelectedModelId(selection.selectedModelId);
-        setIsRememberedHit(selection.isRememberedHit);
-        setError(null);
-      } catch (loadError) {
+        const { effectiveResult } = writeCachedProfileModels(
+          targetProfileId,
+          result,
+        );
+        applyFetchedModels(
+          projectId,
+          targetProfileId,
+          effectiveResult.models,
+          effectiveResult.isReadOnly === true,
+          isTouchedRef.current,
+        );
+      } catch {
         if (requestSeqRef.current !== requestSeq) {
           return;
         }
-        setError(getCommandErrorMessage(loadError, t));
-      } finally {
-        if (requestSeqRef.current === requestSeq) {
-          setIsLoading(false);
-        }
+        // 自动加载与后台刷新失败静默不报错，有缓存保留缓存，无缓存保留空列表。
+        setState((prev) => ({ ...prev, isLoading: false, error: null }));
       }
     }
 
-    void loadInitialModels();
+    void refreshInBackground(profileId);
     return () => {
       requestSeqRef.current += 1;
     };
-  }, [agentProfileId, projectId, rememberedModelId, rememberedProfileId, t]);
+  }, [agentProfileId, applyFetchedModels, projectId]);
+
+  useEffect(() => {
+    rememberedRef.current = {
+      agentProfileId: rememberedProfileId,
+      modelId: rememberedModelId,
+    };
+    setState((prev) => {
+      if (
+        prev.agentProfileId === null ||
+        isTouchedRef.current ||
+        prev.models.length === 0
+      ) {
+        return prev;
+      }
+      const selection = resolveInitialAgentModelSelection({
+        agentProfileId: prev.agentProfileId,
+        models: prev.models,
+        remembered: rememberedRef.current,
+      });
+      if (
+        selection.selectedModelId === prev.selectedModelId &&
+        selection.isRememberedHit === prev.isRememberedHit
+      ) {
+        return prev;
+      }
+      selectedModelIdRef.current = selection.selectedModelId;
+      return {
+        ...prev,
+        selectedModelId: selection.selectedModelId,
+        isRememberedHit: selection.isRememberedHit,
+      };
+    });
+  }, [rememberedModelId, rememberedProfileId]);
 
   const selectModel = useCallback((modelId: string) => {
     selectedModelIdRef.current = modelId;
-    setSelectedModelId(modelId);
-    setIsTouched(true);
+    isTouchedRef.current = true;
+    setState((prev) => ({
+      ...prev,
+      selectedModelId: modelId,
+      isTouched: true,
+    }));
   }, []);
 
   const refreshModels = useCallback(async () => {
@@ -127,8 +300,7 @@ export function useRunAgentModel({
     }
     const requestSeq = requestSeqRef.current + 1;
     requestSeqRef.current = requestSeq;
-    setError(null);
-    setIsLoading(true);
+    setState((prev) => ({ ...prev, isLoading: true, error: null }));
     try {
       const result = await listAgentProfileModels({
         projectId,
@@ -138,49 +310,38 @@ export function useRunAgentModel({
       if (requestSeqRef.current !== requestSeq) {
         return;
       }
-      setModels(result.models);
-      setIsReadOnly(result.isReadOnly === true);
-      const currentSelected = selectedModelIdRef.current;
-      if (
-        currentSelected &&
-        result.models.some((model) => model.modelId === currentSelected)
-      ) {
-        setSelectedModelId(currentSelected);
-      } else {
-        const fallback = resolveInitialAgentModelSelection({
-          agentProfileId,
-          models: result.models,
-          remembered: {
-            agentProfileId: rememberedProfileId,
-            modelId: rememberedModelId,
-          },
-        });
-        selectedModelIdRef.current = fallback.selectedModelId;
-        setSelectedModelId(fallback.selectedModelId);
-        setIsRememberedHit(fallback.isRememberedHit);
-        setIsTouched(false);
-      }
-      setError(null);
+      const { effectiveResult } = writeCachedProfileModels(
+        agentProfileId,
+        result,
+      );
+      applyFetchedModels(
+        projectId,
+        agentProfileId,
+        effectiveResult.models,
+        effectiveResult.isReadOnly === true,
+        true,
+      );
     } catch (loadError) {
       if (requestSeqRef.current !== requestSeq) {
         return;
       }
-      setError(getCommandErrorMessage(loadError, t));
-    } finally {
-      if (requestSeqRef.current === requestSeq) {
-        setIsLoading(false);
-      }
+      setState((prev) => ({
+        ...prev,
+        isLoading: false,
+        error: getCommandErrorMessage(loadError, t),
+      }));
     }
-  }, [agentProfileId, projectId, rememberedModelId, rememberedProfileId, t]);
+  }, [agentProfileId, applyFetchedModels, projectId, t]);
 
   return {
-    models,
-    isReadOnly,
-    selectedModelId,
-    isTouched,
-    shouldSubmitModel: isTouched || isRememberedHit,
-    isLoading,
-    error,
+    models: effectiveState.models,
+    isReadOnly: effectiveState.isReadOnly,
+    selectedModelId: effectiveState.selectedModelId,
+    isTouched: effectiveState.isTouched,
+    shouldSubmitModel:
+      effectiveState.isTouched || effectiveState.isRememberedHit,
+    isLoading: effectiveState.isLoading,
+    error: effectiveState.error,
     selectModel,
     refreshModels: () => {
       void refreshModels();
