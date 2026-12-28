@@ -295,7 +295,10 @@ export function applyTimelineItemToDraft(
 
     case "error":
     case "compaction":
-      pushEntry(draft, toEntry(item, draft.entries.length));
+      pushEntry(
+        draft,
+        entryWithOffset(toEntry(item, draft.entries.length), logOffset),
+      );
       return true;
 
     case "subagent_roster":

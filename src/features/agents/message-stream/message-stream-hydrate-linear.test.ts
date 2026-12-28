@@ -7,6 +7,10 @@ import type {
 } from "../agent-stream-types";
 import * as foldModule from "./message-stream-fold";
 import {
+  applyWindowBudgetToState,
+  maxValidLogOffset,
+} from "./message-stream-memory";
+import {
   createInitialState,
   messageStreamReducer,
 } from "./message-stream-reducer";
@@ -421,7 +425,10 @@ function makeReferenceHydrate(
       } else
         entries = [
           ...entries,
-          { id: `local-${entries.length}`, kind: item.type, item },
+          withOff(
+            { id: `local-${entries.length}`, kind: item.type, item },
+            h.logOffset,
+          ),
         ];
     }
     entries = closeEndedCollabLaunches(entries, item);
@@ -430,15 +437,20 @@ function makeReferenceHydrate(
   }
 
   const folded = foldColdCollapsibleEntries(entries, new Set(expandedEntryIds));
-  return {
-    ...createInitialState(),
-    entries: folded === entries ? entries : folded.slice(),
-    subagents,
-    expandedEntryIds,
-    isInitialized: true,
-    hasEarlierHistory: false,
-    earliestLogOffset: null,
-  };
+  const nextEntries = folded === entries ? entries : folded.slice();
+  return applyWindowBudgetToState(
+    {
+      ...createInitialState(),
+      entries: nextEntries,
+      subagents,
+      expandedEntryIds,
+      isInitialized: true,
+      hasEarlierHistory: false,
+      earliestLogOffset: null,
+      latestLogOffset: maxValidLogOffset(nextEntries),
+    },
+    "trim_head",
+  );
 }
 
 describe("message-stream HYDRATE 线性化与 EVENT_BATCH 写时拷贝", () => {

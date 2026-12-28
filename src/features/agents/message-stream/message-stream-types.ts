@@ -10,6 +10,8 @@ import type {
   AgentTimelineItem,
   AgentUsage,
   TimelineHistoryItem,
+  TimelineSubagentSummary,
+  TimelineViewScope,
 } from "../agent-stream-types";
 
 /** 轮次运行状态。 */
@@ -95,6 +97,26 @@ export interface MessageStreamState {
   loadEarlierError?: string | null;
   /** 实时 timeline_delta 缺失基线或 UTF-16 偏移失配，需触发全量回放自愈。 */
   needsDeltaResync?: boolean;
+  /** 当前消息流视图范围：all / main / subagent。 */
+  viewScope?: TimelineViewScope;
+  /** viewScope === "subagent" 时绑定的子智能体 id。 */
+  subagentId?: string | null;
+  /** 当前消息流尾部之后是否还有可向下加载的较新历史。 */
+  hasLaterHistory?: boolean;
+  /** 当前消息流覆盖到的最大日志起始字节偏移（供 O(1) 缓存偏移读取与向下分页）。 */
+  latestLogOffset?: number | null;
+  /** 是否正在向下加载较新历史。 */
+  isLoadingLater?: boolean;
+  /** 向下加载较新历史失败时的错误文案。 */
+  loadLaterError?: string | null;
+  /** 会话日志逻辑字节大小。 */
+  logSizeBytes?: number;
+  /** 当前窗口或日志读取是否因策略省略了推理条目。 */
+  reasoningOmitted?: boolean;
+  /** 当前窗口估算内存字节数。 */
+  estimatedMemoryBytes?: number;
+  /** 是否处于只读归档模式（只读下移除全部推理条目）。 */
+  readOnly?: boolean;
 }
 
 /** hook 内部 dispatch 的动作。 */
@@ -112,6 +134,22 @@ export type MessageStreamAction =
       hasEarlier?: boolean;
       /** 本次返回窗口的起始字节偏移。 */
       windowStartOffset?: number | null;
+      /** 本次返回窗口之后是否仍有可渲染的较新记录。 */
+      hasLater?: boolean;
+      /** 本次返回窗口内最后一条快照的起始字节偏移。 */
+      windowEndOffset?: number | null;
+      /** 会话日志逻辑字节大小。 */
+      logSizeBytes?: number | null;
+      /** 本次读取是否省略了 reasoning 条目。 */
+      reasoningOmitted?: boolean;
+      /** 主视图沿途汇聚的子智能体轻量摘要。 */
+      subagentSummaries?: TimelineSubagentSummary[];
+      /** 视图范围。 */
+      viewScope?: TimelineViewScope;
+      /** 子智能体视图的目标 id。 */
+      subagentId?: string | null;
+      /** 是否只读归档模式。 */
+      readOnly?: boolean;
     }
   | { type: "HYDRATE_FAILED"; error: string }
   | { type: "LOAD_EARLIER_START" }
@@ -120,8 +158,27 @@ export type MessageStreamAction =
       items: Array<AgentTimelineItem | TimelineHistoryItem>;
       hasEarlier?: boolean;
       windowStartOffset?: number | null;
+      hasLater?: boolean;
+      windowEndOffset?: number | null;
+      logSizeBytes?: number | null;
+      reasoningOmitted?: boolean;
+      subagentSummaries?: TimelineSubagentSummary[];
     }
   | { type: "LOAD_EARLIER_FAILED"; error: string }
+  | { type: "LOAD_LATER_START" }
+  | {
+      type: "APPEND_HISTORY";
+      items: Array<AgentTimelineItem | TimelineHistoryItem>;
+      hasEarlier?: boolean;
+      windowStartOffset?: number | null;
+      hasLater?: boolean;
+      windowEndOffset?: number | null;
+      logSizeBytes?: number | null;
+      reasoningOmitted?: boolean;
+      subagentSummaries?: TimelineSubagentSummary[];
+    }
+  | { type: "LOAD_LATER_FAILED"; error: string }
+  | { type: "JUMP_TO_LATEST_START" }
   | { type: "EVENT"; event: AgentStreamEvent; logOffset?: number }
   | {
       type: "EVENT_BATCH";

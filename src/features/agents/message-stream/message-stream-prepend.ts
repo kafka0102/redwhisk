@@ -9,6 +9,11 @@ import type {
   TimelineHistoryItem,
 } from "../agent-stream-types";
 import { stripToolCallBody } from "./message-stream-fold";
+import {
+  applyWindowBudgetToState,
+  maxValidLogOffset,
+  mergeSubagentSummariesIntoRoster,
+} from "./message-stream-memory";
 import { isEmptyToolCall } from "./message-stream-tool-call-empty";
 import { mergeToolCallDetail } from "./message-stream-tool-detail";
 import type {
@@ -61,7 +66,7 @@ export function appendTurnBoundary(
   ];
 }
 
-function messageIdOf(item: AgentTimelineItem): string | null {
+export function messageIdOf(item: AgentTimelineItem): string | null {
   switch (item.type) {
     case "assistant_message":
     case "user_message":
@@ -71,7 +76,7 @@ function messageIdOf(item: AgentTimelineItem): string | null {
   }
 }
 
-function isEmptyPrependItem(item: AgentTimelineItem): boolean {
+export function isEmptyPrependItem(item: AgentTimelineItem): boolean {
   switch (item.type) {
     case "user_message":
       return (
@@ -344,14 +349,33 @@ export function prependEarlierHistory(
 
   const nextEntries =
     prepended.length > 0 ? [...prepended, ...currentEntries] : currentEntries;
-
-  return {
-    ...state,
-    entries: nextEntries,
+  const mergedSubagents = mergeSubagentSummariesIntoRoster(
     subagents,
-    hasEarlierHistory: hasEarlier,
-    earliestLogOffset,
-    isLoadingEarlier: false,
-    loadEarlierError: null,
-  };
+    action.subagentSummaries,
+  );
+  const nextLogSizeBytes = action.logSizeBytes ?? state.logSizeBytes;
+  const nextReasoningOmitted =
+    action.reasoningOmitted === true || state.reasoningOmitted === true;
+  const nextHasLater = action.hasLater ?? state.hasLaterHistory;
+  const nextLatestOffset =
+    action.windowEndOffset ??
+    state.latestLogOffset ??
+    maxValidLogOffset(nextEntries);
+
+  return applyWindowBudgetToState(
+    {
+      ...state,
+      entries: nextEntries,
+      subagents: mergedSubagents,
+      hasEarlierHistory: hasEarlier,
+      earliestLogOffset,
+      hasLaterHistory: nextHasLater,
+      latestLogOffset: nextLatestOffset,
+      isLoadingEarlier: false,
+      loadEarlierError: null,
+      logSizeBytes: nextLogSizeBytes,
+      reasoningOmitted: nextReasoningOmitted,
+    },
+    "trim_tail",
+  );
 }
