@@ -25,7 +25,9 @@ pub async fn start_standalone_agent_session(
     let pty_sessions = state.pty_sessions.clone();
     let agent_sessions = state.agent_sessions.clone();
     let agent_event_broadcaster = state.agent_event_broadcaster.clone();
+    let agent_skills = state.agent_skills.clone();
     let project_id = input.project_id;
+    let initial_prompt = input.initial_prompt.clone();
     let event_data_dir = data_dir.clone();
 
     tauri::async_runtime::spawn_blocking(move || {
@@ -44,6 +46,21 @@ pub async fn start_standalone_agent_session(
             &DefaultAgentSessionProviderFactory,
             Some(&progress),
         )?;
+        let skill_usage_recorded =
+            super::skill_usage::record_standalone_tui_initial_prompt_skill_usage(
+                &database.connection,
+                &agent_skills,
+                project_id,
+                result.session_id,
+                initial_prompt.as_deref(),
+                super::skill_usage::current_usage_epoch_ms(),
+            );
+        if skill_usage_recorded {
+            crate::features::settings::skill_usage_commands::emit_skill_usage_updated(
+                &app,
+                crate::types::skill_usage::SkillUsageScene::SessionComposer,
+            );
+        }
         emit_agent_session_list_changed(
             &app,
             project_id,

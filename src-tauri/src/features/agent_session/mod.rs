@@ -54,6 +54,7 @@ mod seven_stage_resume;
 mod skill_materialization;
 pub mod skill_materialization_commands;
 mod skill_materialization_launch;
+mod skill_usage;
 pub mod slash_command_commands;
 pub mod standalone_commands;
 mod standalone_complete;
@@ -241,6 +242,8 @@ mod skill_materialization_lifecycle_tests;
 mod skill_materialization_reconcile_tests;
 #[cfg(test)]
 mod skill_materialization_tests;
+#[cfg(test)]
+mod skill_usage_tests;
 #[cfg(test)]
 mod slash_command_commands_edge_tests;
 #[cfg(test)]

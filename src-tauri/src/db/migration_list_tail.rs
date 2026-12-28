@@ -97,6 +97,9 @@ pub(super) const SCALE_PERF_INDEXES_AND_SOFT_DELETE_GC_MIGRATION_VERSION: &str =
     "0088_scale_perf_indexes_and_soft_delete_gc";
 pub(super) const SCALE_PERF_INDEXES_AND_SOFT_DELETE_GC_MIGRATION_SQL: &str =
     include_str!("../../migrations/0088_scale_perf_indexes_and_soft_delete_gc.sql");
+const SKILL_USAGE_STATS_MIGRATION_VERSION: &str = "0089_skill_usage_stats";
+const SKILL_USAGE_STATS_MIGRATION_SQL: &str =
+    include_str!("../../migrations/0089_skill_usage_stats.sql");
 
 pub(super) fn should_skip_tail_migration(
     connection: &rusqlite::Connection,
@@ -301,6 +304,10 @@ pub(super) fn migrations() -> Vec<Migration> {
             version: SCALE_PERF_INDEXES_AND_SOFT_DELETE_GC_MIGRATION_VERSION,
             sql: SCALE_PERF_INDEXES_AND_SOFT_DELETE_GC_MIGRATION_SQL,
         },
+        Migration {
+            version: SKILL_USAGE_STATS_MIGRATION_VERSION,
+            sql: SKILL_USAGE_STATS_MIGRATION_SQL,
+        },
     ]
 }
 
@@ -452,6 +459,10 @@ mod migration_0087_guards_tests;
 #[cfg(test)]
 #[path = "migration_0088_tests.rs"]
 mod migration_0088_tests;
+
+#[cfg(test)]
+#[path = "migration_0089_tests.rs"]
+mod migration_0089_tests;
 
 #[cfg(test)]
 #[path = "migration_tail_guards_consistency_tests.rs"]

@@ -65,6 +65,16 @@ impl AgentSessionService<'_> {
         agent_registry: &AgentSessionRegistry,
         agent_skills: &AgentSkillIndex,
     ) -> Result<(bool, bool), CommandError> {
+        self.send_agent_message_with_usage(input, agent_registry, agent_skills)
+            .map(|(title_updated, has_issue, _)| (title_updated, has_issue))
+    }
+
+    pub(crate) fn send_agent_message_with_usage(
+        &self,
+        input: SendAgentMessageInput,
+        agent_registry: &AgentSessionRegistry,
+        agent_skills: &AgentSkillIndex,
+    ) -> Result<(bool, bool, bool), CommandError> {
         ensure_message_or_attachments(&input.message, &input.attachments)?;
         let session = self.find_project_session_record(input.project_id, input.session_id)?;
         let handle = super::commands::require_structured_handle(agent_registry, input.session_id)?;
@@ -79,7 +89,25 @@ impl AgentSessionService<'_> {
         broadcaster: &AgentEventBroadcaster,
         agent_skills: &AgentSkillIndex,
     ) -> Result<(bool, bool), CommandError> {
-        self.send_agent_message_with_wake_and_factory(
+        self.send_agent_message_with_wake_and_usage(
+            input,
+            data_dir,
+            agent_registry,
+            broadcaster,
+            agent_skills,
+        )
+        .map(|(title_updated, has_issue, _)| (title_updated, has_issue))
+    }
+
+    pub(crate) fn send_agent_message_with_wake_and_usage(
+        &self,
+        input: SendAgentMessageInput,
+        data_dir: &Path,
+        agent_registry: &AgentSessionRegistry,
+        broadcaster: &AgentEventBroadcaster,
+        agent_skills: &AgentSkillIndex,
+    ) -> Result<(bool, bool, bool), CommandError> {
+        self.send_agent_message_with_wake_and_factory_and_usage(
             input,
             data_dir,
             agent_registry,
@@ -89,6 +117,7 @@ impl AgentSessionService<'_> {
         )
     }
 
+    #[cfg(test)]
     pub(crate) fn send_agent_message_with_wake_and_factory(
         &self,
         input: SendAgentMessageInput,
@@ -98,6 +127,26 @@ impl AgentSessionService<'_> {
         agent_skills: &AgentSkillIndex,
         factory: &dyn AgentSessionProviderFactory,
     ) -> Result<(bool, bool), CommandError> {
+        self.send_agent_message_with_wake_and_factory_and_usage(
+            input,
+            data_dir,
+            agent_registry,
+            broadcaster,
+            agent_skills,
+            factory,
+        )
+        .map(|(title_updated, has_issue, _)| (title_updated, has_issue))
+    }
+
+    pub(crate) fn send_agent_message_with_wake_and_factory_and_usage(
+        &self,
+        input: SendAgentMessageInput,
+        data_dir: &Path,
+        agent_registry: &AgentSessionRegistry,
+        broadcaster: &AgentEventBroadcaster,
+        agent_skills: &AgentSkillIndex,
+        factory: &dyn AgentSessionProviderFactory,
+    ) -> Result<(bool, bool, bool), CommandError> {
         ensure_message_or_attachments(&input.message, &input.attachments)?;
         let session = self.find_project_session_record(input.project_id, input.session_id)?;
         let handle = super::transparent_wake::ensure_structured_handle_or_wake_with_factory(
@@ -118,7 +167,7 @@ impl AgentSessionService<'_> {
         session: &AgentSessionRecord,
         handle: std::sync::Arc<dyn AgentSessionHandle>,
         agent_skills: &AgentSkillIndex,
-    ) -> Result<(bool, bool), CommandError> {
+    ) -> Result<(bool, bool, bool), CommandError> {
         let _ = self.record_follow_up_turn_source(input.session_id);
         let dispatch_context = self.resolve_message_dispatch_context(
             input.project_id,
@@ -127,10 +176,16 @@ impl AgentSessionService<'_> {
             &input.message,
             agent_skills,
         )?;
+        let resolved_skills = dispatch_context.resolved_skills.clone();
         let prompt_text = input.message.clone();
         handle
             .send_message_with_context(input.message, input.attachments, dispatch_context)
             .map_err(agent_session_error_to_command_error)?;
+        let skill_usage_recorded = super::skill_usage::record_resolved_composer_skill_usage(
+            self.project_repository.connection(),
+            &resolved_skills,
+            super::skill_usage::current_usage_epoch_ms(),
+        );
         let title_updated = self
             .maybe_update_standalone_title_from_first_prompt(input.session_id, &prompt_text)
             .unwrap_or(false);
@@ -138,7 +193,7 @@ impl AgentSessionService<'_> {
         if has_issue {
             self.touch_project_issue_activity(input.project_id)?;
         }
-        Ok((title_updated, has_issue))
+        Ok((title_updated, has_issue, skill_usage_recorded))
     }
 
     pub(crate) fn steer_agent_turn(
@@ -147,6 +202,16 @@ impl AgentSessionService<'_> {
         agent_registry: &AgentSessionRegistry,
         agent_skills: &AgentSkillIndex,
     ) -> Result<bool, CommandError> {
+        self.steer_agent_turn_with_usage(input, agent_registry, agent_skills)
+            .map(|(has_issue, _)| has_issue)
+    }
+
+    pub(crate) fn steer_agent_turn_with_usage(
+        &self,
+        input: SendAgentMessageInput,
+        agent_registry: &AgentSessionRegistry,
+        agent_skills: &AgentSkillIndex,
+    ) -> Result<(bool, bool), CommandError> {
         ensure_message_or_attachments(&input.message, &input.attachments)?;
         let session = self.find_project_session_record(input.project_id, input.session_id)?;
         let handle = match agent_registry.get(input.session_id) {
@@ -172,14 +237,20 @@ impl AgentSessionService<'_> {
             &input.message,
             agent_skills,
         )?;
+        let resolved_skills = dispatch_context.resolved_skills.clone();
         handle
             .steer_turn_with_context(input.message, input.attachments, dispatch_context)
             .map_err(agent_session_error_to_command_error)?;
+        let skill_usage_recorded = super::skill_usage::record_resolved_composer_skill_usage(
+            self.project_repository.connection(),
+            &resolved_skills,
+            super::skill_usage::current_usage_epoch_ms(),
+        );
         let has_issue = session.issue_id.is_some();
         if has_issue {
             self.touch_project_issue_activity(input.project_id)?;
         }
-        Ok(has_issue)
+        Ok((has_issue, skill_usage_recorded))
     }
 
     fn resolve_message_dispatch_context(

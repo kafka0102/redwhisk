@@ -2264,7 +2264,8 @@
       "default": "Failed to save settings.",
       "homeUnavailable": "The home directory is unavailable, so the TUI hook registration was not updated.",
       "skillContentReadFailed": "Failed to read skill SKILL.md content.",
-      "skillGitFetchFailed": "Failed to fetch skill from Git repository."
+      "skillGitFetchFailed": "Failed to fetch skill from Git repository.",
+      "skillUsageQueryFailed": "Failed to load skill usage ranking."
     },
     "SETTINGS_VALIDATION_FAILED": {
       "default": "Issue board stage settings validation failed.",

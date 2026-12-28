@@ -157,6 +157,7 @@ pub fn run() {
             features::settings::agent_skill_commands::list_agent_skills,
             features::settings::agent_skill_commands::refresh_agent_skills,
             features::settings::agent_skill_commands::reconcile_saved_agent_skills,
+            features::settings::skill_usage_commands::get_skill_usage_ranking,
             commands::core_commands::initialize_local_data,
             commands::core_commands::write_clipboard_text,
             commands::core_commands::reload_main_window,

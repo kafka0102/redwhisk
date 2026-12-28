@@ -45,6 +45,7 @@ pub mod project_terminal_shortcut_command;
 pub mod saved_agent_skill;
 pub mod session_event;
 pub mod session_workspace;
+pub mod skill_usage;
 pub mod studio_agent;
 pub mod user_profile;
 pub mod webview_recovery;

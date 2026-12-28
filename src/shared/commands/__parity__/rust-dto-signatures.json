@@ -1171,6 +1171,11 @@
         "id": "required"
       }
     },
+    "GetSkillUsageRankingInput": {
+      "fields": {
+        "scene": "required"
+      }
+    },
     "GetTeamMemberDeleteImpactInput": {
       "fields": {
         "memberId": "required",
@@ -2940,6 +2945,26 @@
         "verified": "required"
       }
     },
+    "SkillUsageRankingResponse": {
+      "fields": {
+        "recentUsage": "required",
+        "scene": "required",
+        "teamRoleSkills": "required"
+      }
+    },
+    "SkillUsageStatRecord": {
+      "fields": {
+        "lastUsedAt": "required",
+        "skillKey": "required",
+        "skillName": "required",
+        "usageCount": "required"
+      }
+    },
+    "SkillUsageUpdatedEvent": {
+      "fields": {
+        "scene": "required"
+      }
+    },
     "SnapshotText": {
       "fields": {}
     },
@@ -3088,6 +3113,14 @@
         "teamId": "required",
         "toolPermission": "required",
         "updatedAt": "required"
+      }
+    },
+    "TeamSkillBindingRankRecord": {
+      "fields": {
+        "memberCount": "required",
+        "requiredMemberCount": "required",
+        "skillKey": "required",
+        "skillName": "required"
       }
     },
     "TestAgentCommandInput": {
@@ -4562,6 +4595,13 @@
       "variants": [
         "managed",
         "local"
+      ]
+    },
+    "SkillUsageScene": {
+      "rename": "snake_case",
+      "variants": [
+        "issue_launch",
+        "session_composer"
       ]
     },
     "SubagentRosterStatus": {

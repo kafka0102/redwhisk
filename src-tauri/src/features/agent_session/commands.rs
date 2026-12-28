@@ -94,15 +94,27 @@ pub async fn start_agent_session(
         let progress = move |event: IssueSessionStartProgressEvent| {
             emit_issue_session_start_progress(&app_for_progress, &event);
         };
-        let result = build_agent_session_service(&database.connection)
-            .start_agent_session_with_runtime_progress(
+        let extras = super::workflow_launch::InternalSessionLaunchExtras::default();
+        let factory = crate::agent::provider_factory::DefaultAgentSessionProviderFactory;
+        let (result, skill_usage_recorded) = build_agent_session_service(&database.connection)
+            .start_agent_session_with_runtime_ports_and_usage(
                 data_dir,
                 input,
-                &pty_sessions,
-                &agent_sessions,
-                &agent_event_broadcaster,
-                Some(&progress),
+                super::workflow_launch::IssueSessionLaunchPorts {
+                    pty_sessions: &pty_sessions,
+                    agent_registry: &agent_sessions,
+                    broadcaster: &agent_event_broadcaster,
+                    progress: Some(&progress),
+                    extras: &extras,
+                    factory: &factory,
+                },
             )?;
+        if skill_usage_recorded {
+            crate::features::settings::skill_usage_commands::emit_skill_usage_updated(
+                &app,
+                crate::types::skill_usage::SkillUsageScene::IssueLaunch,
+            );
+        }
         emit_agent_session_list_changed(
             &app,
             project_id,
@@ -545,13 +557,14 @@ pub async fn send_agent_message(
         let service = build_agent_session_service(&database.connection);
         let project_id = input.project_id;
         let session_id = input.session_id;
-        let (title_updated, has_issue) = service.send_agent_message_with_wake(
-            input,
-            &data_dir,
-            &agent_sessions,
-            &agent_event_broadcaster,
-            &agent_skills,
-        )?;
+        let (title_updated, has_issue, skill_usage_recorded) = service
+            .send_agent_message_with_wake_and_usage(
+                input,
+                &data_dir,
+                &agent_sessions,
+                &agent_event_broadcaster,
+                &agent_skills,
+            )?;
         if title_updated {
             emit_agent_session_list_changed(
                 &app,
@@ -562,6 +575,12 @@ pub async fn send_agent_message(
         }
         if has_issue {
             emit_project_list_changed(&app, project_id, "issue_activity");
+        }
+        if skill_usage_recorded {
+            crate::features::settings::skill_usage_commands::emit_skill_usage_updated(
+                &app,
+                crate::types::skill_usage::SkillUsageScene::SessionComposer,
+            );
         }
         Ok(())
     })

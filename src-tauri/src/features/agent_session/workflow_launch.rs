@@ -73,6 +73,15 @@ impl InternalSessionLaunchExtras {
     }
 }
 
+pub(super) struct IssueSessionLaunchPorts<'a> {
+    pub pty_sessions: &'a PtySessionManager,
+    pub agent_registry: &'a AgentSessionRegistry,
+    pub broadcaster: &'a AgentEventBroadcaster,
+    pub progress: Option<&'a IssueSessionStartProgressSink<'a>>,
+    pub extras: &'a InternalSessionLaunchExtras,
+    pub factory: &'a dyn AgentSessionProviderFactory,
+}
+
 impl AgentSessionService<'_> {
     pub fn start_workflow_node_session_with_runtime(
         &self,
@@ -178,17 +187,41 @@ impl AgentSessionService<'_> {
         extras: &InternalSessionLaunchExtras,
         factory: &dyn AgentSessionProviderFactory,
     ) -> Result<StartAgentSessionResult, CommandError> {
+        self.start_agent_session_with_runtime_ports_and_usage(
+            data_dir,
+            input,
+            IssueSessionLaunchPorts {
+                pty_sessions,
+                agent_registry,
+                broadcaster,
+                progress,
+                extras,
+                factory,
+            },
+        )
+        .map(|(result, _)| result)
+    }
+
+    pub(super) fn start_agent_session_with_runtime_ports_and_usage(
+        &self,
+        data_dir: impl AsRef<Path>,
+        input: StartAgentSessionInput,
+        ports: IssueSessionLaunchPorts<'_>,
+    ) -> Result<(StartAgentSessionResult, bool), CommandError> {
         let data_dir = data_dir.as_ref();
         let project_id = input.project_id;
-        let mut launch = self.prepare_issue_session_launch(data_dir, &input, progress)?;
+        let usage_skill_ids = input.skill_ids.clone();
+        let usage_workflow_skill_name = input.workflow_skill_name.clone();
+        let usage_workflow_run_node_id = input.workflow_run_node_id.clone();
+        let mut launch = self.prepare_issue_session_launch(data_dir, &input, ports.progress)?;
         let mut worktree_cleanup = OwnedWorktreeCleanupGuard::new(self, project_id, &launch);
-        if let Some(mode_id) = extras.mode_id_override.as_deref() {
+        if let Some(mode_id) = ports.extras.mode_id_override.as_deref() {
             launch.profile.mode = mode_id.to_string();
         }
-        if let Some(dangerous) = extras.dangerous_override {
+        if let Some(dangerous) = ports.extras.dangerous_override {
             launch.profile.dangerous = dangerous;
         }
-        let transport = if extras.force_structured {
+        let transport = if ports.extras.force_structured {
             super::lifecycle::RuntimeTransport::StructuredJson
         } else {
             super::lifecycle::runtime_transport_from_raw(&launch.profile.display_mode)?
@@ -206,20 +239,20 @@ impl AgentSessionService<'_> {
                     data_dir,
                     input,
                     launch,
-                    Some(pty_sessions),
-                    Some(agent_registry),
+                    Some(ports.pty_sessions),
+                    Some(ports.agent_registry),
                 )
             }
             super::lifecycle::RuntimeTransport::StructuredJson => {
-                let _ = pty_sessions;
+                let _ = ports.pty_sessions;
                 self.start_structured_issue_agent_session_with_extras(
                     data_dir,
                     input,
                     launch,
-                    agent_registry,
-                    broadcaster,
-                    factory,
-                    extras,
+                    ports.agent_registry,
+                    ports.broadcaster,
+                    ports.factory,
+                    ports.extras,
                 )
             }
         };
@@ -228,7 +261,14 @@ impl AgentSessionService<'_> {
                 worktree_cleanup.disarm();
                 self.touch_project_issue_activity(project_id)?;
                 pending_launch_pref.record(self.project_repository.connection());
-                Ok(success)
+                let skill_usage_recorded = super::skill_usage::record_issue_launch_skill_usage(
+                    self.project_repository.connection(),
+                    &usage_skill_ids,
+                    usage_workflow_skill_name.as_deref(),
+                    usage_workflow_run_node_id.as_deref(),
+                    super::skill_usage::current_usage_epoch_ms(),
+                );
+                Ok((success, skill_usage_recorded))
             }
             Err(error) => Err(error),
         }

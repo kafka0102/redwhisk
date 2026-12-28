@@ -2264,7 +2264,8 @@
       "default": "设置保存失败。",
       "homeUnavailable": "找不到本机用户目录，无法更新 TUI hook 注册。",
       "skillContentReadFailed": "读取技能 SKILL.md 内容失败。",
-      "skillGitFetchFailed": "从 Git 仓库拉取技能失败。"
+      "skillGitFetchFailed": "从 Git 仓库拉取技能失败。",
+      "skillUsageQueryFailed": "加载技能使用排行失败。"
     },
     "SETTINGS_VALIDATION_FAILED": {
       "default": "看板阶段设置校验失败。",

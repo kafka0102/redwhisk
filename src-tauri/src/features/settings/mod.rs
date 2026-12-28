@@ -5,6 +5,7 @@ pub mod issue_board_stage_settings;
 mod label_links;
 mod label_links_helpers;
 pub mod managed_skill_commands;
+pub mod skill_usage_commands;
 pub mod studio_agent_commands;
 mod studio_agent_service;
 pub mod tui_hook_commands;

@@ -21,9 +21,16 @@ pub async fn steer_agent_turn(
         let database = open_agent_session_database(&app)?;
         let service = build_agent_session_service(&database.connection);
         let project_id = input.project_id;
-        let has_issue = service.steer_agent_turn(input, &agent_sessions, &agent_skills)?;
+        let (has_issue, skill_usage_recorded) =
+            service.steer_agent_turn_with_usage(input, &agent_sessions, &agent_skills)?;
         if has_issue {
             emit_project_list_changed(&app, project_id, "issue_activity");
+        }
+        if skill_usage_recorded {
+            crate::features::settings::skill_usage_commands::emit_skill_usage_updated(
+                &app,
+                crate::types::skill_usage::SkillUsageScene::SessionComposer,
+            );
         }
         Ok(())
     })
