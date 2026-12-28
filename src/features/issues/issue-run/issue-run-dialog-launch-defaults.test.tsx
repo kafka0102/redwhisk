@@ -977,13 +977,13 @@ describe("IssueRunDialog launch defaults", () => {
     await user.click(skillTrigger);
     const listbox = await screen.findByRole("listbox");
     const options = within(listbox).getAllByRole("option");
-    expect(options[0]).toHaveTextContent("local-recommended");
-    expect(options[0]).toHaveTextContent("标签推荐");
-    expect(options[1]).toHaveTextContent("code-review");
-    expect(options[1]).toHaveTextContent("托管");
-    expect(options[2]).toHaveTextContent("local-plain");
-    expect(options[2]).toHaveTextContent("本机");
-    expect(options[3]).toHaveTextContent("不使用技能");
+    expect(options[0]).toHaveTextContent("不使用技能");
+    expect(options[1]).toHaveTextContent("local-recommended");
+    expect(options[1]).toHaveTextContent("标签推荐");
+    expect(options[2]).toHaveTextContent("code-review");
+    expect(options[2]).toHaveTextContent("托管");
+    expect(options[3]).toHaveTextContent("local-plain");
+    expect(options[3]).toHaveTextContent("本机");
 
     await user.click(
       within(listbox).getByRole("option", { name: "不使用技能" }),

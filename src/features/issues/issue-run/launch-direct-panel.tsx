@@ -1,6 +1,5 @@
-import { useMemo, type RefObject } from "react";
+import type { RefObject } from "react";
 
-import { Badge } from "@/components/ui/badge";
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -14,8 +13,7 @@ import type { AgentModel } from "../../../shared/commands/standalone-agent-sessi
 import type { SavedAgentSkillRecord } from "../../../shared/agent-skills/managed-skill-commands";
 import { useI18n } from "../../../shared/i18n/i18n";
 import { RunModelSelect } from "./run-model-select";
-
-const NO_DIRECT_SKILL_VALUE = "__none__";
+import { RunSkillCombobox } from "./run-skill-combobox";
 
 interface LaunchDirectPanelProps {
   profiles: readonly AgentProfileRecord[];
@@ -60,29 +58,10 @@ export function LaunchDirectPanel({
 }: LaunchDirectPanelProps) {
   const { messages, t } = useI18n();
 
-  const recommendedSkillSet = useMemo(
-    () => new Set(recommendedSkillIds),
-    [recommendedSkillIds],
-  );
-
   const profileItems = profiles.map((profile) => ({
     value: profile.id,
     label: profile.name,
   }));
-
-  const skillItems = [
-    ...orderedSkills.map((skill) => ({
-      value: String(skill.id),
-      label: skill.name,
-    })),
-    {
-      value: NO_DIRECT_SKILL_VALUE,
-      label: t("issues.launchNoSkill"),
-    },
-  ];
-
-  const skillValue =
-    selectedSkillId != null ? String(selectedSkillId) : NO_DIRECT_SKILL_VALUE;
 
   return (
     <div className="grid min-w-0 gap-3">
@@ -143,49 +122,14 @@ export function LaunchDirectPanel({
         >
           <span className="truncate">{t("issues.executionSkill")}</span>
         </Label>
-        <Select
-          items={skillItems}
-          value={skillValue}
-          onValueChange={(nextValue) => {
-            if (nextValue === NO_DIRECT_SKILL_VALUE) {
-              onSelectSkill(null);
-              return;
-            }
-            onSelectSkill(Number(nextValue));
-          }}
-        >
-          <SelectTrigger
-            id="run-direct-skill"
-            aria-label={t("issues.executionSkill")}
-            className="w-full"
-            disabled={isLoadingProfiles || disabled}
-          >
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {orderedSkills.map((skill) => {
-              const subLabel = recommendedSkillSet.has(skill.id)
-                ? t("issues.launchTagRecommended")
-                : skill.sourceKind === "local"
-                  ? t("issues.launchSkillLocal")
-                  : t("issues.launchSkillManaged");
-              return (
-                <SelectItem key={skill.id} value={String(skill.id)}>
-                  <span className="truncate">{skill.name}</span>
-                  <Badge
-                    variant="secondary"
-                    className="ml-auto shrink-0 text-[10px]"
-                  >
-                    {subLabel}
-                  </Badge>
-                </SelectItem>
-              );
-            })}
-            <SelectItem value={NO_DIRECT_SKILL_VALUE}>
-              {t("issues.launchNoSkill")}
-            </SelectItem>
-          </SelectContent>
-        </Select>
+        <RunSkillCombobox
+          id="run-direct-skill"
+          skills={orderedSkills}
+          recommendedSkillIds={recommendedSkillIds}
+          value={selectedSkillId}
+          disabled={isLoadingProfiles || disabled}
+          onSelect={onSelectSkill}
+        />
       </div>
     </div>
   );

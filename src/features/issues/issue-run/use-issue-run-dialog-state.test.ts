@@ -124,6 +124,7 @@ describe("useIssueRunDialogState", () => {
     loadIssueRunContextMock.mockResolvedValue({
       profiles: [TEST_PROFILE],
       savedSkills: [],
+      skillUsageRanking: null,
       rememberedLaunch: null,
       initialLaunchMode: "direct",
       initialProfileId: TEST_PROFILE.id,
@@ -190,5 +191,122 @@ describe("useIssueRunDialogState", () => {
         directPromptSnapshot: "",
       }),
     );
+  });
+
+  it("将 loadIssueRunContext 返回的 skillUsageRanking 应用于 rankedSkills，并在 projectId 切换时隔离旧值", async () => {
+    const skillAlpha = {
+      id: 1,
+      name: "alpha",
+      scope: "project" as const,
+      projectId: 1,
+      skillPaths: [],
+      sourceKind: "local" as const,
+      sourceOrigin: "workspace",
+      sourceUrl: null,
+      managedPath: null,
+      contentSha256: null,
+      summary: "",
+    };
+    const skillBeta = { ...skillAlpha, id: 2, name: "beta" };
+    loadIssueRunContextMock.mockResolvedValueOnce({
+      profiles: [TEST_PROFILE],
+      savedSkills: [skillAlpha, skillBeta],
+      skillUsageRanking: {
+        scene: "issue_launch",
+        recentUsage: [
+          {
+            skillKey: "beta",
+            skillName: "beta",
+            usageCount: 4,
+            lastUsedAt: 100,
+          },
+        ],
+        teamRoleSkills: [],
+      },
+      rememberedLaunch: null,
+      initialLaunchMode: "direct",
+      initialProfileId: TEST_PROFILE.id,
+      initialSkillId: null,
+      workflows: [TEST_WORKFLOW],
+      teams: [TEST_TEAM],
+      initialWorkflowId: TEST_WORKFLOW.id,
+      initialTeamId: TEST_TEAM.id,
+      workflowError: null,
+      workspaceMode: "current_branch",
+      targetBranch: "main",
+      branchState: {
+        currentBranch: "main",
+        localBranches: ["main"],
+        hasWorktreeInclude: false,
+      },
+    });
+
+    let resolveSecondProject!: (
+      value: Awaited<ReturnType<typeof loadIssueRunContext>>,
+    ) => void;
+    loadIssueRunContextMock.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveSecondProject = resolve;
+        }),
+    );
+
+    const { result, rerender } = renderHook(
+      ({ projectId }: { projectId: number }) =>
+        useIssueRunDialogState({
+          issue: TEST_ISSUE,
+          projectId,
+          projectDefaultWorkflowId: null,
+          worktreeSetupCommand: "",
+          deps: STUB_DEPS,
+          onStarted: vi.fn(),
+        }),
+      { initialProps: { projectId: 1 }, wrapper },
+    );
+
+    await waitFor(() => {
+      expect(result.current.isLoadingProfiles).toBe(false);
+    });
+    expect(result.current.rankedSkills.ordered.map((s) => s.name)).toEqual([
+      "beta",
+      "alpha",
+    ]);
+
+    rerender({ projectId: 2 });
+    expect(result.current.rankedSkills.ordered.map((s) => s.name)).toEqual([
+      "alpha",
+      "beta",
+    ]);
+
+    await act(async () => {
+      resolveSecondProject({
+        profiles: [TEST_PROFILE],
+        savedSkills: [skillAlpha, skillBeta],
+        skillUsageRanking: null,
+        rememberedLaunch: null,
+        initialLaunchMode: "direct",
+        initialProfileId: TEST_PROFILE.id,
+        initialSkillId: null,
+        workflows: [TEST_WORKFLOW],
+        teams: [TEST_TEAM],
+        initialWorkflowId: TEST_WORKFLOW.id,
+        initialTeamId: TEST_TEAM.id,
+        workflowError: null,
+        workspaceMode: "current_branch",
+        targetBranch: "main",
+        branchState: {
+          currentBranch: "main",
+          localBranches: ["main"],
+          hasWorktreeInclude: false,
+        },
+      });
+    });
+    await waitFor(() => {
+      expect(result.current.isLoadingProfiles).toBe(false);
+    });
+    expect(result.current.rankedSkills.ordered.map((s) => s.name)).toEqual([
+      "alpha",
+      "beta",
+    ]);
   });
 });

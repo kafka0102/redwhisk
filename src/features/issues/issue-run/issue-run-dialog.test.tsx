@@ -1028,15 +1028,15 @@ describe("IssueRunDialog 智能双模式与标签推荐", () => {
       within(dialog).queryByTestId("launch-direct-skill-summary"),
     ).toBeNull();
 
-    // 校验选项排序与末尾 "不使用技能"
+    // 校验 "不使用技能" 置顶及技能排序
     await openShadcnSelect(user, within(dialog), "执行技能");
     const skillOptions = await screen.findAllByRole("option");
     expect(skillOptions.map((item) => item.textContent)).toEqual([
+      "不使用技能",
       "code-review标签推荐",
       "tdd-local本机",
-      "不使用技能",
     ]);
-    await user.click(skillOptions[0]);
+    await user.click(skillOptions[1]);
 
     // 提交选定技能 -> 传 skillIds: [1]
     await user.click(within(dialog).getByRole("button", { name: "开始" }));

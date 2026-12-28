@@ -18,6 +18,10 @@ import {
   listSavedAgentSkills,
   type SavedAgentSkillRecord,
 } from "../../../shared/agent-skills/managed-skill-commands";
+import {
+  getSkillUsageRanking,
+  type SkillUsageRankingResponse,
+} from "../../../shared/agent-skills/skill-usage-commands";
 import { mergeAgentProfilesByDisplayOrder } from "../../../shared/agents/agent-profile-order";
 import {
   getLastUsedAgentLaunch,
@@ -47,6 +51,7 @@ import type { IssueRunDialogIssue } from "./use-issue-run-dialog-state";
 export interface LoadedIssueRunContext {
   profiles: AgentProfileRecord[];
   savedSkills: SavedAgentSkillRecord[];
+  skillUsageRanking: SkillUsageRankingResponse | null;
   rememberedLaunch: LastUsedAgentLaunchPreference | null;
   initialLaunchMode: LaunchMode;
   initialProfileId: number | null;
@@ -94,6 +99,7 @@ export async function loadIssueRunContext({
     branchesResponse,
     projectSavedSkillsResponse,
     globalSavedSkillsResponse,
+    skillUsageRanking,
     lastUsedLaunch,
     workflowsResponse,
     teamsResponse,
@@ -104,6 +110,7 @@ export async function loadIssueRunContext({
     getProjectGitBranches({ projectId }),
     listSavedAgentSkills({ scope: "project", projectId }),
     listSavedAgentSkills({ scope: "global", projectId: null }),
+    getSkillUsageRanking({ scene: "issue_launch" }).catch(() => null),
     getLastUsedAgentLaunch().catch(() => null),
     listWorkflowDefinitions().catch((error: unknown) => {
       capturedWorkflowError = getCommandErrorMessage(
@@ -167,6 +174,7 @@ export async function loadIssueRunContext({
   return {
     profiles: mergedProfiles,
     savedSkills: mergedSavedSkills,
+    skillUsageRanking,
     rememberedLaunch: lastUsedLaunch,
     initialLaunchMode,
     initialProfileId: initialProfile?.id ?? null,

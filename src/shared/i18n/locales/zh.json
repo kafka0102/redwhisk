@@ -754,6 +754,8 @@
     "launchSkillLocal": "本机",
     "launchSkillManaged": "托管",
     "launchNoSkill": "不使用技能",
+    "launchSkillSearchPlaceholder": "搜索技能…",
+    "launchSkillSearchEmpty": "没有匹配的技能",
     "launchWorkflowEmptyError": "暂无可用工作流或执行小队，可切换到单 Agent 模式启动。",
     "launchWorkflowLoadFailed": "加载工作流与小队失败（{{message}}），可切换到单 Agent 模式启动。",
     "goToExecutionPage": "前往执行页处理 →",

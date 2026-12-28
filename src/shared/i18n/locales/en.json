@@ -754,6 +754,8 @@
     "launchSkillLocal": "Local",
     "launchSkillManaged": "Managed",
     "launchNoSkill": "No skill",
+    "launchSkillSearchPlaceholder": "Search skills...",
+    "launchSkillSearchEmpty": "No matching skills",
     "launchWorkflowEmptyError": "No workflows or teams available. You can switch to Single Agent mode.",
     "launchWorkflowLoadFailed": "Failed to load workflows or teams ({{message}}). You can switch to Single Agent mode.",
     "goToExecutionPage": "Go to Execution Page →",

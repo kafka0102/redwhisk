@@ -11,6 +11,7 @@ import type { AgentTeamRecord } from "../../../shared/commands/agent-team-comman
 import type { ListAgentModelsResult } from "../../../shared/commands/standalone-agent-session-commands";
 import type { WorkflowDefinitionRecord } from "../../../shared/commands/workflow-commands";
 import type { SavedAgentSkillRecord } from "../../../shared/agent-skills/managed-skill-commands";
+import type { SkillUsageRankingData } from "../../../shared/agent-skills/skill-usage-ranking";
 import type { LastUsedAgentLaunchPreference } from "../../../shared/commands/agent-launch-preference-commands";
 import {
   getCommandErrorMessage,
@@ -134,6 +135,10 @@ export function useIssueRunDialogState({
   }>(() => ({ projectId, value: null }));
   const [selectedSkillId, setSelectedSkillId] = useState<number | null>(null);
   const [savedSkills, setSavedSkills] = useState<SavedAgentSkillRecord[]>([]);
+  const [skillUsageRankingState, setSkillUsageRankingState] = useState<{
+    projectId: number;
+    value: SkillUsageRankingData | null;
+  }>(() => ({ projectId, value: null }));
   const [workflows, setWorkflows] = useState<WorkflowDefinitionRecord[]>([]);
   const [teams, setTeams] = useState<AgentTeamRecord[]>([]);
   const [workflowError, setWorkflowError] = useState<string | null>(null);
@@ -177,6 +182,10 @@ export function useIssueRunDialogState({
     rememberedLaunchState.projectId === projectId
       ? rememberedLaunchState.value
       : null;
+  const skillUsageRanking =
+    skillUsageRankingState.projectId === projectId
+      ? skillUsageRankingState.value
+      : null;
 
   useEffect(() => {
     let isMounted = true;
@@ -212,6 +221,10 @@ export function useIssueRunDialogState({
         );
         setProfiles(context.profiles);
         setSavedSkills(context.savedSkills);
+        setSkillUsageRankingState({
+          projectId,
+          value: context.skillUsageRanking,
+        });
         setRememberedLaunchState({
           projectId,
           value: context.rememberedLaunch,
@@ -276,8 +289,8 @@ export function useIssueRunDialogState({
     [issue.labels, workflows],
   );
   const rankedSkills = useMemo(
-    () => rankSkillsByLabels(savedSkills, issue.labels),
-    [issue.labels, savedSkills],
+    () => rankSkillsByLabels(savedSkills, issue.labels, skillUsageRanking),
+    [issue.labels, savedSkills, skillUsageRanking],
   );
   const selectedSkill = useMemo(
     () =>

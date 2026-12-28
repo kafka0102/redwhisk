@@ -8,6 +8,11 @@ import type {
   WorkflowNodeConfig,
 } from "../../../shared/commands/workflow-commands";
 import type { SavedAgentSkillRecord } from "../../../shared/agent-skills/managed-skill-commands";
+import {
+  buildPrioritizedSkillKeys,
+  normalizeSkillKey,
+  type SkillUsageRankingData,
+} from "../../../shared/agent-skills/skill-usage-ranking";
 
 export type LaunchMode = "workflow" | "direct";
 
@@ -92,15 +97,50 @@ export function rankWorkflowsByLabels<T extends { id: number }>(
   });
 }
 
-/** 按 Issue 标签顺序提取关联 skillIds，去重并过滤有效项后将命中技能排前。 */
-export function rankSkillsByLabels<T extends { id: number }>(
+/** 按 Issue 标签关联 -> 常用与小队兜底池 -> 其余原序排列技能；recommendedIds 仅反映标签命中。 */
+export function rankSkillsByLabels<T extends { id: number; name: string }>(
   skills: readonly T[],
   issueLabels: readonly { skillIds?: readonly number[] }[],
+  usageRanking?: SkillUsageRankingData | null,
 ): RankedItemsResult<T> {
-  return rankByLabelIdExtractor(skills, issueLabels, (label) => {
+  const labelRanked = rankByLabelIdExtractor(skills, issueLabels, (label) => {
     const candidate = label as { skillIds?: readonly number[] };
     return candidate.skillIds ?? [];
   });
+  if (!usageRanking) {
+    return labelRanked;
+  }
+
+  const recommendedCount = labelRanked.recommendedIds.length;
+  const prioritized = labelRanked.ordered.slice(0, recommendedCount);
+  const remaining = labelRanked.ordered.slice(recommendedCount);
+  const rankMap = new Map(
+    buildPrioritizedSkillKeys(
+      skills.map((skill) => skill.name),
+      usageRanking,
+    ).map((key, index) => [key, index]),
+  );
+  const rankedRest: Array<{ skill: T; rank: number }> = [];
+  const unrankedRest: T[] = [];
+
+  for (const skill of remaining) {
+    const rank = rankMap.get(normalizeSkillKey(skill.name));
+    if (rank === undefined) {
+      unrankedRest.push(skill);
+    } else {
+      rankedRest.push({ skill, rank });
+    }
+  }
+  rankedRest.sort((left, right) => left.rank - right.rank);
+
+  return {
+    ordered: [
+      ...prioritized,
+      ...rankedRest.map((entry) => entry.skill),
+      ...unrankedRest,
+    ],
+    recommendedIds: labelRanked.recommendedIds,
+  };
 }
 
 /** 默认工作流回退链：标签命中首项 -> 有效项目默认 -> 全局默认 -> 列表首项 -> null。 */

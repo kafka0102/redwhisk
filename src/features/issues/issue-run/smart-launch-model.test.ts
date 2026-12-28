@@ -64,6 +64,86 @@ describe("smart-launch-model", () => {
       expect(result.recommendedIds).toEqual([]);
       expect(result.ordered.map((item) => item.id)).toEqual([10, 20, 30]);
     });
+
+    it("keeps label matches first without changing recommendedIds, orders remaining by usage then team up to 5, and skips deleted skills", () => {
+      const catalog = [
+        { id: 1, name: "alpha" },
+        { id: 2, name: "beta" },
+        { id: 3, name: "gamma" },
+        { id: 4, name: "delta" },
+        { id: 5, name: "epsilon" },
+        { id: 6, name: "zeta" },
+        { id: 7, name: "eta" },
+      ];
+      const result = rankSkillsByLabels(catalog, [{ skillIds: [2] }], {
+        recentUsage: [
+          {
+            skillKey: "deleted-skill",
+            skillName: "deleted-skill",
+            usageCount: 99,
+            lastUsedAt: 999,
+          },
+          {
+            skillKey: "beta",
+            skillName: "beta",
+            usageCount: 10,
+            lastUsedAt: 500,
+          },
+          {
+            skillKey: "zeta",
+            skillName: "zeta",
+            usageCount: 5,
+            lastUsedAt: 400,
+          },
+        ],
+        teamRoleSkills: [
+          {
+            skillKey: "epsilon",
+            skillName: "epsilon",
+            memberCount: 3,
+            requiredMemberCount: 1,
+          },
+          {
+            skillKey: "delta",
+            skillName: "delta",
+            memberCount: 3,
+            requiredMemberCount: 2,
+          },
+          {
+            skillKey: "eta",
+            skillName: "eta",
+            memberCount: 1,
+            requiredMemberCount: 0,
+          },
+          {
+            skillKey: "gamma",
+            skillName: "gamma",
+            memberCount: 1,
+            requiredMemberCount: 0,
+          },
+        ],
+      });
+
+      // label: beta (id=2); prioritized pool (5 total, beta excluded from duplicate): zeta, delta, epsilon, eta ("eta" < "gamma"); tail keeps original order: alpha, gamma
+      expect(result.recommendedIds).toEqual([2]);
+      expect(result.ordered.map((item) => item.name)).toEqual([
+        "beta",
+        "zeta",
+        "delta",
+        "epsilon",
+        "eta",
+        "alpha",
+        "gamma",
+      ]);
+    });
+
+    it("keeps label-only order when usageRanking is null or omitted", () => {
+      const withNull = rankSkillsByLabels(skills, [{ skillIds: [30] }], null);
+      const omitted = rankSkillsByLabels(skills, [{ skillIds: [30] }]);
+
+      expect(withNull).toEqual(omitted);
+      expect(withNull.ordered.map((item) => item.id)).toEqual([30, 10, 20]);
+    });
   });
 
   describe("resolveInitialWorkflowId", () => {
