@@ -279,6 +279,12 @@ pub async fn advance_issue_status(
         if is_completed_target {
             outbox_worker.notify();
             emit_issue_detail_changed(&app, issue.id);
+            if let Some(session_id) = issue.linked_session_id {
+                crate::features::agent_session::enqueue_async_json_archives_for_sessions(
+                    &data_dir,
+                    &[session_id],
+                );
+            }
         }
         sync_child_barrier_if_terminal(
             &data_dir,
@@ -318,20 +324,25 @@ pub async fn complete_issue_manual(
         )?;
         outbox_worker.notify();
         emit_issue_detail_changed(&app, issue.id);
-        for session_id in shutdown_closed_issue_sessions_in_data_dir(
+        let closed_ids = shutdown_closed_issue_sessions_in_data_dir(
             &data_dir,
             &pty_sessions,
             &agent_sessions,
             &project_terminals,
             &issue,
-        ) {
+        );
+        for session_id in &closed_ids {
             emit_agent_session_list_changed_from_issue(
                 &app,
                 issue.project_id,
-                Some(session_id),
+                Some(*session_id),
                 "session_closed",
             );
         }
+        crate::features::agent_session::enqueue_async_json_archives_for_sessions(
+            &data_dir,
+            &closed_ids,
+        );
         emit_project_list_changed(&app, issue.project_id, "issue_activity");
         sync_child_barrier_if_terminal(
             &data_dir,
@@ -371,20 +382,25 @@ pub async fn complete_issue_clean(
         )?;
         outbox_worker.notify();
         emit_issue_detail_changed(&app, issue.id);
-        for session_id in shutdown_closed_issue_sessions_in_data_dir(
+        let closed_ids = shutdown_closed_issue_sessions_in_data_dir(
             &data_dir,
             &pty_sessions,
             &agent_sessions,
             &project_terminals,
             &issue,
-        ) {
+        );
+        for session_id in &closed_ids {
             emit_agent_session_list_changed_from_issue(
                 &app,
                 issue.project_id,
-                Some(session_id),
+                Some(*session_id),
                 "session_closed",
             );
         }
+        crate::features::agent_session::enqueue_async_json_archives_for_sessions(
+            &data_dir,
+            &closed_ids,
+        );
         emit_project_list_changed(&app, issue.project_id, "issue_activity");
         sync_child_barrier_if_terminal(
             &data_dir,
@@ -435,20 +451,25 @@ pub async fn complete_issue_flow(
         if result.action == crate::types::issue_completion::CompleteIssueFlowAction::Completed {
             outbox_worker.notify();
             emit_issue_detail_changed(&app, result.issue.id);
-            for session_id in shutdown_closed_issue_sessions_in_data_dir(
+            let closed_ids = shutdown_closed_issue_sessions_in_data_dir(
                 &data_dir,
                 &pty_sessions,
                 &agent_sessions,
                 &project_terminals,
                 &result.issue,
-            ) {
+            );
+            for session_id in &closed_ids {
                 emit_agent_session_list_changed_from_issue(
                     &app,
                     result.issue.project_id,
-                    Some(session_id),
+                    Some(*session_id),
                     "session_closed",
                 );
             }
+            crate::features::agent_session::enqueue_async_json_archives_for_sessions(
+                &data_dir,
+                &closed_ids,
+            );
             emit_project_list_changed(&app, result.issue.project_id, "issue_activity");
             sync_child_barrier_if_terminal(
                 &data_dir,

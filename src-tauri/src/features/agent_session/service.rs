@@ -3547,7 +3547,7 @@ mod tests {
         )
         .expect("utf8 archive log");
         assert!(archived_lines.contains("tool_call"));
-        assert!(archived_lines.contains("reasoning"));
+        assert!(!archived_lines.contains("reasoning"));
         assert!(archived_lines.contains("user_message"));
         assert!(archived_lines.contains("assistant_message"));
         assert!(archived_lines.contains("error"));

@@ -1,4 +1,3 @@
-use std::fs;
 use std::path::{Path, PathBuf};
 
 use super::validation::issue_database_error;
@@ -7,16 +6,32 @@ use crate::db::connection::{
 };
 use crate::features::agent_session::{
     cleanup_completed_session_storage, remove_managed_session_log_file,
-    remove_session_attachments_dir, rollback_session_materialization, IssueSessionArchive,
+    remove_session_attachments_dir, rollback_session_materialization,
+    rollback_staged_or_temp_archive, IssueSessionArchive,
 };
 use crate::types::errors::CommandError;
 
 pub(super) fn rollback_issue_archive(archive: Option<&IssueSessionArchive>) {
-    let Some(archive) = archive else {
-        return;
-    };
-    if archive.runtime_path != archive.archive_path {
-        remove_issue_log_file(&archive.archive_path);
+    if let Some(archive) = archive {
+        rollback_staged_or_temp_archive(archive);
+    }
+}
+
+pub(super) fn rollback_on_archive_update_failure<T>(
+    result: rusqlite::Result<Option<T>>,
+    archive: &IssueSessionArchive,
+    on_not_found: impl FnOnce() -> CommandError,
+) -> Result<(), CommandError> {
+    match result {
+        Ok(Some(_)) => Ok(()),
+        Ok(None) => {
+            rollback_issue_archive(Some(archive));
+            Err(on_not_found())
+        }
+        Err(error) => {
+            rollback_issue_archive(Some(archive));
+            Err(issue_database_error(error))
+        }
     }
 }
 
@@ -56,14 +71,6 @@ pub(super) fn cleanup_deleted_issue_disk_and_reclaim(
         }
     }
     reclaim_incremental_pages(connection, DEFAULT_INCREMENTAL_VACUUM_PAGES);
-}
-
-fn remove_issue_log_file(path: &str) {
-    match fs::remove_file(path) {
-        Ok(()) => {}
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-        Err(_) => {}
-    }
 }
 
 #[cfg(not(test))]
@@ -111,6 +118,7 @@ mod tests {
             display_mode: "tui".to_string(),
             archive_path: archive_path.to_string_lossy().to_string(),
             runtime_path: runtime_path.to_string_lossy().to_string(),
+            staged_from_runtime_path: None,
             latest_output: None,
         };
         rollback_issue_archive(Some(&temp_archive));
@@ -125,6 +133,7 @@ mod tests {
             display_mode: "json".to_string(),
             archive_path: landed_path.to_string_lossy().to_string(),
             runtime_path: landed_path.to_string_lossy().to_string(),
+            staged_from_runtime_path: None,
             latest_output: None,
         };
         rollback_issue_archive(Some(&landed_archive));

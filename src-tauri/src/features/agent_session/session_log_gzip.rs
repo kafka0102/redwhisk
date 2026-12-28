@@ -200,6 +200,7 @@ pub(super) fn with_atomic_gzip_writer<T, E>(
     Ok(value)
 }
 
+#[cfg(test)]
 pub(crate) fn write_gzip_atomic(target_path: &Path, bytes: &[u8]) -> io::Result<()> {
     with_atomic_gzip_writer(target_path, |error| error, |enc| enc.write_all(bytes))
 }

@@ -6,6 +6,8 @@ mod active_time;
 pub mod active_time_heartbeat;
 mod antigravity_session_id_capture;
 mod antigravity_tui_archive;
+mod archive_rollback_guard;
+pub mod async_archive;
 mod attachment_storage;
 pub(crate) mod cancel_turn;
 mod claude_tui_archive;
@@ -42,6 +44,7 @@ mod service;
 mod session_image_dimensions;
 mod session_image_preview;
 mod session_log_archive;
+mod session_log_archive_filter;
 mod session_log_assistant;
 pub mod session_log_chunked_gzip;
 pub mod session_log_gc;
@@ -131,20 +134,28 @@ pub(crate) mod worktree_cleanup_gate;
 mod worktree_setup;
 
 pub(crate) use crate::agent_skill::materialization::rollback_session_materialization;
+pub(crate) use archive_rollback_guard::ArchiveRollbackGuard;
+#[cfg(test)]
+pub use async_archive::build_issue_plain_archive_path;
+pub(crate) use async_archive::rollback_staged_or_temp_archive;
+pub use async_archive::{
+    enqueue_async_json_archive_compression, enqueue_async_json_archives_for_sessions,
+    stage_json_session_archive_sync, stage_or_build_issue_session_archive,
+};
 pub(crate) use codex_session_id_capture::resolve_codex_home;
 pub use codex_tui_archive::TuiSessionLogSource;
 #[cfg(test)]
 pub(crate) use grok_tui_archive::TuiArchiveSource;
 pub use hibernation_reaper::SessionHibernationWorkerHandle;
 #[cfg(test)]
-pub(crate) use log_path::{build_issue_archive_log_path, build_issue_archive_path};
-pub(crate) use log_path::{
-    build_issue_session_archive, is_archived_issue_log_path, remove_project_storage_dirs,
-    remove_session_attachments_dir, remove_session_log_file,
-};
+pub(crate) use log_path::{build_issue_archive_log_path, build_issue_session_archive};
 pub use log_path::{
     build_standalone_archive_log_path, build_standalone_session_archive,
     purge_legacy_replay_log_dir, IssueSessionArchive,
+};
+pub(crate) use log_path::{
+    is_archived_issue_log_path, remove_project_storage_dirs, remove_session_attachments_dir,
+    remove_session_log_file,
 };
 pub(crate) use service::agent_session_error_to_command_error;
 #[cfg(test)]
@@ -181,6 +192,16 @@ pub(super) fn register_replacing(
     hibernation_reaper::notify_active_hibernation_workers();
 }
 
+#[cfg(test)]
+mod archive_rollback_guard_tests;
+#[cfg(test)]
+mod async_archive_filter_tests;
+#[cfg(test)]
+mod async_archive_gc_tests;
+#[cfg(test)]
+mod async_archive_race_rollback_tests;
+#[cfg(test)]
+mod async_archive_tests;
 #[cfg(test)]
 mod claude_tui_archive_tests;
 #[cfg(test)]

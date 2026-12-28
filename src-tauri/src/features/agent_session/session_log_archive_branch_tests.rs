@@ -42,7 +42,7 @@ fn turn_failed_boundary_flushes_immediately_without_coalescing() {
 }
 
 #[test]
-fn non_reasoning_snapshot_does_not_defer_usage_updated_or_coalesce_across_it() {
+fn usage_updated_filtered_before_coalescing_merges_adjacent_assistant_snapshots() {
     let events = vec![
         assistant(1, 10, "draft 1", "m1"),
         env(
@@ -55,17 +55,12 @@ fn non_reasoning_snapshot_does_not_defer_usage_updated_or_coalesce_across_it() {
     ];
 
     let parsed = build_archive(&events);
-    assert_eq!(parsed.len(), 3);
-    assert_assistant(&parsed[0], "draft 1", "m1");
-    assert!(matches!(
-        &parsed[1].event,
-        AgentStreamEvent::UsageUpdated { .. }
-    ));
-    assert_assistant(&parsed[2], "draft 2", "m1");
+    assert_eq!(parsed.len(), 1);
+    assert_assistant(&parsed[0], "draft 2", "m1");
 }
 
 #[test]
-fn push_snapshot_does_not_backfill_on_reasoning_switch_but_backfills_on_non_reasoning() {
+fn reasoning_events_are_dropped_before_assistant_snapshot() {
     let events = vec![
         reasoning(1, "t1", 100, "main think", None),
         reasoning(2, "t1", 150, "sub think", Some("sub-a")),
@@ -73,14 +68,12 @@ fn push_snapshot_does_not_backfill_on_reasoning_switch_but_backfills_on_non_reas
     ];
 
     let parsed = build_archive(&events);
-    assert_eq!(parsed.len(), 3);
-    assert_reasoning(&parsed[0], "t1", "main think", None, None);
-    assert_reasoning(&parsed[1], "t1", "sub think", Some(130), Some("sub-a"));
-    assert_assistant(&parsed[2], "final answer", "m-final");
+    assert_eq!(parsed.len(), 1);
+    assert_assistant(&parsed[0], "final answer", "m-final");
 }
 
 #[test]
-fn completed_reasoning_with_duration_does_not_defer_usage_updated() {
+fn completed_reasoning_and_usage_updated_are_both_dropped() {
     let events = vec![
         reasoning_with_duration(1, "t1", 100, "done 1", Some(40)),
         env(
@@ -93,13 +86,7 @@ fn completed_reasoning_with_duration_does_not_defer_usage_updated() {
     ];
 
     let parsed = build_archive(&events);
-    assert_eq!(parsed.len(), 3);
-    assert_reasoning(&parsed[0], "t1", "done 1", Some(40), None);
-    assert!(matches!(
-        &parsed[1].event,
-        AgentStreamEvent::UsageUpdated { .. }
-    ));
-    assert_reasoning(&parsed[2], "t1", "done 2", Some(60), None);
+    assert!(parsed.is_empty());
 }
 
 #[test]
@@ -107,10 +94,8 @@ fn deferred_controls_coalesces_up_to_32_usage_events_between_reasoning() {
     let events = build_deferred_usage_sequence(32);
 
     let parsed = build_archive(&events);
-    assert_eq!(parsed.len(), 34);
-    assert_reasoning(&parsed[0], "t1", "part 2", Some(150), None);
-    assert_usage_slice(&parsed[1..33], 32);
-    assert_user_message(&parsed[33], "t1");
+    assert_eq!(parsed.len(), 1);
+    assert_user_message(&parsed[0], "t1");
 }
 
 #[test]
@@ -118,11 +103,8 @@ fn deferred_controls_flushes_when_exceeding_32_usage_events_between_reasoning() 
     let events = build_deferred_usage_sequence(33);
 
     let parsed = build_archive(&events);
-    assert_eq!(parsed.len(), 36);
-    assert_reasoning(&parsed[0], "t1", "part 1", None, None);
-    assert_usage_slice(&parsed[1..34], 33);
-    assert_reasoning(&parsed[34], "t1", "part 2", Some(50), None);
-    assert_user_message(&parsed[35], "t1");
+    assert_eq!(parsed.len(), 1);
+    assert_user_message(&parsed[0], "t1");
 }
 
 fn assert_single_turn_boundary_flushes_reasoning(boundary: AgentStreamEvent) {
@@ -134,11 +116,9 @@ fn assert_single_turn_boundary_flushes_reasoning(boundary: AgentStreamEvent) {
     ];
 
     let parsed = build_archive(&events);
-    assert_eq!(parsed.len(), 4);
-    assert_reasoning(&parsed[0], "t1", "turn 1 thinking", None, None);
-    assert_eq!(parsed[1].event, boundary);
-    assert_reasoning(&parsed[2], "t2", "turn 2 thinking", Some(100), None);
-    assert_user_message(&parsed[3], "t2");
+    assert_eq!(parsed.len(), 2);
+    assert_eq!(parsed[0].event, boundary);
+    assert_user_message(&parsed[1], "t2");
 }
 
 fn build_deferred_usage_sequence(usage_count: usize) -> Vec<AgentStreamEventEnvelope> {
@@ -157,17 +137,6 @@ fn build_deferred_usage_sequence(usage_count: usize) -> Vec<AgentStreamEventEnve
     events
 }
 
-fn assert_usage_slice(slice: &[AgentStreamEventEnvelope], expected_len: usize) {
-    assert_eq!(slice.len(), expected_len);
-    for (idx, item) in slice.iter().enumerate() {
-        assert!(
-            matches!(&item.event, AgentStreamEvent::UsageUpdated { .. }),
-            "unexpected event at usage index {idx}: {:?}",
-            item.event
-        );
-    }
-}
-
 fn assert_user_message(envelope: &AgentStreamEventEnvelope, expected_turn_id: &str) {
     assert!(
         matches!(
@@ -183,30 +152,6 @@ fn assert_user_message(envelope: &AgentStreamEventEnvelope, expected_turn_id: &s
                 && message_id.as_deref() == Some("u2")
         ),
         "unexpected user message envelope: {:?}",
-        envelope.event
-    );
-}
-
-fn assert_reasoning(
-    envelope: &AgentStreamEventEnvelope,
-    expected_turn_id: &str,
-    expected_text: &str,
-    expected_duration_ms: Option<u64>,
-    expected_subagent_id: Option<&str>,
-) {
-    assert!(
-        matches!(
-            &envelope.event,
-            AgentStreamEvent::Timeline {
-                item: AgentTimelineItem::Reasoning { text, duration_ms, subagent_id },
-                turn_id,
-                ..
-            } if turn_id.as_deref() == Some(expected_turn_id)
-                && text == expected_text
-                && *duration_ms == expected_duration_ms
-                && subagent_id.as_deref() == expected_subagent_id
-        ),
-        "unexpected reasoning envelope: {:?}",
         envelope.event
     );
 }

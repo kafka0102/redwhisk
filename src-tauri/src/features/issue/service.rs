@@ -20,8 +20,8 @@ use crate::db::project_repository::ProjectRepository;
 use crate::db::user_profile_repository::UserProfileRepository;
 use crate::db::worktree_refcount_repository::WorktreeRefcountRepository;
 use crate::features::agent_session::{
-    build_issue_session_archive, is_archived_issue_log_path,
-    prepare_tui_archive_source_with_backfill, resolve_codex_home, IssueSessionArchive,
+    is_archived_issue_log_path, prepare_tui_archive_source_with_backfill, resolve_codex_home,
+    stage_or_build_issue_session_archive, ArchiveRollbackGuard, IssueSessionArchive,
 };
 use crate::git::operation_state::{
     format_git_operation_state, git_operation_blocking_message, GitOperationBlockContext,
@@ -1831,7 +1831,7 @@ impl<'connection> IssueService<'connection> {
         Ok(updated_issue)
     }
 
-    pub(super) fn complete_issue_from_review_in_transaction(
+    pub(crate) fn complete_issue_from_review_in_transaction(
         &self,
         transaction: &rusqlite::Transaction<'_>,
         project_id: i64,
@@ -1864,11 +1864,11 @@ impl<'connection> IssueService<'connection> {
                 ErrorDetail::new("AgentSession").with_value("sessionId", linked_session_id),
             )
         })?;
-        let issue_archive = self.archive_issue_session_in_transaction(
+        let archive_guard = ArchiveRollbackGuard::new(self.archive_issue_session_in_transaction(
             transaction,
             &completed_issue,
             &closed_session,
-        )?;
+        )?);
 
         let issue_action_payload = json!({
             "fromStatus": "review",
@@ -1892,7 +1892,7 @@ impl<'connection> IssueService<'connection> {
             "issueId": closed_session.issue_id,
             "status": "closed",
             "reason": "status_menu_completion",
-            "logPath": issue_archive
+            "logPath": archive_guard
                 .as_ref()
                 .map(|archive| archive.archive_path.as_str())
                 .unwrap_or(closed_session.log_path.as_str()),
@@ -1907,10 +1907,10 @@ impl<'connection> IssueService<'connection> {
         )
         .map_err(issue_database_error)?;
 
-        Ok((completed_issue, issue_archive))
+        Ok((completed_issue, archive_guard.defuse()))
     }
 
-    pub(super) fn complete_issue_without_review_in_transaction(
+    pub(crate) fn complete_issue_without_review_in_transaction(
         &self,
         transaction: &rusqlite::Transaction<'_>,
         project_id: i64,
@@ -1926,7 +1926,7 @@ impl<'connection> IssueService<'connection> {
         )
         .map_err(issue_database_error)?
         .ok_or_else(|| issue_not_found(issue_id))?;
-        let mut issue_archive = None;
+        let mut archive_guard = ArchiveRollbackGuard::new(None);
 
         if let Some(linked_session_id) = linked_session_id {
             let session_before_close =
@@ -1940,17 +1940,17 @@ impl<'connection> IssueService<'connection> {
             )
             .map_err(issue_database_error)?
             {
-                issue_archive = self.archive_issue_session_in_transaction(
+                archive_guard.replace(self.archive_issue_session_in_transaction(
                     transaction,
                     &completed_issue,
                     &closed_session,
-                )?;
+                )?);
                 let session_event_payload = json!({
                     "sessionId": closed_session.id,
                     "issueId": closed_session.issue_id,
                     "status": "closed",
                     "reason": "status_menu_completion",
-                    "logPath": issue_archive
+                    "logPath": archive_guard
                         .as_ref()
                         .map(|archive| archive.archive_path.as_str())
                         .unwrap_or(closed_session.log_path.as_str()),
@@ -1965,11 +1965,11 @@ impl<'connection> IssueService<'connection> {
                 )
                 .map_err(issue_database_error)?;
             } else if let Some(session_before_close) = session_before_close.as_ref() {
-                issue_archive = self.archive_issue_session_in_transaction(
+                archive_guard.replace(self.archive_issue_session_in_transaction(
                     transaction,
                     &completed_issue,
                     session_before_close,
-                )?;
+                )?);
             }
         }
 
@@ -1990,7 +1990,7 @@ impl<'connection> IssueService<'connection> {
         )
         .map_err(issue_database_error)?;
 
-        Ok((completed_issue, issue_archive))
+        Ok((completed_issue, archive_guard.defuse()))
     }
 
     pub(crate) fn archive_issue_session_in_transaction(
@@ -2009,6 +2009,7 @@ impl<'connection> IssueService<'connection> {
                 display_mode: session.display_mode.clone(),
                 archive_path: session.log_path.clone(),
                 runtime_path: session.log_path.clone(),
+                staged_from_runtime_path: None,
                 latest_output: session.latest_output.clone(),
             }));
         }
@@ -2028,25 +2029,20 @@ impl<'connection> IssueService<'connection> {
             user_home.as_deref(),
             self.grok_sessions_root_override.clone(),
         );
-        let archive = build_issue_session_archive(
+        let archive = stage_or_build_issue_session_archive(
             &self.data_dir,
-            issue.project_id,
-            issue.number,
-            session.number,
-            session.id,
-            &session.log_path,
-            &session.display_mode,
+            issue,
+            session,
             source.as_log_source(),
         )?;
-        AgentSessionRepository::update_log_path_and_latest_output_in_transaction(
+        let updated = AgentSessionRepository::update_log_path_and_latest_output_in_transaction(
             transaction,
             session.id,
             &archive.archive_path,
             archive.latest_output.as_deref(),
             issue.updated_at,
-        )
-        .map_err(issue_database_error)?
-        .ok_or_else(|| {
+        );
+        super::archive::rollback_on_archive_update_failure(updated, &archive, || {
             CommandError::new(
                 CommandErrorCode::IssuePersistenceFailed,
                 "Issue 归档失败，关联会话不存在。",
@@ -2108,7 +2104,9 @@ mod tests {
     use crate::db::issue_repository::IssueRepository;
     use crate::db::migrations::MigrationRunner;
     use crate::db::project_repository::ProjectRepository;
-    use crate::features::agent_session::{build_issue_archive_log_path, build_issue_archive_path};
+    use crate::features::agent_session::{
+        build_issue_archive_log_path, build_issue_plain_archive_path,
+    };
     use crate::types::agent_session_stream::{
         AgentStreamEvent, AgentStreamEventEnvelope, AgentTimelineItem, ToolCallDetail,
         ToolCallStatus,
@@ -2846,7 +2844,7 @@ mod tests {
             )
             .expect("query latest output");
         let expected_archive_path =
-            build_issue_archive_path(&data_dir, 1, 4, 7, "json").expect("archive path");
+            build_issue_plain_archive_path(&data_dir, 1, 4, 7).expect("archive path");
 
         assert_eq!(
             fs::canonicalize(&archived_log_path).expect("canonical archived log path"),
@@ -2859,9 +2857,8 @@ mod tests {
         assert_eq!(latest_output.as_deref(), Some("归档后的回答"));
         assert!(Path::new(&archived_log_path).exists());
 
-        let file = fs::File::open(&archived_log_path).expect("open archive");
-        let gz = flate2::read::MultiGzDecoder::new(file);
-        let archived_content = std::io::read_to_string(gz).expect("read archived session log");
+        let archived_content =
+            fs::read_to_string(&archived_log_path).expect("read archived session log");
         assert!(archived_content.contains("tool_call"));
         assert!(archived_content.contains("user_message"));
         assert!(archived_content.contains("assistant_message"));
