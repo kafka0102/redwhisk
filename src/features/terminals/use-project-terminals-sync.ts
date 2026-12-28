@@ -296,6 +296,10 @@ export function useProjectTerminalsSync({
     }
   }, [isVisible, refreshTerminalsOnVisible]);
 
+  const invalidatePendingVisibleRefresh = useCallback(() => {
+    visibleRefreshSeqRef.current += 1;
+  }, []);
+
   const consumeHydrateEnsureAttempt = useCallback(() => {
     const attempted = didEnsureDuringHydrateRef.current;
     didEnsureDuringHydrateRef.current = false;
@@ -305,5 +309,6 @@ export function useProjectTerminalsSync({
   return {
     hydratingTerminals,
     consumeHydrateEnsureAttempt,
+    invalidatePendingVisibleRefresh,
   };
 }

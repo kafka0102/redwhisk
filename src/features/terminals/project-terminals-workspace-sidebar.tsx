@@ -24,7 +24,7 @@ export interface ProjectTerminalsWorkspaceSidebarProps {
   onDeleteTerminal: (configId: number) => void;
   onEditTerminal: (terminal: ProjectTerminalCardState) => void;
   onResetTerminals?: () => void;
-  onSelectProjectTerminal: (configId: number) => void;
+  onSelectProjectTerminal: (terminal: ProjectTerminalCardState) => void;
   onSelectSessionTerminal: (terminalSessionId: number) => void;
 }
 
@@ -126,7 +126,7 @@ export function ProjectTerminalsWorkspaceSidebar({
                     onEditTerminal(terminalCard);
                   }}
                   onSelect={() => {
-                    onSelectProjectTerminal(terminalCard.configId);
+                    onSelectProjectTerminal(terminalCard);
                   }}
                 />
               ))}

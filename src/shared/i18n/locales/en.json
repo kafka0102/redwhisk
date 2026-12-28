@@ -303,6 +303,8 @@
     "status": "Settings status",
     "terminalPath": "Terminal path",
     "terminalUnavailable": "This terminal is not running right now.",
+    "startTerminal": "Start terminal",
+    "startingTerminal": "Starting...",
     "terminals": "Terminals",
     "projectTerminals": "Project terminals",
     "terminalsStatus": "Terminals status",

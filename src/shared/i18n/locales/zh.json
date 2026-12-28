@@ -303,6 +303,8 @@
     "status": "设置状态",
     "terminalPath": "终端路径",
     "terminalUnavailable": "该终端当前未运行。",
+    "startTerminal": "启动终端",
+    "startingTerminal": "启动中...",
     "terminals": "终端",
     "projectTerminals": "项目终端",
     "terminalsStatus": "终端状态",

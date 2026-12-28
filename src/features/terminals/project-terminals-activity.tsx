@@ -9,9 +9,6 @@ import {
   useRef,
   useState,
 } from "react";
-import { Plus } from "lucide-react";
-
-import { Button } from "../../components/ui/button";
 import { CenteredLoading } from "@/components/ui/centered-loading";
 import { getCommandErrorMessage } from "../../shared/commands/command-error";
 import { useI18n } from "../../shared/i18n/i18n";
@@ -26,17 +23,20 @@ import {
   createProjectTerminal,
   deleteProjectTerminalConfig,
 } from "./project-terminal-commands";
+import { isShellLikeLaunchCommand } from "./project-terminal-shell-kind";
 import type {
   ProjectSessionTerminalEntry,
   ProjectTerminalCardState,
   ProjectTerminalsActivityState,
 } from "./project-terminals-activity-state";
+import { ProjectTerminalsEmptyPane } from "./project-terminals-empty-pane";
 import { ProjectTerminalsWorkspaceSidebar } from "./project-terminals-workspace-sidebar";
 import { useProjectTerminalBatchActions } from "./use-project-terminal-batch-actions";
 import {
   useProjectTerminalExternalActions,
   type ProjectTerminalExternalAction,
 } from "./use-project-terminal-external-actions";
+import { useProjectTerminalStart } from "./use-project-terminal-start";
 import {
   useProjectTerminalsSync,
   type ActiveSessionTerminalsSyncPayload,
@@ -159,17 +159,6 @@ export const ProjectTerminalsActivity = memo(function ProjectTerminalsActivity({
       ? activeTerminal.sessionId
       : null;
 
-  const selectTerminal = useCallback(
-    (configId: number) => {
-      onStateChange((currentState) => ({
-        ...currentState,
-        selectedConfigId: configId,
-        selectedSessionTerminalId: null,
-      }));
-    },
-    [onStateChange],
-  );
-
   const selectSessionTerminal = useCallback(
     (terminalSessionId: number) => {
       onStateChange((currentState) => ({
@@ -206,17 +195,20 @@ export const ProjectTerminalsActivity = memo(function ProjectTerminalsActivity({
     [onStateChange],
   );
 
-  const { hydratingTerminals, consumeHydrateEnsureAttempt } =
-    useProjectTerminalsSync({
-      projectId,
-      hasHydrated,
-      isVisible,
-      sessionTerminals,
-      onSyncActiveSessionTerminalIds,
-      onStateChange,
-      setTerminalStatusMessage,
-      t,
-    });
+  const {
+    hydratingTerminals,
+    consumeHydrateEnsureAttempt,
+    invalidatePendingVisibleRefresh,
+  } = useProjectTerminalsSync({
+    projectId,
+    hasHydrated,
+    isVisible,
+    sessionTerminals,
+    onSyncActiveSessionTerminalIds,
+    onStateChange,
+    setTerminalStatusMessage,
+    t,
+  });
 
   const clearDragState = useCallback(() => {
     if (!dragStateRef.current) {
@@ -262,6 +254,31 @@ export const ProjectTerminalsActivity = memo(function ProjectTerminalsActivity({
       }
     },
     [hideSidebar, t],
+  );
+
+  const { startingConfigIds, startTerminal } = useProjectTerminalStart({
+    projectId,
+    invalidatePendingVisibleRefresh,
+    onStateChange,
+    reportTerminalActionError,
+    setTerminalStatusMessage,
+  });
+
+  const selectTerminal = useCallback(
+    (terminal: ProjectTerminalCardState) => {
+      onStateChange((currentState) => ({
+        ...currentState,
+        selectedConfigId: terminal.configId,
+        selectedSessionTerminalId: null,
+      }));
+      if (
+        terminal.sessionId === 0 &&
+        isShellLikeLaunchCommand(terminal.launchCommand)
+      ) {
+        void startTerminal(terminal.configId);
+      }
+    },
+    [onStateChange, startTerminal],
   );
 
   const clearEditingTerminal = useCallback(() => {
@@ -555,28 +572,20 @@ export const ProjectTerminalsActivity = memo(function ProjectTerminalsActivity({
             </div>
           ) : null}
           {activeSessionId === null ? (
-            <div className="project-terminals-workspace__empty">
-              {activeTerminal ? (
-                <div className="project-terminals-workspace__empty-copy">
-                  <h3>{activeTerminal.name}</h3>
-                  <p>{messages.settings.terminalUnavailable}</p>
-                </div>
-              ) : null}
-              <Button
-                aria-label={messages.settings.newTerminal}
-                className="project-terminals-workspace__empty-create-button"
-                disabled={creatingTerminal}
-                size="lg"
-                type="button"
-                variant="outline"
-                onClick={() => {
-                  void handleCreateTerminal();
-                }}
-              >
-                <Plus aria-hidden="true" size={16} strokeWidth={2} />
-                <span>{messages.settings.newTerminal}</span>
-              </Button>
-            </div>
+            <ProjectTerminalsEmptyPane
+              activeTerminal={activeTerminal}
+              creatingTerminal={creatingTerminal}
+              startingTerminal={
+                activeTerminal !== null &&
+                startingConfigIds.includes(activeTerminal.configId)
+              }
+              onCreateTerminal={() => {
+                void handleCreateTerminal();
+              }}
+              onStartTerminal={(configId) => {
+                void startTerminal(configId);
+              }}
+            />
           ) : null}
         </section>
       </main>

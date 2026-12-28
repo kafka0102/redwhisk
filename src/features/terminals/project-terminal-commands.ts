@@ -285,6 +285,14 @@ export function closeProjectTerminals(
   });
 }
 
+export function startProjectTerminal(
+  input: StartProjectTerminalInput,
+): Promise<StartProjectTerminalResult> {
+  return invokeCommand<StartProjectTerminalResult>("start_project_terminal", {
+    input,
+  });
+}
+
 export interface ProjectTerminalShortcutCommandRecord {
   id: number;
   projectId: number;

@@ -434,7 +434,7 @@ describe("ProjectTerminalsActivity remove & activate actions", () => {
       triggerExternalAction({ kind: "activate", token: 1 });
     });
     await waitFor(() => {
-      expect(screen.getByRole("button", { name: "新建终端" })).toBeDisabled();
+      expect(screen.getByRole("button", { name: "启动终端" })).toBeDisabled();
     });
     expect(ensureMock).toHaveBeenCalledTimes(1);
 
