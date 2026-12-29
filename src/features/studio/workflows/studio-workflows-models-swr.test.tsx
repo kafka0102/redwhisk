@@ -182,7 +182,7 @@ describe("StudioWorkflows 节点模型 SWR 持久化缓存与保旧回退", () =
     );
 
     await user.click(
-      await screen.findByRole("button", { name: "编排 四原语检查流" }),
+      await screen.findByRole("button", { name: "查看工作流 四原语检查流" }),
     );
     await user.click(screen.getByRole("combobox", { name: "模型覆盖" }));
 
@@ -229,7 +229,7 @@ describe("StudioWorkflows 节点模型 SWR 持久化缓存与保旧回退", () =
     );
 
     await user.click(
-      await screen.findByRole("button", { name: "编排 四原语检查流" }),
+      await screen.findByRole("button", { name: "查看工作流 四原语检查流" }),
     );
     await user.click(screen.getByRole("combobox", { name: "模型覆盖" }));
 

@@ -127,9 +127,6 @@ export function StudioWorkflowsPanel({
           workflows={state.workflows}
           teams={state.teams}
           onOpenDetail={state.openWorkflowDetail}
-          onRequestDelete={(workflow) =>
-            setDeleteTarget({ id: workflow.id, name: workflow.name })
-          }
           onOpenCreate={() => setCreateOpen(true)}
         />
       )}

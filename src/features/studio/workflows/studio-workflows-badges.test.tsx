@@ -136,7 +136,7 @@ describe("StudioWorkflowPipelineTrack 条件徽标隔离测试", () => {
     );
 
     await user.click(
-      await screen.findByRole("button", { name: "编排 徽标隔离流" }),
+      await screen.findByRole("button", { name: "查看工作流 徽标隔离流" }),
     );
     await user.click(screen.getByRole("button", { name: "选择节点 开发实现" }));
 

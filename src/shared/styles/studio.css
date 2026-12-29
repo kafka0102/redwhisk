@@ -437,6 +437,10 @@
   text-align: left;
 }
 
+.studio-entity-card__main--full {
+  border-radius: var(--radius-card);
+}
+
 .studio-entity-card__main:focus-visible {
   outline: 2px solid var(--color-focus-ring);
   outline-offset: -2px;

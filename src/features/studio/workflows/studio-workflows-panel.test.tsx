@@ -327,7 +327,7 @@ describe("StudioWorkflowsPanel 列表、创建、轨道与删除流", () => {
     );
 
     await user.click(
-      await screen.findByRole("button", { name: "编排 Bug 快速修复" }),
+      await screen.findByRole("button", { name: "查看工作流 Bug 快速修复" }),
     );
     expect(
       screen.getByText("● 入口：Issue 进入「进行中」"),

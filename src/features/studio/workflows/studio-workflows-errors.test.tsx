@@ -152,7 +152,7 @@ describe("StudioWorkflows 检查器补全与异步卸载竞态覆盖", () => {
     );
 
     await user.click(
-      await screen.findByRole("button", { name: "编排 全字段" }),
+      await screen.findByRole("button", { name: "查看工作流 全字段" }),
     );
     const n1Card = document.querySelector('[data-node-id="n1"]')!;
     fireEvent.dragStart(n1Card);

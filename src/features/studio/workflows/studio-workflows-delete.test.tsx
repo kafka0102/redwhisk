@@ -219,7 +219,7 @@ describe("StudioWorkflows 创建与删除影响校验", () => {
     );
 
     await user.click(
-      await screen.findByRole("button", { name: "编排 Bug 快速修复" }),
+      await screen.findByRole("button", { name: "查看工作流 Bug 快速修复" }),
     );
     await user.click(screen.getByRole("button", { name: "选择节点 定位修复" }));
     await user.click(screen.getByRole("button", { name: "移除节点 定位修复" }));
@@ -236,8 +236,9 @@ describe("StudioWorkflows 创建与删除影响校验", () => {
 
     await user.click(screen.getByRole("button", { name: "返回" }));
     await user.click(
-      await screen.findByRole("button", { name: "删除 Bug 快速修复" }),
+      await screen.findByRole("button", { name: "查看工作流 Bug 快速修复" }),
     );
+    await user.click(await screen.findByRole("button", { name: "删除" }));
     const wfDeleteDialog = screen.getByRole("dialog", { name: "删除工作流" });
     expect(
       await within(wfDeleteDialog).findByText("项目 · Alpha"),
@@ -251,7 +252,10 @@ describe("StudioWorkflows 创建与删除影响校验", () => {
       expect(screen.queryByText("Bug 快速修复")).toBeNull();
     });
 
-    await user.click(screen.getByRole("button", { name: "删除 标准研发交付" }));
+    await user.click(
+      await screen.findByRole("button", { name: "查看工作流 标准研发交付" }),
+    );
+    await user.click(await screen.findByRole("button", { name: "删除" }));
     const lastDialog = screen.getByRole("dialog", { name: "删除工作流" });
     expect(
       await within(lastDialog).findByText(/至少需保留一条工作流，无法删除/),
@@ -357,7 +361,7 @@ describe("StudioWorkflows 创建与删除影响校验", () => {
 
     await user.click(backBtn);
     expect(
-      await screen.findByRole("button", { name: "编排 紧急热修流" }),
+      await screen.findByRole("button", { name: "查看工作流 紧急热修流" }),
     ).toBeInTheDocument();
   });
 });

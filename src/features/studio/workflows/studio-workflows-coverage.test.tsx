@@ -285,15 +285,20 @@ describe("StudioWorkflows 边界态、错误恢复与交互细节覆盖", () => 
     );
 
     await user.click(
-      await screen.findByRole("button", { name: "删除 主流程" }),
+      await screen.findByRole("button", { name: "查看工作流 主流程" }),
     );
+    await user.click(await screen.findByRole("button", { name: "删除" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("impact failed");
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog", { name: "删除工作流" })).toBeNull();
 
     // 挂起 impact 时关闭弹窗不更新已取消状态（resolve & reject）
     hangImpactMode = "resolve";
-    await user.click(screen.getByRole("button", { name: "删除 次流程" }));
+    await user.click(screen.getByRole("button", { name: "返回" }));
+    await user.click(
+      await screen.findByRole("button", { name: "查看工作流 次流程" }),
+    );
+    await user.click(await screen.findByRole("button", { name: "删除" }));
     expect(screen.getByText("正在检查删除影响...")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "取消" }));
     await act(async () => {
@@ -307,7 +312,7 @@ describe("StudioWorkflows 边界态、错误恢复与交互细节覆盖", () => 
     });
 
     hangImpactMode = "reject";
-    await user.click(screen.getByRole("button", { name: "删除 次流程" }));
+    await user.click(await screen.findByRole("button", { name: "删除" }));
     await user.click(screen.getByRole("button", { name: "取消" }));
     await act(async () => {
       rejectImpactFn(new Error("cancelled impact err"));
@@ -316,7 +321,10 @@ describe("StudioWorkflows 边界态、错误恢复与交互细节覆盖", () => 
     // 进入详情页测试空名节点删除弹窗 Escape 关闭 + 从详情右上删除失败后重试成功
     hangImpactMode = "none";
     failImpact = false;
-    await user.click(screen.getByRole("button", { name: "编排 主流程" }));
+    await user.click(screen.getByRole("button", { name: "返回" }));
+    await user.click(
+      await screen.findByRole("button", { name: "查看工作流 主流程" }),
+    );
     await user.clear(screen.getByRole("textbox", { name: "工作流名称" }));
     await user.click(
       screen.getByRole("button", { name: "移除节点 未命名节点" }),

@@ -360,8 +360,11 @@ async function runWorkflows(root) {
   );
 
   const arrangeBtn = await waitFor(
-    () => document.querySelector('button[aria-label="编排 标准研发交付"]'),
-    "workflow arrange button",
+    () =>
+      document.querySelector(
+        '[role="button"][aria-label="查看工作流 标准研发交付"]',
+      ),
+    "workflow card button",
   );
   press(arrangeBtn);
 
