@@ -158,7 +158,6 @@ export type MessageStreamAction =
       items: Array<AgentTimelineItem | TimelineHistoryItem>;
       hasEarlier?: boolean;
       windowStartOffset?: number | null;
-      hasLater?: boolean;
       windowEndOffset?: number | null;
       logSizeBytes?: number | null;
       reasoningOmitted?: boolean;
@@ -169,8 +168,6 @@ export type MessageStreamAction =
   | {
       type: "APPEND_HISTORY";
       items: Array<AgentTimelineItem | TimelineHistoryItem>;
-      hasEarlier?: boolean;
-      windowStartOffset?: number | null;
       hasLater?: boolean;
       windowEndOffset?: number | null;
       logSizeBytes?: number | null;

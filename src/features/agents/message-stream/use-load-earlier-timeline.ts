@@ -136,7 +136,6 @@ export function useLoadEarlierTimeline({
           items: result.items,
           hasEarlier: canContinue,
           windowStartOffset: canContinue ? nextStart : null,
-          hasLater: result.hasLater,
           // 旧页的 windowEndOffset 小于当前窗口尾部偏移；仅在当前窗口尚无 latestLogOffset 时采纳。
           windowEndOffset:
             current.latestLogOffset == null

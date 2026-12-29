@@ -356,7 +356,6 @@ export function prependEarlierHistory(
   const nextLogSizeBytes = action.logSizeBytes ?? state.logSizeBytes;
   const nextReasoningOmitted =
     action.reasoningOmitted === true || state.reasoningOmitted === true;
-  const nextHasLater = action.hasLater ?? state.hasLaterHistory;
   const candidateLatestOffset =
     action.windowEndOffset ?? maxValidLogOffset(nextEntries);
   const nextLatestOffset =
@@ -373,7 +372,7 @@ export function prependEarlierHistory(
       subagents: mergedSubagents,
       hasEarlierHistory: hasEarlier,
       earliestLogOffset,
-      hasLaterHistory: nextHasLater,
+      hasLaterHistory: state.hasLaterHistory,
       latestLogOffset: nextLatestOffset,
       isLoadingEarlier: false,
       loadEarlierError: null,

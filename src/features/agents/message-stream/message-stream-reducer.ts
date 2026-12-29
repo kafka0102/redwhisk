@@ -133,7 +133,7 @@ export function messageStreamReducer(
             action.hasEarlier === true
               ? (action.windowStartOffset ?? null)
               : null,
-          hasLaterHistory: action.hasLater === true,
+          hasLaterHistory: action.hasLater === true && latestOffset != null,
           latestLogOffset: latestOffset,
           logSizeBytes: action.logSizeBytes ?? 0,
           reasoningOmitted: action.reasoningOmitted === true,
