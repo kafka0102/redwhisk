@@ -19,14 +19,14 @@
 #   4d. 改动 Markdown 文档时运行 node scripts/check-doc-links.mjs
 #   5a. bash scripts/check-changed-branch-coverage.sh --allow-unmatched（改动前端生产文件时前置输出分支覆盖率汇总并拦截漏测；--static-only 时跳过）
 #   5. pnpm test（全量单测；--static-only 时跳过；--changed-tests-only 且符合纯测试改动或非单元测试指纹命中上次 unit=full 或 unit=related 凭证时只跑变更单元测试并保留对应 unit 等级，否则自动回落全量；--related-only 用于多票系列中间票，仅跑去重后的变更单测与 vitest related 传递受影响测试并标 unit=related，纯 src/shared/i18n/locales/*.json 改动定向运行 src/shared/i18n/ 单测，其他无 src/ 生产与单测改动时回落全量；默认模式存在变更单元测试或改动生产文件时先分别前置快检变更测试与 vitest related 传递受影响测试，第 5a 项已覆盖的变更单测不再在前置快检重复执行）
-#   5b. pnpm test:browser（显式 --with-browser 或改动 src/shared/styles/*.css / src/app/app.css / 浏览器测量基础设施 / vitest.browser.config.ts 时跑全量；仅改动 *.browser.test.tsx 时自动增量运行变更文件；可用 --skip-browser 跳过）
+#   5b. pnpm test:browser（显式 --with-browser 或改动 src/shared/styles/*.css / src/app/app.css / 浏览器测量基础设施 / vitest.browser.config.ts 时跑全量；改动 *.browser.test.tsx 或其静态直接/传递依赖的生产源码时自动增量运行；可用 --skip-browser 跳过）
 #   6. pnpm build（显式 --with-build，或改动依赖 / 构建配置 / 静态资源时自动触发）
 #
 # 跨 worktree 并发控制与低优先级调度:
-#   - 第 5–6 项重型阶段自动获取 `<git-common-dir>/redwhisk-heavy-gate-frontend.lock` 分域多槽并发信号量（槽位 1..N，默认按核数自适应 `min(3, max(1, ncpu / 8))`，与 `run-cargo-filter.sh` 的 `...-rust.lock` 分域并发互不阻塞；设为 `REDWHISK_GATE_LOCK_SCOPE=shared` 可回退跨域共享池），兼顾多 worktree 并发吞吐并防止资源过载；第 5a 项改动分支覆盖率快检在取锁前执行，避免快失败阻塞排队。
+#   - 第 5–6 项重型阶段自动获取 `<git-common-dir>/redwhisk-heavy-gate-frontend.lock` 分域多槽并发信号量（槽位 1..N，默认按核数自适应 `min(3, max(1, ncpu / 4))`，与 `run-cargo-filter.sh` 的 `...-rust.lock` 分域并发互不阻塞；设为 `REDWHISK_GATE_LOCK_SCOPE=shared` 可回退跨域共享池），兼顾多 worktree 并发吞吐并防止资源过载；第 5a 项改动分支覆盖率快检在取锁前执行，避免快失败阻塞排队。
 #   - 第 5 项全部单元测试调用统一附加 `--reporter=json --outputFile=<tmp.json>` 并校验 JSON 报告（存在、合法、`success === true`、零失败用例且全量文件数不低于 `src/` 实际单元测试文件数），防止 Vitest/Node 异常早退却退出 0 导致静默假绿。
 #   - typecheck / Vitest / browser / build 默认以 `nice -n 10` 执行，保持桌面与前台应用响应。
-#   - 环境变量开关：REDWHISK_GATE_NO_LOCK=1（跳过排队信号量）、REDWHISK_GATE_LOCK_SCOPE=shared（合并前后端信号量池）、REDWHISK_GATE_MAX_CONCURRENCY（覆盖信号量并发槽位数，设 1 严格串行）、REDWHISK_GATE_LOCK_TIMEOUT_SECS（等锁上限秒数，默认 1800，设 0 无限等待）、REDWHISK_GATE_LOCK_ON_TIMEOUT=fail|proceed（超时退出 124 或降级无锁继续，默认 fail）、REDWHISK_GATE_NO_TYPE_ONLY_FAST_PATH=1（禁用纯类型 TS 改动快车道）、REDWHISK_CARGO_BUILD_JOBS（覆盖 Rust 重型命令本地 CARGO_BUILD_JOBS 上限，0/auto/unlimited 不限）、REDWHISK_GATE_NICE（默认 10，设 0 关闭降权）、REDWHISK_GATE_QOS=background（macOS E-core 后台调度）、REDWHISK_TYPECHECK_NO_INCREMENTAL=1（禁用 tsc 增量缓存）、VITEST_MAX_WORKERS（覆盖默认 worker 上限）。
+#   - 环境变量开关：REDWHISK_GATE_NO_LOCK=1（跳过排队信号量）、REDWHISK_GATE_LOCK_SCOPE=shared（合并前后端信号量池）、REDWHISK_GATE_MAX_CONCURRENCY（覆盖信号量并发槽位数，设 1 严格串行）、REDWHISK_GATE_LOCK_TIMEOUT_SECS（等锁上限秒数，默认 300，设 0 无限等待）、REDWHISK_GATE_LOCK_ON_TIMEOUT=proceed|fail（超时降级无锁继续或退出 124，默认 proceed）、REDWHISK_GATE_NO_TYPE_ONLY_FAST_PATH=1（禁用纯类型 TS 改动快车道）、REDWHISK_CARGO_BUILD_JOBS（覆盖 Rust 重型命令本地 CARGO_BUILD_JOBS 上限，0/auto/unlimited 不限）、REDWHISK_GATE_NICE（默认 10，设 0 关闭降权）、REDWHISK_GATE_QOS=background（macOS E-core 后台调度）、REDWHISK_TYPECHECK_NO_INCREMENTAL=1（禁用 tsc 增量缓存）、VITEST_MAX_WORKERS（覆盖默认 worker 上限）。
 #
 # 用法:
 #   bash scripts/check-frontend-gates.sh                      常规前端改动（按改动文件自动补齐 browser / build）
@@ -112,7 +112,7 @@ usage() {
   check-frontend-gates.sh --changed-tests-only 纯测试返工：仅在纯单元测试/浏览器测试改动或非测试指纹命中上次 unit=full 或 unit=related 凭证时增量运行变更测试或跳过全量单元测试（命中 related 时保持 unit=related 不冒充 full；无浏览器测试改动且 HEAD 与非测试指纹命中同态浏览器凭证时自动复用并跳过重跑 browser；无需全量/browser/build 时不申请重门禁锁；否则自动回落全量）
   check-frontend-gates.sh --related-only       多票系列中间票分级门禁：完整静态 + 改动分支覆盖率 + 去重变更单测 + vitest related（单元测试阶段不申请重门禁锁；若自动触发第 5b 项 browser 或第 6 项 build 仍按需取锁；不写全量指纹，凭证标 unit=related；纯 src/shared/i18n/locales/*.json 改动定向运行 src/shared/i18n/ 单测；其余无 src/ 生产与单测改动时自动回落全量；系列收尾票与独立单票须跑默认全量）
   check-frontend-gates.sh --resume-browser     同内容树（contentTreeFingerprint 一致）已有 coverage=passed 且 unit=full 凭证时，跳过第 5a 项覆盖率与第 5 项全量单测，直接续跑第 5b 项浏览器测试（及按需第 6 项构建）并刷新完整凭证；未命中时自动回落默认全量流程
-  check-frontend-gates.sh --with-browser       追加全量 pnpm test:browser（真实浏览器测量；改动 src/shared/styles/*.css、src/app/app.css、src/app/single-window/*.css、session-monitor-surface.css、src/test/{chrome-measurement,browser-stylesheets,chrome-react-harness}.ts 或 vitest.browser.config.ts 时自动全量开启；改动 *.browser.test.tsx、其直接依赖或传递引用含 lazy(/<Suspense 的生产组件时自动增量运行）
+  check-frontend-gates.sh --with-browser       追加全量 pnpm test:browser（真实浏览器测量；改动 src/shared/styles/*.css、src/app/app.css、src/app/single-window/*.css、session-monitor-surface.css、src/test/{chrome-measurement,browser-stylesheets,chrome-react-harness}.ts 或 vitest.browser.config.ts 时自动全量开启；改动 *.browser.test.tsx 或其静态直接/传递依赖的生产源码时自动增量运行）
   check-frontend-gates.sh --skip-browser       跳过自动触发的 pnpm test:browser（仅限 CSS/DOM/浏览器测试未变且已复用同状态浏览器通过证据的纯单测返工，不能与 --with-browser/--static-only 同用）
   check-frontend-gates.sh --with-build         追加 pnpm build（依赖/构建配置/静态资源变更时自动开启：package.json / pnpm-lock.yaml / vite.config.ts / tsconfig*.json / index.html / src/assets/**）
   check-frontend-gates.sh --from <ref>         文件大小、测试删减、自动触发、文档改动检测与改动分支覆盖率改用 <ref>..HEAD 口径（提交后复查用，支持 --base 别名）
@@ -138,9 +138,9 @@ usage() {
   - REDWHISK_GATE_NO_LOCK=1                    跳过第 5–6 项跨 worktree 重型门禁多槽并发信号量
   - REDWHISK_GATE_NO_TYPE_ONLY_FAST_PATH=1     禁用纯类型 TS 改动快车道（强制跑全量单测）
   - REDWHISK_GATE_LOCK_SCOPE=shared            合并 frontend 与 rust 重型信号量池为共享池（默认分域互不阻塞）
-  - REDWHISK_GATE_MAX_CONCURRENCY=<n>          重型信号量最大并发槽位数（默认按核数自适应 min(3, max(1, ncpu/8))，设 1 严格串行）
-  - REDWHISK_GATE_LOCK_TIMEOUT_SECS=<n>        等锁上限秒数（默认 1800，设 0 无限等待）
-  - REDWHISK_GATE_LOCK_ON_TIMEOUT=<mode>       等锁超时策略：fail（默认，退出 124）或 proceed（降级无锁继续）
+  - REDWHISK_GATE_MAX_CONCURRENCY=<n>          重型信号量最大并发槽位数（默认按核数自适应 min(3, max(1, ncpu/4))，设 1 严格串行）
+  - REDWHISK_GATE_LOCK_TIMEOUT_SECS=<n>        等锁上限秒数（默认 300，设 0 无限等待）
+  - REDWHISK_GATE_LOCK_ON_TIMEOUT=<mode>       等锁超时策略：proceed（默认，降级无锁继续）或 fail（退出 124）
   - REDWHISK_CARGO_BUILD_JOBS=<n|auto>         覆盖 Rust 重型命令本地 CARGO_BUILD_JOBS 上限（0/auto/unlimited 表示不限）
   - REDWHISK_GATE_NICE=<n>                     重型子进程 nice 增量（默认 10，设 0 关闭）
   - REDWHISK_GATE_QOS=background               macOS 下以 taskpolicy -b 调度到后台能效核
@@ -820,14 +820,12 @@ if (( !skip_browser )) && [[ -n "${changed_paths}" ]]; then
     step "检测到共享样式、浏览器测量基础设施或浏览器测试配置变更，自动追加全量 pnpm test:browser"
   else
     affected_browser_tests="$(
-      node - "${REPO_ROOT}" "${from_ref}" "${changed_paths}" <<'NODE'
-import { execFileSync } from "node:child_process";
+      node - "${REPO_ROOT}" "${changed_paths}" <<'NODE'
 import fs from "node:fs";
 import path from "node:path";
 
 const repoRoot = process.argv[2];
-const fromRef = process.argv[3] ?? "";
-const changedPaths = (process.argv[4] ?? "")
+const changedPaths = (process.argv[3] ?? "")
   .split(/\r?\n/)
   .map((s) => s.trim())
   .filter(Boolean);
@@ -842,39 +840,6 @@ const isProdTs = (rel) =>
 
 const changedProd = changedPaths.filter(isProdTs);
 if (changedProd.length === 0) process.exit(0);
-
-const LAZY_RE = /\blazy\s*\(|<Suspense\b/;
-const runGit = (args) => {
-  try {
-    return execFileSync("git", ["-C", repoRoot, ...args], {
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-    });
-  } catch {
-    return "";
-  }
-};
-
-const lazyChangedSet = new Set();
-for (const rel of changedProd) {
-  let diffText = "";
-  if (fromRef) {
-    diffText = runGit(["diff", "-U0", `${fromRef}..HEAD`, "--", rel]);
-  } else {
-    const tracked = runGit(["ls-files", "--error-unmatch", "--", rel]).trim();
-    if (!tracked) {
-      if (LAZY_RE.test(fs.readFileSync(path.join(repoRoot, rel), "utf8"))) {
-        lazyChangedSet.add(rel);
-      }
-      continue;
-    }
-    diffText = runGit(["diff", "-U0", "HEAD", "--", rel]);
-  }
-  const hasAddedLazy = diffText
-    .split(/\r?\n/)
-    .some((line) => line.startsWith("+") && !line.startsWith("+++") && LAZY_RE.test(line));
-  if (hasAddedLazy) lazyChangedSet.add(rel);
-}
 
 const browserTests = [];
 const walkBrowserTests = (dir) => {
@@ -943,13 +908,12 @@ for (const bt of browserTests.sort()) {
     hits.push(bt);
     continue;
   }
-  if (lazyChangedSet.size === 0) continue;
   const seen = new Set(directDeps);
   const queue = [...directDeps];
   let matched = false;
   while (queue.length > 0) {
     const cur = queue.shift();
-    if (lazyChangedSet.has(cur)) {
+    if (changedProdSet.has(cur)) {
       matched = true;
       break;
     }
@@ -984,7 +948,7 @@ NODE
       done <<< "${affected_browser_tests}"
     fi
     if (( !run_full_browser && ${#changed_browser_tests[@]} > 0 )); then
-      step "检测到 ${#changed_browser_tests[@]} 个受影响浏览器测试（含直接引用及引入 lazy/Suspense 链），自动增量运行对应 pnpm test:browser"
+      step "检测到 ${#changed_browser_tests[@]} 个受影响浏览器测试（含直接及静态传递依赖），自动增量运行对应 pnpm test:browser"
     fi
   fi
 fi

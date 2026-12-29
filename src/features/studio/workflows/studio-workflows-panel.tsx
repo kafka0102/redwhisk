@@ -2,17 +2,17 @@ import { useState, type ReactElement } from "react";
 
 import { Button } from "@/components/ui";
 import { useI18n } from "../../../shared/i18n/i18n";
-import type { StudioWorkflowTarget } from "../studio-types";
-import { StudioWorkflowCreateDialog } from "./studio-workflow-create-dialog";
 import {
   StudioWorkflowDeleteDialog,
   StudioWorkflowNodeDeleteDialog,
   type DeleteWorkflowTarget,
   type RemoveWorkflowNodeTarget,
 } from "./studio-workflow-delete-dialog";
+import type { StudioWorkflowTarget } from "../studio-types";
 import { StudioWorkflowDetail } from "./studio-workflow-detail";
 import { StudioWorkflowsList } from "./studio-workflows-list";
 import { useStudioWorkflows } from "./use-studio-workflows";
+import { StudioWorkflowWizard } from "./wizard/studio-workflow-wizard";
 
 export interface StudioWorkflowsPanelProps {
   pendingTarget?: StudioWorkflowTarget | null;
@@ -27,7 +27,6 @@ export function StudioWorkflowsPanel({
 }: StudioWorkflowsPanelProps): ReactElement {
   const { t } = useI18n();
   const state = useStudioWorkflows({ pendingTarget, onConsumePendingTarget });
-  const [createOpen, setCreateOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<DeleteWorkflowTarget | null>(
     null,
   );
@@ -73,6 +72,15 @@ export function StudioWorkflowsPanel({
             </div>
           </div>
         </>
+      ) : state.viewMode === "create" ? (
+        <StudioWorkflowWizard
+          teams={state.teams}
+          profiles={state.visibleProfiles}
+          templates={state.templates}
+          onBack={state.closeCreateWizard}
+          onCreated={state.completeWizardCreation}
+          onGenericCreated={state.completeGenericCreation}
+        />
       ) : state.viewMode === "detail" && state.draft ? (
         <StudioWorkflowDetail
           key={state.draft.id}
@@ -127,20 +135,9 @@ export function StudioWorkflowsPanel({
           workflows={state.workflows}
           teams={state.teams}
           onOpenDetail={state.openWorkflowDetail}
-          onRequestDelete={(workflow) =>
-            setDeleteTarget({ id: workflow.id, name: workflow.name })
-          }
-          onOpenCreate={() => setCreateOpen(true)}
+          onOpenCreate={state.openCreateWizard}
         />
       )}
-
-      <StudioWorkflowCreateDialog
-        open={createOpen}
-        templates={state.templates}
-        teams={state.teams}
-        onClose={() => setCreateOpen(false)}
-        onCreate={state.createWorkflow}
-      />
 
       <StudioWorkflowDeleteDialog
         workflow={deleteTarget}

@@ -137,6 +137,15 @@ export function StudioLabelDeleteDialog({
                 {t("studio.labels.deleteConfirmBody", { name: label.name })}
               </p>
 
+              {impact?.issueStats && impact.issueStats.total > 0 ? (
+                <p className="m-0 text-xs text-muted-foreground">
+                  {t("studio.labels.deleteIssueRefsHint", {
+                    total: impact.issueStats.total,
+                    open: impact.issueStats.open,
+                  })}
+                </p>
+              ) : null}
+
               {impact && impact.workflowNames.length > 0 ? (
                 <div className="grid gap-1.5">
                   <p className="m-0 text-xs text-muted-foreground">

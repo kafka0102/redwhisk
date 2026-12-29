@@ -8,7 +8,7 @@ import type {
 } from "./message-stream-types";
 
 export const MAX_SESSION_WINDOW_ENTRIES = 300;
-export const MAX_SESSION_WINDOW_BYTES = 8 * 1024 * 1024;
+export const MAX_SESSION_WINDOW_BYTES = 16 * 1024 * 1024;
 export const MAX_TOTAL_CACHE_BYTES = 32 * 1024 * 1024;
 export const RUNTIME_REASONING_COMPACT_THRESHOLD_BYTES = 10 * 1024 * 1024;
 export const RUNTIME_COMPACT_MAX_REASONING_COUNT = 5;
@@ -218,7 +218,7 @@ export function pruneRuntimeReasoningEntries(
 }
 
 /**
- * 强制执行单会话窗口硬上限（300 条 / 8 MiB），保底至少保留 1 条：
+ * 强制执行单会话窗口硬上限（300 条 / 16 MiB），保底至少保留 1 条：
  * - `trim_tail`：从尾部移除，返回新区间最大有效 logOffset；
  * - `trim_head`：从头部移除，返回新区间最小有效 logOffset。
  */
@@ -392,7 +392,7 @@ export function applyWindowBudgetToState(
     return {
       ...state,
       entries: nextEntries,
-      hasLaterHistory: true,
+      hasLaterHistory: budgeted.boundaryOffset != null,
       latestLogOffset: budgeted.boundaryOffset,
       reasoningOmitted: nextReasoningOmitted,
       estimatedMemoryBytes: budgeted.estimatedBytes,
@@ -402,7 +402,7 @@ export function applyWindowBudgetToState(
   return {
     ...state,
     entries: nextEntries,
-    hasEarlierHistory: true,
+    hasEarlierHistory: budgeted.boundaryOffset != null,
     earliestLogOffset: budgeted.boundaryOffset,
     reasoningOmitted: nextReasoningOmitted,
     estimatedMemoryBytes: budgeted.estimatedBytes,

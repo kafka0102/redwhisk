@@ -36,6 +36,7 @@ mod migration_list_tail;
 pub mod migrations;
 pub mod project_issue_source_multi_repository;
 pub mod project_issue_source_repository;
+pub mod project_label_issue_stats_queries;
 pub mod project_label_links_repository;
 pub mod project_label_repository;
 pub mod project_repository;

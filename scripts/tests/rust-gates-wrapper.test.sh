@@ -21,9 +21,9 @@ help_text="$(bash "${wrapper}" --help)"
 expected=(
   "${RUST_STATIC_GATE_SCRIPTS[@]}"
   check-diff-gate-checklist.mjs
+  check-rust-dto-parity.sh
   check-rust-compile.sh
   check-migration-schema.sh
-  check-rust-dto-parity.sh
   check-doc-links.mjs
   "工作区 .redwhisk 残留检查"
 )
@@ -111,11 +111,15 @@ line_of_call() {
 user_strings_line="$(line_of_call "check-rust-user-strings.sh")"
 command_dto_line="$(line_of_call "check-rust-command-dto.sh")"
 checklist_line="$(line_of_call "check-diff-gate-checklist.mjs")"
+dto_parity_line="$(line_of_call "check-rust-dto-parity.sh")"
 compile_line="$(line_of_call "check-rust-compile.sh")"
-[[ -n "${user_strings_line}" && -n "${command_dto_line}" && -n "${checklist_line}" && -n "${compile_line}" ]] ||
+[[ -n "${user_strings_line}" && -n "${command_dto_line}" && -n "${checklist_line}" && -n "${dto_parity_line}" && -n "${compile_line}" ]] ||
   fail "缺少实际执行顺序记录：$(cat "${calls_file}")"
 if (( user_strings_line >= compile_line || command_dto_line >= compile_line || checklist_line >= compile_line )); then
   fail "静态门禁未在 check-rust-compile.sh 之前执行：$(cat "${calls_file}")"
+fi
+if (( dto_parity_line >= compile_line )); then
+  fail "check-rust-dto-parity.sh 未在 check-rust-compile.sh 之前执行：$(cat "${calls_file}")"
 fi
 grep -Fxq -- 'check-diff-gate-checklist.mjs --scope rust --fail-on-stacking' "${calls_file}" ||
   fail "未调用 check-diff-gate-checklist.mjs --scope rust --fail-on-stacking：$(cat "${calls_file}")"

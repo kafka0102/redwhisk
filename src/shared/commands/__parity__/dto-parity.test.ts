@@ -9,6 +9,11 @@ import {
   extractAllTsSignatures,
   extractTsSignatures,
 } from "./extract-ts-signatures";
+import {
+  formatWorkflowNodeRunTag,
+  parseDirectiveRoundFromWorkflowNodeId,
+  parseWorkflowRunId,
+} from "../workflow-run-node-id";
 import { rustToTsName, rustOnlyAllowlist } from "./name-mapping";
 
 interface RustSig {
@@ -399,5 +404,43 @@ describe("extractAllTsSignatures / extractTsSignatures", () => {
     } finally {
       fs.rmSync(tmpRoot, { recursive: true, force: true });
     }
+  });
+});
+
+describe("workflow_run_node_id 跨端编码协议 parity", () => {
+  it("与 Rust dispatch.rs / directive_service.rs / directive_tools_handler.rs 编码模板严格对齐", () => {
+    const tauriEngineDir = path.resolve(
+      srcDir,
+      "../src-tauri/src/features/workflow/engine",
+    );
+    const dispatchSrc = fs.readFileSync(
+      path.join(tauriEngineDir, "dispatch.rs"),
+      "utf8",
+    );
+    const directiveServiceSrc = fs.readFileSync(
+      path.join(tauriEngineDir, "directive_service.rs"),
+      "utf8",
+    );
+    const directiveToolsSrc = fs.readFileSync(
+      path.join(tauriEngineDir, "directive_tools_handler.rs"),
+      "utf8",
+    );
+
+    expect(dispatchSrc).toContain('"run:{}:node:{}:attempt:{}"');
+    expect(directiveServiceSrc).toContain('"run:{}:directive:{}:round:{}"');
+    expect(directiveToolsSrc).toContain('parts[0] == "run"');
+    expect(directiveToolsSrc).toContain('parts[2] == "directive"');
+    expect(directiveToolsSrc).toContain('parts[4] == "round"');
+
+    const nodeTag = formatWorkflowNodeRunTag(19, "nd-plan", 3);
+    expect(nodeTag).toBe("run:19:node:nd-plan:attempt:3");
+    expect(parseWorkflowRunId(nodeTag)).toBe(19);
+
+    const directiveTag = "run:19:directive:5:round:2";
+    expect(parseWorkflowRunId(directiveTag)).toBe(19);
+    expect(parseDirectiveRoundFromWorkflowNodeId(directiveTag)).toBe(2);
+    expect(
+      parseDirectiveRoundFromWorkflowNodeId("run:19:member:5:round:2"),
+    ).toBeNull();
   });
 });

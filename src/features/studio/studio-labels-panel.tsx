@@ -1,30 +1,37 @@
+import { Plus, Search } from "lucide-react";
 import { useMemo, useState, type ReactElement } from "react";
 
-import {
-  Badge,
-  Button,
-  Empty,
-  EmptyTitle,
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui";
-import { cn } from "@/lib/utils";
+import { Badge, Button, Empty, EmptyTitle, Input } from "@/components/ui";
 import type { SavedAgentSkillRecord } from "../../shared/agent-skills/managed-skill-commands";
 import type { ProjectLabelRecord } from "../../shared/commands/label-commands";
 import type { WorkflowDefinitionRecord } from "../../shared/commands/workflow-commands";
 import { useI18n } from "../../shared/i18n/i18n";
+import { StudioLabelCard, type ResolvedLabelLink } from "./studio-label-card";
 import { StudioLabelDeleteDialog } from "./studio-label-delete-dialog";
 import { StudioLabelForm } from "./studio-label-form";
 import { useStudioLabels } from "./use-studio-labels";
 
-const PRIMARY_WORKFLOW_BADGE_CLASS =
-  "border-[var(--color-lane-running-marker)]/35 bg-[var(--color-lane-running)] text-[var(--color-lane-running-marker)]";
-const PRIMARY_SKILL_BADGE_CLASS =
-  "border-[var(--color-lane-review-marker)]/35 bg-[var(--color-lane-review)] text-[var(--color-lane-review-marker)]";
+function resolveOrderedLinks(
+  ids: readonly number[],
+  nameById: ReadonlyMap<number, string>,
+): ResolvedLabelLink[] {
+  return ids.flatMap((id) => {
+    const name = nameById.get(id);
+    return name ? [{ id, name }] : [];
+  });
+}
+
+type LabelFilter = "all" | "with_workflow" | "with_skill" | "unbound";
+
+const FILTER_OPTIONS: readonly {
+  key: LabelFilter;
+  labelKey: string;
+}[] = [
+  { key: "all", labelKey: "studio.labels.filterAll" },
+  { key: "with_workflow", labelKey: "studio.labels.filterWithWorkflow" },
+  { key: "with_skill", labelKey: "studio.labels.filterWithSkill" },
+  { key: "unbound", labelKey: "studio.labels.filterUnbound" },
+];
 
 export interface StudioLabelsPanelProps {
   addFormOpen: boolean;
@@ -41,51 +48,31 @@ export interface StudioLabelsPanelProps {
 }
 
 export function StudioLabelsSection(): ReactElement {
-  const { messages, t } = useI18n();
+  const { t } = useI18n();
   const labelsState = useStudioLabels();
   const [deleteTarget, setDeleteTarget] = useState<ProjectLabelRecord | null>(
     null,
   );
 
-  const headingLabel = t("studio.menu.labels");
-
   return (
     <>
       <section
         className="studio-section studio-section--labels"
-        aria-label={headingLabel}
+        aria-label={t("studio.menu.labels")}
       >
-        <div className="studio-section__header">
-          <h3>{headingLabel}</h3>
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              variant="outline"
-              type="button"
-              aria-label={messages.settings.newLabel}
-              onClick={() => {
-                labelsState.setAddLabelOpen(true);
-                labelsState.setEditingLabel(null);
-              }}
-            >
-              <span>{messages.settings.newLabel}</span>
-            </Button>
-          </div>
-        </div>
-        <div className="studio-section__body">
-          <StudioLabelsPanel
-            addFormOpen={labelsState.addLabelOpen}
-            editingLabel={labelsState.editingLabel}
-            errorMessage={labelsState.labelsErrorMessage}
-            labels={labelsState.labels}
-            workflows={labelsState.workflows}
-            skills={labelsState.skills}
-            loadState={labelsState.labelsLoadState}
-            onAddFormOpenChange={labelsState.setAddLabelOpen}
-            onRequestDeleteLabel={setDeleteTarget}
-            onEditingLabelChange={labelsState.setEditingLabel}
-            onLabelSaved={labelsState.handleLabelSaved}
-          />
-        </div>
+        <StudioLabelsPanel
+          addFormOpen={labelsState.addLabelOpen}
+          editingLabel={labelsState.editingLabel}
+          errorMessage={labelsState.labelsErrorMessage}
+          labels={labelsState.labels}
+          workflows={labelsState.workflows}
+          skills={labelsState.skills}
+          loadState={labelsState.labelsLoadState}
+          onAddFormOpenChange={labelsState.setAddLabelOpen}
+          onRequestDeleteLabel={setDeleteTarget}
+          onEditingLabelChange={labelsState.setEditingLabel}
+          onLabelSaved={labelsState.handleLabelSaved}
+        />
       </section>
 
       <StudioLabelDeleteDialog
@@ -103,43 +90,6 @@ export function StudioLabelsSection(): ReactElement {
   );
 }
 
-interface OrderedBadgeListProps {
-  ids: readonly number[];
-  nameById: ReadonlyMap<number, string>;
-  primaryClassName: string;
-  emptyText: string;
-}
-
-function OrderedBadgeList({
-  ids,
-  nameById,
-  primaryClassName,
-  emptyText,
-}: OrderedBadgeListProps): ReactElement {
-  const items = ids.flatMap((id) => {
-    const name = nameById.get(id);
-    return name ? [{ id, name }] : [];
-  });
-
-  if (items.length === 0) {
-    return <span className="text-muted-foreground">{emptyText}</span>;
-  }
-
-  return (
-    <div className="flex flex-wrap items-center gap-1.5">
-      {items.map((item, index) => (
-        <Badge
-          key={item.id}
-          variant={index === 0 ? "outline" : "secondary"}
-          className={index === 0 ? primaryClassName : undefined}
-        >
-          {items.length > 1 ? `${index + 1}. ${item.name}` : item.name}
-        </Badge>
-      ))}
-    </div>
-  );
-}
-
 export function StudioLabelsPanel({
   addFormOpen,
   editingLabel,
@@ -154,6 +104,8 @@ export function StudioLabelsPanel({
   onLabelSaved,
 }: StudioLabelsPanelProps): ReactElement {
   const { messages, t } = useI18n();
+  const [searchQuery, setSearchQuery] = useState("");
+  const [filter, setFilter] = useState<LabelFilter>("all");
 
   const workflowNameById = useMemo(
     () => new Map(workflows.map((wf) => [wf.id, wf.name])),
@@ -165,116 +117,192 @@ export function StudioLabelsPanel({
     [skills],
   );
 
-  const emptyDash = t("studio.labels.emptyDash");
+  const resolvedEntries = useMemo(
+    () =>
+      labels.map((label) => ({
+        label,
+        resolvedWorkflows: resolveOrderedLinks(
+          label.workflowIds,
+          workflowNameById,
+        ),
+        resolvedSkills: resolveOrderedLinks(label.skillIds, skillNameById),
+      })),
+    [labels, workflowNameById, skillNameById],
+  );
+
+  const filterCounts = useMemo(() => {
+    let withWorkflow = 0;
+    let withSkill = 0;
+    let unbound = 0;
+    for (const entry of resolvedEntries) {
+      const hasWorkflow = entry.resolvedWorkflows.length > 0;
+      const hasSkill = entry.resolvedSkills.length > 0;
+      if (hasWorkflow) withWorkflow += 1;
+      if (hasSkill) withSkill += 1;
+      if (!hasWorkflow && !hasSkill) unbound += 1;
+    }
+    return {
+      all: resolvedEntries.length,
+      with_workflow: withWorkflow,
+      with_skill: withSkill,
+      unbound,
+    };
+  }, [resolvedEntries]);
+
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+  const filteredEntries = useMemo(() => {
+    return resolvedEntries.filter((entry) => {
+      if (filter === "with_workflow" && entry.resolvedWorkflows.length === 0) {
+        return false;
+      }
+      if (filter === "with_skill" && entry.resolvedSkills.length === 0) {
+        return false;
+      }
+      if (
+        filter === "unbound" &&
+        (entry.resolvedWorkflows.length > 0 || entry.resolvedSkills.length > 0)
+      ) {
+        return false;
+      }
+      if (!normalizedQuery) {
+        return true;
+      }
+      if (entry.label.name.toLowerCase().includes(normalizedQuery)) {
+        return true;
+      }
+      if (
+        entry.resolvedWorkflows.some((item) =>
+          item.name.toLowerCase().includes(normalizedQuery),
+        )
+      ) {
+        return true;
+      }
+      return entry.resolvedSkills.some((item) =>
+        item.name.toLowerCase().includes(normalizedQuery),
+      );
+    });
+  }, [resolvedEntries, filter, normalizedQuery]);
+
+  function handleResetFilters() {
+    setSearchQuery("");
+    setFilter("all");
+  }
+
+  function handleEditLabel(label: ProjectLabelRecord) {
+    onEditingLabelChange(label);
+    onAddFormOpenChange(false);
+  }
+
+  const showToolbar = loadState !== "loading" && labels.length > 0;
 
   return (
     <>
-      {errorMessage ? (
-        <p
-          className="text-xs text-destructive"
-          role="status"
-          aria-label={messages.settings.status}
-        >
-          {errorMessage}
-        </p>
-      ) : null}
-
-      {loadState === "loading" ? (
-        <p className="grid min-h-24 place-items-center px-6 pt-2 text-xs text-muted-foreground">
-          {messages.settings.loadingLabels}
-        </p>
-      ) : labels.length === 0 ? (
-        <Empty className="min-h-32 border border-border">
-          <EmptyTitle>{messages.settings.noLabels}</EmptyTitle>
-        </Empty>
-      ) : (
-        <div className="min-w-0 overflow-x-auto rounded-[var(--radius-card)] border border-border bg-card">
-          <Table
-            aria-label={messages.settings.labels}
-            className="min-w-[720px]"
-          >
-            <TableHeader>
-              <TableRow className="hover:bg-transparent">
-                <TableHead>{t("studio.labels.colLabel")}</TableHead>
-                <TableHead>{t("studio.labels.colWorkflows")}</TableHead>
-                <TableHead>{t("studio.labels.colSkills")}</TableHead>
-                <TableHead className="w-36">
-                  {t("studio.labels.colActions")}
-                </TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {labels.map((label) => {
-                const handleEdit = () => {
-                  onEditingLabelChange(label);
-                  onAddFormOpenChange(false);
-                };
-
-                return (
-                  <TableRow key={label.id}>
-                    <TableCell>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        aria-label={label.name}
-                        className="inline-flex h-auto max-w-full items-center justify-start gap-2 px-0 text-left font-semibold hover:bg-transparent"
-                        onClick={handleEdit}
-                      >
-                        <span
-                          className="inline-block size-2.5 shrink-0 rounded-full"
-                          style={{ backgroundColor: label.color }}
-                          aria-hidden="true"
-                        />
-                        <span className="min-w-0 truncate">{label.name}</span>
-                      </Button>
-                    </TableCell>
-                    <TableCell>
-                      <OrderedBadgeList
-                        ids={label.workflowIds}
-                        nameById={workflowNameById}
-                        primaryClassName={PRIMARY_WORKFLOW_BADGE_CLASS}
-                        emptyText={emptyDash}
-                      />
-                    </TableCell>
-                    <TableCell>
-                      <OrderedBadgeList
-                        ids={label.skillIds}
-                        nameById={skillNameById}
-                        primaryClassName={PRIMARY_SKILL_BADGE_CLASS}
-                        emptyText={emptyDash}
-                      />
-                    </TableCell>
-                    <TableCell>
-                      <div className="flex items-center gap-3">
-                        <Button
-                          type="button"
-                          variant="link"
-                          aria-label={`${messages.settings.edit} ${label.name}`}
-                          className="h-auto p-0 font-semibold hover:no-underline"
-                          onClick={handleEdit}
-                        >
-                          {messages.settings.edit}
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="link"
-                          aria-label={`${messages.settings.delete} ${label.name}`}
-                          className={cn(
-                            "h-auto p-0 font-semibold text-destructive hover:no-underline",
-                          )}
-                          onClick={() => onRequestDeleteLabel(label)}
-                        >
-                          {messages.settings.delete}
-                        </Button>
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                );
-              })}
-            </TableBody>
-          </Table>
+      <div className="studio-section__header">
+        <div className="studio-section__header-left">
+          <h3>{t("studio.menu.labels")}</h3>
+          <Badge variant="outline" className="font-mono text-[11px]">
+            {labels.length}
+          </Badge>
         </div>
-      )}
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="studio-search-mini">
+            <Search className="size-3.5 shrink-0" aria-hidden="true" />
+            <Input
+              type="search"
+              className="studio-search-mini__input h-auto border-0 bg-transparent px-0 py-0 text-xs shadow-none focus-visible:ring-0"
+              aria-label={t("studio.labels.searchPlaceholder")}
+              placeholder={t("studio.labels.searchPlaceholder")}
+              value={searchQuery}
+              onChange={(event) => setSearchQuery(event.target.value)}
+            />
+          </div>
+          <Button
+            type="button"
+            aria-label={messages.settings.newLabel}
+            onClick={() => {
+              onAddFormOpenChange(true);
+              onEditingLabelChange(null);
+            }}
+          >
+            <Plus className="mr-1.5 size-3.5" aria-hidden="true" />
+            <span>{messages.settings.newLabel}</span>
+          </Button>
+        </div>
+      </div>
+
+      <div className="studio-section__body">
+        {errorMessage ? (
+          <p
+            className="text-xs text-destructive"
+            role="status"
+            aria-label={messages.settings.status}
+          >
+            {errorMessage}
+          </p>
+        ) : null}
+
+        {showToolbar ? (
+          <div className="studio-toolbar">
+            <div
+              className="studio-seg-ctrl"
+              role="group"
+              aria-label={t("studio.labels.filterAria")}
+            >
+              {FILTER_OPTIONS.map((option) => (
+                <button
+                  key={option.key}
+                  type="button"
+                  className="studio-seg-ctrl__btn"
+                  aria-pressed={filter === option.key}
+                  onClick={() => setFilter(option.key)}
+                >
+                  {t(option.labelKey, { count: filterCounts[option.key] })}
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : null}
+
+        <div className="studio-card-grid-container">
+          {loadState === "loading" ? (
+            <p className="grid min-h-24 place-items-center px-6 pt-2 text-xs text-muted-foreground">
+              {messages.settings.loadingLabels}
+            </p>
+          ) : labels.length === 0 ? (
+            <Empty className="min-h-32 border border-border">
+              <EmptyTitle>{messages.settings.noLabels}</EmptyTitle>
+            </Empty>
+          ) : filteredEntries.length === 0 ? (
+            <Empty className="min-h-32 border border-border">
+              <EmptyTitle>{t("studio.labels.emptyFilteredTitle")}</EmptyTitle>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={handleResetFilters}
+              >
+                {t("studio.labels.resetFilters")}
+              </Button>
+            </Empty>
+          ) : (
+            <div
+              className="studio-card-grid"
+              role="region"
+              aria-label={messages.settings.labels}
+            >
+              {filteredEntries.map((entry) => (
+                <StudioLabelCard
+                  key={entry.label.id}
+                  label={entry.label}
+                  resolvedWorkflows={entry.resolvedWorkflows}
+                  resolvedSkills={entry.resolvedSkills}
+                  onEdit={handleEditLabel}
+                />
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
 
       {addFormOpen ? (
         <StudioLabelForm
@@ -296,6 +324,7 @@ export function StudioLabelsPanel({
           skills={skills}
           onCancel={() => onEditingLabelChange(null)}
           onSaved={onLabelSaved}
+          onRequestDelete={onRequestDeleteLabel}
         />
       ) : null}
     </>

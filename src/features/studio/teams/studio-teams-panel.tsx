@@ -131,13 +131,6 @@ export function StudioTeamsPanel({
           teams={state.teams}
           workflows={state.workflows}
           onOpenDetail={state.openTeamDetail}
-          onRequestDelete={(team) =>
-            setDeleteTeamTarget({
-              id: team.id,
-              name: team.name,
-              memberCount: team.members.length,
-            })
-          }
           onCreateTeam={state.createTeam}
         />
       )}

@@ -187,7 +187,7 @@ describe("StudioWorkflowNodeInspector 4 类原语与严格上游隔离测试", (
     );
 
     await user.click(
-      await screen.findByRole("button", { name: "编排 四原语检查流" }),
+      await screen.findByRole("button", { name: "查看工作流 四原语检查流" }),
     );
     expect(container.querySelector("select")).toBeNull();
 
@@ -227,7 +227,7 @@ describe("StudioWorkflowNodeInspector 4 类原语与严格上游隔离测试", (
     );
 
     await user.click(
-      await screen.findByRole("button", { name: "编排 四原语检查流" }),
+      await screen.findByRole("button", { name: "查看工作流 四原语检查流" }),
     );
     const confirmCheckbox = screen.getByRole("checkbox", {
       name: "完成后需人工确认才流转到下一节点",
@@ -287,7 +287,7 @@ describe("StudioWorkflowNodeInspector 4 类原语与严格上游隔离测试", (
     );
 
     await user.click(
-      await screen.findByRole("button", { name: "编排 四原语检查流" }),
+      await screen.findByRole("button", { name: "查看工作流 四原语检查流" }),
     );
     const cmdInput = screen.getByLabelText("门禁命令（退出码 0 通过）");
     expect(cmdInput).toHaveValue("pnpm test");
@@ -321,7 +321,7 @@ describe("StudioWorkflowNodeInspector 4 类原语与严格上游隔离测试", (
     );
 
     await user.click(
-      await screen.findByRole("button", { name: "编排 四原语检查流" }),
+      await screen.findByRole("button", { name: "查看工作流 四原语检查流" }),
     );
     expect(screen.getByLabelText("人工确认检查项")).toHaveValue(
       "确认迁移脚本兼容性",
@@ -364,7 +364,7 @@ describe("StudioWorkflowNodeInspector 4 类原语与严格上游隔离测试", (
     );
 
     await user.click(
-      await screen.findByRole("button", { name: "编排 四原语检查流" }),
+      await screen.findByRole("button", { name: "查看工作流 四原语检查流" }),
     );
     await user.click(screen.getByRole("button", { name: "选择节点 开发实现" }));
 
@@ -445,7 +445,7 @@ describe("StudioWorkflowNodeInspector 4 类原语与严格上游隔离测试", (
     );
 
     await user.click(
-      await screen.findByRole("button", { name: "编排 主工作流" }),
+      await screen.findByRole("button", { name: "查看工作流 主工作流" }),
     );
 
     await openShadcnSelect(user, screen, "目标子工作流");

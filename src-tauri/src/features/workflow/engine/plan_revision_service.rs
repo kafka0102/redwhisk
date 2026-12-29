@@ -119,6 +119,7 @@ impl WorkflowEngineService<'_> {
 
         let app = self.runtime.app_handle();
         emit_workflow_progress_event(app, Some(self.runtime), &event);
+        emit_workflow_run_updated(app, Some(self.runtime), &detail.run);
         emit_workflow_issue_timeline_changed(app, detail.run.issue_id, None);
         self.runtime.notify_outbox_worker();
         Ok(revision)
@@ -205,8 +206,9 @@ impl WorkflowEngineService<'_> {
                         std::slice::from_ref(&ev),
                         now_ms,
                     )?;
+                let fresh_detail = load_run_detail(&tx, detail.run.id)?;
                 tx.commit().map_err(persistence_err)?;
-                (rejected, detail.clone(), ev, detail.nodes)
+                (rejected, fresh_detail, ev, detail.nodes)
             } else {
                 if rev.base_revision != detail.run.revision {
                     return Err(validation_err(

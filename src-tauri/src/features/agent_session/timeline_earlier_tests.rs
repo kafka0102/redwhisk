@@ -170,7 +170,7 @@ fn runtime_open_replay_pages_earlier_history_and_strips_tool_bodies() {
 
     let mut call_10_completed_idx = 0usize;
     let mut call_0_completed_idx = 0usize;
-    for index in 0..60 {
+    for index in 0..310 {
         events.push(timeline_env(
             {
                 seq += 1;
@@ -204,7 +204,7 @@ fn runtime_open_replay_pages_earlier_history_and_strips_tool_bodies() {
         read_timeline_for_session_with_bounds(&session, None, None, None).expect("first page");
     assert!(
         first_page.has_earlier,
-        "首开超过 50 次工具调用时应标记 has_earlier"
+        "首开超过 300 条预算时应标记 has_earlier"
     );
     assert_eq!(
         first_page.window_start_offset,
@@ -363,7 +363,7 @@ fn before_log_offset_handles_zero_and_invalid_cursors_and_archive_full_replay() 
         .path()
         .join("session-logs/archive/project-1/archive-bounds.jsonl");
     let mut archive_events = Vec::new();
-    for index in 0..60 {
+    for index in 0..310 {
         archive_events.push(timeline_env(
             1 + index,
             shell_tool(

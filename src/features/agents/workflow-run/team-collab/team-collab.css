@@ -24,6 +24,58 @@
   font-size: 12px;
 }
 
+.tf-live-status {
+  --tf-live-shimmer-base: color-mix(
+    in srgb,
+    var(--color-text) 65%,
+    var(--color-text-muted)
+  );
+  --tf-live-shimmer-peak: var(--color-text-subtle);
+  border-left: 2px solid var(--color-lane-running-marker);
+  padding: 3px 0 3px 10px;
+}
+
+:root[data-theme="dark"] .tf-live-status {
+  --tf-live-shimmer-base: color-mix(
+    in srgb,
+    var(--color-text) 25%,
+    var(--color-text-muted)
+  );
+  --tf-live-shimmer-peak: var(--color-accent);
+}
+
+.tf-live-status__text {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.55;
+  word-break: break-word;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  background-image: linear-gradient(
+    90deg,
+    var(--tf-live-shimmer-base) 0%,
+    var(--tf-live-shimmer-base) 40%,
+    var(--tf-live-shimmer-peak) 50%,
+    var(--tf-live-shimmer-base) 60%,
+    var(--tf-live-shimmer-base) 100%
+  );
+  background-size: 300% 100%;
+  background-position: 100% 0;
+  -webkit-background-clip: text;
+  background-clip: text;
+  animation: tfLiveTextShimmer 3s ease-in-out infinite;
+}
+
+@keyframes tfLiveTextShimmer {
+  0% {
+    background-position: 100% 0;
+  }
+  72%,
+  100% {
+    background-position: 0% 0;
+  }
+}
+
 .tf-engine-row {
   display: flex;
   align-items: center;
@@ -680,6 +732,15 @@
   .tf-stage-progress__fill {
     animation: none;
     transition: none;
+  }
+
+  .tf-live-status__text {
+    animation: none;
+    background-image: none;
+    color: var(--tf-live-shimmer-base);
+    -webkit-text-fill-color: var(--tf-live-shimmer-base);
+    -webkit-background-clip: border-box;
+    background-clip: border-box;
   }
 }
 

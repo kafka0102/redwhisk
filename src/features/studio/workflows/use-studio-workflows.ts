@@ -16,6 +16,7 @@ import {
   listWorkflowTemplates,
   saveWorkflowDefinition,
   setDefaultWorkflowDefinition,
+  type CreateWorkflowFromWizardResult,
   type WorkflowDefinitionRecord,
   type WorkflowTemplateDescriptor,
 } from "../../../shared/commands/workflow-commands";
@@ -33,7 +34,17 @@ import {
   type WorkflowDraft,
 } from "./workflow-draft-utils";
 
-export type WorkflowViewMode = "list" | "detail";
+export type WorkflowViewMode = "list" | "detail" | "create";
+
+function mergeRecordById<T extends { id: number }>(
+  items: readonly T[],
+  next: T,
+): T[] {
+  const exists = items.some((item) => item.id === next.id);
+  return exists
+    ? items.map((item) => (item.id === next.id ? next : item))
+    : [...items, next];
+}
 
 interface UseStudioWorkflowsOptions {
   pendingTarget?: StudioWorkflowTarget | null;
@@ -221,6 +232,37 @@ export function useStudioWorkflows({
     setActionErrorMessage(null);
   }, [invalidateSession, setSelectedNodeId]);
 
+  const openCreateWizard = useCallback(() => {
+    invalidateSession();
+    setViewMode("create");
+    setDraft(null);
+    setSelectedNodeId(null);
+    setActionErrorMessage(null);
+  }, [invalidateSession, setSelectedNodeId]);
+
+  const closeCreateWizard = useCallback(() => {
+    backToList();
+  }, [backToList]);
+
+  const completeWizardCreation = useCallback(
+    (result: CreateWorkflowFromWizardResult) => {
+      setTeams((prev) => mergeRecordById(prev, result.team));
+      setWorkflows((prev) => mergeRecordById(prev, result.workflow));
+      enterWorkflowDetail(result.workflow);
+      toast.success(t("studio.workflows.wizard.createSuccess"));
+    },
+    [enterWorkflowDetail, t],
+  );
+
+  const completeGenericCreation = useCallback(
+    (created: WorkflowDefinitionRecord) => {
+      setWorkflows((prev) => mergeRecordById(prev, created));
+      enterWorkflowDetail(created);
+      toast.success(t("studio.workflows.createSuccess"));
+    },
+    [enterWorkflowDetail, t],
+  );
+
   const createWorkflow = useCallback(
     async (input: {
       templateKey: string;
@@ -355,6 +397,10 @@ export function useStudioWorkflows({
     reload: loadData,
     openWorkflowDetail,
     backToList,
+    openCreateWizard,
+    closeCreateWizard,
+    completeWizardCreation,
+    completeGenericCreation,
     createWorkflow,
     saveCurrentWorkflow,
     duplicateWorkflow,

@@ -30,6 +30,7 @@ describe("label-commands", () => {
       workflowIds: [10],
       skillIds: [20],
       del: 0,
+      issueStats: { total: 4, open: 2, running: 1 },
     };
     invokeCommandMock.mockResolvedValueOnce({ labels: [label] });
     expect(await listProjectLabels()).toEqual({ labels: [label] });
@@ -60,6 +61,7 @@ describe("label-commands", () => {
       workflowIds: [1, 2],
       skillIds: [3],
       del: 0,
+      issueStats: { total: 0, open: 0, running: 0 },
     };
     const saveInput = {
       name: "bug",
@@ -77,6 +79,7 @@ describe("label-commands", () => {
       labelId: 2,
       workflowNames: ["标准研发交付"],
       skillNames: ["tdd"],
+      issueStats: { total: 3, open: 2, running: 1 },
     };
     invokeCommandMock.mockResolvedValueOnce(impact);
     expect(await getProjectLabelDeleteImpact({ id: 2 })).toEqual(impact);

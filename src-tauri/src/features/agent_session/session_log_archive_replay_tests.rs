@@ -109,10 +109,10 @@ fn archive_path_replays_over_50_tool_calls_without_window_truncation_and_allows_
             _ => None,
         })
         .collect();
-    assert_eq!(tool_ids.len(), 50);
-    assert_eq!(tool_ids.first().copied(), Some("call-16"));
+    assert_eq!(tool_ids.len(), 66);
+    assert_eq!(tool_ids.first().copied(), Some("call-0"));
     assert_eq!(tool_ids.last().copied(), Some("sub-call-1"));
-    assert!(result.has_earlier);
+    assert!(!result.has_earlier);
 
     let sub_entry = result.items.last().expect("subagent entry present");
     assert!(matches!(
@@ -136,7 +136,7 @@ fn archive_path_replays_over_50_tool_calls_without_window_truncation_and_allows_
         } if out == "HUGE-SUBAGENT-PAYLOAD"
     ));
 
-    let cursor = result.items[47].log_offset.expect("cursor offset");
+    let cursor = result.items[63].log_offset.expect("cursor offset");
     let since_res = read_timeline_for_session(&session, None, Some(cursor)).expect("since");
     assert_eq!(since_res.items.len(), 2);
     assert!(
@@ -157,8 +157,8 @@ fn archive_path_replays_over_50_tool_calls_without_window_truncation_and_allows_
             _ => None,
         })
         .collect();
-    assert_eq!(early_main_ids.len(), 48);
-    assert_eq!(early_main_ids.first().copied(), Some("call-17"));
+    assert_eq!(early_main_ids.len(), 50);
+    assert_eq!(early_main_ids.first().copied(), Some("call-15"));
     assert_eq!(early_main_ids.last().copied(), Some("call-64"));
 }
 
@@ -182,9 +182,9 @@ fn runtime_path_still_applies_50_tool_call_window_when_since_offset_none() {
             _ => None,
         })
         .collect();
-    // Under All scope, the 50-tool-call budget counts sub-call-1 together with 49 main calls.
-    assert_eq!(main_tool_ids.len(), 49);
-    assert_eq!(main_tool_ids.first().copied(), Some("call-16"));
+    // Under the 300-item budget without a tool-call cap, all 65 main calls fit in one page.
+    assert_eq!(main_tool_ids.len(), 65);
+    assert_eq!(main_tool_ids.first().copied(), Some("call-0"));
     assert_eq!(main_tool_ids.last().copied(), Some("call-64"));
 }
 

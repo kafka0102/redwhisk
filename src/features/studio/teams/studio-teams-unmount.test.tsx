@@ -138,7 +138,10 @@ describe("StudioTeams 卸载取消与异步竞态隔离", () => {
         <StudioTeamsPanel pendingTarget={{ teamId: 999, nonce: 7 }} />
       </I18nProvider>,
     );
-    await user.click(await screen.findByRole("button", { name: "删除 小队A" }));
+    await user.click(
+      await screen.findByRole("button", { name: "查看小队 小队A" }),
+    );
+    await user.click(await screen.findByRole("button", { name: "删除" }));
     r3.unmount();
     await act(async () => {
       resolveTeamImpact({
@@ -151,10 +154,10 @@ describe("StudioTeams 卸载取消与异步竞态隔离", () => {
 
     const r4 = render(
       <I18nProvider fixedLocale="zh">
-        <StudioTeamsPanel />
+        <StudioTeamsPanel pendingTarget={{ teamId: 1, nonce: 11 }} />
       </I18nProvider>,
     );
-    await user.click(await screen.findByRole("button", { name: "删除 小队A" }));
+    await user.click(await screen.findByRole("button", { name: "删除" }));
     r4.unmount();
     await act(async () => {
       rejectTeamImpact(new Error("impact cancel"));

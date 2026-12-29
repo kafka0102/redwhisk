@@ -324,6 +324,9 @@ mod timeline_bidirectional_window_guard_tests;
 #[cfg(test)]
 mod timeline_bidirectional_window_tests;
 #[cfg(test)]
+#[path = "timeline_capped_prefix_state_tests.rs"]
+mod timeline_capped_prefix_state_tests;
+#[cfg(test)]
 mod timeline_cursor_tests;
 #[cfg(test)]
 mod timeline_earlier_tests;
@@ -341,6 +344,8 @@ mod timeline_replay_tests;
 mod timeline_roster_window_tests;
 #[cfg(test)]
 mod timeline_tests;
+#[cfg(test)]
+mod timeline_window_accuracy_tests;
 #[cfg(test)]
 mod tui_antigravity_question_sync_tests;
 #[cfg(test)]

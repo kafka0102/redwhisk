@@ -41,6 +41,7 @@ interface StudioLabelFormProps {
   skills?: readonly SavedAgentSkillRecord[];
   onCancel: () => void;
   onSaved: (label: ProjectLabelRecord) => void;
+  onRequestDelete?: (label: ProjectLabelRecord) => void;
 }
 
 export function StudioLabelForm({
@@ -50,6 +51,7 @@ export function StudioLabelForm({
   skills = [],
   onCancel,
   onSaved,
+  onRequestDelete,
 }: StudioLabelFormProps): ReactElement {
   const { messages, t } = useI18n();
   const [name, setName] = useState(label?.name ?? "");
@@ -281,24 +283,38 @@ export function StudioLabelForm({
 
         <div
           data-slot="dialog-footer"
-          className="issue-dialog__footer issue-dialog__footer--end shrink-0"
+          className="issue-dialog__footer shrink-0"
         >
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={isSaving}
-            onClick={onCancel}
-          >
-            {messages.settings.cancel}
-          </Button>
-          <button
-            className="issues-button issues-button--primary"
-            type="submit"
-            disabled={isSaving}
-          >
-            {isSaving ? messages.settings.saving : messages.settings.save}
-          </button>
+          {mode === "edit" && label && onRequestDelete ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+              disabled={isSaving}
+              onClick={() => onRequestDelete(label)}
+            >
+              {t("studio.labels.deleteLabel")}
+            </Button>
+          ) : null}
+          <div className="ml-auto flex items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={isSaving}
+              onClick={onCancel}
+            >
+              {messages.settings.cancel}
+            </Button>
+            <button
+              className="issues-button issues-button--primary"
+              type="submit"
+              disabled={isSaving}
+            >
+              {isSaving ? messages.settings.saving : messages.settings.save}
+            </button>
+          </div>
         </div>
       </form>
     </div>,

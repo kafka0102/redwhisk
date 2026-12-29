@@ -226,27 +226,38 @@ fn open_replay_keeps_the_last_50_command_calls_of_one_session_turn() {
 
     assert_eq!(
         call_ids.len(),
-        50,
+        60,
         "loaded {} command calls",
         call_ids.len()
     );
-    assert_eq!(call_ids.first().copied(), Some("call-10"));
+    assert_eq!(call_ids.first().copied(), Some("call-0"));
     assert_eq!(call_ids.last().copied(), Some("call-59"));
     assert!(
         history.items.iter().all(|entry| match &entry.item {
-            AgentTimelineItem::AssistantMessage { message_id, .. } => {
-                message_id.as_deref() != Some("old-message")
-            }
-            AgentTimelineItem::ToolCall { detail, .. } => {
-                matches!(detail, ToolCallDetail::Shell { output: Some(output), .. } if output.starts_with("done-"))
+            AgentTimelineItem::AssistantMessage {
+                message_id, text, ..
+            } => message_id.as_deref() != Some("old-message") || text.ends_with("-39"),
+            AgentTimelineItem::ToolCall {
+                call_id, detail, ..
+            } => {
+                let idx: usize = call_id
+                    .strip_prefix("call-")
+                    .expect("call prefix")
+                    .parse()
+                    .expect("call index");
+                if idx < 20 {
+                    matches!(detail, ToolCallDetail::Shell { output: None, .. })
+                } else {
+                    matches!(detail, ToolCallDetail::Shell { output: Some(output), .. } if output == &format!("done-{idx}"))
+                }
             }
             _ => false,
         }),
-        "window kept an older snapshot or the prefix message"
+        "window violated snapshot compaction or hot-40 completed tool policy"
     );
     assert!(
         peak < usize::try_from(file_len / 2).unwrap_or(usize::MAX),
-        "open replay retained {peak} bytes while locating 50 command calls in a {file_len} byte log"
+        "open replay retained {peak} bytes while locating 60 command calls in a {file_len} byte log"
     );
 }
 

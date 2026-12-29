@@ -6,6 +6,7 @@ use super::label_links_helpers::{
     dedup_preserving_order, label_database_error, label_not_found, validate_project_label_color,
     validate_project_label_name, with_savepoint,
 };
+use crate::db::project_label_issue_stats_queries::load_issue_stats_for_labels;
 use crate::db::project_label_links_repository::ProjectLabelLinksRepository;
 use crate::db::project_label_repository::{ProjectLabelRepository, ProjectLabelRow};
 use crate::db::saved_agent_skill_repository::SavedAgentSkillRepository;
@@ -27,11 +28,14 @@ pub(super) fn list_global_project_labels(
     let mut links_by_label = ProjectLabelLinksRepository::new(connection)
         .get_links_for_labels(&label_ids)
         .map_err(label_database_error)?;
+    let mut issue_stats_by_label =
+        load_issue_stats_for_labels(connection, &label_ids).map_err(label_database_error)?;
 
     let labels = rows
         .into_iter()
         .map(|row| {
             let links = links_by_label.remove(&row.id).unwrap_or_default();
+            let issue_stats = issue_stats_by_label.remove(&row.id).unwrap_or_default();
             ProjectLabelRecord {
                 id: row.id,
                 name: row.name,
@@ -42,6 +46,7 @@ pub(super) fn list_global_project_labels(
                 workflow_ids: links.workflow_ids,
                 skill_ids: links.skill_ids,
                 del: row.del,
+                issue_stats: Some(issue_stats),
             }
         })
         .collect();
@@ -125,6 +130,11 @@ pub(super) fn save_global_project_label(
             .find_label_by_id(saved_row.id)
             .map_err(label_database_error)?
             .unwrap_or(saved_row);
+        let mut issue_stats_by_label = load_issue_stats_for_labels(connection, &[refreshed_row.id])
+            .map_err(label_database_error)?;
+        let issue_stats = issue_stats_by_label
+            .remove(&refreshed_row.id)
+            .unwrap_or_default();
 
         Ok(ProjectLabelRecord {
             id: refreshed_row.id,
@@ -136,6 +146,7 @@ pub(super) fn save_global_project_label(
             workflow_ids: refreshed_links.workflow_ids,
             skill_ids: refreshed_links.skill_ids,
             del: refreshed_row.del,
+            issue_stats: Some(issue_stats),
         })
     })
 }
@@ -155,11 +166,15 @@ pub(super) fn get_project_label_delete_impact(
     let impact = ProjectLabelLinksRepository::new(connection)
         .get_delete_impact(label_id)
         .map_err(label_database_error)?;
+    let mut issue_stats_by_label =
+        load_issue_stats_for_labels(connection, &[label_id]).map_err(label_database_error)?;
+    let issue_stats = issue_stats_by_label.remove(&label_id).unwrap_or_default();
 
     Ok(ProjectLabelDeleteImpact {
         label_id,
         workflow_names: impact.workflow_names,
         skill_names: impact.skill_names,
+        issue_stats: Some(issue_stats),
     })
 }
 

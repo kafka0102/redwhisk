@@ -303,11 +303,12 @@ describe("StudioTeamsPanel 列表、详情规范调度、删除与异常态", ()
     expect(scoped.getByText("熔断上限 ≤6 轮")).toBeInTheDocument();
     expect(scoped.queryByRole("button", { name: /复制/ })).toBeNull();
     expect(
-      scoped.getByRole("button", { name: "编辑 核心研发小队" }),
-    ).toBeInTheDocument();
+      scoped.queryByRole("button", { name: "编辑 核心研发小队" }),
+    ).toBeNull();
     expect(
-      scoped.getByRole("button", { name: "删除 核心研发小队" }),
-    ).toBeInTheDocument();
+      scoped.queryByRole("button", { name: "删除 核心研发小队" }),
+    ).toBeNull();
+    expect(card?.querySelector(".studio-entity-card__actions")).toBeNull();
 
     await user.click(screen.getByRole("button", { name: /新建小队/ }));
     const dialog = screen.getByRole("dialog", { name: "新建小队" });
@@ -343,7 +344,7 @@ describe("StudioTeamsPanel 列表、详情规范调度、删除与异常态", ()
     );
 
     await user.click(
-      await screen.findByRole("button", { name: "编辑 核心研发小队" }),
+      await screen.findByRole("button", { name: "查看小队 核心研发小队" }),
     );
 
     const backBtn = screen.getByRole("button", { name: "返回" });
@@ -360,7 +361,7 @@ describe("StudioTeamsPanel 列表、详情规范调度、删除与异常态", ()
     expect(onOpenWorkflow).toHaveBeenCalledWith(50);
 
     await user.click(backBtn);
-    await user.click(screen.getByRole("button", { name: "编辑 机动小队" }));
+    await user.click(screen.getByRole("button", { name: "查看小队 机动小队" }));
     expect(
       screen.getByRole("button", { name: "设为默认" }),
     ).toBeInTheDocument();
@@ -398,7 +399,7 @@ describe("StudioTeamsPanel 列表、详情规范调度、删除与异常态", ()
     );
 
     await user.click(
-      await screen.findByRole("button", { name: "编辑 核心研发小队" }),
+      await screen.findByRole("button", { name: "查看小队 核心研发小队" }),
     );
     await user.click(screen.getByRole("button", { name: "预览" }));
     expect(screen.getByRole("button", { name: "预览" })).toHaveAttribute(

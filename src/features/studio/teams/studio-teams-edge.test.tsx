@@ -130,7 +130,7 @@ describe("StudioTeams 边界分支、错误回退与工具单测", () => {
     expect(screen.queryByRole("dialog", { name: "新建小队" })).toBeNull();
 
     // 进入详情：验证概览空成员、熔断上限校验、设默认/复制/保存失败
-    await user.click(screen.getByRole("button", { name: "编辑 轻量小队" }));
+    await user.click(screen.getByRole("button", { name: "查看小队 轻量小队" }));
     await user.type(
       screen.getByLabelText("小队简介与规范（Markdown）"),
       "新增规范",

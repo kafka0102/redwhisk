@@ -146,6 +146,7 @@ const STATIC_INVOKE = {
   list_agent_modes: { currentModeId: null, availableModes: [] },
   list_agent_slash_commands: { commands: [], availability: "ready" },
   list_agent_skills: { skills: [], globalStatus: "ready", projectStatus: "ready", lastError: null },
+  get_skill_usage_ranking: { scene: "session_composer", recentUsage: [], teamRoleSkills: [] },
   get_last_used_agent_launch: { agentProfileId: 1, modelId: "gpt-5.4" },
   get_project_git_branches: { currentBranch: "main", localBranches: ["main", "feat/exec-workbench-long-branch-name"] },
   read_agent_timeline: { items: [], nextOffset: 0, truncated: false, totalBytes: 0, totalLines: 0 },

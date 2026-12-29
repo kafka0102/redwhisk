@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# 提交信息格式守卫（兼容 macOS bash 3.2）：
+# 1. 校验首行标题符合 `<type>: <描述>`（英文小写 type、禁止 scope、非空描述；放行 Merge/Revert）；
+# 2. 拦截双引号转义事故导致的字面 `\n\n` 或 `\nRefs:`。
+set -euo pipefail
+
+msg_file="${1:-}"
+if [[ -z "${msg_file}" || ! -f "${msg_file}" ]]; then
+  echo "commit-msg: 缺少提交信息文件参数" >&2
+  exit 1
+fi
+
+# 剥离 git scissor 线之后的内容及 `#` 注释行
+cleaned="$(
+  awk '
+    /^# -+ >8 -+$/ { exit }
+    /^#/ { next }
+    { print }
+  ' "${msg_file}"
+)"
+
+subject="$(
+  printf '%s\n' "${cleaned}" | awk '
+    /[^[:space:]]/ { print; exit }
+  '
+)"
+
+if [[ -z "${subject}" ]]; then
+  echo "commit-msg: 提交标题不能为空。" >&2
+  exit 1
+fi
+
+# 放行 Git 自动生成的 Merge / Revert 提交
+if [[ "${subject}" =~ ^Merge[[:space:]] || "${subject}" =~ ^Revert[[:space:]]\" ]]; then
+  exit 0
+fi
+
+# 校验 `<type>: <非空描述>`，禁止 scope（如 `feat(ui):`）
+if ! printf '%s\n' "${subject}" | grep -Eq '^(feat|fix|docs|refactor|test|chore|perf|style|ci|build|revert): [^[:space:]].*$'; then
+  cat >&2 <<EOF
+commit-msg: 提交标题不符合项目规范：
+  ${subject}
+要求格式：<type>: <简体中文描述>（小写 type、无 scope、冒号后带空格且非空）
+允许 type：feat / fix / docs / refactor / test / chore / perf / style / ci / build / revert
+EOF
+  exit 1
+fi
+
+# 拦截双引号参数内误写的字面 `\n\n` 或 `\nRefs:` 转义（不误伤行内反引号提及单个 `\n`）
+if printf '%s\n' "${cleaned}" | grep -Fq '\n\n' || printf '%s\n' "${cleaned}" | grep -Fq '\nRefs:'; then
+  cat >&2 <<'EOF'
+commit-msg: 检测到正文包含字面 `\n\n` 或 `\nRefs:` 转义序列。
+请改用多个 `-m` 参数或真实换行（如 `git commit -m "标题" -m "正文" -m "Refs: #123"`）。
+EOF
+  exit 1
+fi
+
+exit 0

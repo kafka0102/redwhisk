@@ -149,9 +149,16 @@ export function SingleWindowWorkbenchApp({
   });
   const workflowRunsForNotifications = useMemo(
     () =>
-      workflowBridge.runs.map(({ run }) => ({
+      workflowBridge.runs.map(({ run, nodes }) => ({
         id: run.id,
         status: run.status,
+        activeNodeId: run.activeNodeId,
+        nodes: nodes.map((n) => ({
+          nodeId: n.nodeId,
+          name: n.name,
+          nodeType: n.nodeType,
+          sessionId: n.sessionId,
+        })),
       })),
     [workflowBridge.runs],
   );

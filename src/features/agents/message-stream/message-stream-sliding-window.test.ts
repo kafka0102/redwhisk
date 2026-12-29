@@ -352,8 +352,6 @@ describe("双向滑动窗口 reducer 与 appendLaterHistoryEntries", () => {
     });
     const next = appendLaterHistoryEntries(base, {
       type: "APPEND_HISTORY",
-      hasEarlier: false,
-      windowStartOffset: null,
       items: [
         h({ type: "subagent_roster", subagentId: "s1", status: "running" }),
         h({ type: "assistant_message", text: "   " }),
@@ -402,8 +400,8 @@ describe("双向滑动窗口 reducer 与 appendLaterHistoryEntries", () => {
         h({ type: "error", message: "no-offset-err" }, undefined, "t2"),
       ],
     });
-    expect(next.hasEarlierHistory).toBe(false);
-    expect(next.earliestLogOffset).toBeNull();
+    expect(next.hasEarlierHistory).toBe(true);
+    expect(next.earliestLogOffset).toBe(100);
     expect(next.reasoningOmitted).toBe(true);
     expect(next.latestLogOffset).toBe(290);
     expect(toolStatus(next.entries.find((e) => e.id === "done-1"))).toBe(
@@ -888,7 +886,7 @@ describe("实时 EVENT_BATCH 历史窗口与 viewScope 隔离", () => {
     expect(msgText(blankSubDelta.entries[0])).toBe("ok!");
   });
 
-  it("PREPEND_HISTORY 透传/合并 logSizeBytes、reasoningOmitted、hasLater 与 windowEndOffset", () => {
+  it("PREPEND_HISTORY 透传/合并 logSizeBytes、reasoningOmitted、windowEndOffset 并保留原 hasLaterHistory", () => {
     const base = messageStreamReducer(createInitialState(), {
       type: "HYDRATE",
       hasEarlier: true,

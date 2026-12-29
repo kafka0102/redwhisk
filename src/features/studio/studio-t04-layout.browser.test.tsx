@@ -308,11 +308,12 @@ async function runTeams(root) {
     </I18nProvider>,
   );
 
-  const editBtn = await waitFor(
-    () => document.querySelector('button[aria-label="编辑 默认研发小队"]'),
-    "team edit button",
+  const teamCardBtn = await waitFor(
+    () =>
+      document.querySelector('[role="button"][aria-label="查看小队 默认研发小队"]'),
+    "team card button",
   );
-  press(editBtn);
+  press(teamCardBtn);
 
   const tabTriggers = await waitFor(() => {
     const tabs = [...document.querySelectorAll('[role="tab"]')];
@@ -360,8 +361,11 @@ async function runWorkflows(root) {
   );
 
   const arrangeBtn = await waitFor(
-    () => document.querySelector('button[aria-label="编排 标准研发交付"]'),
-    "workflow arrange button",
+    () =>
+      document.querySelector(
+        '[role="button"][aria-label="查看工作流 标准研发交付"]',
+      ),
+    "workflow card button",
   );
   press(arrangeBtn);
 

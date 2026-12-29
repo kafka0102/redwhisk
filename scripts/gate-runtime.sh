@@ -98,7 +98,7 @@ gate_resolve_max_concurrency() {
 
   local ncpu
   ncpu="$(gate_resolve_cpu_count)"
-  local slots=$(( ncpu / 8 ))
+  local slots=$(( ncpu / 4 ))
   if (( slots < 1 )); then
     slots=1
   elif (( slots > 3 )); then
@@ -205,8 +205,8 @@ acquire_heavy_gate_lock() {
           GATE_LOCK_LABEL="${label}" \
           GATE_LOCK_DOMAIN="${domain:-shared}" \
           GATE_LOCK_HEARTBEAT="${REDWHISK_GATE_LOCK_HEARTBEAT_SECS:-15}" \
-          GATE_LOCK_TIMEOUT="${REDWHISK_GATE_LOCK_TIMEOUT_SECS:-1800}" \
-          GATE_LOCK_ON_TIMEOUT="${REDWHISK_GATE_LOCK_ON_TIMEOUT:-fail}" \
+          GATE_LOCK_TIMEOUT="${REDWHISK_GATE_LOCK_TIMEOUT_SECS:-300}" \
+          GATE_LOCK_ON_TIMEOUT="${REDWHISK_GATE_LOCK_ON_TIMEOUT:-proceed}" \
           GATE_LOCK_WAIT_START="${wait_start}" \
           GATE_LOCK_LAST_LOG="${last_log}" \
           GATE_LOCK_ENTERED_WAIT="${entered_wait}" \
@@ -240,11 +240,11 @@ except ValueError:
     heartbeat = 15.0
 
 try:
-    timeout = float(os.environ.get("GATE_LOCK_TIMEOUT", "1800"))
+    timeout = float(os.environ.get("GATE_LOCK_TIMEOUT", "300"))
 except ValueError:
-    timeout = 1800.0
+    timeout = 300.0
 
-raw_on_timeout = os.environ.get("GATE_LOCK_ON_TIMEOUT", "fail").strip().lower()
+raw_on_timeout = os.environ.get("GATE_LOCK_ON_TIMEOUT", "proceed").strip().lower()
 if raw_on_timeout in ("fail", "proceed"):
     on_timeout = raw_on_timeout
 else:
@@ -1153,7 +1153,8 @@ gate_runtime_usage() {
   gate-runtime.sh -h | --help            显示帮助信息
 
 常用环境变量:
-  REDWHISK_GATE_LOCK_TIMEOUT_SECS=<n>    等锁上限秒数（默认 1800，设 0 无限等待）
+  REDWHISK_GATE_LOCK_TIMEOUT_SECS=<n>    等锁上限秒数（默认 300，设 0 无限等待）
+  REDWHISK_GATE_LOCK_ON_TIMEOUT=<mode>   等锁超时策略：proceed（默认，降级无锁继续）或 fail（退出 124）
 
 作为库使用时请执行：source scripts/gate-runtime.sh
 USAGE

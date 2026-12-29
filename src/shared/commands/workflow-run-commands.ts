@@ -145,6 +145,7 @@ export interface WorkflowRunDetail {
   run: WorkflowRunRecord;
   nodes: WorkflowRunNodeRecord[];
   initialPrompt?: string | null;
+  pendingPlanRevisionCount?: number;
 }
 
 export interface WorkflowRunEventRecord {

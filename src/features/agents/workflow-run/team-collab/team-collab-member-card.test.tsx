@@ -282,6 +282,8 @@ describe("TeamCollabMemberCard", () => {
       "工具调用告警",
     );
     expect(container.querySelector(".tf-live-pill")).toBeNull();
+    expect(container.querySelector(".tf-live-status")).toBeNull();
+    expect(container.querySelector(".tf-feed-notice")).toBeNull();
     expect(container.querySelector(".tf-stream-draft")).toBeNull();
     expect(container.querySelector(".tf-steps")).toBeNull();
     expect(screen.queryByText("检查边界条件")).toBeNull();
@@ -332,6 +334,15 @@ describe("TeamCollabMemberCard", () => {
       summary: null,
     });
     expect(screen.getByText("流式接收 JSON 事件中…")).toBeInTheDocument();
+    const idleLiveStatus = container.querySelector(
+      '.tf-live-status[role="status"]',
+    );
+    expect(idleLiveStatus).not.toBeNull();
+    expect(
+      idleLiveStatus?.querySelector("p.tf-live-status__text"),
+    ).toHaveTextContent("流式接收 JSON 事件中…");
+    expect(idleLiveStatus?.querySelector("svg")).toBeNull();
+    expect(container.querySelector(".tf-feed-notice")).toBeNull();
     expect(screen.getAllByText("开发者")).toHaveLength(1);
     await user.click(screen.getByRole("button", { name: "在 Tab 打开会话" }));
     expect(onOpenMemberTab).toHaveBeenCalledWith(501, sameNameNode);
@@ -365,7 +376,48 @@ describe("TeamCollabMemberCard", () => {
       </I18nProvider>,
     );
     expect(screen.getByText("分析仓库结构")).toBeInTheDocument();
+    const reasoningLiveStatus = container.querySelector(
+      '.tf-live-status[role="status"]',
+    );
+    expect(reasoningLiveStatus).not.toBeNull();
+    expect(
+      reasoningLiveStatus?.querySelector("p.tf-live-status__text"),
+    ).toHaveTextContent("分析仓库结构");
+    expect(reasoningLiveStatus?.querySelector("svg")).toBeNull();
+    expect(container.querySelector(".tf-feed-notice")).toBeNull();
     expect(container.querySelector(".tf-time")).not.toBeNull();
+
+    // 已有 assistant_message 且 liveStatus 为 null 时不渲染 .tf-live-status
+    useAgentMessageStreamMock.mockReturnValue({
+      state: makeStreamState({
+        turnStatus: "running",
+        entries: [
+          {
+            id: "a-only",
+            kind: "assistant_message",
+            item: { type: "assistant_message", text: "正在输出回复" },
+          },
+        ],
+      }),
+      dispatch: vi.fn(),
+    });
+    rerender(
+      <I18nProvider fixedLocale="zh">
+        <TeamCollabMemberCard
+          projectId={1}
+          slot={makeSlot({
+            node: sameNameNode,
+            memberName: "开发者",
+            phase: "streaming",
+            startedAt: 1_700_000_000_000,
+          })}
+          onLiveActivityChange={onLiveActivityChange}
+        />
+      </I18nProvider>,
+    );
+    expect(screen.getByText("正在输出回复")).toBeInTheDocument();
+    expect(container.querySelector(".tf-live-status")).toBeNull();
+    expect(container.querySelector(".tf-feed-notice")).toBeNull();
   });
 
   it("streaming 降级分支：script、tui、null sessionId 与负合成 sessionId 均不挂载 JSON 流且按条件展示 Tab 按钮", async () => {

@@ -198,6 +198,10 @@ pub struct WorkflowRunNodeRecord {
     pub updated_at: i64,
 }
 
+fn is_zero_i64(value: &i64) -> bool {
+    *value == 0
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkflowRunDetail {
@@ -205,6 +209,8 @@ pub struct WorkflowRunDetail {
     pub nodes: Vec<WorkflowRunNodeRecord>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub initial_prompt: Option<String>,
+    #[serde(default, skip_serializing_if = "is_zero_i64")]
+    pub pending_plan_revision_count: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]

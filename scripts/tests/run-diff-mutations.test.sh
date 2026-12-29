@@ -401,7 +401,7 @@ set -e
 [[ "${orphan_rc}" == "2" ]] || fail "无关联测试时 --auto-tests 应退出 2，实际 ${orphan_rc}：${orphan_out}"
 [[ "${orphan_out}" == *"--tests"* ]] || fail "无关联测试错误应提示显式 --tests：${orphan_out}"
 
-echo "==> 6. 等价变异静态过滤（equivalent-typeof-number-guard / equivalent-null-default）、开关与两阶段测试路由"
+echo "==> 6. 等价变异静态过滤（equivalent-typeof-number-guard / equivalent-null-default / equivalent-null-passthrough-guard / equivalent-unknown-record-guard）、开关与两阶段测试路由"
 eq_repo="${tmp_dir}/eq-repo"
 mkdir -p "${eq_repo}/src/eq" "${eq_repo}/scripts" "${eq_repo}/node_modules"
 ln -s "${repo_root}/node_modules/typescript" "${eq_repo}/node_modules/typescript"
@@ -432,6 +432,32 @@ export function safeCheck({
   const a = onlyBool ? "y" : "n";
   const b = strictCmp === null ? "null" : "ok";
   return { a, b, forwarded };
+}
+function asSafeRecord(value: unknown): Record<string, unknown> | null {
+  return value != null && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+export function readSafe(input: unknown): unknown {
+  const rec = asSafeRecord(input);
+  return rec?.foo;
+}
+function asKeysRecord(value: unknown): Record<string, unknown> | null {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+export function readKeys(input: unknown): string[] {
+  const rec = asKeysRecord(input);
+  return rec ? Object.keys(rec) : [];
+}
+export function asExportedRecord(value: unknown): Record<string, unknown> | null {
+  return value != null && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+export function nonNullFalseBranch(value: unknown): object {
+  return value !== null && typeof value === "object" ? value : {};
 }
 TS
 
@@ -464,6 +490,34 @@ assert.ok(
 assert.ok(
   d.mutations.some((m) => m.kind === "optional-default" && m.line === 10),
   `透传返回值 forwarded 不得跳过: ${JSON.stringify(d.mutations)}`,
+);
+assert.ok(
+  d.skipped.some((s) => s.line === 21 && s.reason === "equivalent-null-passthrough-guard"),
+  `asSafeRecord 的 value != null 应被跳过: ${JSON.stringify(d.skipped)}`,
+);
+assert.equal(
+  d.skipped.filter((s) => s.line === 21 && s.reason === "equivalent-unknown-record-guard").length,
+  2,
+  `asSafeRecord 的 typeof/!Array.isArray 均应被跳过: ${JSON.stringify(d.skipped)}`,
+);
+assert.ok(
+  d.skipped.some((s) => s.line === 30 && s.reason === "equivalent-null-passthrough-guard"),
+  `asKeysRecord 的 value !== null 仍为透传等价，应被跳过: ${JSON.stringify(d.skipped)}`,
+);
+assert.equal(
+  d.skipped.filter((s) => s.line === 30 && s.reason === "equivalent-unknown-record-guard").length,
+  0,
+  `asKeysRecord 被 Object.keys(rec) 消费，typeof/!Array.isArray 不得跳过: ${JSON.stringify(d.skipped)}`,
+);
+assert.equal(
+  d.skipped.filter((s) => s.line === 39 && s.reason === "equivalent-unknown-record-guard").length,
+  0,
+  `exported 函数 asExportedRecord 不得跳过 unknown-record 守卫: ${JSON.stringify(d.skipped)}`,
+);
+assert.equal(
+  d.skipped.filter((s) => s.line === 44).length,
+  0,
+  `假分支返回 {} 非 null 时，不得跳过任何守卫: ${JSON.stringify(d.skipped)}`,
 );
 NODE
 

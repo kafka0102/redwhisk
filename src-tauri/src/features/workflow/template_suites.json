@@ -1,0 +1,498 @@
+[
+  {
+    "key": "matt",
+    "name": "Matt Skills",
+    "tag": "推荐 · TDD 工程流",
+    "description": "源自 mattpocock/skills，强调需求拷问、规格文档、垂直切片拆票、TDD 与双轴评审。",
+    "defaultTeamName": "Matt 研发小队",
+    "repoBaseUrl": "https://github.com/mattpocock/skills/tree/main/skills/engineering/",
+    "skills": [
+      {
+        "name": "grill-with-docs",
+        "summary": "逐题拷问需求并同步术语表/ADR 文档",
+        "gitUrl": "https://github.com/mattpocock/skills/tree/main/skills/engineering/grill-with-docs"
+      },
+      {
+        "name": "to-spec",
+        "summary": "将已对齐共识浓缩为边界清晰的技术规格",
+        "gitUrl": "https://github.com/mattpocock/skills/tree/main/skills/engineering/to-spec"
+      },
+      {
+        "name": "to-tickets",
+        "summary": "按垂直切片拆解可独立验收的小粒度任务票",
+        "gitUrl": "https://github.com/mattpocock/skills/tree/main/skills/engineering/to-tickets"
+      },
+      {
+        "name": "tdd",
+        "summary": "强制红-绿-重构循环，防事后补假测试",
+        "gitUrl": "https://github.com/mattpocock/skills/tree/main/skills/engineering/tdd"
+      },
+      {
+        "name": "code-review",
+        "summary": "并行双轴独立审查规范与需求达成度",
+        "gitUrl": "https://github.com/mattpocock/skills/tree/main/skills/engineering/code-review"
+      },
+      {
+        "name": "diagnosing-bugs",
+        "summary": "先建可重复红灯反馈回路，再做二分定位",
+        "gitUrl": "https://github.com/mattpocock/skills/tree/main/skills/engineering/diagnosing-bugs"
+      }
+    ],
+    "workflows": [
+      {
+        "key": "standard",
+        "name": "默认标准",
+        "defaultWorkflowName": "Matt 标准研发交付",
+        "description": "拷问需求 → 技术规格 → 拆票 → TDD 实现 → 双轴评审 → 门禁脚本",
+        "nodes": [
+          {
+            "id": "matt-std-clarify",
+            "name": "需求拷问与文档对齐",
+            "nodeType": "interactive",
+            "optional": false,
+            "rejectToNodeId": null,
+            "maxReworks": 1,
+            "reportMode": "comment",
+            "instruction": "【目标与输入】基于 Issue 标题、描述与仓库上下文，调用 `grill-with-docs` 与用户对齐范围、边界与领域术语。\n【执行要点】一次只提一个关键决策题并给出推荐项；代码可查事实自行读取验证，同步更新术语与关键约束。\n【产出与交接】输出共识摘要与验收口径，获用户确认后推进至下游节点。",
+            "command": "",
+            "timeoutSec": 300,
+            "recommendedAgentType": "claude",
+            "requiredSkillName": "grill-with-docs"
+          },
+          {
+            "id": "matt-std-spec",
+            "name": "生成技术规格",
+            "nodeType": "agent",
+            "optional": true,
+            "rejectToNodeId": "matt-std-clarify",
+            "maxReworks": 1,
+            "reportMode": "comment",
+            "instruction": "【目标与输入】依据已确认的需求共识，调用 `to-spec` 输出聚焦边界、模块 seam 与可判定验收标准的规格。\n【执行要点】避免硬编码易过期细节；逐条列明输入到输出样例、异常分支与测试切入点。\n【产出与交接】交付规格文档摘要并提交 pass 门禁结论进入拆票或实现。",
+            "command": "",
+            "timeoutSec": 360,
+            "recommendedAgentType": "claude",
+            "requiredSkillName": "to-spec"
+          },
+          {
+            "id": "matt-std-tickets",
+            "name": "垂直切片拆票",
+            "nodeType": "agent",
+            "optional": true,
+            "rejectToNodeId": "matt-std-spec",
+            "maxReworks": 1,
+            "reportMode": "comment",
+            "instruction": "【目标与输入】基于技术规格文档，调用 `to-tickets` 拆分为纵向完整切片、独立可验收的任务清单。\n【执行要点】明确前置依赖顺序与每张票的验收条目，确保规格覆盖率达到 100%。\n【产出与交接】输出任务顺序与依赖摘要并推进至「TDD 驱动实现」。",
+            "command": "",
+            "timeoutSec": 300,
+            "recommendedAgentType": "claude",
+            "requiredSkillName": "to-tickets"
+          },
+          {
+            "id": "matt-std-dev",
+            "name": "TDD 驱动实现",
+            "nodeType": "agent",
+            "optional": false,
+            "rejectToNodeId": "matt-std-clarify",
+            "maxReworks": 2,
+            "reportMode": "card",
+            "instruction": "【目标与输入】依据共识/规格或上游返工阻塞项，调用 `tdd` 按红-绿-重构循环完成最小实现。\n【执行要点】先编写命中目标缺陷的失败测试并确认红灯，再补最小代码转绿并整理边界；返工时逐条清零 BLOCKING。\n【产出与交接】提交改动与测试验证摘要，向评审或门禁节点提交 pass 门禁结论。",
+            "command": "",
+            "timeoutSec": 600,
+            "recommendedAgentType": "codex",
+            "requiredSkillName": "tdd"
+          },
+          {
+            "id": "matt-std-cr",
+            "name": "双轴 Code Review",
+            "nodeType": "agent",
+            "optional": true,
+            "rejectToNodeId": "matt-std-dev",
+            "maxReworks": 1,
+            "reportMode": "comment",
+            "instruction": "【目标与输入】审查本轮全部 diff 与直接调用方，调用 `code-review` 执行双轴独立核验。\n【执行要点】分别校验「代码规范轴」与「需求规格轴」，核查边界处理、测试有效性及是否存在多余改动。\n【产出与交接】通过则提交 pass；未通过则提交 rework 打回开发节点并附 blocking=true 清单。",
+            "command": "",
+            "timeoutSec": 360,
+            "recommendedAgentType": "claude",
+            "requiredSkillName": "code-review"
+          },
+          {
+            "id": "matt-std-test",
+            "name": "门禁脚本验证",
+            "nodeType": "script",
+            "optional": true,
+            "rejectToNodeId": "matt-std-dev",
+            "maxReworks": 1,
+            "reportMode": "card",
+            "instruction": "执行项目验证脚本 `pnpm test`，非零退出码自动回传开发节点修复。",
+            "command": "pnpm test",
+            "timeoutSec": 600,
+            "recommendedAgentType": null,
+            "requiredSkillName": null
+          }
+        ]
+      },
+      {
+        "key": "bugfix",
+        "name": "Bug 修复",
+        "defaultWorkflowName": "Matt Bug 诊断与修复",
+        "description": "根因复现与诊断 → TDD 回归修复 → 回归双轴评审 → 门禁验证",
+        "nodes": [
+          {
+            "id": "matt-bug-diag",
+            "name": "根因复现与诊断",
+            "nodeType": "agent",
+            "optional": false,
+            "rejectToNodeId": null,
+            "maxReworks": 1,
+            "reportMode": "comment",
+            "instruction": "【目标与输入】依据缺陷现象与日志，调用 `diagnosing-bugs` 先建立可重复失败的反馈回路。\n【执行要点】复现命令稳定变红前禁止凭空猜测方案；二分缩小故障范围并确认唯一根因。\n【产出与交接】输出复现命令、根因定位与最小修复范围，推进至「TDD 回归修复」。",
+            "command": "",
+            "timeoutSec": 420,
+            "recommendedAgentType": "claude",
+            "requiredSkillName": "diagnosing-bugs"
+          },
+          {
+            "id": "matt-bug-fix",
+            "name": "TDD 回归修复",
+            "nodeType": "agent",
+            "optional": false,
+            "rejectToNodeId": "matt-bug-diag",
+            "maxReworks": 2,
+            "reportMode": "card",
+            "instruction": "【目标与输入】依据已定位的根因与复现用例，调用 `tdd` 先固化失败测试再实施最小修复。\n【执行要点】不顺手重构无关代码，确保回归测试先红后绿并跑通受影响模块。\n【产出与交接】提交修复变更与回归证据，交由下游评审/门禁验证。",
+            "command": "",
+            "timeoutSec": 480,
+            "recommendedAgentType": "codex",
+            "requiredSkillName": "tdd"
+          },
+          {
+            "id": "matt-bug-cr",
+            "name": "回归双轴评审",
+            "nodeType": "agent",
+            "optional": true,
+            "rejectToNodeId": "matt-bug-fix",
+            "maxReworks": 1,
+            "reportMode": "comment",
+            "instruction": "【目标与输入】审查本次缺陷修复 diff，调用 `code-review` 检查根因消除情况与回归风险。\n【执行要点】核验复现测试是否真实覆盖缺陷条件、是否引入越界修改或新的规范问题。\n【产出与交接】通过提交 pass，未通过附 blocking=true 清单打回修复。",
+            "command": "",
+            "timeoutSec": 300,
+            "recommendedAgentType": "claude",
+            "requiredSkillName": "code-review"
+          },
+          {
+            "id": "matt-bug-test",
+            "name": "回归门禁验证",
+            "nodeType": "script",
+            "optional": true,
+            "rejectToNodeId": "matt-bug-fix",
+            "maxReworks": 1,
+            "reportMode": "card",
+            "instruction": "运行回归测试门禁 `pnpm test`，失败时打回「TDD 回归修复」。",
+            "command": "pnpm test",
+            "timeoutSec": 360,
+            "recommendedAgentType": null,
+            "requiredSkillName": null
+          }
+        ]
+      },
+      {
+        "key": "normal",
+        "name": "普通",
+        "defaultWorkflowName": "Matt 轻量直出流",
+        "description": "TDD 实现与自测 → 双轴 Code Review → 测试脚本验证",
+        "nodes": [
+          {
+            "id": "matt-nrm-dev",
+            "name": "TDD 实现与自测",
+            "nodeType": "agent",
+            "optional": false,
+            "rejectToNodeId": null,
+            "maxReworks": 1,
+            "reportMode": "card",
+            "instruction": "【目标与输入】依据明确的小任务描述，调用 `tdd` 独立完成实现与单测。\n【执行要点】保持最小改动，先写目标测试转红再实现转绿，避免额外扩展需求。\n【产出与交接】提交改动并附上已运行命令与结果摘要。",
+            "command": "",
+            "timeoutSec": 600,
+            "recommendedAgentType": "codex",
+            "requiredSkillName": "tdd"
+          },
+          {
+            "id": "matt-nrm-cr",
+            "name": "双轴 Code Review",
+            "nodeType": "agent",
+            "optional": true,
+            "rejectToNodeId": "matt-nrm-dev",
+            "maxReworks": 1,
+            "reportMode": "comment",
+            "instruction": "【目标与输入】快速审计本次轻量任务改动，调用 `code-review` 双轴核验规范与目标达成度。\n【执行要点】聚焦逻辑缺陷、边界漏洞与测试有效性。\n【产出与交接】通过则提交 pass，未通过附阻塞清单打回。",
+            "command": "",
+            "timeoutSec": 300,
+            "recommendedAgentType": "claude",
+            "requiredSkillName": "code-review"
+          },
+          {
+            "id": "matt-nrm-test",
+            "name": "测试脚本验证",
+            "nodeType": "script",
+            "optional": true,
+            "rejectToNodeId": "matt-nrm-dev",
+            "maxReworks": 1,
+            "reportMode": "card",
+            "instruction": "执行 `pnpm test` 校验无回归后流转至待验收。",
+            "command": "pnpm test",
+            "timeoutSec": 300,
+            "recommendedAgentType": null,
+            "requiredSkillName": null
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "key": "gstack",
+    "name": "gstack",
+    "tag": "创业评审 · QA 闭环",
+    "description": "源自 garrytan/gstack，强调产品方向拷问、工程架构评审、上线前严审、浏览器 QA 与发布收尾。",
+    "defaultTeamName": "gstack 研发小队",
+    "repoBaseUrl": "https://github.com/garrytan/gstack/tree/main/",
+    "skills": [
+      {
+        "name": "office-hours",
+        "summary": "YC 合伙人式拷问产品目标并产出方案备忘录",
+        "gitUrl": "https://github.com/garrytan/gstack/tree/main/office-hours"
+      },
+      {
+        "name": "plan-eng-review",
+        "summary": "工程负责人视角锁定数据流、边界与测试计划",
+        "gitUrl": "https://github.com/garrytan/gstack/tree/main/plan-eng-review"
+      },
+      {
+        "name": "careful",
+        "summary": "高危命令拦截与安全编码护栏",
+        "gitUrl": "https://github.com/garrytan/gstack/tree/main/careful"
+      },
+      {
+        "name": "review",
+        "summary": "上线前苛刻代码审查，捕获隐藏缺陷与竞态",
+        "gitUrl": "https://github.com/garrytan/gstack/tree/main/review"
+      },
+      {
+        "name": "qa",
+        "summary": "驱动真实浏览器走查主路径、视觉与回归缺陷",
+        "gitUrl": "https://github.com/garrytan/gstack/tree/main/qa"
+      },
+      {
+        "name": "ship",
+        "summary": "同步主干、复跑校验并附验证证据完成发布收尾",
+        "gitUrl": "https://github.com/garrytan/gstack/tree/main/ship"
+      }
+    ],
+    "workflows": [
+      {
+        "key": "standard",
+        "name": "默认标准",
+        "defaultWorkflowName": "gstack 标准产品交付",
+        "description": "方向拷问 → 架构评审 → 安全编码 → 上线前代码 Review → 浏览器 QA → 发布收尾",
+        "nodes": [
+          {
+            "id": "gs-std-oh",
+            "name": "产品方向拷问",
+            "nodeType": "interactive",
+            "optional": false,
+            "rejectToNodeId": null,
+            "maxReworks": 1,
+            "reportMode": "comment",
+            "instruction": "【目标与输入】调用 `office-hours` 对齐用户痛点、核心价值与非目标范围。\n【执行要点】质疑模糊假设，列出 2–3 个备选路径及取舍，不提前写业务代码。\n【产出与交接】形成精简方案备忘录，获用户确认后推进。",
+            "command": "",
+            "timeoutSec": 300,
+            "recommendedAgentType": "claude",
+            "requiredSkillName": "office-hours"
+          },
+          {
+            "id": "gs-std-eng",
+            "name": "工程架构评审",
+            "nodeType": "agent",
+            "optional": true,
+            "rejectToNodeId": "gs-std-oh",
+            "maxReworks": 1,
+            "reportMode": "comment",
+            "instruction": "【目标与输入】基于方案备忘录，调用 `plan-eng-review` 锁定数据流、状态迁移、失败路径与测试计划。\n【执行要点】排查并发竞态、回退逻辑与影响范围，识别最小改动边界。\n【产出与交接】输出工程评审结论并交由编码实现节点执行。",
+            "command": "",
+            "timeoutSec": 360,
+            "recommendedAgentType": "claude",
+            "requiredSkillName": "plan-eng-review"
+          },
+          {
+            "id": "gs-std-dev",
+            "name": "功能编码实现",
+            "nodeType": "agent",
+            "optional": false,
+            "rejectToNodeId": "gs-std-oh",
+            "maxReworks": 2,
+            "reportMode": "card",
+            "instruction": "【目标与输入】启用 `careful` 安全护栏，依据评审方案完成代码与测试改动。\n【执行要点】严防破坏性命令与越界改动，按最小切片实现并跑通局部单测。\n【产出与交接】提交改动并附上命令输出摘要，推进至「上线前代码 Review」。",
+            "command": "",
+            "timeoutSec": 600,
+            "recommendedAgentType": "codex",
+            "requiredSkillName": "careful"
+          },
+          {
+            "id": "gs-std-rev",
+            "name": "上线前代码 Review",
+            "nodeType": "agent",
+            "optional": false,
+            "rejectToNodeId": "gs-std-dev",
+            "maxReworks": 1,
+            "reportMode": "comment",
+            "instruction": "【目标与输入】调用 `review` 对未提交/分支改动执行严格代码审查。\n【执行要点】重点捕捉可能通过单测却在生产崩溃的竞态、空值与安全隐患。\n【产出与交接】通过提交 pass；发现阻塞问题提交 rework 打回开发节点。",
+            "command": "",
+            "timeoutSec": 360,
+            "recommendedAgentType": "claude",
+            "requiredSkillName": "review"
+          },
+          {
+            "id": "gs-std-qa",
+            "name": "浏览器 QA 实测",
+            "nodeType": "agent",
+            "optional": true,
+            "rejectToNodeId": "gs-std-dev",
+            "maxReworks": 1,
+            "reportMode": "card",
+            "instruction": "【目标与输入】调用 `qa` 以真实用户路径走查页面交互、关键表单与异常态。\n【执行要点】记录复现步骤与截图/断言证据；依赖本地浏览器环境时确认可用性。\n【产出与交接】验证无阻塞缺陷后提交 pass，否则打回修复。",
+            "command": "",
+            "timeoutSec": 480,
+            "recommendedAgentType": "claude",
+            "requiredSkillName": "qa"
+          },
+          {
+            "id": "gs-std-ship",
+            "name": "发布检查与收尾",
+            "nodeType": "agent",
+            "optional": true,
+            "rejectToNodeId": "gs-std-dev",
+            "maxReworks": 1,
+            "reportMode": "card",
+            "instruction": "【目标与输入】调用 `ship` 完成收尾测试核对与验证证据汇总。\n【执行要点】确认无敏感信息泄露、工作区干净，并附真实测试结果说明。\n【产出与交接】输出可交付摘要，流转至待验收。",
+            "command": "",
+            "timeoutSec": 360,
+            "recommendedAgentType": "codex",
+            "requiredSkillName": "ship"
+          }
+        ]
+      },
+      {
+        "key": "bugfix",
+        "name": "Bug 修复",
+        "defaultWorkflowName": "gstack QA 排查与修复",
+        "description": "问题复现与排查 → 定向安全修复 → 上线前回归 Review → QA 复测与收尾",
+        "nodes": [
+          {
+            "id": "gs-bug-repro",
+            "name": "问题复现与排查",
+            "nodeType": "agent",
+            "optional": false,
+            "rejectToNodeId": null,
+            "maxReworks": 1,
+            "reportMode": "comment",
+            "instruction": "【目标与输入】调用 `qa` 复现缺陷路径并记录稳定触发步骤与错误现场。\n【执行要点】确认影响范围与是否伴随视觉或交互回归。\n【产出与交接】输出清晰复现记录与定位线索，推进至「定向安全修复」。",
+            "command": "",
+            "timeoutSec": 420,
+            "recommendedAgentType": "claude",
+            "requiredSkillName": "qa"
+          },
+          {
+            "id": "gs-bug-fix",
+            "name": "定向安全修复",
+            "nodeType": "agent",
+            "optional": false,
+            "rejectToNodeId": "gs-bug-repro",
+            "maxReworks": 2,
+            "reportMode": "card",
+            "instruction": "【目标与输入】在 `careful` 护栏保护下实施最小化定向修复并补回归测试。\n【执行要点】避免大范围重构与高危命令，确保仅消除根因。\n【产出与交接】提交修复并附验证结果，推进至回归审查。",
+            "command": "",
+            "timeoutSec": 480,
+            "recommendedAgentType": "codex",
+            "requiredSkillName": "careful"
+          },
+          {
+            "id": "gs-bug-rev",
+            "name": "上线前回归 Review",
+            "nodeType": "agent",
+            "optional": true,
+            "rejectToNodeId": "gs-bug-fix",
+            "maxReworks": 1,
+            "reportMode": "comment",
+            "instruction": "【目标与输入】调用 `review` 审查本次 Bug 修复差异。\n【执行要点】核查边界安全、并发隐患及是否覆盖复现场景。\n【产出与交接】通过提交 pass，未通过附阻塞项打回。",
+            "command": "",
+            "timeoutSec": 300,
+            "recommendedAgentType": "claude",
+            "requiredSkillName": "review"
+          },
+          {
+            "id": "gs-bug-qa",
+            "name": "QA 复测与收尾",
+            "nodeType": "agent",
+            "optional": true,
+            "rejectToNodeId": "gs-bug-fix",
+            "maxReworks": 1,
+            "reportMode": "card",
+            "instruction": "【目标与输入】调用 `qa` 沿原复现路径复测并抽检相邻流程。\n【执行要点】确认缺陷彻底消除且无新增报错或布局回归。\n【产出与交接】附复测证据并流转至待验收。",
+            "command": "",
+            "timeoutSec": 360,
+            "recommendedAgentType": "claude",
+            "requiredSkillName": "qa"
+          }
+        ]
+      },
+      {
+        "key": "normal",
+        "name": "普通",
+        "defaultWorkflowName": "gstack 轻量发布流",
+        "description": "轻量编码实现 → 上线前 Review → 发布收尾",
+        "nodes": [
+          {
+            "id": "gs-nrm-dev",
+            "name": "轻量编码实现",
+            "nodeType": "agent",
+            "optional": false,
+            "rejectToNodeId": null,
+            "maxReworks": 1,
+            "reportMode": "card",
+            "instruction": "【目标与输入】在 `careful` 护栏下完成轻量功能或配置改动。\n【执行要点】保持改动聚焦、避免无关修改并跑通对应验证。\n【产出与交接】输出变更摘要与自测结果。",
+            "command": "",
+            "timeoutSec": 480,
+            "recommendedAgentType": "codex",
+            "requiredSkillName": "careful"
+          },
+          {
+            "id": "gs-nrm-rev",
+            "name": "上线前 Review",
+            "nodeType": "agent",
+            "optional": true,
+            "rejectToNodeId": "gs-nrm-dev",
+            "maxReworks": 1,
+            "reportMode": "comment",
+            "instruction": "【目标与输入】调用 `review` 对变更执行上线前代码检查。\n【执行要点】拦截隐藏逻辑错误、未处理分支与规范违背。\n【产出与交接】通过提交 pass，未通过打回修复。",
+            "command": "",
+            "timeoutSec": 300,
+            "recommendedAgentType": "claude",
+            "requiredSkillName": "review"
+          },
+          {
+            "id": "gs-nrm-ship",
+            "name": "发布收尾",
+            "nodeType": "agent",
+            "optional": true,
+            "rejectToNodeId": "gs-nrm-dev",
+            "maxReworks": 1,
+            "reportMode": "card",
+            "instruction": "【目标与输入】调用 `ship` 核对变更与验证证据并完成收尾。\n【执行要点】确保工作区干净、变更可追溯。\n【产出与交接】输出交付说明并进入待验收。",
+            "command": "",
+            "timeoutSec": 300,
+            "recommendedAgentType": "codex",
+            "requiredSkillName": "ship"
+          }
+        ]
+      }
+    ]
+  }
+]

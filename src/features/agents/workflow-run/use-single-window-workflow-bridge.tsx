@@ -133,6 +133,7 @@ export function useSingleWindowWorkflowBridge({
   const completionAttention = useWorkflowCompletionAttention({
     runsByDisplaySessionId,
     projectedSessions,
+    allSessions,
     focusedSessionId,
   });
   const {

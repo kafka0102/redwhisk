@@ -5,7 +5,8 @@ use super::workflow_run_codec::{encode_json_value, encode_snapshot_payload};
 pub use super::workflow_run_queries::format_initial_issue_prompt;
 use super::workflow_run_queries::{
     event_from_row, insert_event_row, insert_node_row, load_issue_prompts_for_runs,
-    load_nodes_for_runs, node_from_row, run_from_row, EVENT_COLUMNS, NODE_COLUMNS, RUN_COLUMNS,
+    load_nodes_for_runs, load_pending_plan_revision_counts_for_runs, node_from_row, run_from_row,
+    EVENT_COLUMNS, NODE_COLUMNS, RUN_COLUMNS,
 };
 use crate::types::workflow_run::{
     CreateWorkflowRunRecord, NewWorkflowRunEventRecord, NewWorkflowRunNodeRecord,
@@ -78,10 +79,13 @@ impl<'connection> WorkflowRunRepository<'connection> {
         let mut nodes_by_run = load_nodes_for_runs(self.connection, &[run_id])?;
         let mut prompts_by_run =
             load_issue_prompts_for_runs(self.connection, std::slice::from_ref(&run))?;
+        let mut pending_counts =
+            load_pending_plan_revision_counts_for_runs(self.connection, &[run_id])?;
         Ok(Some(WorkflowRunDetail {
             initial_prompt: prompts_by_run.remove(&run.id),
             run,
             nodes: nodes_by_run.remove(&run_id).unwrap_or_default(),
+            pending_plan_revision_count: pending_counts.remove(&run_id).unwrap_or(0),
         }))
     }
 
@@ -278,15 +282,19 @@ impl<'connection> WorkflowRunRepository<'connection> {
         let run_ids: Vec<i64> = runs.iter().map(|r| r.id).collect();
         let mut nodes_by_run = load_nodes_for_runs(self.connection, &run_ids)?;
         let mut prompts_by_run = load_issue_prompts_for_runs(self.connection, &runs)?;
+        let mut pending_counts =
+            load_pending_plan_revision_counts_for_runs(self.connection, &run_ids)?;
         Ok(runs
             .into_iter()
             .map(|run| {
                 let nodes = nodes_by_run.remove(&run.id).unwrap_or_default();
                 let initial_prompt = prompts_by_run.remove(&run.id);
+                let pending_plan_revision_count = pending_counts.remove(&run.id).unwrap_or(0);
                 WorkflowRunDetail {
                     run,
                     nodes,
                     initial_prompt,
+                    pending_plan_revision_count,
                 }
             })
             .collect())

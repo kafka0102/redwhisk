@@ -5,7 +5,7 @@ use std::path::Path;
 
 use crate::types::agent_session::TimelineHistoryItem;
 use crate::types::agent_session_stream::{
-    AgentPermissionRequest, AgentStreamEvent, AgentTimelineItem,
+    AgentPermissionRequest, AgentStreamEvent, AgentTimelineItem, ToolCallStatus,
 };
 use crate::types::agent_session_timeline::TimelineViewScope;
 use crate::types::errors::CommandError;
@@ -14,14 +14,15 @@ use super::super::service::agent_session_start_error;
 use super::super::session_log_gzip::is_gzip_log_path;
 use super::super::session_log_window::{log_logical_size, scan_capped_prefix_state};
 use super::super::timeline::{
-    prepend_missing_roster, record_full_or_window_state, structured_events_from_log_line,
+    merge_tool_call_timeline_item, prepend_missing_roster, record_full_or_window_state,
+    strip_all_tool_call_body, strip_subagent_tool_call_body, structured_events_from_log_line,
     StateDelta, StructuredTimelineHistory, TimelineState,
 };
 use super::super::timeline_compact::TimelineCompactor;
 use super::super::timeline_filter::{
     close_running_subagent_summaries, estimate_item_bytes, item_matches_scope, reasoning_policy,
     ReasoningPolicy, SubagentSummaryTracker, TimelineQueryOptions,
-    PREFIX_COLD_SCAN_TAIL_BUDGET_BYTES,
+    PREFIX_COLD_SCAN_TAIL_BUDGET_BYTES, TIMELINE_HOT_TOOL_CALL_LIMIT,
 };
 
 pub(super) struct SelectedFrame {
@@ -258,6 +259,96 @@ pub(super) fn merge_prefix_and_live_state(
     Ok(merged.pending_permissions)
 }
 
+pub(super) fn is_completed_tool_call(item: &AgentTimelineItem) -> bool {
+    matches!(
+        item,
+        AgentTimelineItem::ToolCall { status, .. } if *status != ToolCallStatus::Running
+    )
+}
+
+pub(super) fn strip_cold_completed_tool_calls(items: &mut [TimelineHistoryItem]) {
+    let mut hot_completed = 0usize;
+    for entry in items.iter_mut().rev() {
+        if !is_completed_tool_call(&entry.item) {
+            continue;
+        }
+        if hot_completed >= TIMELINE_HOT_TOOL_CALL_LIMIT {
+            strip_all_tool_call_body(&mut entry.item);
+        } else {
+            hot_completed += 1;
+        }
+    }
+}
+
+pub(super) fn merge_existing_tool_frame(
+    selected: &mut [SelectedFrame],
+    older_item: AgentTimelineItem,
+    call_id: &str,
+    subagent_id: &Option<String>,
+    view_scope: TimelineViewScope,
+    stripped_cold_tools: &HashSet<(String, Option<String>)>,
+) {
+    let Some(existing) = selected.iter_mut().find(|frame| {
+        matches!(
+            &frame.item,
+            AgentTimelineItem::ToolCall {
+                call_id: ex_id,
+                subagent_id: ex_sub,
+                ..
+            } if ex_id == call_id && ex_sub == subagent_id
+        )
+    }) else {
+        return;
+    };
+    let newer = std::mem::replace(
+        &mut existing.item,
+        AgentTimelineItem::Error {
+            message: String::new(),
+        },
+    );
+    existing.item = merge_tool_call_timeline_item(older_item, newer);
+    if view_scope == TimelineViewScope::All {
+        strip_subagent_tool_call_body(&mut existing.item);
+    }
+    if stripped_cold_tools.contains(&(call_id.to_string(), subagent_id.clone())) {
+        strip_all_tool_call_body(&mut existing.item);
+    }
+}
+
+pub(super) fn fold_pending_reasoning_timestamp(
+    selected: &mut [SelectedFrame],
+    text: &str,
+    duration_ms: Option<u64>,
+    timestamp: i64,
+) {
+    let Some(SelectedFrame {
+        item:
+            AgentTimelineItem::Reasoning {
+                text: last_text,
+                duration_ms: last_duration,
+                ..
+            },
+        timestamp: last_ts,
+        ..
+    }) = selected.last_mut()
+    else {
+        return;
+    };
+    if last_duration.is_none() {
+        if let Some(prev_duration) = duration_ms {
+            if last_text.as_str() == text {
+                *last_duration = Some(prev_duration);
+            }
+        } else if timestamp > 0 {
+            *last_ts = if *last_ts > 0 {
+                (*last_ts).min(timestamp)
+            } else {
+                timestamp
+            };
+        }
+    }
+}
+
 pub(super) fn trim_items_tail_by_budget(
     items: &mut Vec<TimelineHistoryItem>,
     options: &TimelineQueryOptions,
@@ -288,22 +379,19 @@ pub(super) fn trim_items_tail_by_budget(
             k
         });
     }
-    let (mut count, mut tools, mut bytes, mut cut) = (0usize, 0usize, 0u64, 0usize);
+    let (mut count, mut bytes, mut cut) = (0usize, 0u64, 0usize);
     for (idx, entry) in items.iter().enumerate().rev() {
         if matches!(entry.item, AgentTimelineItem::SubagentRoster { .. }) {
             continue;
         }
-        let is_tool = matches!(entry.item, AgentTimelineItem::ToolCall { .. });
         let item_bytes = estimate_item_bytes(&entry.item);
         if count >= options.max_items
-            || (is_tool && tools >= options.max_tool_calls)
             || (count >= 1 && bytes.saturating_add(item_bytes) > options.max_bytes)
         {
             cut = idx + 1;
             break;
         }
         count += 1;
-        tools += usize::from(is_tool);
         bytes = bytes.saturating_add(item_bytes);
     }
     if cut > 0 {

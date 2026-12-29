@@ -872,6 +872,21 @@
         "templateKey": "required"
       }
     },
+    "CreateWorkflowFromWizardInput": {
+      "fields": {
+        "nodes": "required",
+        "suiteKey": "required",
+        "teamName": "required",
+        "workflowName": "required",
+        "workflowTypeKey": "required"
+      }
+    },
+    "CreateWorkflowFromWizardResult": {
+      "fields": {
+        "team": "required",
+        "workflow": "required"
+      }
+    },
     "DecideWorkflowGateInput": {
       "fields": {
         "action": "required",
@@ -2063,9 +2078,17 @@
     },
     "ProjectLabelDeleteImpact": {
       "fields": {
+        "issueStats": "optional",
         "labelId": "required",
         "skillNames": "required",
         "workflowNames": "required"
+      }
+    },
+    "ProjectLabelIssueStats": {
+      "fields": {
+        "open": "required",
+        "running": "required",
+        "total": "required"
       }
     },
     "ProjectLabelListResponse": {
@@ -2078,6 +2101,7 @@
         "color": "required",
         "del": "required",
         "id": "required",
+        "issueStats": "optional",
         "name": "required",
         "projectId": "required",
         "scope": "required",
@@ -3411,6 +3435,15 @@
         "worktreeSetupCommand": "required"
       }
     },
+    "WizardNodeAssignmentInput": {
+      "fields": {
+        "agentProfileId": "optional",
+        "command": "optional",
+        "instruction": "optional",
+        "nodeId": "required",
+        "requiredSkillIds": "optional"
+      }
+    },
     "WorkflowDefinitionListResponse": {
       "fields": {
         "workflows": "required"
@@ -3533,6 +3566,7 @@
       "fields": {
         "initialPrompt": "optional",
         "nodes": "required",
+        "pendingPlanRevisionCount": "optional",
         "run": "required"
       }
     },
@@ -3735,6 +3769,55 @@
     "WorkflowTemplateListResponse": {
       "fields": {
         "templates": "required"
+      }
+    },
+    "WorkflowTemplateSkillMeta": {
+      "fields": {
+        "gitUrl": "required",
+        "name": "required",
+        "summary": "required"
+      }
+    },
+    "WorkflowTemplateSuiteDescriptor": {
+      "fields": {
+        "defaultTeamName": "required",
+        "description": "required",
+        "key": "required",
+        "name": "required",
+        "repoBaseUrl": "required",
+        "skills": "required",
+        "tag": "required",
+        "workflows": "required"
+      }
+    },
+    "WorkflowTemplateSuiteListResponse": {
+      "fields": {
+        "suites": "required"
+      }
+    },
+    "WorkflowTemplateSuiteNode": {
+      "fields": {
+        "command": "required",
+        "id": "required",
+        "instruction": "required",
+        "maxReworks": "required",
+        "name": "required",
+        "nodeType": "required",
+        "optional": "required",
+        "recommendedAgentType": "required",
+        "rejectToNodeId": "required",
+        "reportMode": "required",
+        "requiredSkillName": "required",
+        "timeoutSec": "required"
+      }
+    },
+    "WorkflowTemplateSuiteWorkflow": {
+      "fields": {
+        "defaultWorkflowName": "required",
+        "description": "required",
+        "key": "required",
+        "name": "required",
+        "nodes": "required"
       }
     },
     "WorkspaceChangedFile": {

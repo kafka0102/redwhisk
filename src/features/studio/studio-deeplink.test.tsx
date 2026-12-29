@@ -318,7 +318,7 @@ describe("Studio 跨子区深链与技能小队引用跳转", () => {
     );
 
     await user.click(
-      await screen.findByRole("button", { name: "编辑 交付小队" }),
+      await screen.findByRole("button", { name: "查看小队 交付小队" }),
     );
     await user.click(screen.getByRole("button", { name: "标准研发交付 →" }));
     expect(
@@ -345,7 +345,7 @@ describe("Studio 跨子区深链与技能小队引用跳转", () => {
 
     render(<ControlledWorkflowJump />);
     await user.click(
-      await screen.findByRole("button", { name: "编辑 交付小队" }),
+      await screen.findByRole("button", { name: "查看小队 交付小队" }),
     );
     await user.click(screen.getByRole("button", { name: "标准研发交付 →" }));
     expect(onSectionChangeSpy).toHaveBeenCalledWith("workflows");
@@ -364,7 +364,7 @@ describe("Studio 跨子区深链与技能小队引用跳转", () => {
     );
 
     await user.click(
-      await screen.findByRole("button", { name: "编辑 交付小队" }),
+      await screen.findByRole("button", { name: "查看小队 交付小队" }),
     );
     await user.click(screen.getByRole("button", { name: "标准研发交付 →" }));
     expect(

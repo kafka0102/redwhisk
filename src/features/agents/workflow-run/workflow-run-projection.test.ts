@@ -376,7 +376,42 @@ describe("workflow-run-projection", () => {
     check(2, "failed", "failed", 201, 202, [], true, "failed");
     check(3, "running", "running", 301, 302, [302], true, "waiting_approval");
     check(4, "running", "running", 401, 402, [], false, "running");
-    check(5, "completed", "succeeded", 501, null, [501], false, "succeeded");
+    check(
+      5,
+      "completed",
+      "succeeded",
+      501,
+      null,
+      [501],
+      true,
+      "waiting_approval",
+    );
+    const terminalOrCancelledPerm = (
+      id: number,
+      rSt: WorkflowRunStatus,
+      issueStatus: "completed" | "running",
+    ) => {
+      const res = projectWorkflowRuns({
+        sessions: [s({ sessionId: id * 100 + 1, issueId: id, issueStatus })],
+        runs: [
+          mkRun(
+            { id, issueId: id, status: rSt, anchorSessionId: id * 100 + 1 },
+            [
+              mkNode("n0", 0, "N0", {
+                status: rSt === "cancelled" ? "stale" : "succeeded",
+                sessionId: id * 100 + 1,
+              }),
+            ],
+          ),
+        ],
+        pendingPermissionSessionIds: new Set([id * 100 + 1]),
+      });
+      expect(res.externalWaitingConfirmSessionIds.has(id * 100 + 1)).toBe(
+        false,
+      );
+    };
+    terminalOrCancelledPerm(7, "completed", "completed");
+    terminalOrCancelledPerm(8, "cancelled", "running");
     const waitingChildrenRes = projectWorkflowRuns({
       sessions: [],
       runs: [

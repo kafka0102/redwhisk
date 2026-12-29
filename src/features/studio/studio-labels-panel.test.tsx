@@ -124,7 +124,7 @@ describe("StudioLabelsSection", () => {
     mockListProjectLabels.mockResolvedValue({ labels: [BUG_LABEL] });
   });
 
-  it("单次全局加载标签，移除作用域筛选与作用域列，展示 4 列及有序多关联徽标", async () => {
+  it("单次全局加载标签，移除作用域筛选与表格列，展示卡片网格及有序多关联徽标", async () => {
     render(
       <I18nProvider fixedLocale="zh">
         <StudioLabelsSection />
@@ -142,24 +142,15 @@ describe("StudioLabelsSection", () => {
     expect(screen.queryByRole("group", { name: "范围筛选" })).toBeNull();
     expect(screen.queryByText("作用域")).toBeNull();
     expect(screen.queryByText("范围")).toBeNull();
+    expect(screen.queryByRole("table")).toBeNull();
 
-    const headers = screen
-      .getAllByRole("columnheader")
-      .map((cell) => cell.textContent?.trim());
-    expect(headers).toEqual([
-      "标签",
-      "关联工作流（优先排序）",
-      "关联技能（优先排序）",
-      "操作",
-    ]);
-
-    const row = screen.getByText("Bug").closest("tr");
-    expect(row).not.toBeNull();
-    const rowQueries = within(row!);
-    expect(rowQueries.getByText("1. 发布评审流")).toBeInTheDocument();
-    expect(rowQueries.getByText("2. 默认开发流")).toBeInTheDocument();
-    expect(rowQueries.queryByText("999")).toBeNull();
-    expect(rowQueries.getByText("tdd")).toBeInTheDocument();
+    const card = screen.getByText("Bug").closest(".studio-entity-card");
+    expect(card).not.toBeNull();
+    const cardQueries = within(card as HTMLElement);
+    expect(cardQueries.getByText("1. 发布评审流")).toBeInTheDocument();
+    expect(cardQueries.getByText("2. 默认开发流")).toBeInTheDocument();
+    expect(cardQueries.queryByText("999")).toBeNull();
+    expect(cardQueries.getByText("tdd")).toBeInTheDocument();
   });
 
   it("新建与编辑表单使用 OrderedMultiSelectChips 配置有序多关联并传 global payload 保存", async () => {

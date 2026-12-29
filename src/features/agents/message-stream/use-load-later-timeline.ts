@@ -158,8 +158,6 @@ export function useLoadLaterTimeline({
         dispatch({
           type: "APPEND_HISTORY",
           items: result.items,
-          hasEarlier: result.hasEarlier,
-          windowStartOffset: result.windowStartOffset,
           hasLater: canContinue,
           windowEndOffset: nextEnd,
           logSizeBytes: result.logSizeBytes,

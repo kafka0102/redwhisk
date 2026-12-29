@@ -52,7 +52,7 @@ function makeReasoningEntry(
 describe("message-stream-memory 常量与估算", () => {
   it("导出与 Spec 对齐的内存与推理裁剪常量", () => {
     expect(MAX_SESSION_WINDOW_ENTRIES).toBe(300);
-    expect(MAX_SESSION_WINDOW_BYTES).toBe(8 * 1024 * 1024);
+    expect(MAX_SESSION_WINDOW_BYTES).toBe(16 * 1024 * 1024);
     expect(MAX_TOTAL_CACHE_BYTES).toBe(32 * 1024 * 1024);
     expect(RUNTIME_REASONING_COMPACT_THRESHOLD_BYTES).toBe(10 * 1024 * 1024);
     expect(RUNTIME_COMPACT_MAX_REASONING_COUNT).toBe(5);
@@ -324,7 +324,7 @@ describe("pruneRuntimeReasoningEntries 推理裁剪矩阵", () => {
 });
 
 describe("enforceWindowMemoryBudget 双向硬上限裁剪", () => {
-  it("未超出 300 条且未超出 8 MiB 时原样返回", () => {
+  it("未超出 300 条且未超出 16 MiB 时原样返回", () => {
     const entries = [makeAssistantEntry("a1", "hi", 10)];
     const result = enforceWindowMemoryBudget(entries, "trim_head");
     expect(result.trimmed).toBe(false);
@@ -357,7 +357,7 @@ describe("enforceWindowMemoryBudget 双向硬上限裁剪", () => {
     expect(result.boundaryOffset).toBe(6 * 100);
   });
 
-  it("超出 8 MiB 时按字节裁剪且保底至少保留 1 条", () => {
+  it("超出 16 MiB 时按字节裁剪且保底至少保留 1 条", () => {
     const huge = "z".repeat(5 * 1024 * 1024); // ≈ 10 MiB UTF-16
     const entries = [
       makeAssistantEntry("h1", huge, 1000),

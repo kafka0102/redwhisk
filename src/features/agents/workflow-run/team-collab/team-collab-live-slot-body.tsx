@@ -13,6 +13,7 @@ import { useAgentMessageStream } from "../../message-stream/use-agent-message-st
 import { buildTeamCollabConversationTurns } from "./team-collab-conversation";
 import { TeamCollabConversationList } from "./team-collab-conversation-list";
 import { TeamCollabAgentCardShell } from "./team-collab-header";
+import { TeamCollabLiveStatusLine } from "./team-collab-live-status-line";
 import { TeamCollabStageDivider } from "./team-collab-stage-divider";
 import { formatCollabTime } from "./team-collab-steps-and-composer";
 import type {
@@ -158,9 +159,11 @@ function LiveJsonStreamSlot({
           timeText={timeText}
           onOpenMemberTab={onOpenMemberTab}
         >
-          <p className="tf-feed-notice">
-            {liveStatus ?? t("agentsFeature.workflowRun.liveStreamReceiving")}
-          </p>
+          <TeamCollabLiveStatusLine
+            text={
+              liveStatus ?? t("agentsFeature.workflowRun.liveStreamReceiving")
+            }
+          />
         </TeamCollabAgentCardShell>
       )}
     </section>

@@ -774,7 +774,7 @@ if grep -Fq -- 'pnpm test' "${calls_file}"; then
 fi
 
 set +e
-PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" REDWHISK_GATE_MAX_CONCURRENCY=1 REDWHISK_GATE_LOCK_TIMEOUT_SECS=0.3 \
+PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" REDWHISK_GATE_MAX_CONCURRENCY=1 REDWHISK_GATE_LOCK_TIMEOUT_SECS=0.3 REDWHISK_GATE_LOCK_ON_TIMEOUT=fail \
   bash "${sample}/scripts/check-frontend-gates.sh" >/dev/null 2>&1
 locked_rc=$?
 set -e
@@ -864,7 +864,7 @@ if grep -Fq -- 'pnpm test' "${calls_file}"; then
 fi
 
 set +e
-PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" REDWHISK_GATE_MAX_CONCURRENCY=2 REDWHISK_GATE_LOCK_TIMEOUT_SECS=0.35 \
+PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" REDWHISK_GATE_MAX_CONCURRENCY=2 REDWHISK_GATE_LOCK_TIMEOUT_SECS=0.35 REDWHISK_GATE_LOCK_ON_TIMEOUT=fail \
   bash "${sample}/scripts/check-frontend-gates.sh" >/dev/null 2>&1
 ms_locked_rc=$?
 set -e
@@ -964,7 +964,7 @@ TSX
 git -C "${sample}" add src/features/demo
 git -C "${sample}" -c commit.gpgsign=false commit -q -m "add browser dep graph"
 
-# 仅改间接依赖 panel.tsx 且未新增 lazy(/Suspense -> 不应误拉 drag.browser.test.tsx
+# 仅改间接依赖 panel.tsx（无 lazy/Suspense）-> 也应自动增量触发 drag.browser.test.tsx
 cat >"${sample}/src/features/demo/panel.tsx" <<'TSX'
 export function Panel() { return "updated"; }
 TSX
@@ -972,11 +972,25 @@ TSX
 PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
   bash "${sample}/scripts/check-frontend-gates.sh" >/dev/null ||
   fail "修改无 lazy 的间接依赖应通过"
-if grep -Fq -- 'pnpm test:browser' "${calls_file}"; then
-  fail "未引入 lazy/Suspense 的间接依赖不应误触发 browser 测试：$(cat "${calls_file}")"
-fi
+grep -Fqx -- 'pnpm test:browser --reporter=dot src/features/demo/drag.browser.test.tsx' "${calls_file}" ||
+  fail "无 lazy/Suspense 的静态传递依赖变更应自动增量触发受影响浏览器测试：$(cat "${calls_file}")"
 
-# 在间接依赖 panel.tsx 新增 lazy( -> 应自动增量触发 drag.browser.test.tsx
+# 修改图外无关生产文件 -> 不应误触发 drag.browser.test.tsx
+git -C "${sample}" checkout -- src/features/demo/panel.tsx
+mkdir -p "${sample}/src/features/unrelated"
+cat >"${sample}/src/features/unrelated/foo.ts" <<'TS'
+export const foo = 1;
+TS
+: >"${calls_file}"
+PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
+  bash "${sample}/scripts/check-frontend-gates.sh" >/dev/null ||
+  fail "修改依赖图外无关生产文件应通过"
+if grep -Fq -- 'pnpm test:browser' "${calls_file}"; then
+  fail "依赖图外无关生产文件变更不应误触发 browser 测试：$(cat "${calls_file}")"
+fi
+rm -rf "${sample}/src/features/unrelated"
+
+# 在间接依赖 panel.tsx 新增 lazy( -> 同样自动增量触发 drag.browser.test.tsx
 cat >"${sample}/src/features/demo/panel.tsx" <<'TSX'
 import { lazy } from "react";
 const LazySub = lazy(() => import("./sub"));
@@ -1318,7 +1332,7 @@ light_out="$(
 set +e
 full_locked_out="$(
   PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
-    REDWHISK_GATE_MAX_CONCURRENCY=1 REDWHISK_GATE_LOCK_TIMEOUT_SECS=1 \
+    REDWHISK_GATE_MAX_CONCURRENCY=1 REDWHISK_GATE_LOCK_TIMEOUT_SECS=1 REDWHISK_GATE_LOCK_ON_TIMEOUT=fail \
     bash "${sample}/scripts/check-frontend-gates.sh" 2>&1
 )"
 full_locked_rc=$?
@@ -1431,7 +1445,7 @@ printf '%s\n' "export const enum Kind { A = 1 }" >"${sample}/src/runtime-enum.ts
 set +e
 PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
   REDWHISK_TS_MODULE_PATH="${ts_module_path}" \
-  REDWHISK_GATE_MAX_CONCURRENCY=1 REDWHISK_GATE_LOCK_TIMEOUT_SECS=0.3 \
+  REDWHISK_GATE_MAX_CONCURRENCY=1 REDWHISK_GATE_LOCK_TIMEOUT_SECS=0.3 REDWHISK_GATE_LOCK_ON_TIMEOUT=fail \
   bash "${sample}/scripts/check-frontend-gates.sh" >/dev/null 2>&1
 enum_locked_rc=$?
 set -e
@@ -1641,7 +1655,8 @@ grep -Eq '^pnpm test --reporter=dot --reporter=json --outputFile=[^ ]+$' "${call
 echo "==> --resume-browser 参数冲突、阶段凭证 browser=pending、同内容树续跑与变更回落"
 help_out="$(bash "${source_script}" --help)"
 [[ "${help_out}" == *"单元测试阶段不申请重门禁锁"* ]] || fail "--help 缺少更新后的 --related-only 锁说明"
-[[ "${help_out}" == *"默认 1800"* ]] || fail "--help 缺少默认 1800 秒锁超时说明"
+[[ "${help_out}" == *"默认 300"* ]] || fail "--help 缺少默认 300 秒锁超时说明"
+[[ "${help_out}" == *"proceed（默认"* ]] || fail "--help 缺少默认 proceed 超时策略说明"
 [[ "${help_out}" == *"--resume-browser"* ]] || fail "--help 缺少 --resume-browser 说明"
 
 set +e

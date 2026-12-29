@@ -133,8 +133,6 @@ describe("useLoadLaterTimeline", () => {
     expect(dispatched[1]).toEqual({
       type: "APPEND_HISTORY",
       items: expect.any(Array),
-      hasEarlier: true,
-      windowStartOffset: 200,
       hasLater: true,
       windowEndOffset: 350,
       logSizeBytes: 500,

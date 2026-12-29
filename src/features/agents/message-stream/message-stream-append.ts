@@ -192,11 +192,8 @@ export function appendLaterHistoryEntries(
       ...state,
       entries: combined,
       subagents,
-      hasEarlierHistory: action.hasEarlier ?? state.hasEarlierHistory,
-      earliestLogOffset:
-        action.windowStartOffset !== undefined
-          ? action.windowStartOffset
-          : state.earliestLogOffset,
+      hasEarlierHistory: state.hasEarlierHistory,
+      earliestLogOffset: state.earliestLogOffset,
       hasLaterHistory: action.hasLater === true,
       latestLogOffset: nextLatestOffset,
       isLoadingLater: false,

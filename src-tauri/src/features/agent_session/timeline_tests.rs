@@ -213,20 +213,31 @@ fn read_timeline_opens_from_the_50th_tool_call_and_keeps_the_last_snapshot() {
 
     let history =
         read_timeline_from_log_path(log_path.to_str().expect("utf8 path")).expect("read timeline");
-    assert_eq!(history.items.len(), 80);
-    assert!(history.has_earlier);
+    assert_eq!(history.items.len(), 120);
+    assert!(!history.has_earlier);
     assert_eq!(
         history.items.first().map(|entry| &entry.item),
         Some(&AgentTimelineItem::AssistantMessage {
-            text: "final-20".to_string().into(),
-            message_id: Some("msg-20".to_string()),
+            text: "final-0".to_string().into(),
+            message_id: Some("msg-0".to_string()),
             subagent_id: None,
         })
     );
     assert!(history.items.iter().all(|entry| match &entry.item {
         AgentTimelineItem::AssistantMessage { text, .. } => text.starts_with("final-"),
-        AgentTimelineItem::ToolCall { detail, .. } => {
-            matches!(detail, ToolCallDetail::Shell { output: Some(output), .. } if output.starts_with("done-"))
+        AgentTimelineItem::ToolCall {
+            call_id, detail, ..
+        } => {
+            let idx: usize = call_id
+                .strip_prefix("call-")
+                .expect("call prefix")
+                .parse()
+                .expect("call index");
+            if idx < 20 {
+                matches!(detail, ToolCallDetail::Shell { output: None, .. })
+            } else {
+                matches!(detail, ToolCallDetail::Shell { output: Some(output), .. } if output == &format!("done-{idx}"))
+            }
         }
         _ => false,
     }));

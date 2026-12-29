@@ -555,6 +555,284 @@ function stripOuterParens(text) {
   return s;
 }
 
+function unwrapExprAssertions(node, ts) {
+  let cur = node;
+  while (cur) {
+    if (ts.isParenthesizedExpression(cur)) {
+      cur = cur.expression;
+    } else if (ts.isAsExpression(cur)) {
+      cur = cur.expression;
+    } else if (typeof ts.isSatisfiesExpression === "function" && ts.isSatisfiesExpression(cur)) {
+      cur = cur.expression;
+    } else {
+      break;
+    }
+  }
+  return cur;
+}
+
+function getSourceFileCached(relPath, text, ts, tsSourceCache) {
+  let sf = tsSourceCache.get(relPath);
+  if (!sf) {
+    const scriptKind = relPath.endsWith(".tsx")
+      ? ts.ScriptKind.TSX
+      : relPath.endsWith(".jsx")
+        ? ts.ScriptKind.JSX
+        : relPath.endsWith(".js") || relPath.endsWith(".mjs")
+          ? ts.ScriptKind.JS
+          : ts.ScriptKind.TS;
+    sf = ts.createSourceFile(relPath, text, ts.ScriptTarget.Latest, true, scriptKind);
+    tsSourceCache.set(relPath, sf);
+  }
+  return sf;
+}
+
+function findTopLogicalAndAtRange(sf, start, end, ts) {
+  let matched = null;
+  const visit = (node) => {
+    if (matched) return;
+    if (node.pos <= start && node.end >= end) {
+      if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken) {
+        matched = node;
+        return;
+      }
+      ts.forEachChild(node, visit);
+    }
+  };
+  visit(sf);
+  return matched;
+}
+
+function extractNullInequalityIdentifier(clauseText) {
+  const raw = stripOuterParens(clauseText ?? "");
+  const m =
+    raw.match(/^([A-Za-z_$][A-Za-z0-9_$]*)\s*!==?\s*null$/) ??
+    raw.match(/^null\s*!==?\s*([A-Za-z_$][A-Za-z0-9_$]*)$/);
+  return m ? m[1] : null;
+}
+
+function extractObjectOrNotArrayIdentifier(clauseText) {
+  const raw = stripOuterParens(clauseText ?? "");
+  const typeofMatch =
+    raw.match(/^typeof\s+([A-Za-z_$][A-Za-z0-9_$]*)\s*===\s*["']object["']$/) ??
+    raw.match(/^["']object["']\s*===\s*typeof\s+([A-Za-z_$][A-Za-z0-9_$]*)$/);
+  if (typeofMatch) {
+    return typeofMatch[1];
+  }
+  const arrayMatch = raw.match(/^!\s*Array\.isArray\(\s*([A-Za-z_$][A-Za-z0-9_$]*)\s*\)$/);
+  return arrayMatch ? arrayMatch[1] : null;
+}
+
+function isReturnNullStmt(stmt, ts) {
+  return (
+    Boolean(stmt) &&
+    ts.isReturnStatement(stmt) &&
+    stmt.expression !== undefined &&
+    unwrapExprAssertions(stmt.expression, ts).kind === ts.SyntaxKind.NullKeyword
+  );
+}
+
+function isReturnIdentStmt(stmt, identName, ts) {
+  if (!stmt || !ts.isReturnStatement(stmt) || !stmt.expression) {
+    return false;
+  }
+  const expr = unwrapExprAssertions(stmt.expression, ts);
+  return ts.isIdentifier(expr) && expr.text === identName;
+}
+
+function getPassthroughGuardContext(relPath, text, clause, identName, tsSourceCache) {
+  const ts = loadTypeScriptSync();
+  if (!ts || !clause) return null;
+  const sf = getSourceFileCached(relPath, text, ts, tsSourceCache);
+  const topAnd = findTopLogicalAndAtRange(sf, clause.start, clause.end, ts);
+  if (!topAnd) return null;
+  const wrapped = unwrapParensUp(topAnd, ts);
+  const parent = wrapped.parent;
+  if (!parent) return null;
+
+  if (ts.isConditionalExpression(parent) && parent.condition === wrapped) {
+    const trueExpr = unwrapExprAssertions(parent.whenTrue, ts);
+    const falseExpr = unwrapExprAssertions(parent.whenFalse, ts);
+    if (
+      ts.isIdentifier(trueExpr) &&
+      trueExpr.text === identName &&
+      falseExpr.kind === ts.SyntaxKind.NullKeyword
+    ) {
+      return { sf, ts, anchorNode: parent };
+    }
+    return null;
+  }
+
+  if (ts.isIfStatement(parent) && parent.expression === wrapped) {
+    const thenStmt =
+      ts.isBlock(parent.thenStatement) && parent.thenStatement.statements.length === 1
+        ? parent.thenStatement.statements[0]
+        : parent.thenStatement;
+    if (!isReturnIdentStmt(thenStmt, identName, ts)) {
+      return null;
+    }
+    if (parent.elseStatement) {
+      const elseStmt =
+        ts.isBlock(parent.elseStatement) && parent.elseStatement.statements.length === 1
+          ? parent.elseStatement.statements[0]
+          : parent.elseStatement;
+      return isReturnNullStmt(elseStmt, ts) ? { sf, ts, anchorNode: parent } : null;
+    }
+    const ifParent = parent.parent;
+    if (ifParent && ts.isBlock(ifParent)) {
+      const idx = ifParent.statements.indexOf(parent);
+      if (idx >= 0 && isReturnNullStmt(ifParent.statements[idx + 1], ts)) {
+        return { sf, ts, anchorNode: parent };
+      }
+    }
+  }
+  return null;
+}
+
+function isEquivalentNullPassthroughGuard(relPath, text, clauses, idx, tsSourceCache) {
+  const identName = extractNullInequalityIdentifier(clauses[idx]?.text ?? "");
+  if (!identName) return false;
+  return getPassthroughGuardContext(relPath, text, clauses[idx], identName, tsSourceCache) !== null;
+}
+
+function isOptionalChainPropertyRead(idNode, ts) {
+  const cur = unwrapParensUp(idNode, ts);
+  const parent = cur.parent;
+  if (!parent) return false;
+  return (
+    (ts.isPropertyAccessExpression(parent) || ts.isElementAccessExpression(parent)) &&
+    Boolean(parent.questionDotToken) &&
+    parent.expression === cur
+  );
+}
+
+function hasExportModifier(node, ts) {
+  const modifiers = ts.canHaveModifiers?.(node) ? ts.getModifiers(node) : node.modifiers;
+  return Boolean(modifiers?.some((mod) => mod.kind === ts.SyntaxKind.ExportKeyword));
+}
+
+function isVariableScopeReadOnlyOptionalChain(idName, declNode, scopeBody, ts) {
+  let refCount = 0;
+  let allOk = true;
+  const visit = (node, shadowed) => {
+    if (!allOk) return;
+    const nextShadowed =
+      shadowed ||
+      (node !== scopeBody && collectsShadowedName(node, idName, ts));
+    if (nextShadowed && node !== scopeBody) {
+      return;
+    }
+    if (ts.isIdentifier(node) && node.text === idName) {
+      if (node === declNode || isDeclarationNameNode(node, ts) || isInTypePosition(node, ts)) {
+        return;
+      }
+      refCount += 1;
+      if (!isOptionalChainPropertyRead(node, ts)) {
+        allOk = false;
+      }
+      return;
+    }
+    ts.forEachChild(node, (child) => visit(child, nextShadowed));
+  };
+  visit(scopeBody, false);
+  return refCount > 0 && allOk;
+}
+
+function isEquivalentUnknownRecordGuard(relPath, text, clauses, idx, tsSourceCache) {
+  const identName = extractObjectOrNotArrayIdentifier(clauses[idx]?.text ?? "");
+  if (!identName) return false;
+  const ctx = getPassthroughGuardContext(relPath, text, clauses[idx], identName, tsSourceCache);
+  if (!ctx) return false;
+  const { sf, ts, anchorNode } = ctx;
+
+  // 必须位于未导出单参辅助函数内，且函数体仅直接返回该透传守卫。
+  let fnNode = anchorNode.parent;
+  while (fnNode && !isFunctionLikeWithBody(fnNode, ts)) {
+    fnNode = fnNode.parent;
+  }
+  if (!fnNode || fnNode.parameters.length !== 1) return false;
+  const param = fnNode.parameters[0];
+  if (!ts.isIdentifier(param.name) || param.name.text !== identName) return false;
+
+  let fnName = null;
+  if (ts.isFunctionDeclaration(fnNode) && fnNode.name) {
+    if (hasExportModifier(fnNode, ts)) return false;
+    fnName = fnNode.name.text;
+  } else if (
+    ts.isArrowFunction(fnNode) ||
+    ts.isFunctionExpression(fnNode)
+  ) {
+    const varDecl = fnNode.parent;
+    if (!varDecl || !ts.isVariableDeclaration(varDecl) || !ts.isIdentifier(varDecl.name)) {
+      return false;
+    }
+    const varStmt = varDecl.parent?.parent;
+    if (varStmt && hasExportModifier(varStmt, ts)) return false;
+    fnName = varDecl.name.text;
+  } else {
+    return false;
+  }
+
+  // 禁止函数被 default export / export { fn } 导出。
+  let exportedByStmt = false;
+  let callCount = 0;
+  let allCallsSafe = true;
+  const visitFile = (node) => {
+    if (!allCallsSafe || exportedByStmt) return;
+    if (ts.isExportAssignment(node) && ts.isIdentifier(node.expression) && node.expression.text === fnName) {
+      exportedByStmt = true;
+      return;
+    }
+    if (ts.isExportSpecifier(node) && (node.propertyName?.text ?? node.name.text) === fnName) {
+      exportedByStmt = true;
+      return;
+    }
+    if (ts.isIdentifier(node) && node.text === fnName) {
+      if (isDeclarationNameNode(node, ts) || isInTypePosition(node, ts)) {
+        return;
+      }
+      const callParent = node.parent;
+      if (!callParent || !ts.isCallExpression(callParent) || callParent.expression !== node) {
+        allCallsSafe = false;
+        return;
+      }
+      callCount += 1;
+      const wrappedCall = unwrapParensUp(callParent, ts);
+      const useParent = wrappedCall.parent;
+      if (
+        useParent &&
+        (ts.isPropertyAccessExpression(useParent) || ts.isElementAccessExpression(useParent)) &&
+        Boolean(useParent.questionDotToken) &&
+        useParent.expression === wrappedCall
+      ) {
+        return;
+      }
+      if (
+        useParent &&
+        ts.isVariableDeclaration(useParent) &&
+        useParent.initializer === wrappedCall &&
+        ts.isIdentifier(useParent.name)
+      ) {
+        let scopeBody = useParent.parent;
+        while (scopeBody && !ts.isBlock(scopeBody) && !ts.isSourceFile(scopeBody)) {
+          scopeBody = scopeBody.parent;
+        }
+        if (
+          scopeBody &&
+          isVariableScopeReadOnlyOptionalChain(useParent.name.text, useParent.name, scopeBody, ts)
+        ) {
+          return;
+        }
+      }
+      allCallsSafe = false;
+      return;
+    }
+    ts.forEachChild(node, visitFile);
+  };
+  visitFile(sf);
+  return !exportedByStmt && callCount > 0 && allCallsSafe;
+}
+
 function isEquivalentTypeofNumberGuard(clauses, idx) {
   const raw = stripOuterParens(clauses[idx]?.text ?? "");
   const m =
@@ -896,6 +1174,32 @@ function buildMutationPlan(checklist) {
               line: item.line,
               kind: item.kind,
               reason: "equivalent-typeof-number-guard",
+            });
+            continue;
+          }
+          if (
+            !disableEquivFilter &&
+            meta.operator === "&&" &&
+            isEquivalentNullPassthroughGuard(relPath, text, meta.clauses, ci, tsSourceCache)
+          ) {
+            skipped.push({
+              file: relPath,
+              line: item.line,
+              kind: item.kind,
+              reason: "equivalent-null-passthrough-guard",
+            });
+            continue;
+          }
+          if (
+            !disableEquivFilter &&
+            meta.operator === "&&" &&
+            isEquivalentUnknownRecordGuard(relPath, text, meta.clauses, ci, tsSourceCache)
+          ) {
+            skipped.push({
+              file: relPath,
+              line: item.line,
+              kind: item.kind,
+              reason: "equivalent-unknown-record-guard",
             });
             continue;
           }

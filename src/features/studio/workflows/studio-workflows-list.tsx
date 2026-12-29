@@ -26,7 +26,6 @@ interface StudioWorkflowsListProps {
   workflows: readonly WorkflowDefinitionRecord[];
   teams: readonly AgentTeamRecord[];
   onOpenDetail: (workflowId: number) => void;
-  onRequestDelete: (workflow: WorkflowDefinitionRecord) => void;
   onOpenCreate: () => void;
 }
 
@@ -34,7 +33,6 @@ export function StudioWorkflowsList({
   workflows,
   teams,
   onOpenDetail,
-  onRequestDelete,
   onOpenCreate,
 }: StudioWorkflowsListProps): ReactElement {
   const { t } = useI18n();
@@ -128,7 +126,7 @@ export function StudioWorkflowsList({
                     <div
                       role="button"
                       tabIndex={0}
-                      className="studio-entity-card__main"
+                      className="studio-entity-card__main studio-entity-card__main--full"
                       aria-label={t("studio.workflows.openWorkflowAria", {
                         name: workflow.name,
                       })}
@@ -310,51 +308,22 @@ export function StudioWorkflowsList({
                           </span>
                         </div>
                       </div>
-                    </div>
-
-                    <div className="studio-card-foot-bar">
-                      {runActive > 0 ? (
-                        <span className="inline-flex items-center gap-1.5 text-[var(--color-lane-running-marker)]">
-                          <span
-                            className="studio-status-dot studio-status-dot--running"
-                            aria-hidden="true"
-                          />
-                          {t("studio.workflows.statusRunning", {
-                            count: runActive,
-                          })}
-                        </span>
-                      ) : runTotal > 0 ? (
-                        <span>{t("studio.workflows.statusIdle")}</span>
-                      ) : (
-                        <span>{t("studio.workflows.statusNeverRun")}</span>
-                      )}
-                      <div className="studio-entity-card__actions">
-                        <Button
-                          type="button"
-                          size="xs"
-                          variant="ghost"
-                          aria-label={t("studio.workflows.arrangeAria", {
-                            name: workflow.name,
-                          })}
-                          onClick={() => onOpenDetail(workflow.id)}
-                        >
-                          {t("studio.workflows.arrange")}
-                        </Button>
-                        <Button
-                          type="button"
-                          size="xs"
-                          variant="ghost"
-                          className="text-destructive hover:bg-destructive/10 hover:text-destructive"
-                          aria-label={t("studio.workflows.deleteAria", {
-                            name: workflow.name,
-                          })}
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            onRequestDelete(workflow);
-                          }}
-                        >
-                          {t("studio.workflows.delete")}
-                        </Button>
+                      <div className="studio-card-foot-bar">
+                        {runActive > 0 ? (
+                          <span className="inline-flex items-center gap-1.5 text-[var(--color-lane-running-marker)]">
+                            <span
+                              className="studio-status-dot studio-status-dot--running"
+                              aria-hidden="true"
+                            />
+                            {t("studio.workflows.statusRunning", {
+                              count: runActive,
+                            })}
+                          </span>
+                        ) : runTotal > 0 ? (
+                          <span>{t("studio.workflows.statusIdle")}</span>
+                        ) : (
+                          <span>{t("studio.workflows.statusNeverRun")}</span>
+                        )}
                       </div>
                     </div>
                   </article>

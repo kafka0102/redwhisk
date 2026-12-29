@@ -230,7 +230,9 @@ describe("useTeamProfileModels 并发复用与卸载防护", () => {
         <StudioTeamsPanel />
       </I18nProvider>,
     );
-    await user.click(await screen.findByRole("button", { name: "编辑 小队A" }));
+    await user.click(
+      await screen.findByRole("button", { name: "查看小队 小队A" }),
+    );
     await user.click(screen.getByRole("tab", { name: "成员配置 (2)" }));
 
     await selectShadcnOption(user, screen, "智能体", "Claude Architect");

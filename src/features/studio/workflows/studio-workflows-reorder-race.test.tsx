@@ -182,7 +182,7 @@ describe("StudioWorkflows 重排清理、校验与异步代际隔离", () => {
     );
 
     await user.click(
-      await screen.findByRole("button", { name: "编排 重排测试流" }),
+      await screen.findByRole("button", { name: "查看工作流 重排测试流" }),
     );
     expect(screen.getByText("↺ 不通过 → 需求澄清 (≤1)")).toBeInTheDocument();
     expect(screen.getByText("↺ 不通过 → 开发实现 (≤1)")).toBeInTheDocument();
@@ -239,7 +239,7 @@ describe("StudioWorkflows 重排清理、校验与异步代际隔离", () => {
     );
 
     await user.click(
-      await screen.findByRole("button", { name: "编排 校验流" }),
+      await screen.findByRole("button", { name: "查看工作流 校验流" }),
     );
     expect(
       screen.getByRole("combobox", { name: "执行小队成员" }),
@@ -313,7 +313,7 @@ describe("StudioWorkflows 重排清理、校验与异步代际隔离", () => {
     );
 
     await user.click(
-      await screen.findByRole("button", { name: "编排 竞态流" }),
+      await screen.findByRole("button", { name: "查看工作流 竞态流" }),
     );
     await user.click(screen.getByRole("button", { name: "预览" }));
     expect(screen.getByRole("button", { name: "预览" })).toHaveAttribute(

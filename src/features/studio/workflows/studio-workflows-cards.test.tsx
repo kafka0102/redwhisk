@@ -544,7 +544,7 @@ describe("StudioWorkflowsPanel 卡片网格视图", () => {
     ).not.toBeNull();
   });
 
-  it("卡片无嵌套 button，支持鼠标/Enter/Space 打开编排详情，其他键不触发，删除阻止冒泡", async () => {
+  it("卡片底栏无编排与删除按钮、无嵌套 button，底栏状态文案位于可点击主体内且点击/Enter/Space 打开详情、其他键忽略", async () => {
     const user = userEvent.setup();
     setupBackend([makeWorkflow({ id: 1, name: "交互测试流" })]);
 
@@ -558,18 +558,27 @@ describe("StudioWorkflowsPanel 卡片网格视图", () => {
       ),
     ).toBeNull();
 
-    // 删除按钮仅开删除弹窗，不进入详情
-    await user.click(screen.getByRole("button", { name: "删除 交互测试流" }));
-    expect(
-      screen.getByRole("dialog", { name: "删除工作流" }),
-    ).toBeInTheDocument();
-    expect(screen.queryByRole("textbox", { name: "工作流名称" })).toBeNull();
-    await user.click(screen.getByRole("button", { name: "取消" }));
-
-    // 其它键不触发打开
     const trigger = screen.getByRole("button", {
       name: "查看工作流 交互测试流",
     });
+    expect(trigger).toHaveClass("studio-entity-card__main--full");
+
+    // 卡片底栏不再渲染「编排」「删除」按钮及操作容器
+    expect(
+      screen.queryByRole("button", { name: "编排 交互测试流" }),
+    ).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "删除 交互测试流" }),
+    ).toBeNull();
+    expect(container.querySelector(".studio-entity-card__actions")).toBeNull();
+
+    // 底栏状态文案位于整卡可点击区域内
+    const foot = container.querySelector(
+      ".studio-card-foot-bar",
+    ) as HTMLElement;
+    expect(trigger.contains(foot)).toBe(true);
+
+    // 其它键不触发打开
     trigger.focus();
     await user.keyboard("a");
     expect(screen.queryByRole("textbox", { name: "工作流名称" })).toBeNull();
@@ -601,10 +610,12 @@ describe("StudioWorkflowsPanel 卡片网格视图", () => {
     ).toHaveValue("交互测试流");
     await user.click(screen.getByRole("button", { name: "返回" }));
 
-    // 底栏编排按钮打开详情
-    await user.click(
-      await screen.findByRole("button", { name: "编排 交互测试流" }),
-    );
+    // 点击底栏状态文案也可打开详情
+    const footAfterBack = (await screen.findByText("尚未运行")).closest(
+      ".studio-card-foot-bar",
+    ) as HTMLElement;
+    expect(footAfterBack).not.toBeNull();
+    await user.click(within(footAfterBack).getByText("尚未运行"));
     expect(
       await screen.findByRole("textbox", { name: "工作流名称" }),
     ).toHaveValue("交互测试流");
