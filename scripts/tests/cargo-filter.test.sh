@@ -1217,6 +1217,7 @@ set +e
 /usr/bin/env -u REDWHISK_GATE_LOCK_FILE \
   REDWHISK_GATE_MAX_CONCURRENCY=1 \
   REDWHISK_GATE_LOCK_TIMEOUT_SECS=0.3 \
+  REDWHISK_GATE_LOCK_ON_TIMEOUT=fail \
   CARGO_FILTER_REPO_ROOT="${changed_repo}" \
   CARGO_ROOT="${changed_repo}/src-tauri" \
   CARGO_BIN="${fake_cargo}" \
@@ -1232,6 +1233,7 @@ set +e
 /usr/bin/env -u REDWHISK_GATE_LOCK_FILE \
   REDWHISK_GATE_MAX_CONCURRENCY=1 \
   REDWHISK_GATE_LOCK_TIMEOUT_SECS=0.3 \
+  REDWHISK_GATE_LOCK_ON_TIMEOUT=fail \
   CARGO_FILTER_REPO_ROOT="${changed_repo}" \
   CARGO_ROOT="${changed_repo}/src-tauri" \
   CARGO_BIN="${fake_cargo}" \
@@ -1850,7 +1852,9 @@ env -u REDWHISK_CARGO_TEST_THREADS \
   fail "显式 REDWHISK_CARGO_AUTO_THREAD_THRESHOLD=20 时高负载命中 5 项不应追加 --test-threads：$(cat "${bin_calls_file}")"
 
 help_cargo_out="$(bash "${runner}" --help)"
-[[ "${help_cargo_out}" == *"默认 1800"* ]] ||
-  fail "run-cargo-filter.sh --help 缺少默认 1800 秒锁超时说明"
+[[ "${help_cargo_out}" == *"默认 300"* ]] ||
+  fail "run-cargo-filter.sh --help 缺少默认 300 秒锁超时说明"
+[[ "${help_cargo_out}" == *"默认 proceed"* ]] ||
+  fail "run-cargo-filter.sh --help 缺少默认 proceed 超时策略说明"
 
 echo "PASS: Rust 测试包装器（单次编译直调二进制、多目标合并与并发信号量）全部通过"

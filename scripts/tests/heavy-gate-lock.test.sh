@@ -167,6 +167,7 @@ done
 set +e
 REDWHISK_GATE_MAX_CONCURRENCY=1 \
   REDWHISK_GATE_LOCK_TIMEOUT_SECS=0.3 \
+  REDWHISK_GATE_LOCK_ON_TIMEOUT=fail \
   /usr/bin/env bash -c '
     set -euo pipefail
     source "$1"
@@ -249,6 +250,7 @@ REDWHISK_GATE_MAX_CONCURRENCY=1 \
 set +e
 REDWHISK_GATE_MAX_CONCURRENCY=1 \
   REDWHISK_GATE_LOCK_TIMEOUT_SECS=0.4 \
+  REDWHISK_GATE_LOCK_ON_TIMEOUT=fail \
   /usr/bin/env bash -c '
     set -euo pipefail
     source "$1"
@@ -344,6 +346,7 @@ REDWHISK_GATE_MAX_CONCURRENCY=1 \
 set +e
 REDWHISK_GATE_MAX_CONCURRENCY=1 \
   REDWHISK_GATE_LOCK_TIMEOUT_SECS=0.3 \
+  REDWHISK_GATE_LOCK_ON_TIMEOUT=fail \
   /usr/bin/env bash -c '
     set -euo pipefail
     source "$1"
@@ -383,6 +386,7 @@ set +e
 REDWHISK_GATE_LOCK_SCOPE=shared \
   REDWHISK_GATE_MAX_CONCURRENCY=1 \
   REDWHISK_GATE_LOCK_TIMEOUT_SECS=0.3 \
+  REDWHISK_GATE_LOCK_ON_TIMEOUT=fail \
   /usr/bin/env bash -c '
     set -euo pipefail
     source "$1"
@@ -462,17 +466,17 @@ cpu_fallback="$(
 )"
 [[ "${cpu_fallback}" == "4" ]] || fail "无任何探测工具时应默认返回 4，实际 ${cpu_fallback}"
 
-echo "==> gate_resolve_max_concurrency 显式覆盖、非法回退与自适应 min(3, max(1, ncpu / 8))"
+echo "==> gate_resolve_max_concurrency 显式覆盖、非法回退与自适应 min(3, max(1, ncpu / 4))"
 [[ "$(REDWHISK_GATE_MAX_CONCURRENCY=1 REDWHISK_GATE_CPU_COUNT=16 gate_resolve_max_concurrency)" == "1" ]] ||
   fail "REDWHISK_GATE_MAX_CONCURRENCY=1 应返回 1"
 [[ "$(REDWHISK_GATE_MAX_CONCURRENCY=4 REDWHISK_GATE_CPU_COUNT=4 gate_resolve_max_concurrency)" == "4" ]] ||
   fail "REDWHISK_GATE_MAX_CONCURRENCY=4 应返回 4"
-[[ "$(REDWHISK_GATE_MAX_CONCURRENCY=0 REDWHISK_GATE_CPU_COUNT=16 gate_resolve_max_concurrency)" == "2" ]] ||
-  fail "REDWHISK_GATE_MAX_CONCURRENCY=0 应忽略并按 ncpu=16 返回 2"
-[[ "$(REDWHISK_GATE_MAX_CONCURRENCY=abc REDWHISK_GATE_CPU_COUNT=10 gate_resolve_max_concurrency)" == "1" ]] ||
-  fail "REDWHISK_GATE_MAX_CONCURRENCY=abc 应忽略并按 ncpu=10 返回 1"
+[[ "$(REDWHISK_GATE_MAX_CONCURRENCY=0 REDWHISK_GATE_CPU_COUNT=16 gate_resolve_max_concurrency)" == "3" ]] ||
+  fail "REDWHISK_GATE_MAX_CONCURRENCY=0 应忽略并按 ncpu=16 返回 3"
+[[ "$(REDWHISK_GATE_MAX_CONCURRENCY=abc REDWHISK_GATE_CPU_COUNT=10 gate_resolve_max_concurrency)" == "2" ]] ||
+  fail "REDWHISK_GATE_MAX_CONCURRENCY=abc 应忽略并按 ncpu=10 返回 2"
 
-for spec in "1:1" "4:1" "8:1" "10:1" "12:1" "15:1" "16:2" "23:2" "24:3" "32:3"; do
+for spec in "1:1" "4:1" "7:1" "8:2" "10:2" "11:2" "12:3" "16:3" "24:3" "32:3"; do
   c_in="${spec%%:*}"
   c_exp="${spec##*:}"
   c_got="$(env -u REDWHISK_GATE_MAX_CONCURRENCY REDWHISK_GATE_CPU_COUNT="${c_in}" /bin/bash -c 'source "$1"; gate_resolve_max_concurrency' _ "${runtime_sh}")"
@@ -600,6 +604,7 @@ set +e
 REDWHISK_GATE_MAX_CONCURRENCY=2 \
   REDWHISK_GATE_LOCK_HEARTBEAT_SECS=0.1 \
   REDWHISK_GATE_LOCK_TIMEOUT_SECS=0.4 \
+  REDWHISK_GATE_LOCK_ON_TIMEOUT=fail \
   /usr/bin/env bash -c '
     set -euo pipefail
     source "$1"
@@ -719,6 +724,7 @@ set +e
 REDWHISK_GATE_MAX_CONCURRENCY=2 \
   REDWHISK_GATE_LOCK_HEARTBEAT_SECS=0.1 \
   REDWHISK_GATE_LOCK_TIMEOUT_SECS=0.35 \
+  REDWHISK_GATE_LOCK_ON_TIMEOUT=fail \
   /usr/bin/env bash -c '
     set -euo pipefail
     source "$1"
@@ -765,6 +771,7 @@ set +e
 REDWHISK_GATE_MAX_CONCURRENCY=2 \
   REDWHISK_GATE_LOCK_HEARTBEAT_SECS=0.1 \
   REDWHISK_GATE_LOCK_TIMEOUT_SECS=0.35 \
+  REDWHISK_GATE_LOCK_ON_TIMEOUT=fail \
   /usr/bin/env bash -c '
     set -euo pipefail
     source "$1"
@@ -857,6 +864,7 @@ extra_bg_pids+=("${bg_sleeper_pid}")
 set +e
 REDWHISK_GATE_MAX_CONCURRENCY=2 \
   REDWHISK_GATE_LOCK_TIMEOUT_SECS=0.35 \
+  REDWHISK_GATE_LOCK_ON_TIMEOUT=fail \
   /usr/bin/env bash -c '
     set -euo pipefail
     source "$1"
@@ -901,7 +909,7 @@ status_idle="$(
     REDWHISK_GATE_LOCK_FILE="${tmp_dir}/status.lock" \
     bash "${runtime_sh}" --status "${main_repo}" 2>&1
 )" || fail "空闲态 --status 应退出 0：${status_idle}"
-[[ "${status_idle}" == *"槽位上限：1"* && "${status_idle}" == *"槽位 1：空闲"* ]] ||
+[[ "${status_idle}" == *"槽位上限：2"* && "${status_idle}" == *"槽位 1：空闲"* && "${status_idle}" == *"槽位 2：空闲"* ]] ||
   fail "10 核空闲态 --status 输出不符合预期：${status_idle}"
 [[ "${status_idle}" == *"load average"* && "${status_idle}" == *"CARGO_BUILD_JOBS"* ]] ||
   fail "空闲态 --status 缺少负载或 CARGO_BUILD_JOBS 信息：${status_idle}"
@@ -911,7 +919,7 @@ status_idle_16="$(
     REDWHISK_GATE_LOCK_FILE="${tmp_dir}/status.lock" \
     bash "${runtime_sh}" --status "${main_repo}" 2>&1
 )" || fail "16 核空闲态 --status 应退出 0：${status_idle_16}"
-[[ "${status_idle_16}" == *"槽位上限：2"* && "${status_idle_16}" == *"槽位 1：空闲"* && "${status_idle_16}" == *"槽位 2：空闲"* ]] ||
+[[ "${status_idle_16}" == *"槽位上限：3"* && "${status_idle_16}" == *"槽位 1：空闲"* && "${status_idle_16}" == *"槽位 2：空闲"* && "${status_idle_16}" == *"槽位 3：空闲"* ]] ||
   fail "16 核空闲态 --status 输出不符合预期：${status_idle_16}"
 
 st_ready="${tmp_dir}/st.ready"
@@ -995,7 +1003,7 @@ status_domains="$(
 : >"${dom_st_stop}"
 wait "${dom_st_pid}"
 
-echo "==> 未设 REDWHISK_GATE_LOCK_TIMEOUT_SECS 时默认启用 1800s 有限上限提示"
+echo "==> 未设 REDWHISK_GATE_LOCK_TIMEOUT_SECS 时默认启用 300s 有限上限提示"
 timeout_lock="${tmp_dir}/timeout-mode.lock"
 default_ready="${tmp_dir}/default.ready"
 default_stop="${tmp_dir}/default.stop"
@@ -1036,7 +1044,7 @@ default_waiter_pid=$!
 extra_bg_pids+=("${default_waiter_pid}")
 
 for _ in $(seq 1 300); do
-  if grep -Fq '上限 1800s' "${default_err}" 2>/dev/null; then
+  if grep -Fq '上限 300s' "${default_err}" 2>/dev/null; then
     break
   fi
   if ! kill -0 "${default_waiter_pid}" 2>/dev/null; then
@@ -1045,10 +1053,10 @@ for _ in $(seq 1 300); do
   sleep 0.05
 done
 : >"${default_stop}"
-wait "${default_waiter_pid}" || fail "默认 1800s 超时等待者在锁释放后应通过：$(cat "${default_err}")"
+wait "${default_waiter_pid}" || fail "默认 300s 超时等待者在锁释放后应通过：$(cat "${default_err}")"
 wait "${default_holder_pid}"
-grep -Fq '上限 1800s' "${default_err}" ||
-  fail "未设 REDWHISK_GATE_LOCK_TIMEOUT_SECS 时应提示 上限 1800s：$(cat "${default_err}")"
+grep -Fq '上限 300s' "${default_err}" ||
+  fail "未设 REDWHISK_GATE_LOCK_TIMEOUT_SECS 时应提示 上限 300s：$(cat "${default_err}")"
 
 echo "==> 显式 REDWHISK_GATE_LOCK_TIMEOUT_SECS=0 表示无限等待且心跳不含上限"
 inf_ready="${tmp_dir}/inf.ready"
@@ -1136,6 +1144,7 @@ set +e
 REDWHISK_GATE_LOCK_FILE="${timeout_lock}" \
   REDWHISK_GATE_MAX_CONCURRENCY=1 \
   REDWHISK_GATE_LOCK_TIMEOUT_SECS=0.3 \
+  REDWHISK_GATE_LOCK_ON_TIMEOUT=fail \
   /usr/bin/env bash -c '
     set -euo pipefail
     source "$1"
@@ -1143,23 +1152,23 @@ REDWHISK_GATE_LOCK_FILE="${timeout_lock}" \
   ' _ "${runtime_sh}" "${wt_b}" 2>"${fail_err}"
 fail_timeout_rc=$?
 set -e
-[[ "${fail_timeout_rc}" == "124" ]] || fail "默认 fail 超时应退出 124，实际 ${fail_timeout_rc}"
+[[ "${fail_timeout_rc}" == "124" ]] || fail "显式 fail 超时应退出 124，实际 ${fail_timeout_rc}"
 fail_err_text="$(cat "${fail_err}")"
 [[ "${fail_err_text}" == *"main-repo"* && "${fail_err_text}" == *"proceed-holder"* && "${fail_err_text}" == *"REDWHISK_GATE_NO_LOCK=1"* ]] ||
-  fail "默认超时提示应含持锁方信息与 REDWHISK_GATE_NO_LOCK=1 绕过指引：${fail_err_text}"
+  fail "显式 fail 超时提示应含持锁方信息与 REDWHISK_GATE_NO_LOCK=1 绕过指引：${fail_err_text}"
 
 proceed_err="${tmp_dir}/proceed-timeout.err"
-REDWHISK_GATE_LOCK_FILE="${timeout_lock}" \
+env -u REDWHISK_GATE_LOCK_ON_TIMEOUT \
+  REDWHISK_GATE_LOCK_FILE="${timeout_lock}" \
   REDWHISK_GATE_MAX_CONCURRENCY=1 \
   REDWHISK_GATE_LOCK_TIMEOUT_SECS=0.3 \
-  REDWHISK_GATE_LOCK_ON_TIMEOUT=proceed \
   /usr/bin/env bash -c '
     set -euo pipefail
     source "$1"
     acquire_heavy_gate_lock "$2" "proceed-waiter"
     release_heavy_gate_lock
   ' _ "${runtime_sh}" "${wt_b}" 2>"${proceed_err}" ||
-  fail "REDWHISK_GATE_LOCK_ON_TIMEOUT=proceed 超时后应降级放行退出 0：$(cat "${proceed_err}")"
+  fail "默认 REDWHISK_GATE_LOCK_ON_TIMEOUT=proceed 超时后应降级放行退出 0：$(cat "${proceed_err}")"
 proceed_err_text="$(cat "${proceed_err}")"
 [[ "${proceed_err_text}" == *"REDWHISK_GATE_LOCK_ON_TIMEOUT=proceed"* ]] ||
   fail "proceed 降级输出缺少策略标识：${proceed_err_text}"
@@ -1172,6 +1181,7 @@ set +e
 REDWHISK_GATE_LOCK_FILE="${timeout_lock}" \
   REDWHISK_GATE_MAX_CONCURRENCY=1 \
   REDWHISK_GATE_LOCK_TIMEOUT_SECS=0.3 \
+  REDWHISK_GATE_LOCK_ON_TIMEOUT=fail \
   /usr/bin/env bash -c '
     set -euo pipefail
     source "$1"
@@ -1180,7 +1190,7 @@ REDWHISK_GATE_LOCK_FILE="${timeout_lock}" \
 third_rc=$?
 set -e
 [[ "${third_rc}" == "124" ]] ||
-  fail "proceed 降级释放后原持锁方仍应独占锁（第三个 waiter 预期 124，实际 ${third_rc}）"
+  fail "proceed 降级释放后原持锁方仍应独占锁（第三个 fail waiter 预期 124，实际 ${third_rc}）"
 
 invalid_err="${tmp_dir}/invalid-mode.err"
 set +e
@@ -1422,6 +1432,7 @@ REDWHISK_GATE_MAX_CONCURRENCY=1 \
   REDWHISK_GATE_LOCK_FILE="${step_lock}" \
   REDWHISK_GATE_LOCK_HEARTBEAT_SECS=0.1 \
   REDWHISK_GATE_LOCK_TIMEOUT_SECS=0.3 \
+  REDWHISK_GATE_LOCK_ON_TIMEOUT=fail \
   /usr/bin/env bash -c '
     set -euo pipefail
     source "$1"
@@ -1490,6 +1501,7 @@ REDWHISK_GATE_MAX_CONCURRENCY=1 \
   REDWHISK_GATE_LOAD_1M=14.25 \
   REDWHISK_GATE_LOCK_HEARTBEAT_SECS=0.1 \
   REDWHISK_GATE_LOCK_TIMEOUT_SECS=0.3 \
+  REDWHISK_GATE_LOCK_ON_TIMEOUT=fail \
   /usr/bin/env bash -c '
     set -euo pipefail
     source "$1"
@@ -1669,6 +1681,7 @@ REDWHISK_GATE_MAX_CONCURRENCY=1 \
   REDWHISK_GATE_LOCK_FILE="${child_lock}" \
   REDWHISK_GATE_LOCK_HEARTBEAT_SECS=0.1 \
   REDWHISK_GATE_LOCK_TIMEOUT_SECS=0.3 \
+  REDWHISK_GATE_LOCK_ON_TIMEOUT=fail \
   /usr/bin/env bash -c '
     set -euo pipefail
     source "$1"
@@ -1714,7 +1727,9 @@ wait "${no_child_pid}"
   fail "无直系子进程时 --status 应展示 children=none：${status_no_child}"
 
 help_runtime_out="$(bash "${runtime_sh}" --help)"
-[[ "${help_runtime_out}" == *"默认 1800"* ]] ||
-  fail "gate-runtime.sh --help 缺少默认 1800 秒锁超时说明：${help_runtime_out}"
+[[ "${help_runtime_out}" == *"默认 300"* ]] ||
+  fail "gate-runtime.sh --help 缺少默认 300 秒锁超时说明：${help_runtime_out}"
+[[ "${help_runtime_out}" == *"proceed（默认"* ]] ||
+  fail "gate-runtime.sh --help 缺少默认 proceed 超时策略说明：${help_runtime_out}"
 
 echo "PASS: 跨 worktree 重型门禁运行时测试全部通过"
