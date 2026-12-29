@@ -54,4 +54,5 @@ pub mod workflow_directive;
 pub mod workflow_eval;
 pub mod workflow_run;
 pub mod workflow_run_store;
+pub mod workflow_wizard;
 pub mod workspace_remote_progress;
