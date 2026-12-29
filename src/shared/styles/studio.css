@@ -246,6 +246,10 @@
   background: var(--color-lane-running-marker);
 }
 
+.studio-status-dot--done {
+  background: var(--color-success);
+}
+
 .studio-card {
   border: 1px solid var(--color-border);
   border-radius: var(--radius-card);

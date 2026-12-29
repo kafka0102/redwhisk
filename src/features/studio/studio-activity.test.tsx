@@ -471,8 +471,10 @@ describe("StudioActivity", () => {
     });
     expect(screen.getByText("urgent")).toBeInTheDocument();
 
-    // 编辑已有标签（点击名称 + 关闭遮罩）与保存
-    await user.click(screen.getByRole("button", { name: "global-bug" }));
+    // 编辑已有标签（点击卡片 + 关闭遮罩）与保存
+    await user.click(
+      screen.getByRole("button", { name: "编辑标签 global-bug" }),
+    );
     const editDialog = screen.getByRole("dialog", { name: "编辑标签" });
     const editNameInput = within(editDialog).getByRole("textbox", {
       name: "名称",
@@ -484,8 +486,10 @@ describe("StudioActivity", () => {
       expect(screen.getByText("global-fix")).toBeInTheDocument();
     });
 
-    // 点编辑按钮打开，点遮罩关闭；删除弹窗取消后再确认删除
-    await user.click(screen.getByRole("button", { name: "编辑 global-fix" }));
+    // 点卡片打开编辑弹窗，点遮罩关闭；从编辑弹窗底栏点击「删除标签」取消保留编辑态，再确认删除
+    await user.click(
+      screen.getByRole("button", { name: "编辑标签 global-fix" }),
+    );
     expect(
       screen.getByRole("dialog", { name: "编辑标签" }),
     ).toBeInTheDocument();
@@ -493,19 +497,35 @@ describe("StudioActivity", () => {
     fireEvent.mouseDown(overlay);
     expect(screen.queryByRole("dialog", { name: "编辑标签" })).toBeNull();
 
-    await user.click(screen.getByRole("button", { name: "删除 global-fix" }));
-    const cancelDeleteBtn = await screen.findByRole("button", { name: "取消" });
+    await user.click(
+      screen.getByRole("button", { name: "编辑标签 global-fix" }),
+    );
+    const reopenEditDialog = screen.getByRole("dialog", { name: "编辑标签" });
+    await user.click(
+      within(reopenEditDialog).getByRole("button", { name: "删除标签" }),
+    );
+    const cancelDeleteBtn = await within(
+      screen.getByRole("dialog", { name: "删除标签" }),
+    ).findByRole("button", { name: "取消" });
     await user.click(cancelDeleteBtn);
-    expect(screen.getByText("global-fix")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "删除标签" })).toBeNull();
+    expect(
+      screen.getByRole("dialog", { name: "编辑标签" }),
+    ).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "删除 global-fix" }));
-    const confirmDeleteBtn = await screen.findByRole("button", {
+    await user.click(
+      within(reopenEditDialog).getByRole("button", { name: "删除标签" }),
+    );
+    const confirmDeleteBtn = await within(
+      screen.getByRole("dialog", { name: "删除标签" }),
+    ).findByRole("button", {
       name: "确认删除",
     });
     await waitFor(() => expect(confirmDeleteBtn).not.toBeDisabled());
     await user.click(confirmDeleteBtn);
     await waitFor(() => {
       expect(screen.queryByText("global-fix")).toBeNull();
+      expect(screen.queryByRole("dialog", { name: "编辑标签" })).toBeNull();
     });
     expect(invokeCommandMock).toHaveBeenCalledWith("delete_project_label", {
       input: { id: 301 },
@@ -570,16 +590,20 @@ describe("StudioActivity", () => {
       expect(screen.getByText("alpha")).toBeInTheDocument();
     });
 
-    const rows = screen.getAllByRole("row").slice(1);
+    const cards = Array.from(
+      document.querySelectorAll<HTMLElement>(".studio-entity-card"),
+    );
     expect(
-      rows.map((row) => row.querySelectorAll("td")[0]?.textContent?.trim()),
+      cards.map((card) =>
+        card.querySelector(".studio-entity-card__title")?.textContent?.trim(),
+      ),
     ).toEqual(["alpha", "zeta"]);
-    expect(within(rows[0]).getByText("1. Bug 快速修复")).toBeInTheDocument();
-    expect(within(rows[0]).getByText("2. 标准研发交付")).toBeInTheDocument();
-    expect(within(rows[0]).getByText("1. label-skill-a")).toBeInTheDocument();
-    expect(within(rows[0]).getByText("2. label-skill-b")).toBeInTheDocument();
-    expect(within(rows[1]).getByText("标准研发交付")).toBeInTheDocument();
-    expect(within(rows[1]).getByText("-")).toBeInTheDocument();
+    expect(within(cards[0]).getByText("1. Bug 快速修复")).toBeInTheDocument();
+    expect(within(cards[0]).getByText("2. 标准研发交付")).toBeInTheDocument();
+    expect(within(cards[0]).getByText("1. label-skill-a")).toBeInTheDocument();
+    expect(within(cards[0]).getByText("2. label-skill-b")).toBeInTheDocument();
+    expect(within(cards[1]).getByText("标准研发交付")).toBeInTheDocument();
+    expect(within(cards[1]).getByText("未绑定")).toBeInTheDocument();
   });
 
   it("处理标签加载失败、保存失败、删除失败、技能加载失败与空态", async () => {
@@ -641,8 +665,16 @@ describe("StudioActivity", () => {
     ).toHaveTextContent("save failed");
     await user.click(screen.getByRole("button", { name: "关闭" }));
 
-    await user.click(screen.getByRole("button", { name: "删除 global-bug" }));
-    const confirmDeleteBtn = await screen.findByRole("button", {
+    await user.click(
+      screen.getByRole("button", { name: "编辑标签 global-bug" }),
+    );
+    const editForDelete = screen.getByRole("dialog", { name: "编辑标签" });
+    await user.click(
+      within(editForDelete).getByRole("button", { name: "删除标签" }),
+    );
+    const confirmDeleteBtn = await within(
+      screen.getByRole("dialog", { name: "删除标签" }),
+    ).findByRole("button", {
       name: "确认删除",
     });
     await waitFor(() => expect(confirmDeleteBtn).not.toBeDisabled());
@@ -701,11 +733,13 @@ describe("StudioActivity", () => {
         />
       </I18nProvider>,
     );
-    const rows = screen.getAllByRole("row").slice(1);
-    expect(within(rows[0]).getByText("1. Bug 快速修复")).toBeInTheDocument();
-    expect(within(rows[0]).getByText("2. 标准研发交付")).toBeInTheDocument();
-    expect(within(rows[0]).getByText("label-skill-a")).toBeInTheDocument();
-    expect(within(rows[1]).getAllByText("-")).toHaveLength(2);
+    const cards = Array.from(
+      document.querySelectorAll<HTMLElement>(".studio-entity-card"),
+    );
+    expect(within(cards[0]).getByText("1. Bug 快速修复")).toBeInTheDocument();
+    expect(within(cards[0]).getByText("2. 标准研发交付")).toBeInTheDocument();
+    expect(within(cards[0]).getByText("label-skill-a")).toBeInTheDocument();
+    expect(within(cards[1]).getAllByText("未绑定")).toHaveLength(2);
   });
 
   it("useStudioLabels 与 StudioLabelForm 在卸载竞态与编辑态删除时安全处理状态", async () => {
