@@ -1,5 +1,7 @@
 use crate::agent::broadcaster_lifecycle::AgentTurnLifecycleEvent;
+use crate::db::agent_session_repository::AgentSessionRepository;
 use crate::db::workflow_run_repository::WorkflowRunRepository;
+use crate::features::agent_session::read_last_assistant_text;
 use crate::features::workflow::gate_mcp::protocol::{GateSubmissionOutcome, GateSubmissionPayload};
 use crate::features::workflow::gate_mcp::socket::{GateSocketAction, GateSocketRequest};
 use crate::types::errors::CommandError;
@@ -199,31 +201,56 @@ impl WorkflowEngineService<'_> {
     }
 
     pub fn handle_agent_turn_lifecycle(&self, event: &AgentTurnLifecycleEvent) {
-        let (session_id, kind) = match event {
-            AgentTurnLifecycleEvent::TurnCompleted { session_id, .. } => {
-                (*session_id, AgentSessionEndKind::TurnCompleted)
-            }
-            AgentTurnLifecycleEvent::TurnFailed {
-                session_id, error, ..
+        let (session_id, turn_id, kind) = match event {
+            AgentTurnLifecycleEvent::TurnCompleted {
+                session_id,
+                turn_id,
+                ..
             } => (
                 *session_id,
+                turn_id.clone(),
+                AgentSessionEndKind::TurnCompleted,
+            ),
+            AgentTurnLifecycleEvent::TurnFailed {
+                session_id,
+                turn_id,
+                error,
+                ..
+            } => (
+                *session_id,
+                turn_id.clone(),
                 AgentSessionEndKind::TurnFailed {
                     message: (!error.trim().is_empty()).then(|| error.clone()),
                 },
             ),
-            AgentTurnLifecycleEvent::TurnCanceled { session_id, .. } => {
-                (*session_id, AgentSessionEndKind::TurnCanceled)
-            }
+            AgentTurnLifecycleEvent::TurnCanceled {
+                session_id,
+                turn_id,
+                ..
+            } => (
+                *session_id,
+                turn_id.clone(),
+                AgentSessionEndKind::TurnCanceled,
+            ),
         };
-        self.handle_session_end_kind(session_id, kind);
+        self.handle_session_end_kind(session_id, turn_id, kind);
     }
 
     pub fn handle_agent_process_exited(&self, session_id: i64, exit_code: Option<i32>) {
         let message = exit_code.map(|c| format!("Agent process exited with code {c}."));
-        self.handle_session_end_kind(session_id, AgentSessionEndKind::ProcessExited { message });
+        self.handle_session_end_kind(
+            session_id,
+            None,
+            AgentSessionEndKind::ProcessExited { message },
+        );
     }
 
-    fn handle_session_end_kind(&self, session_id: i64, kind: AgentSessionEndKind) {
+    fn handle_session_end_kind(
+        &self,
+        session_id: i64,
+        turn_id: Option<String>,
+        kind: AgentSessionEndKind,
+    ) {
         let Ok(db) = open_db(self.data_dir) else {
             return;
         };
@@ -252,6 +279,22 @@ impl WorkflowEngineService<'_> {
         else {
             return;
         };
+        let has_explicit_message = match &kind {
+            AgentSessionEndKind::TurnFailed { message }
+            | AgentSessionEndKind::ProcessExited { message } => {
+                message.as_deref().is_some_and(|m| !m.trim().is_empty())
+            }
+            AgentSessionEndKind::TurnCompleted | AgentSessionEndKind::TurnCanceled => false,
+        };
+        let fallback_summary = if has_explicit_message {
+            None
+        } else {
+            AgentSessionRepository::new(&db.connection)
+                .find_by_id(session_id)
+                .ok()
+                .flatten()
+                .and_then(|session| read_last_assistant_text(&session.log_path, turn_id.as_deref()))
+        };
         let run_id = detail.run.id;
         let node_id = node.node_id.clone();
         let attempt = node.attempt;
@@ -273,6 +316,7 @@ impl WorkflowEngineService<'_> {
                     node_id,
                     attempt: Some(attempt),
                     kind,
+                    fallback_summary,
                     now_ms,
                 },
             )

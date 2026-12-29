@@ -130,6 +130,9 @@ fn completed_run_directive_allows_review_and_running_preserves_status_and_overri
         )
         .unwrap();
     assert!(prompt_snap.contains("rerun_workflow_node"));
+    for req in "plain, concise natural language|matches the language of the user's directive|outcome and next workflow stage|runId=|revision=|activeNodeId=|attempt=|nd-*|running|stale|succeeded|skipped".split('|') {
+        assert!(prompt_snap.contains(req), "missing '{req}': {prompt_snap}");
+    }
     {
         let cap = env.captured.lock().unwrap();
         let req = cap.last().expect("captured request");

@@ -3,7 +3,7 @@ use crate::types::workflow_run::{WorkflowNodeOverride, WorkflowRunNodeStatus, Wo
 
 use super::state_machine_test_fixtures::{
     approve_gate, complete_node, gate_input, init_input, make_snapshot, node_cfg, reject_gate,
-    rerun_gate, rework_blocking, script_exit, session_end,
+    rerun_gate, rework_blocking, script_exit, session_end, session_end_with_fallback,
 };
 use super::*;
 
@@ -303,4 +303,99 @@ fn in_flight_reject_to_and_review_last_node_reject_and_rerun_approval_over_skipp
         WorkflowRunStatus::WaitingApproval
     );
     assert_eq!(reopen_last.state.run.revision, 2);
+}
+
+#[test]
+fn agent_session_ended_applies_sanitized_truncated_fallback_only_without_explicit_message() {
+    use crate::types::workflow_run::WorkflowRunEventType;
+
+    let a0 = node_cfg("a0", WorkflowNodeType::Agent);
+    let tr = initialize_run(init_input(40, make_snapshot(vec![a0], vec![], vec![]))).expect("init");
+
+    // Explicit TurnFailed message wins over fallback_summary
+    let explicit = handle_agent_session_ended(
+        tr.state.clone(),
+        session_end_with_fallback(
+            "a0",
+            Some(1),
+            AgentSessionEndKind::TurnFailed {
+                message: Some("boom".into()),
+            },
+            Some("tail"),
+            2_000,
+        ),
+    )
+    .expect("explicit fail");
+    assert_eq!(explicit.state.nodes[0].summary.as_deref(), Some("boom"));
+    let explicit_evt = explicit
+        .events
+        .iter()
+        .find(|e| e.event_type == WorkflowRunEventType::NodeFailed)
+        .expect("node_failed");
+    assert_eq!(explicit_evt.payload["summary"], "boom");
+
+    // Missing explicit message uses sanitized fallback_summary across all three kinds
+    for kind in [
+        AgentSessionEndKind::TurnCompleted,
+        AgentSessionEndKind::TurnCanceled,
+        AgentSessionEndKind::ProcessExited { message: None },
+        AgentSessionEndKind::TurnFailed {
+            message: Some("   ".into()),
+        },
+    ] {
+        let fb = handle_agent_session_ended(
+            tr.state.clone(),
+            session_end_with_fallback("a0", Some(1), kind, Some("tail token=secret123"), 2_000),
+        )
+        .expect("fallback fail");
+        assert_eq!(
+            fb.state.nodes[0].summary.as_deref(),
+            Some("tail token=[REDACTED_SECRET]")
+        );
+        let evt = fb
+            .events
+            .iter()
+            .find(|e| e.event_type == WorkflowRunEventType::NodeFailed)
+            .expect("node_failed");
+        assert_eq!(evt.payload["summary"], "tail token=[REDACTED_SECRET]");
+    }
+
+    // Over-4000 fallback_summary is sanitized before truncation so result stays <= 4000 chars
+    let long_fb = format!("{} token=secret123", "x".repeat(3995));
+    let trunc = handle_agent_session_ended(
+        tr.state.clone(),
+        session_end_with_fallback(
+            "a0",
+            Some(1),
+            AgentSessionEndKind::TurnCompleted,
+            Some(&long_fb),
+            2_000,
+        ),
+    )
+    .expect("truncated fallback");
+    let trunc_sum = trunc.state.nodes[0].summary.as_deref().expect("summary");
+    assert_eq!(trunc_sum.chars().count(), 4000);
+    assert!(!trunc_sum.contains("secret123"));
+
+    // None or whitespace-only fallback_summary stays None
+    for fallback in [None, Some("   \n\t ")] {
+        let empty = handle_agent_session_ended(
+            tr.state.clone(),
+            session_end_with_fallback(
+                "a0",
+                Some(1),
+                AgentSessionEndKind::ProcessExited { message: None },
+                fallback,
+                2_000,
+            ),
+        )
+        .expect("empty fallback");
+        assert_eq!(empty.state.nodes[0].summary, None);
+        let evt = empty
+            .events
+            .iter()
+            .find(|e| e.event_type == WorkflowRunEventType::NodeFailed)
+            .expect("node_failed");
+        assert!(evt.payload["summary"].is_null());
+    }
 }

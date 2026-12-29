@@ -368,7 +368,7 @@ pub(super) fn build_directive_context_prompt(
     }
     sections.push(format!("Directive instruction:\n{prompt}"));
     sections.push(
-        "Use the controlled directive MCP tools (`get_run_status`, `create_child_issue`, `propose_plan_revision`, `dispatch_member_directive`, `rerun_workflow_node`, `complete_directive`). If user feedback requires rerunning a workflow node, call `rerun_workflow_node`. Call `complete_directive` when finished."
+        "Use the controlled directive MCP tools (`get_run_status`, `create_child_issue`, `propose_plan_revision`, `dispatch_member_directive`, `rerun_workflow_node`, `complete_directive`). If user feedback requires rerunning a workflow node, call `rerun_workflow_node`. Call `complete_directive` when finished. Write your final `complete_directive` summary for the end user in plain, concise natural language that matches the language of the user's directive: state the outcome and next workflow stage. Do not output internal fields or raw status enums such as `runId=`, `revision=`, `activeNodeId=`, `attempt=`, `nd-*`, `running`, `stale`, `succeeded`, or `skipped`."
             .to_string(),
     );
     sections.join("\n\n")

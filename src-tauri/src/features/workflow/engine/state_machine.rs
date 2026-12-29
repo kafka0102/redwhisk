@@ -74,6 +74,7 @@ pub struct AgentSessionEndedInput {
     pub node_id: String,
     pub attempt: Option<i64>,
     pub kind: AgentSessionEndKind,
+    pub fallback_summary: Option<String>,
     pub now_ms: i64,
 }
 
@@ -295,7 +296,13 @@ pub fn handle_agent_session_ended(
         AgentSessionEndKind::TurnCanceled => ("agent_turn_canceled", None),
         AgentSessionEndKind::ProcessExited { message } => ("agent_process_exited", message),
     };
-    let summary = normalize_opt(msg.as_deref(), 4000);
+    let explicit_summary = normalize_opt(msg.as_deref(), 4000);
+    let summary = explicit_summary.or_else(|| {
+        input
+            .fallback_summary
+            .as_deref()
+            .and_then(|raw| normalize_opt(Some(&super::sanitize::sanitize_text(raw)), 4000))
+    });
     let mut effects = Vec::new();
     push_close_session_effect(&mut effects, state.run.id, &state.nodes[idx]);
     let payload = json!({ "nodeType": "agent", "waitingReason": reason, "summary": summary });

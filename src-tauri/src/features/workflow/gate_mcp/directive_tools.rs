@@ -121,7 +121,7 @@ pub(super) fn directive_tool_definitions() -> Vec<Value> {
         }),
         json!({
             "name": RERUN_WORKFLOW_NODE_TOOL_NAME,
-            "description": "Rerun a workflow node (or reopen a completed run from review to rerun from the target node).",
+            "description": "Rerun a workflow node (or reopen a completed run from review to rerun from the target node). When reporting the outcome to the end user, state the action and next stage in plain, concise natural language matching the user's directive language without echoing internal node IDs or raw status enums.",
             "inputSchema": {
                 "type": "object",
                 "additionalProperties": false,
@@ -134,13 +134,18 @@ pub(super) fn directive_tool_definitions() -> Vec<Value> {
         }),
         json!({
             "name": COMPLETE_DIRECTIVE_TOOL_NAME,
-            "description": "Report completion summary and artifacts for the current directive assignment.",
+            "description": "Report the completion outcome and next stage for the current directive assignment in plain, concise natural language for the end user (matching the user's directive language), plus any artifacts. Do not echo internal fields or raw status enums.",
             "inputSchema": {
                 "type": "object",
                 "additionalProperties": false,
                 "required": ["summary"],
                 "properties": {
-                    "summary": { "type": "string", "minLength": 1, "maxLength": MAX_PROMPT_CHARS },
+                    "summary": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": MAX_PROMPT_CHARS,
+                        "description": "Concise, user-facing natural-language summary matching the user's directive language that states the outcome and next workflow stage. Do not output internal fields such as runId=, revision=, activeNodeId=, attempt=, nd-*, or raw status enums like running, stale, succeeded, or skipped."
+                    },
                     "artifacts": { "type": "array", "maxItems": 50, "items": { "type": "string" } }
                 }
             }

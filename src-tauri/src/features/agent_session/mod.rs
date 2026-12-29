@@ -171,7 +171,7 @@ pub use session_log_gzip::{
     GzipWindowScanMeta,
 };
 pub(crate) use session_log_lookup::{
-    read_assistant_texts_for_turn, read_timeline_item_at_log_offset,
+    read_assistant_texts_for_turn, read_last_assistant_text, read_timeline_item_at_log_offset,
 };
 pub use storage_cleanup::cleanup_replaced_runtime_log;
 pub(crate) use storage_cleanup::{

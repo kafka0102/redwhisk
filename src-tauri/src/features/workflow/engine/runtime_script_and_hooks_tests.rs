@@ -255,3 +255,201 @@ fn script_rework_limit_frozen_snapshot_isolation_and_lifecycle_hooks() {
         Some("script_timeout")
     );
 }
+
+#[test]
+fn agent_session_end_backfills_sanitized_last_assistant_text_only_without_explicit_error() {
+    use crate::db::agent_session_repository::AgentSessionRepository;
+    use crate::db::workflow_run_repository::WorkflowRunRepository;
+    use crate::types::agent_session_stream::{AgentStreamEventEnvelope, AgentTimelineItem};
+    use crate::types::workflow_run::WorkflowRunEventType;
+
+    let env = setup_env_with_nodes(|mid| {
+        vec![make_node(
+            "n0",
+            "Implement",
+            WorkflowNodeType::Agent,
+            Some(mid),
+        )]
+    });
+    let svc = env.svc();
+    let dd = env.data_dir.clone();
+    let pty = env.pty_sessions.clone();
+    let reg = env.agent_registry.clone();
+    let bc = env.broadcaster.clone();
+    let rt = env.runtime.clone();
+    env.broadcaster.register_turn_lifecycle_hook(move |evt| {
+        crate::features::workflow::engine::runtime_service::WorkflowEngineService::new(
+            &dd, &pty, &reg, &bc, &rt,
+        )
+        .handle_agent_turn_lifecycle(evt);
+    });
+
+    let write_session_log = |sid: i64, events: &[AgentStreamEventEnvelope]| {
+        let session = AgentSessionRepository::new(&env.conn)
+            .find_by_id(sid)
+            .unwrap()
+            .expect("session exists");
+        let path = std::path::Path::new(&session.log_path);
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).unwrap();
+        }
+        let body = events
+            .iter()
+            .map(|e| serde_json::to_string(e).unwrap())
+            .collect::<Vec<_>>()
+            .join("\n");
+        std::fs::write(path, format!("{body}\n")).unwrap();
+    };
+    let make_assistant = |sid: i64, seq: u64, turn_id: &str, sub: Option<&str>, text: &str| {
+        AgentStreamEventEnvelope {
+            project_id: 1,
+            session_id: sid,
+            seq,
+            epoch: "e1".to_string(),
+            event: AgentStreamEvent::Timeline {
+                item: AgentTimelineItem::AssistantMessage {
+                    text: text.to_string().into(),
+                    message_id: Some(format!("m-{seq}")),
+                    subagent_id: sub.map(str::to_string),
+                },
+                turn_id: Some(turn_id.to_string()),
+                seq,
+                timestamp: seq as i64,
+            },
+            log_offset: None,
+        }
+    };
+    let last_node_failed_summary = |run_id: i64| -> Option<String> {
+        let events = WorkflowRunRepository::new(&env.conn)
+            .list_events(run_id, None, None)
+            .unwrap();
+        let failed = events
+            .iter()
+            .rev()
+            .find(|e| e.event_type == WorkflowRunEventType::NodeFailed)
+            .expect("node_failed event");
+        failed.payload["summary"].as_str().map(str::to_string)
+    };
+
+    let run = env.start_default_run(WorkflowWorkspaceMode::CurrentBranch);
+    let sid1 = run.nodes[0].session_id.expect("sid1");
+    write_session_log(
+        sid1,
+        &[
+            make_assistant(sid1, 1, "turn-a", None, "Need confirmation token=secret123"),
+            make_assistant(sid1, 2, "turn-a", Some("sub-1"), "subagent noise"),
+            make_assistant(sid1, 3, "turn-b", None, "other turn reply"),
+        ],
+    );
+    env.broadcaster.emit_stream_event(
+        1,
+        sid1,
+        AgentStreamEvent::TurnCompleted {
+            turn_id: Some("turn-a".into()),
+            usage: None,
+            stop_reason: None,
+            subtype: None,
+        },
+    );
+    let after_completed = svc.get_workflow_run(run.run.id).unwrap();
+    assert_eq!(
+        after_completed.nodes[0].summary.as_deref(),
+        Some("Need confirmation token=[REDACTED_SECRET]")
+    );
+    assert_eq!(
+        last_node_failed_summary(run.run.id).as_deref(),
+        Some("Need confirmation token=[REDACTED_SECRET]")
+    );
+
+    // Explicit TurnFailed error wins over log tail
+    let rerun_failed = svc
+        .decide_workflow_gate(DecideWorkflowGateInput {
+            run_id: run.run.id,
+            action: HumanGateAction::Rerun,
+            node_id: Some("n0".to_string()),
+            target_node_id: None,
+            reason: None,
+        })
+        .unwrap();
+    let sid2 = rerun_failed.nodes[0].session_id.unwrap();
+    write_session_log(sid2, &[make_assistant(sid2, 1, "turn-c", None, "log tail")]);
+    env.broadcaster.emit_stream_event(
+        1,
+        sid2,
+        AgentStreamEvent::TurnFailed {
+            turn_id: Some("turn-c".into()),
+            error: "explicit stream error".into(),
+            code: None,
+        },
+    );
+    assert_eq!(
+        svc.get_workflow_run(run.run.id).unwrap().nodes[0]
+            .summary
+            .as_deref(),
+        Some("explicit stream error")
+    );
+    assert_eq!(
+        last_node_failed_summary(run.run.id).as_deref(),
+        Some("explicit stream error")
+    );
+
+    // TurnCanceled and ProcessExited(None) also backfill from session log
+    let rerun_cancel = svc
+        .decide_workflow_gate(DecideWorkflowGateInput {
+            run_id: run.run.id,
+            action: HumanGateAction::Rerun,
+            node_id: Some("n0".to_string()),
+            target_node_id: None,
+            reason: None,
+        })
+        .unwrap();
+    let sid3 = rerun_cancel.nodes[0].session_id.unwrap();
+    write_session_log(
+        sid3,
+        &[make_assistant(sid3, 1, "turn-d", None, "canceled tail")],
+    );
+    env.broadcaster.emit_stream_event(
+        1,
+        sid3,
+        AgentStreamEvent::TurnCanceled {
+            turn_id: Some("turn-d".into()),
+            reason: "aborted".into(),
+        },
+    );
+    assert_eq!(
+        svc.get_workflow_run(run.run.id).unwrap().nodes[0]
+            .summary
+            .as_deref(),
+        Some("canceled tail")
+    );
+    assert_eq!(
+        last_node_failed_summary(run.run.id).as_deref(),
+        Some("canceled tail")
+    );
+
+    let rerun_exit = svc
+        .decide_workflow_gate(DecideWorkflowGateInput {
+            run_id: run.run.id,
+            action: HumanGateAction::Rerun,
+            node_id: Some("n0".to_string()),
+            target_node_id: None,
+            reason: None,
+        })
+        .unwrap();
+    let sid4 = rerun_exit.nodes[0].session_id.unwrap();
+    write_session_log(
+        sid4,
+        &[make_assistant(sid4, 1, "turn-e", None, "exited tail")],
+    );
+    svc.handle_agent_process_exited(sid4, None);
+    assert_eq!(
+        svc.get_workflow_run(run.run.id).unwrap().nodes[0]
+            .summary
+            .as_deref(),
+        Some("exited tail")
+    );
+    assert_eq!(
+        last_node_failed_summary(run.run.id).as_deref(),
+        Some("exited tail")
+    );
+}

@@ -216,10 +216,21 @@ pub fn session_end(
     kind: AgentSessionEndKind,
     now_ms: i64,
 ) -> AgentSessionEndedInput {
+    session_end_with_fallback(node_id, attempt, kind, None, now_ms)
+}
+
+pub fn session_end_with_fallback(
+    node_id: &str,
+    attempt: Option<i64>,
+    kind: AgentSessionEndKind,
+    fallback_summary: Option<&str>,
+    now_ms: i64,
+) -> AgentSessionEndedInput {
     AgentSessionEndedInput {
         node_id: node_id.to_string(),
         attempt,
         kind,
+        fallback_summary: fallback_summary.map(str::to_string),
         now_ms,
     }
 }

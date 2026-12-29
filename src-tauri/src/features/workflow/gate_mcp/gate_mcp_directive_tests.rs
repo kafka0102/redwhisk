@@ -394,3 +394,49 @@ fn gate_mcp_directive_exposes_rerun_workflow_node_schema_and_validates_args() {
         Some("modeMismatch")
     );
 }
+
+#[test]
+fn gate_mcp_directive_descriptions_require_user_facing_natural_language_summaries() {
+    let list_req = r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#;
+    let list_resp = parse_resp(handle_json_rpc_line_with_mode(
+        list_req,
+        GateMcpMode::Directive,
+        |_| unreachable!(),
+    ));
+    let tools = list_resp["result"]["tools"]
+        .as_array()
+        .expect("tools array");
+    let complete = tools
+        .iter()
+        .find(|t| t["name"] == COMPLETE_DIRECTIVE_TOOL_NAME)
+        .expect("complete_directive tool");
+    let complete_desc = complete["description"].as_str().expect("description");
+    let summary_desc = complete["inputSchema"]["properties"]["summary"]["description"]
+        .as_str()
+        .expect("summary description");
+    let rerun = tools
+        .iter()
+        .find(|t| t["name"] == RERUN_WORKFLOW_NODE_TOOL_NAME)
+        .expect("rerun_workflow_node tool");
+    let rerun_desc = rerun["description"].as_str().expect("description");
+
+    assert!(
+        complete_desc.contains("natural language"),
+        "{complete_desc}"
+    );
+    assert!(complete_desc.contains("end user"), "{complete_desc}");
+    assert!(complete_desc.contains("internal fields"), "{complete_desc}");
+    assert!(summary_desc.contains("natural-language"), "{summary_desc}");
+    assert!(
+        summary_desc.contains("runId=")
+            && summary_desc.contains("revision=")
+            && summary_desc.contains("activeNodeId=")
+            && summary_desc.contains("attempt=")
+            && summary_desc.contains("nd-*"),
+        "{summary_desc}"
+    );
+    assert!(
+        rerun_desc.contains("natural language") && rerun_desc.contains("end user"),
+        "{rerun_desc}"
+    );
+}
