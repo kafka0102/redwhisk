@@ -1,5 +1,6 @@
 //! Bidirectional windowed timeline replay with reasoning filtering and subagent summaries.
 
+use std::collections::HashSet;
 use std::io;
 use std::ops::ControlFlow;
 use std::path::Path;
@@ -22,6 +23,7 @@ use super::timeline_filter::{
     line_has_control_event, line_is_reasoning, line_is_renderable_for_scope,
     line_is_subagent_roster, line_is_usage_updated, line_subagent_id, reasoning_policy,
     sub_bytes_match_scope, ReasoningPolicy, SubagentSummaryTracker, TimelineQueryOptions,
+    TIMELINE_HOT_TOOL_CALL_LIMIT,
 };
 
 #[path = "timeline_window_forward.rs"]
@@ -31,7 +33,8 @@ mod helpers;
 
 pub(crate) use helpers::read_timeline_since_with_options;
 use helpers::{
-    compact_selected_frames, maybe_record_sub_summary, merge_prefix_and_live_state,
+    compact_selected_frames, fold_pending_reasoning_timestamp, is_completed_tool_call,
+    maybe_record_sub_summary, merge_existing_tool_frame, merge_prefix_and_live_state,
     parse_line_events, PermEvent, PrefixMergeCtx, SeenKeys, SelectedFrame, WindowScanCtx,
 };
 
@@ -122,7 +125,9 @@ fn read_reverse_window(
     let (mut seen, mut selected) = (SeenKeys::default(), Vec::<SelectedFrame>::new());
     let (mut pending_r_sub, mut kept_r_count, mut kept_r_bytes) =
         (None::<Option<String>>, 0usize, 0usize);
-    let (mut budget_items, mut budget_tools, mut budget_bytes) = (0usize, 0usize, 0u64);
+    let (mut pending_todo, mut completed_hot_tools) = (false, 0usize);
+    let mut stripped_cold_tools = HashSet::<(String, Option<String>)>::new();
+    let (mut budget_items, mut budget_bytes) = (0usize, 0u64);
     let (mut hit_budget, mut reasoning_omitted, mut saw_structured) = (false, false, false);
     let (mut earliest_offset, mut model, mut effort) =
         (None::<u64>, None::<String>, None::<String>);
@@ -168,9 +173,7 @@ fn read_reverse_window(
         if line_is_reasoning(line) {
             let sub = line_subagent_id(line);
             if !sub_bytes_match_scope(sub, options.view_scope, target_bytes) {
-                if drop_reasoning {
-                    reasoning_omitted = true;
-                } else if options.view_scope == TimelineViewScope::Main {
+                if !drop_reasoning && options.view_scope == TimelineViewScope::Main {
                     maybe_record_sub_summary(
                         line,
                         offset,
@@ -238,12 +241,6 @@ fn read_reverse_window(
         {
             return Ok(ControlFlow::Continue(()));
         }
-        if budget_items >= options.max_items
-            && line_is_renderable_for_scope(line, options.view_scope, target_sub, drop_reasoning)
-        {
-            hit_budget = true;
-            return Ok(ControlFlow::Break(()));
-        }
         if let Some(meta) = assistant_snapshot_meta(line) {
             if seen.messages.contains(&(meta.message_id, meta.subagent_id)) {
                 return Ok(ControlFlow::Continue(()));
@@ -268,6 +265,8 @@ fn read_reverse_window(
                     if collect_live {
                         roster_rev.push(item.clone());
                     }
+                    pending_r_sub = None;
+                    pending_todo = false;
                     selected.push(SelectedFrame {
                         offset,
                         timestamp,
@@ -281,28 +280,47 @@ fn read_reverse_window(
                 continue;
             }
             if let AgentTimelineItem::Reasoning {
-                text, subagent_id, ..
+                text,
+                subagent_id,
+                duration_ms,
             } = &item
             {
                 if drop_reasoning {
                     reasoning_omitted = true;
                     continue;
                 }
-                if let ReasoningPolicy::CompactRecent {
-                    max_count,
-                    max_bytes,
-                } = policy
-                {
-                    if pending_r_sub.as_ref() == Some(subagent_id) {
-                        continue;
+                match policy {
+                    ReasoningPolicy::CompactRecent {
+                        max_count,
+                        max_bytes,
+                    } => {
+                        if pending_r_sub.as_ref() == Some(subagent_id) {
+                            continue;
+                        }
+                        if kept_r_count >= max_count
+                            || kept_r_bytes.saturating_add(text.len()) > max_bytes
+                        {
+                            reasoning_omitted = true;
+                            continue;
+                        }
                     }
-                    if kept_r_count >= max_count
-                        || kept_r_bytes.saturating_add(text.len()) > max_bytes
-                    {
-                        reasoning_omitted = true;
-                        continue;
+                    ReasoningPolicy::KeepAll => {
+                        if pending_r_sub.as_ref() == Some(subagent_id) {
+                            earliest_offset = Some(offset);
+                            fold_pending_reasoning_timestamp(
+                                &mut selected,
+                                text.as_str(),
+                                *duration_ms,
+                                timestamp,
+                            );
+                            continue;
+                        }
                     }
+                    ReasoningPolicy::DropAll => continue,
                 }
+            } else if matches!(item, AgentTimelineItem::Todo { .. }) && pending_todo {
+                earliest_offset = Some(offset);
+                continue;
             } else if seen.contains(&item) {
                 if let AgentTimelineItem::ToolCall {
                     call_id,
@@ -311,46 +329,53 @@ fn read_reverse_window(
                 } = &item
                 {
                     if !is_before {
-                        if let Some(existing) = selected.iter_mut().find(|frame| {
-                            matches!(
-                                &frame.item,
-                                AgentTimelineItem::ToolCall {
-                                    call_id: ex_id,
-                                    subagent_id: ex_sub,
-                                    ..
-                                } if ex_id == call_id && ex_sub == subagent_id
-                            )
-                        }) {
-                            let newer = std::mem::replace(
-                                &mut existing.item,
-                                AgentTimelineItem::Error {
-                                    message: String::new(),
-                                },
-                            );
-                            existing.item =
-                                super::timeline::merge_tool_call_timeline_item(item, newer);
-                            if options.view_scope == TimelineViewScope::All {
-                                strip_subagent_tool_call_body(&mut existing.item);
-                            }
-                        }
+                        let (call_id, subagent_id) = (call_id.clone(), subagent_id.clone());
+                        merge_existing_tool_frame(
+                            &mut selected,
+                            item,
+                            &call_id,
+                            &subagent_id,
+                            options.view_scope,
+                            &stripped_cold_tools,
+                        );
                     }
                 }
                 continue;
             }
+            let is_completed_tool = is_completed_tool_call(&item);
+            let mut is_stripped_cold = false;
             if is_before {
                 strip_all_tool_call_body(&mut item);
-            } else if options.view_scope == TimelineViewScope::All {
-                strip_subagent_tool_call_body(&mut item);
+            } else {
+                if options.view_scope == TimelineViewScope::All {
+                    strip_subagent_tool_call_body(&mut item);
+                }
+                if is_completed_tool && completed_hot_tools >= TIMELINE_HOT_TOOL_CALL_LIMIT {
+                    strip_all_tool_call_body(&mut item);
+                    is_stripped_cold = true;
+                }
             }
             let item_bytes = estimate_item_bytes(&item);
-            let is_tool = matches!(item, AgentTimelineItem::ToolCall { .. });
             if budget_items >= options.max_items
-                || (is_tool && budget_tools >= options.max_tool_calls)
                 || (budget_items >= 1
                     && budget_bytes.saturating_add(item_bytes) > options.max_bytes)
             {
                 hit_budget = true;
                 return Ok(ControlFlow::Break(()));
+            }
+            if is_completed_tool {
+                if is_stripped_cold {
+                    if let AgentTimelineItem::ToolCall {
+                        call_id,
+                        subagent_id,
+                        ..
+                    } = &item
+                    {
+                        stripped_cold_tools.insert((call_id.clone(), subagent_id.clone()));
+                    }
+                } else if !is_before {
+                    completed_hot_tools += 1;
+                }
             }
             match &item {
                 AgentTimelineItem::Reasoning {
@@ -359,11 +384,16 @@ fn read_reverse_window(
                     kept_r_count += 1;
                     kept_r_bytes = kept_r_bytes.saturating_add(text.len());
                     pending_r_sub = Some(subagent_id.clone());
+                    pending_todo = false;
+                }
+                AgentTimelineItem::Todo { .. } => {
+                    pending_r_sub = None;
+                    pending_todo = true;
                 }
                 _ => {
                     seen.insert(&item);
-                    budget_tools += usize::from(is_tool);
                     pending_r_sub = None;
+                    pending_todo = false;
                 }
             }
             budget_items += 1;
@@ -387,6 +417,7 @@ fn read_reverse_window(
         return Ok((
             StructuredTimelineHistory {
                 log_size_bytes: Some(logical_size),
+                reasoning_omitted,
                 ..Default::default()
             },
             false,

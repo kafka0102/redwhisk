@@ -9,7 +9,7 @@ use crate::features::agent_session::session_log_window::take_last_prefix_probe_b
 use crate::features::agent_session::timeline_filter::{
     validate_timeline_input, TimelineQueryOptions, PREFIX_COLD_SCAN_TAIL_BUDGET_BYTES,
     PREFIX_HEADER_PROBE_BYTES, RUNTIME_REASONING_COMPACT_THRESHOLD_BYTES, TIMELINE_PAGE_MAX_BYTES,
-    TIMELINE_PAGE_MAX_ITEMS, TIMELINE_PAGE_MAX_TOOL_CALLS,
+    TIMELINE_PAGE_MAX_ITEMS,
 };
 use crate::features::agent_session::timeline_window_replay::{
     read_timeline_window, TimelineWindowMode,
@@ -194,7 +194,11 @@ fn after_window_enforces_max_bytes_on_assistant_snapshots_with_single_item_floor
     let mut events = vec![msg(1, "anchor", "start", None)];
     events.extend((0..6u64).map(|i| msg(i + 2, &format!("big-{i}"), &chunk, None)));
     let offs = write_events(&p, &events);
-    let opts = TimelineQueryOptions::default();
+    let default_opts = TimelineQueryOptions::default();
+    let opts = TimelineQueryOptions {
+        max_bytes: 2 * 1024 * 1024,
+        ..default_opts.clone()
+    };
 
     let (h, reset) =
         read_timeline_window(&p, TimelineWindowMode::After(offs[0]), &opts, false, true).unwrap();
@@ -216,7 +220,7 @@ fn after_window_enforces_max_bytes_on_assistant_snapshots_with_single_item_floor
     let (hh, hreset) = read_timeline_window(
         &huge,
         TimelineWindowMode::After(huge_offs[0]),
-        &opts,
+        &default_opts,
         false,
         true,
     )
@@ -313,11 +317,7 @@ fn validate_timeline_input_accepts_valid_scopes_and_bounds_and_keeps_errors() {
         max_bytes: None,
         max_items: None,
     };
-    let defaults = (
-        TIMELINE_PAGE_MAX_ITEMS,
-        TIMELINE_PAGE_MAX_TOOL_CALLS,
-        TIMELINE_PAGE_MAX_BYTES,
-    );
+    let defaults = (TIMELINE_PAGE_MAX_ITEMS, TIMELINE_PAGE_MAX_BYTES);
 
     let all_ok = validate_timeline_input(&ReadAgentTimelineInput {
         view_scope: Some(TimelineViewScope::All),
@@ -328,10 +328,7 @@ fn validate_timeline_input_accepts_valid_scopes_and_bounds_and_keeps_errors() {
         (all_ok.view_scope, all_ok.subagent_id),
         (TimelineViewScope::All, None)
     );
-    assert_eq!(
-        (all_ok.max_items, all_ok.max_tool_calls, all_ok.max_bytes),
-        defaults
-    );
+    assert_eq!((all_ok.max_items, all_ok.max_bytes), defaults);
 
     let main_ok = validate_timeline_input(&ReadAgentTimelineInput {
         view_scope: Some(TimelineViewScope::Main),

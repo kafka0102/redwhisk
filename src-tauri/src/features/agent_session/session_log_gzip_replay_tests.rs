@@ -86,9 +86,9 @@ fn gzip_archive_replays_full_windows_pages_incremental_and_collapsed_lookup() {
 
     let full = read_timeline_from_log_path(gz_str).expect("full");
     let ids = tool_ids(&full.items, false);
-    assert_eq!(ids.len(), 50);
-    assert_eq!((ids[0], ids[49]), ("call-16", "sub-call-1"));
-    assert!(full.has_earlier);
+    assert_eq!(ids.len(), 66);
+    assert_eq!((ids[0], ids[65]), ("call-0", "sub-call-1"));
+    assert!(!full.has_earlier);
     let sub_off = full.items.last().expect("sub").log_offset.expect("off");
     let expanded = read_timeline_item_at_log_offset(gz_str, sub_off).expect("expand");
     assert!(matches!(
@@ -144,7 +144,7 @@ fn gzip_archive_replays_full_windows_pages_incremental_and_collapsed_lookup() {
         .join("session-logs/archive/project-1/magic.jsonl");
     write_gz(&magic_no_ext, payload.as_bytes());
     let magic_full = read_timeline_from_log_path(magic_no_ext.to_str().expect("u")).expect("magic");
-    assert_eq!(tool_ids(&magic_full.items, false).len(), 50);
+    assert_eq!(tool_ids(&magic_full.items, false).len(), 66);
 }
 
 #[test]

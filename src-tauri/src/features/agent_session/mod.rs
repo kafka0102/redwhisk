@@ -345,6 +345,8 @@ mod timeline_roster_window_tests;
 #[cfg(test)]
 mod timeline_tests;
 #[cfg(test)]
+mod timeline_window_accuracy_tests;
+#[cfg(test)]
 mod tui_antigravity_question_sync_tests;
 #[cfg(test)]
 mod tui_antigravity_question_tests;

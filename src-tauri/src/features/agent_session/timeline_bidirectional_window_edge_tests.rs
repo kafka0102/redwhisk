@@ -11,7 +11,7 @@ use crate::features::agent_session::session_log_gzip::write_gzip_atomic;
 use crate::features::agent_session::session_log_window::take_last_prefix_probe_bytes;
 use crate::features::agent_session::timeline_filter::{
     TimelineQueryOptions, PREFIX_COLD_SCAN_TAIL_BUDGET_BYTES, PREFIX_HEADER_PROBE_BYTES,
-    TIMELINE_PAGE_MAX_BYTES, TIMELINE_PAGE_MAX_ITEMS, TIMELINE_PAGE_MAX_TOOL_CALLS,
+    TIMELINE_PAGE_MAX_BYTES, TIMELINE_PAGE_MAX_ITEMS,
 };
 use crate::features::agent_session::timeline_window_replay::{
     read_timeline_window, TimelineWindowMode,
@@ -63,8 +63,8 @@ fn sample_session(path: &Path, status: AgentSessionStatus) -> AgentSessionRecord
 fn budgets_and_bidirectional_paging_stitch_cleanly_on_plain_and_gzip_logs() {
     let dir = tempfile::tempdir().unwrap();
     let p = dir.path().join("runtime/project-1/page.jsonl");
-    let events: Vec<_> = (0..100)
-        .map(|i| msg(i + 1, &format!("m-{i}"), "hi", None))
+    let events: Vec<_> = (0..(TIMELINE_PAGE_MAX_ITEMS + 20))
+        .map(|i| msg((i + 1) as u64, &format!("m-{i}"), "hi", None))
         .collect();
     let offs = write_events(&p, &events);
     let (p1, r1) = read_timeline_window(
@@ -120,7 +120,8 @@ fn budgets_and_bidirectional_paging_stitch_cleanly_on_plain_and_gzip_logs() {
         true,
     )
     .unwrap();
-    assert_eq!(th.items.len(), TIMELINE_PAGE_MAX_TOOL_CALLS);
+    assert_eq!(th.items.len(), 60);
+    assert!(!th.has_earlier && !th.has_later);
 
     let big_one = dir.path().join("runtime/project-1/huge-one.jsonl");
     write_events(
@@ -172,6 +173,7 @@ fn budgets_and_bidirectional_paging_stitch_cleanly_on_plain_and_gzip_logs() {
     .unwrap();
     assert!(lh.log_size_bytes.is_some());
     assert_eq!(lh.items.len(), TIMELINE_PAGE_MAX_ITEMS);
+    assert!(lh.has_earlier);
 }
 
 #[test]

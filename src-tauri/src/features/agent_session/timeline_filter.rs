@@ -19,9 +19,9 @@ use scan::scan_line_event_meta;
 pub(crate) const RUNTIME_REASONING_COMPACT_THRESHOLD_BYTES: u64 = 10 * 1024 * 1024;
 pub(crate) const RUNTIME_COMPACT_MAX_REASONING_COUNT: usize = 5;
 pub(crate) const RUNTIME_COMPACT_MAX_REASONING_BYTES: usize = 1024 * 1024;
-pub(crate) const TIMELINE_PAGE_MAX_ITEMS: usize = 80;
-pub(crate) const TIMELINE_PAGE_MAX_TOOL_CALLS: usize = 50;
-pub(crate) const TIMELINE_PAGE_MAX_BYTES: u64 = 2 * 1024 * 1024;
+pub(crate) const TIMELINE_PAGE_MAX_ITEMS: usize = 300;
+pub(crate) const TIMELINE_HOT_TOOL_CALL_LIMIT: usize = 40;
+pub(crate) const TIMELINE_PAGE_MAX_BYTES: u64 = 8 * 1024 * 1024;
 pub(crate) const PREFIX_COLD_SCAN_TAIL_BUDGET_BYTES: u64 = 4 * 1024 * 1024;
 pub(crate) const PREFIX_HEADER_PROBE_BYTES: u64 = 64 * 1024;
 const SUBAGENT_SUMMARY_MAX_CHARS: usize = 120;
@@ -31,7 +31,6 @@ pub(crate) struct TimelineQueryOptions {
     pub(crate) view_scope: TimelineViewScope,
     pub(crate) subagent_id: Option<String>,
     pub(crate) max_items: usize,
-    pub(crate) max_tool_calls: usize,
     pub(crate) max_bytes: u64,
 }
 
@@ -41,7 +40,6 @@ impl Default for TimelineQueryOptions {
             view_scope: TimelineViewScope::All,
             subagent_id: None,
             max_items: TIMELINE_PAGE_MAX_ITEMS,
-            max_tool_calls: TIMELINE_PAGE_MAX_TOOL_CALLS,
             max_bytes: TIMELINE_PAGE_MAX_BYTES,
         }
     }
@@ -88,7 +86,6 @@ pub(crate) fn validate_timeline_input(
         view_scope,
         subagent_id,
         max_items,
-        max_tool_calls: TIMELINE_PAGE_MAX_TOOL_CALLS,
         max_bytes,
     })
 }

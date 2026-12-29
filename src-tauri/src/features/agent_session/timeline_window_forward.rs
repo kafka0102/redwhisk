@@ -17,14 +17,17 @@ use super::super::timeline::{
     hydrate_assistant_snapshots, strip_all_tool_call_body, strip_subagent_tool_call_body,
     StructuredTimelineHistory,
 };
-use super::super::timeline_compact::TimelineCompactor;
+use super::super::timeline_compact::{ColdToolWindowState, TimelineCompactor};
 use super::super::timeline_filter::{
     close_running_subagent_summaries, estimate_item_bytes, item_matches_scope,
     line_has_control_event, line_is_reasoning, line_is_renderable_for_scope,
     line_is_subagent_roster, line_is_usage_updated, line_scoped_tool_call_id, line_subagent_id,
     sub_bytes_match_scope, ReasoningPolicy, SubagentSummaryTracker, TimelineQueryOptions,
 };
-use super::helpers::{parse_line_events, trim_items_tail_by_budget, SeenKeys, WindowScanCtx};
+use super::helpers::{
+    is_completed_tool_call, parse_line_events, strip_cold_completed_tool_calls,
+    trim_items_tail_by_budget, SeenKeys, WindowScanCtx,
+};
 
 pub(super) fn read_after_window(
     path: &Path,
@@ -49,7 +52,8 @@ pub(super) fn read_after_window(
         0usize,
         HashSet::<u64>::new(),
     );
-    let (mut budget_items, mut budget_tools, mut budget_bytes) = (0usize, 0usize, 0u64);
+    let mut cold_tools = ColdToolWindowState::default();
+    let (mut budget_items, mut budget_bytes) = (0usize, 0u64);
     let (mut has_later, mut reasoning_omitted, mut first_offset) = (false, false, None::<u64>);
     let (mut model, mut effort, mut current_turn_id) =
         (None::<String>, None::<String>, None::<String>);
@@ -88,12 +92,11 @@ pub(super) fn read_after_window(
             }
         }
         if line_is_reasoning(line) {
-            if !sub_bytes_match_scope(line_subagent_id(line), options.view_scope, target_bytes)
-                || drop_reasoning
-            {
-                if drop_reasoning {
-                    reasoning_omitted = true;
-                }
+            if !sub_bytes_match_scope(line_subagent_id(line), options.view_scope, target_bytes) {
+                return Ok(ControlFlow::Continue(()));
+            }
+            if drop_reasoning {
+                reasoning_omitted = true;
                 return Ok(ControlFlow::Continue(()));
             }
             if matches!(policy, ReasoningPolicy::CompactRecent { max_bytes, .. } if line.len().saturating_sub(256) > max_bytes)
@@ -177,6 +180,7 @@ pub(super) fn read_after_window(
                     if !item_matches_scope(&item, options.view_scope, target_sub) {
                         continue;
                     }
+                    let fold_reasoning = matches!(policy, ReasoningPolicy::KeepAll);
                     if let AgentTimelineItem::Reasoning { text, .. } = &item {
                         match policy {
                             ReasoningPolicy::DropAll => {
@@ -210,31 +214,82 @@ pub(super) fn read_after_window(
                             ReasoningPolicy::KeepAll => {}
                         }
                     }
+                    item = match compactor.try_fold_tail(
+                        TimelineHistoryItem {
+                            item,
+                            log_offset: Some(offset),
+                            turn_id: current_turn_id.clone(),
+                        },
+                        fold_reasoning,
+                    ) {
+                        Ok((prev_bytes, new_bytes)) => {
+                            budget_bytes = budget_bytes
+                                .saturating_sub(prev_bytes)
+                                .saturating_add(new_bytes);
+                            continue;
+                        }
+                        Err(unfolded) => unfolded.item,
+                    };
                     if options.view_scope == TimelineViewScope::All {
                         strip_subagent_tool_call_body(&mut item);
                     }
-                    if !seen.contains(&item) {
-                        let is_tool = matches!(item, AgentTimelineItem::ToolCall { .. });
+                    let tool_meta = match &item {
+                        AgentTimelineItem::ToolCall {
+                            call_id,
+                            subagent_id,
+                            ..
+                        } => Some((
+                            (call_id.clone(), subagent_id.clone()),
+                            is_completed_tool_call(&item),
+                        )),
+                        _ => None,
+                    };
+                    if let Some((key, _)) = &tool_meta {
+                        if cold_tools.is_stripped(key) {
+                            strip_all_tool_call_body(&mut item);
+                        }
+                    }
+                    let was_seen = seen.contains(&item);
+                    if !was_seen {
                         let item_bytes = estimate_item_bytes(&item);
+                        let reclaimable = tool_meta
+                            .as_ref()
+                            .and_then(|(_, is_completed)| cold_tools.reclaimable_key(*is_completed))
+                            .map_or(0, |front| {
+                                compactor.peek_strip_tool_call_bytes(&front.0, front.1.as_deref())
+                            });
                         if budget_items >= options.max_items
-                            || (is_tool && budget_tools >= options.max_tool_calls)
                             || (budget_items >= 1
-                                && budget_bytes.saturating_add(item_bytes) > options.max_bytes)
+                                && budget_bytes
+                                    .saturating_sub(reclaimable)
+                                    .saturating_add(item_bytes)
+                                    > options.max_bytes)
                         {
                             has_later = true;
                             return Ok(ControlFlow::Break(()));
                         }
                         seen.insert(&item);
-                        budget_tools += usize::from(is_tool);
                         budget_items += 1;
                         budget_bytes = budget_bytes.saturating_add(item_bytes);
                         first_offset.get_or_insert(offset);
                     }
-                    compactor.push(TimelineHistoryItem {
+                    let entry = TimelineHistoryItem {
                         item,
                         log_offset: Some(offset),
                         turn_id: current_turn_id.clone(),
-                    });
+                    };
+                    if let Some((key, is_completed)) = tool_meta {
+                        compactor.push_tool_call_synced(
+                            entry,
+                            key,
+                            was_seen,
+                            is_completed,
+                            &mut cold_tools,
+                            &mut budget_bytes,
+                        );
+                    } else {
+                        compactor.push(entry);
+                    }
                 }
                 _ => {}
             }
@@ -248,6 +303,7 @@ pub(super) fn read_after_window(
             StructuredTimelineHistory {
                 has_earlier: anchor_renderable,
                 log_size_bytes: Some(logical_size),
+                reasoning_omitted,
                 ..Default::default()
             },
             false,
@@ -305,6 +361,7 @@ pub(super) fn read_legacy_gzip_reverse_window(
         ctx.logical_size,
     );
     let target_sub = options.subagent_id.as_deref();
+    let target_bytes = target_sub.map(str::as_bytes);
     let drop_reasoning = matches!(policy, ReasoningPolicy::DropAll);
     let (mut compactor, mut summaries) =
         (TimelineCompactor::new(), SubagentSummaryTracker::default());
@@ -312,7 +369,7 @@ pub(super) fn read_legacy_gzip_reverse_window(
         (false, false, None::<String>);
     let scan_meta = for_each_gzip_tool_call_window_with_meta_until(
         path,
-        options.max_tool_calls,
+        options.max_items,
         end_offset,
         |line| line_scoped_tool_call_id(line, options.view_scope, target_sub, drop_reasoning),
         &mut |offset, line| {
@@ -320,7 +377,9 @@ pub(super) fn read_legacy_gzip_reverse_window(
                 return Ok(());
             }
             if drop_reasoning && line_is_reasoning(line) {
-                reasoning_omitted = true;
+                if sub_bytes_match_scope(line_subagent_id(line), options.view_scope, target_bytes) {
+                    reasoning_omitted = true;
+                }
                 return Ok(());
             }
             let Some(events) = parse_line_events(line) else {
@@ -377,14 +436,23 @@ pub(super) fn read_legacy_gzip_reverse_window(
         return Ok((
             StructuredTimelineHistory {
                 log_size_bytes: Some(logical_size),
+                reasoning_omitted,
                 ..Default::default()
             },
             false,
         ));
     }
     let mut items = compactor.into_items();
+    if !is_before {
+        strip_cold_completed_tool_calls(&mut items);
+    }
     let trimmed = trim_items_tail_by_budget(&mut items, options, policy, &mut reasoning_omitted);
-    let has_earlier = trimmed || scan_meta.window_start > 0;
+    let has_earlier = trimmed
+        || (scan_meta.window_start > 0
+            && has_matching_line_in_range(path, 0, Some(scan_meta.window_start), false, |line| {
+                line_is_renderable_for_scope(line, options.view_scope, target_sub, drop_reasoning)
+            })
+            .map_err(agent_session_start_error)?);
     let window_start_offset = has_earlier
         .then(|| items.iter().filter_map(|e| e.log_offset).min())
         .flatten();

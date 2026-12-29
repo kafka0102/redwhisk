@@ -234,8 +234,8 @@ fn open_replay_keeps_main_timeline_when_subagent_exceeds_50_tool_calls() {
             )
         })
         .collect();
-    assert_eq!(sub_tools.len(), 50);
-    assert!(history.has_earlier);
+    assert_eq!(sub_tools.len(), 60);
+    assert!(!history.has_earlier);
     assert!(sub_tools.iter().all(|entry| entry.log_offset.is_some()));
     assert!(history.items.iter().any(|entry| matches!(
         &entry.item,
@@ -359,10 +359,12 @@ fn open_replay_caps_main_tool_calls_at_50_and_keeps_main_bodies_with_interleaved
             _ => None,
         })
         .collect();
-    assert_eq!(main_tools.len(), 25);
+    assert_eq!(main_tools.len(), 60);
+    assert_eq!(main_tools.first().copied(), Some(("main-0", None)));
+    assert_eq!(main_tools.get(39).copied(), Some(("main-39", None)));
     assert_eq!(
-        main_tools.first().copied(),
-        Some(("main-35", Some("main-out-35")))
+        main_tools.get(40).copied(),
+        Some(("main-40", Some("main-out-40")))
     );
     assert_eq!(
         main_tools.last().copied(),
@@ -382,8 +384,8 @@ fn open_replay_caps_main_tool_calls_at_50_and_keeps_main_bodies_with_interleaved
             _ => None,
         })
         .collect();
-    assert_eq!(sub_tools.len(), 25);
-    assert_eq!(sub_tools.first().copied(), Some(("sub-35", None)));
+    assert_eq!(sub_tools.len(), 60);
+    assert_eq!(sub_tools.first().copied(), Some(("sub-0", None)));
     assert_eq!(sub_tools.last().copied(), Some(("sub-59", None)));
 }
 
