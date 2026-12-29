@@ -1,12 +1,7 @@
-import type { AgentType } from "../../../../shared/agents/agent-type";
-import type { WorkflowSnapshotMember } from "../../../../shared/commands/workflow-commands";
 import type {
-  WorkflowRunDetail,
   WorkflowRunEventRecord,
   WorkflowRunNodeRecord,
-  WorkflowSteerDeliveryMode,
 } from "../../../../shared/commands/workflow-run-commands";
-import { formatWorkflowNodeRunTag } from "../../../../shared/commands/workflow-run-node-id";
 import type { AgentSessionListItem } from "../../agent-session-commands";
 import { isTemplateDisabledReason } from "../workflow-run-node-labels";
 import {
@@ -22,185 +17,26 @@ import {
   processExtendedWorkflowEvent,
   type DirectiveAssemblyContext,
 } from "./team-collab-directive-assembler";
+import {
+  reconcileDirectivePairingAndActions,
+  shouldMergeRejectAndRework,
+} from "./team-collab-feed-reconcile";
+import {
+  buildMemberSlot,
+  isJsonConversationSlot,
+  isPlainRecord,
+  mergeBlockingIntoGateResult,
+  readDeliveryMode,
+  readNumber,
+  readString,
+  type AssembledMemberSlot,
+} from "./team-collab-slot-helpers";
 import type {
   AssembleTeamCollabFeedInput,
   TeamCollabFeedItem,
-  TeamCollabMemberSlotItem,
-  TeamCollabParsedGateResult,
-  TeamCollabPendingSteer,
-  TeamCollabSlotPhase,
 } from "./team-collab-types";
 
-type AssembledMemberSlot = TeamCollabMemberSlotItem & {
-  isFirstConversationSlot: boolean;
-  pendingSteers: TeamCollabPendingSteer[];
-};
-
 export { resolveTeamCollabComposerState } from "./team-collab-steps-and-composer";
-
-function isJsonConversationSlot(
-  slot: TeamCollabMemberSlotItem | undefined,
-): boolean {
-  if (!slot) return false;
-  const isConversationNode =
-    slot.node.nodeType === "agent" || slot.node.nodeType === "interactive";
-  return (
-    isConversationNode &&
-    slot.displayMode !== "tui" &&
-    slot.sessionId != null &&
-    slot.sessionId > 0
-  );
-}
-
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  return value != null && typeof value === "object" && !Array.isArray(value);
-}
-
-function readString(
-  record: Record<string, unknown> | null,
-  key: string,
-): string | null {
-  if (!record) return null;
-  const val = record[key];
-  return typeof val === "string" && val.trim().length > 0 ? val.trim() : null;
-}
-
-function readNumber(
-  record: Record<string, unknown> | null,
-  key: string,
-): number | null {
-  if (!record) return null;
-  const val = record[key];
-  return typeof val === "number" && Number.isFinite(val) ? val : null;
-}
-
-function readDeliveryMode(
-  record: Record<string, unknown> | null,
-): WorkflowSteerDeliveryMode | undefined {
-  if (!record) return undefined;
-  const val = record.deliveryMode;
-  return val === "steered" || val === "sent" ? val : undefined;
-}
-
-function mergeBlockingIntoGateResult(
-  current: TeamCollabParsedGateResult,
-  payload: Record<string, unknown> | null,
-): TeamCollabParsedGateResult {
-  if (!payload) return current;
-  const blocking = parseBlockingItems(payload.blocking);
-  const blockingCategoryCounts = parseBlockingCategoryCounts(
-    payload.blockingCategoryCounts,
-  );
-  const nextBlocking =
-    current.blocking && current.blocking.length > 0
-      ? current.blocking
-      : blocking;
-  const nextCounts =
-    current.blockingCategoryCounts &&
-    Object.keys(current.blockingCategoryCounts).length > 0
-      ? current.blockingCategoryCounts
-      : blockingCategoryCounts;
-  if (nextBlocking.length === 0 && Object.keys(nextCounts).length === 0) {
-    return current;
-  }
-  return {
-    ...current,
-    ...(nextBlocking.length > 0 ? { blocking: nextBlocking } : {}),
-    ...(Object.keys(nextCounts).length > 0
-      ? { blockingCategoryCounts: nextCounts }
-      : {}),
-  };
-}
-
-function deriveAbbr(name: string): string {
-  const trimmed = name.trim();
-  return trimmed.length > 0 ? trimmed.slice(0, 2).toUpperCase() : "AI";
-}
-
-function resolveSlotPhase(
-  node: WorkflowRunNodeRecord,
-  isLatest: boolean,
-): TeamCollabSlotPhase {
-  if (!isLatest) return "settled";
-  if (node.status === "running") return "streaming";
-  if (node.status === "waiting_approval" || node.status === "failed") {
-    return "gate";
-  }
-  return "settled";
-}
-
-function resolveMemberMeta(
-  node: WorkflowRunNodeRecord,
-  memberMap: ReadonlyMap<number, WorkflowSnapshotMember>,
-): {
-  memberName: string;
-  abbr: string;
-  avatarColor: string;
-  agentType: AgentType | null;
-  displayMode: "json" | "tui" | null;
-} {
-  const sm =
-    node.teamMemberId != null ? memberMap.get(node.teamMemberId) : undefined;
-  const memberName = node.memberNameSnapshot ?? sm?.member.name ?? node.name;
-  const abbr = sm?.member.abbr.trim() || deriveAbbr(memberName);
-  const avatarColor = sm?.member.avatarColor.trim() || "#64748b";
-  const agentType =
-    node.agentTypeSnapshot ?? sm?.agentProfile?.agentType ?? null;
-  const displayMode = sm?.agentProfile
-    ? sm.agentProfile.mode === "tui"
-      ? "tui"
-      : "json"
-    : null;
-  return { memberName, abbr, avatarColor, agentType, displayMode };
-}
-
-function buildMemberSlot(
-  detail: WorkflowRunDetail,
-  node: WorkflowRunNodeRecord,
-  attempt: number,
-  reworkCount: number,
-  startedAtFallback: number | null,
-  memberMap: ReadonlyMap<number, WorkflowSnapshotMember>,
-  sessionByRunNodeId: ReadonlyMap<string, AgentSessionListItem>,
-  sessionById: ReadonlyMap<number, AgentSessionListItem>,
-): AssembledMemberSlot {
-  const isLatest = attempt === node.attempt;
-  const meta = resolveMemberMeta(node, memberMap);
-  const key = formatWorkflowNodeRunTag(detail.run.id, node.nodeId, attempt);
-  const matchedSession =
-    sessionByRunNodeId.get(key) ??
-    (isLatest && node.sessionId != null
-      ? sessionById.get(node.sessionId)
-      : undefined);
-  const sessionId = isLatest
-    ? (node.sessionId ?? matchedSession?.sessionId ?? null)
-    : (matchedSession?.sessionId ?? null);
-  return {
-    kind: "member_slot",
-    id: `slot:${node.nodeId}:attempt:${attempt}`,
-    nodeId: node.nodeId,
-    attempt,
-    reworkCount,
-    isLatestAttempt: isLatest,
-    isFirstConversationSlot: false,
-    node,
-    phase: resolveSlotPhase(node, isLatest),
-    sessionId,
-    memberName: meta.memberName,
-    abbr: meta.abbr,
-    avatarColor: meta.avatarColor,
-    agentType: matchedSession?.agentType ?? meta.agentType,
-    displayMode: matchedSession?.displayMode ?? meta.displayMode,
-    startedAt: startedAtFallback ?? (isLatest ? node.startedAt : null),
-    finishedAt: isLatest ? node.finishedAt : null,
-    summary: isLatest ? node.summary : null,
-    parsedGateResult: parseWorkflowArtifacts(isLatest ? node.gateResult : null),
-    waitingReason: isLatest ? node.waitingReason : null,
-    gateReason: isLatest ? node.gateReason : null,
-    embeddedSteers: [],
-    pendingSteers: [],
-  };
-}
 
 /**
  * 结合 WorkflowRunDetail、持久化和实时事件、关联会话及乐观插话，
@@ -284,7 +120,15 @@ export function assembleTeamCollabFeed(
     return slot;
   };
 
-  for (const evt of [...events].sort((a, b) => a.seq - b.seq)) {
+  const sortedEvents = [...events].sort((a, b) => a.seq - b.seq);
+  for (let i = 0; i < sortedEvents.length; i += 1) {
+    const evt = sortedEvents[i];
+    if (
+      i + 1 < sortedEvents.length &&
+      shouldMergeRejectAndRework(evt, sortedEvents[i + 1])
+    ) {
+      continue;
+    }
     processEvent(evt);
   }
 
@@ -325,11 +169,21 @@ export function assembleTeamCollabFeed(
           return;
         }
         const slot = ensureSlot(node, evt.attempt, evt.reworkCount, null);
-        if (!slot.isLatestAttempt && payload) {
-          slot.summary = slot.summary ?? readString(payload, "summary");
+        if (!slot.isLatestAttempt) {
+          slot.attemptOutcome =
+            evt.eventType === "node_failed" ? "failed" : "succeeded";
           slot.finishedAt = slot.finishedAt ?? evt.createdAt;
-          if (slot.parsedGateResult.artifacts.length === 0) {
-            slot.parsedGateResult = parseWorkflowArtifacts(payload);
+          if (payload) {
+            slot.summary = slot.summary ?? readString(payload, "summary");
+            if (evt.eventType === "node_failed") {
+              slot.waitingReason =
+                slot.waitingReason ?? readString(payload, "waitingReason");
+              slot.gateReason =
+                slot.gateReason ?? readString(payload, "gateReason");
+            }
+            if (slot.parsedGateResult.artifacts.length === 0) {
+              slot.parsedGateResult = parseWorkflowArtifacts(payload);
+            }
           }
         }
         return;
@@ -495,5 +349,11 @@ export function assembleTeamCollabFeed(
     }
   }
 
-  return feed;
+  return reconcileDirectivePairingAndActions(
+    feed,
+    sortedEvents,
+    nodeById,
+    memberMap,
+    detail.run.snapshot.execution.team?.leaderMemberId ?? null,
+  );
 }

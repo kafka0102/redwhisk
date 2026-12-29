@@ -134,6 +134,8 @@ export interface TeamCollabMemberSlotItem {
   parsedGateResult: TeamCollabParsedGateResult;
   waitingReason: string | null;
   gateReason: string | null;
+  attemptOutcome?: "succeeded" | "failed" | null;
+  suppressReworkPrompt?: boolean;
   embeddedSteers: TeamCollabEmbeddedSteer[];
   pendingSteers?: TeamCollabPendingSteer[];
 }
@@ -172,6 +174,11 @@ export interface TeamCollabUserSteerItem {
 
 export type TeamCollabDirectiveOrigin = "engine" | "leader" | "member";
 
+export interface TeamCollabDirectiveAction {
+  kind: "rerun_node" | "dispatch_member" | "plan_revision" | "child_issue";
+  targetLabel: string;
+}
+
 export interface TeamCollabDirectiveItem {
   kind: "directive";
   id: string;
@@ -186,12 +193,15 @@ export interface TeamCollabDirectiveItem {
   fromMemberName: string | null;
   targetMemberId: number | null;
   targetMemberName: string | null;
+  memberAbbr?: string;
+  memberAvatarColor?: string;
   sessionId: number | null;
   round: number;
   isCompleted?: boolean;
   prompt: string | null;
   summary: string | null;
   artifacts: string[];
+  actions?: TeamCollabDirectiveAction[];
   tripReason: string | null;
   roundsUsed: number | null;
   maxDispatchRounds: number | null;

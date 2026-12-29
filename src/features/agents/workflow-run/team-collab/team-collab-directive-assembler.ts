@@ -8,6 +8,7 @@ import type {
   WorkflowRunEventRecord,
   WorkflowRunNodeRecord,
 } from "../../../../shared/commands/workflow-run-commands";
+import { resolveMemberAvatarMeta } from "./team-collab-slot-helpers";
 import type {
   TeamCollabChildBarrierItem,
   TeamCollabDirectiveItem,
@@ -146,6 +147,14 @@ export function processExtendedWorkflowEvent(
     case "directive_dispatched": {
       const fromId = readNum(payload, "fromMemberId");
       const targetId = readNum(payload, "targetMemberId");
+      const targetName =
+        readStr(payload, "targetMemberName") ?? memberNameById(targetId);
+      const avatar = resolveMemberAvatarMeta(
+        targetId,
+        targetName,
+        ctx.memberMap,
+        true,
+      );
       const round = readNum(payload, "round") ?? evt.attempt;
       const item: TeamCollabDirectiveItem = {
         kind: "directive",
@@ -157,8 +166,9 @@ export function processExtendedWorkflowEvent(
         fromMemberId: fromId,
         fromMemberName: memberNameById(fromId),
         targetMemberId: targetId,
-        targetMemberName:
-          readStr(payload, "targetMemberName") ?? memberNameById(targetId),
+        targetMemberName: targetName,
+        memberAbbr: avatar.abbr,
+        memberAvatarColor: avatar.avatarColor,
         sessionId: readNum(payload, "sessionId"),
         round,
         isCompleted:
@@ -176,6 +186,14 @@ export function processExtendedWorkflowEvent(
     }
     case "directive_completed": {
       const memberId = readNum(payload, "memberId");
+      const memberName =
+        readStr(payload, "memberName") ?? memberNameById(memberId);
+      const avatar = resolveMemberAvatarMeta(
+        memberId,
+        memberName,
+        ctx.memberMap,
+        false,
+      );
       const item: TeamCollabDirectiveItem = {
         kind: "directive",
         id: `directive:${evt.seq}`,
@@ -184,11 +202,11 @@ export function processExtendedWorkflowEvent(
         timestamp: evt.createdAt,
         origin: "member",
         fromMemberId: memberId,
-        fromMemberName:
-          readStr(payload, "memberName") ?? memberNameById(memberId),
+        fromMemberName: memberName,
         targetMemberId: memberId,
-        targetMemberName:
-          readStr(payload, "memberName") ?? memberNameById(memberId),
+        targetMemberName: memberName,
+        memberAbbr: avatar.abbr,
+        memberAvatarColor: avatar.avatarColor,
         sessionId: null,
         round: readNum(payload, "round") ?? evt.attempt,
         prompt: null,
