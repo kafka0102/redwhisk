@@ -131,3 +131,74 @@ fn in_flight_reject_to_falls_back_when_active_node_missing_and_rejects_strict_do
     assert_eq!(no_parked.kind, EngineErrorKind::Conflict);
     assert_eq!(no_parked.reason, "workflowGateNotPending");
 }
+
+#[test]
+fn in_flight_reject_to_in_failed_state_allows_self_and_upstream_and_rejects_downstream_or_skipped()
+{
+    let mut skipped = node_cfg("n_skip", WorkflowNodeType::Interactive);
+    skipped.optional = true;
+    let n1 = node_cfg("n1", WorkflowNodeType::Agent);
+    let n2 = node_cfg("n2", WorkflowNodeType::Agent);
+    let tr0 = initialize_run(init_input(
+        205,
+        make_snapshot(vec![skipped, n1, n2], vec!["n_skip"], vec![]),
+    ))
+    .expect("init");
+    let failed_n1 = handle_agent_session_ended(
+        tr0.state,
+        session_end("n1", Some(1), AgentSessionEndKind::TurnCompleted, 2_000),
+    )
+    .expect("n1 fail");
+    assert_eq!(failed_n1.state.run.status, WorkflowRunStatus::Failed);
+    assert_eq!(
+        failed_n1.state.nodes[1].status,
+        WorkflowRunNodeStatus::Failed
+    );
+
+    let self_retry = apply_human_gate_decision(
+        failed_n1.state.clone(),
+        reject_gate("n1", Some("retry")),
+        2_500,
+    )
+    .expect("failed node 1 can reject_to self");
+    assert_eq!(self_retry.state.run.status, WorkflowRunStatus::Running);
+    assert_eq!(self_retry.state.run.active_node_id.as_deref(), Some("n1"));
+    assert_eq!(
+        self_retry.state.nodes[1].status,
+        WorkflowRunNodeStatus::Running
+    );
+    assert_eq!(self_retry.state.nodes[1].attempt, 2);
+
+    let downstream_err =
+        apply_human_gate_decision(failed_n1.state.clone(), reject_gate("n2", None), 2_600)
+            .expect_err("failed node 1 cannot reject_to downstream node 2");
+    assert_eq!(downstream_err.kind, EngineErrorKind::Validation);
+    assert_eq!(downstream_err.reason, "workflowRejectTargetInvalid");
+
+    let skipped_err =
+        apply_human_gate_decision(failed_n1.state.clone(), reject_gate("n_skip", None), 2_700)
+            .expect_err("cannot reject_to skipped node");
+    assert_eq!(skipped_err.kind, EngineErrorKind::Validation);
+    assert_eq!(skipped_err.reason, "workflowRejectTargetInvalid");
+
+    let passed_n1 = submit_gate_result(
+        self_retry.state,
+        gate_input("n1", 2, GateDecisionInput::Pass, "ok", 3_000),
+    )
+    .expect("n1 pass");
+    let failed_n2 = handle_agent_session_ended(
+        passed_n1.state,
+        session_end("n2", Some(1), AgentSessionEndKind::TurnCompleted, 3_500),
+    )
+    .expect("n2 fail");
+    let upstream = apply_human_gate_decision(failed_n2.state, reject_gate("n1", None), 4_000)
+        .expect("failed node 2 can reject_to upstream node 1");
+    assert_eq!(upstream.state.run.status, WorkflowRunStatus::Running);
+    assert_eq!(upstream.state.run.active_node_id.as_deref(), Some("n1"));
+    assert_eq!(
+        upstream.state.nodes[1].status,
+        WorkflowRunNodeStatus::Running
+    );
+    assert_eq!(upstream.state.nodes[1].attempt, 3);
+    assert_eq!(upstream.state.nodes[2].status, WorkflowRunNodeStatus::Stale);
+}

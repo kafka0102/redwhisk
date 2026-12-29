@@ -216,9 +216,18 @@ fn human_reject_to_validates_in_flight_and_reopens_from_completed_review() {
     )
     .expect("n1");
 
-    let bad = apply_human_gate_decision(tr2.state.clone(), reject_gate("n2", None), 3_100)
-        .expect_err("cannot reject to self");
-    assert_eq!(bad.kind, EngineErrorKind::Validation);
+    let self_reject = apply_human_gate_decision(tr2.state.clone(), reject_gate("n2", None), 3_100)
+        .expect("parked node can reject_to self");
+    assert_eq!(
+        self_reject.state.run.status,
+        WorkflowRunStatus::WaitingApproval
+    );
+    assert_eq!(self_reject.state.run.active_node_id.as_deref(), Some("n2"));
+    assert_eq!(
+        self_reject.state.nodes[2].status,
+        WorkflowRunNodeStatus::WaitingApproval
+    );
+    assert_eq!(self_reject.state.nodes[2].attempt, 2);
 
     let completed =
         apply_human_gate_decision(tr2.state, approve_gate("n2", None), 4_000).expect("complete");

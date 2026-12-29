@@ -431,6 +431,32 @@ fn recalculate_workflow_run_eval_validates_missing_and_non_terminal() {
         Some("runEvalNotTerminal")
     );
 
+    env.conn
+        .execute(
+            "UPDATE workflow_runs SET status = 'failed', finished_at = 4000 WHERE id = ?1",
+            params![run_id],
+        )
+        .unwrap();
+    let failed_err = recalculate_workflow_run_eval_in_connection(
+        &env.conn,
+        RecalculateWorkflowRunEvalInput { run_id },
+    )
+    .expect_err("failed run must return runEvalNotTerminal");
+    assert_eq!(failed_err.reason.as_deref(), Some("runEvalNotTerminal"));
+
+    env.conn
+        .execute(
+            "UPDATE workflow_runs SET status = 'cancelled', finished_at = 4500 WHERE id = ?1",
+            params![run_id],
+        )
+        .unwrap();
+    let cancelled_eval = recalculate_workflow_run_eval_in_connection(
+        &env.conn,
+        RecalculateWorkflowRunEvalInput { run_id },
+    )
+    .expect("cancelled run recalculation must succeed");
+    assert_eq!(cancelled_eval.run_id, run_id);
+
     setup_completed_run(&env, "completed", run_id);
     let eval = recalculate_workflow_run_eval_in_connection(
         &env.conn,

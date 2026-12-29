@@ -196,7 +196,7 @@ pub fn launch_run_manual_retro(
         .ok_or_else(|| val_err("workflowRunNotFound", "Workflow run was not found."))?;
     if !matches!(
         detail.run.status,
-        WorkflowRunStatus::Completed | WorkflowRunStatus::Failed | WorkflowRunStatus::Cancelled
+        WorkflowRunStatus::Completed | WorkflowRunStatus::Cancelled
     ) {
         return Err(val_err(
             "runEvalNotTerminal",

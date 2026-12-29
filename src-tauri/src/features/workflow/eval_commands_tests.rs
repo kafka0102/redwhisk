@@ -429,4 +429,52 @@ fn launch_run_manual_retro_validates_missing_and_non_terminal_runs() {
         non_terminal_err.reason.as_deref(),
         Some("runEvalNotTerminal")
     );
+
+    env.conn
+        .execute(
+            "UPDATE workflow_runs SET status = 'failed', finished_at = 4000 WHERE id = ?1",
+            params![run.id],
+        )
+        .unwrap();
+    let failed_err = launch_run_manual_retro_in_connection(
+        &env.conn,
+        &env.data_dir,
+        LaunchRunManualRetroInput {
+            run_id: run.id,
+            target_node_id: None,
+            target_session_id: None,
+            force_new_session: Some(true),
+        },
+        &env.pty_sessions,
+        &env.agent_registry,
+        &env.broadcaster,
+        &skills,
+        &factory,
+    )
+    .expect_err("failed run must fail with runEvalNotTerminal");
+    assert_eq!(failed_err.reason.as_deref(), Some("runEvalNotTerminal"));
+
+    env.conn
+        .execute(
+            "UPDATE workflow_runs SET status = 'cancelled', finished_at = 4500 WHERE id = ?1",
+            params![run.id],
+        )
+        .unwrap();
+    let cancelled_resp = launch_run_manual_retro_in_connection(
+        &env.conn,
+        &env.data_dir,
+        LaunchRunManualRetroInput {
+            run_id: run.id,
+            target_node_id: None,
+            target_session_id: None,
+            force_new_session: Some(true),
+        },
+        &env.pty_sessions,
+        &env.agent_registry,
+        &env.broadcaster,
+        &skills,
+        &factory,
+    )
+    .expect("cancelled run manual retro must succeed");
+    assert_eq!(cancelled_resp.0.run_id, run.id);
 }

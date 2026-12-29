@@ -4,7 +4,8 @@ use crate::types::errors::CommandErrorCode;
 use crate::types::workflow::WorkflowNodeType;
 use crate::types::workflow_run::{
     DecideWorkflowGateInput, HumanGateAction, ListWorkflowRunEventsInput, ListWorkflowRunsInput,
-    PromoteSessionToWorkflowInput, WorkflowRunEventType, WorkflowWorkspaceMode,
+    PromoteSessionToWorkflowInput, WorkflowRunEventType, WorkflowRunNodeStatus,
+    WorkflowWorkspaceMode,
 };
 
 #[test]
@@ -199,7 +200,7 @@ fn decide_workflow_gate_rejects_non_rerunnable_root_approval_and_unparked_node()
         .expect_err("decide_workflow_gate must reject rerunning root approval node");
     assert_eq!(err.reason.as_deref(), Some("workflowNodeNotRerunnable"));
 
-    let reject_err = svc
+    let self_rejected = svc
         .decide_workflow_gate(DecideWorkflowGateInput {
             run_id: run.run.id,
             action: HumanGateAction::RejectTo,
@@ -207,11 +208,13 @@ fn decide_workflow_gate_rejects_non_rerunnable_root_approval_and_unparked_node()
             target_node_id: Some("a0".to_string()),
             reason: None,
         })
-        .expect_err("decide_workflow_gate must reject non-upstream target");
+        .expect("decide_workflow_gate must allow rejecting parked node to self");
+    assert_eq!(self_rejected.run.active_node_id.as_deref(), Some("a0"));
     assert_eq!(
-        reject_err.reason.as_deref(),
-        Some("workflowRejectTargetInvalid")
+        self_rejected.nodes[0].status,
+        WorkflowRunNodeStatus::WaitingApproval
     );
+    assert_eq!(self_rejected.nodes[0].attempt, 2);
 
     let unparked_env = setup_env_with_nodes(|mid| {
         vec![

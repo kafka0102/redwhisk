@@ -1,6 +1,9 @@
 use rusqlite::params;
 
-use super::run_eval::{evaluate_and_persist_run_eval, get_run_eval_by_run_id};
+use super::run_eval::{
+    evaluate_and_persist_run_eval, get_run_eval_by_run_id, maybe_evaluate_terminal_run_eval,
+    refresh_terminal_run_evals_for_issue,
+};
 use crate::db::agent_session_repository::AgentSessionRepository;
 use crate::db::app_preferences_repository::{
     AppPreferencesRepository, ENABLE_CANCELLED_STAGE_PREFERENCE_KEY,
@@ -191,4 +194,69 @@ fn stage_transition_completed_without_session_auto_refreshes_terminal_run_eval()
 
     let after_complete = get_run_eval_by_run_id(&env.conn, run_id).unwrap().unwrap();
     assert_eq!(delivery_outcome_score(&after_complete), 100);
+}
+
+#[test]
+fn maybe_evaluate_and_refresh_skip_failed_and_evaluate_completed_and_cancelled() {
+    let env = setup_env_with_nodes(|mid| {
+        vec![make_node("n0", "Code", WorkflowNodeType::Agent, Some(mid))]
+    });
+    env.insert_issue(12, "Cancelled Run");
+    env.insert_issue(13, "Failed Run");
+    let completed_id = env
+        .start_default_run(WorkflowWorkspaceMode::CurrentBranch)
+        .run
+        .id;
+    let cancelled_id = env
+        .svc()
+        .start_workflow_run(env.start_input(12, WorkflowWorkspaceMode::CurrentBranch))
+        .unwrap()
+        .run
+        .id;
+    let failed_id = env
+        .svc()
+        .start_workflow_run(env.start_input(13, WorkflowWorkspaceMode::CurrentBranch))
+        .unwrap()
+        .run
+        .id;
+
+    for (rid, status) in [
+        (completed_id, "completed"),
+        (cancelled_id, "cancelled"),
+        (failed_id, "failed"),
+    ] {
+        env.conn
+            .execute(
+                "UPDATE workflow_runs SET status = ?1, finished_at = 5000 WHERE id = ?2",
+                params![status, rid],
+            )
+            .unwrap();
+        let detail = env.svc().get_workflow_run(rid).unwrap();
+        maybe_evaluate_terminal_run_eval(&env.conn, &detail);
+    }
+    assert!(get_run_eval_by_run_id(&env.conn, completed_id)
+        .unwrap()
+        .is_some());
+    assert!(get_run_eval_by_run_id(&env.conn, cancelled_id)
+        .unwrap()
+        .is_some());
+    assert!(get_run_eval_by_run_id(&env.conn, failed_id)
+        .unwrap()
+        .is_none());
+
+    env.conn
+        .execute("DELETE FROM workflow_run_evals", [])
+        .unwrap();
+    for issue_id in [10, 12, 13] {
+        refresh_terminal_run_evals_for_issue(&env.conn, issue_id, 6_000);
+    }
+    assert!(get_run_eval_by_run_id(&env.conn, completed_id)
+        .unwrap()
+        .is_some());
+    assert!(get_run_eval_by_run_id(&env.conn, cancelled_id)
+        .unwrap()
+        .is_some());
+    assert!(get_run_eval_by_run_id(&env.conn, failed_id)
+        .unwrap()
+        .is_none());
 }

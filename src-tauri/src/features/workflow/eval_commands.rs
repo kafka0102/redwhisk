@@ -124,7 +124,7 @@ pub(crate) fn recalculate_workflow_run_eval_in_connection(
         })?;
     if !matches!(
         detail.run.status,
-        WorkflowRunStatus::Completed | WorkflowRunStatus::Failed | WorkflowRunStatus::Cancelled
+        WorkflowRunStatus::Completed | WorkflowRunStatus::Cancelled
     ) {
         return Err(CommandError::new(
             CommandErrorCode::AgentProfileValidationFailed,

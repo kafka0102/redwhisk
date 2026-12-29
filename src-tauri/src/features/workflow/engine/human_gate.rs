@@ -285,11 +285,11 @@ fn resolve_reject_source(
                 "No parked node found for reject action.",
             )
         })?;
-    if state.nodes[target_idx].node_order >= state.nodes[src].node_order {
+    if state.nodes[target_idx].node_order > state.nodes[src].node_order {
         return Err(EngineError::new(
             EngineErrorKind::Validation,
             "workflowRejectTargetInvalid",
-            "In-flight reject target must be strictly upstream.",
+            "In-flight reject target must not be downstream.",
         ));
     }
     Ok(src)

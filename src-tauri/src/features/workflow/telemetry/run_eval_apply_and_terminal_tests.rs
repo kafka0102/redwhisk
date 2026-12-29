@@ -14,7 +14,7 @@ use crate::features::workflow::service::save_workflow_definition_in_connection;
 use crate::types::issue::CreateChildIssueInput;
 use crate::types::workflow::{SaveWorkflowDefinitionInput, WorkflowNodeConfig, WorkflowNodeType};
 use crate::types::workflow_eval::{
-    GenerateRetroReportInput, RunEvalDimensionKey, RunEvalRecommendationKind, TelemetryOutcome,
+    GenerateRetroReportInput, RunEvalRecommendationKind, TelemetryOutcome,
 };
 use crate::types::workflow_run::{WorkflowRunNodeStatus, WorkflowRunStatus, WorkflowWorkspaceMode};
 
@@ -161,17 +161,11 @@ fn deferred_launch_sub_workflow_failure_triggers_run_eval_on_failed_parent() {
     assert_eq!(failed_parent.run.status, WorkflowRunStatus::Failed);
     assert_eq!(failed_parent.nodes[1].status, WorkflowRunNodeStatus::Failed);
 
-    let eval = get_run_eval_by_run_id(&env.conn, parent_run.run.id)
-        .unwrap()
-        .expect("failed parent run from deferred action must still generate RunEval");
-    assert_eq!(eval.run_id, parent_run.run.id);
-    assert!(eval.total_score < 100);
-    let err_dim = eval
-        .dimensions
-        .iter()
-        .find(|d| d.key == RunEvalDimensionKey::ErrorRecovery)
-        .unwrap();
-    assert_eq!(err_dim.score, 20);
+    let eval = get_run_eval_by_run_id(&env.conn, parent_run.run.id).unwrap();
+    assert!(
+        eval.is_none(),
+        "failed parent run from deferred action must not generate RunEval"
+    );
 }
 
 #[test]
@@ -202,12 +196,11 @@ fn recover_runs_on_startup_failed_run_records_telemetry_and_run_eval() {
         .expect("recovered failed agent node must emit telemetry");
     assert_eq!(n1_tel.outcome, TelemetryOutcome::Failed);
 
-    let eval = get_run_eval_by_run_id(&env.conn, started.run.id)
-        .unwrap()
-        .expect("startup recovery failed run must emit RunEval");
-    assert_eq!(eval.run_id, started.run.id);
-    assert!(eval.total_score < 100);
-    assert!(!eval.recommendations.is_empty());
+    let eval = get_run_eval_by_run_id(&env.conn, started.run.id).unwrap();
+    assert!(
+        eval.is_none(),
+        "startup recovery failed run must not emit RunEval"
+    );
 }
 
 #[test]

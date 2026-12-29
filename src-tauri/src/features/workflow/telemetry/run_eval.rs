@@ -33,7 +33,7 @@ pub(super) fn val_err(reason: &'static str, msg: impl Into<String>) -> CommandEr
 pub fn maybe_evaluate_terminal_run_eval(conn: &Connection, detail: &WorkflowRunDetail) {
     if matches!(
         detail.run.status,
-        WorkflowRunStatus::Completed | WorkflowRunStatus::Failed | WorkflowRunStatus::Cancelled
+        WorkflowRunStatus::Completed | WorkflowRunStatus::Cancelled
     ) {
         let now_ms = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -46,7 +46,7 @@ pub fn maybe_evaluate_terminal_run_eval(conn: &Connection, detail: &WorkflowRunD
 pub fn refresh_terminal_run_evals_for_issue(conn: &Connection, issue_id: i64, now_ms: i64) {
     let Ok(mut stmt) = conn.prepare(
         "SELECT id FROM workflow_runs
-         WHERE issue_id = ?1 AND status IN ('completed', 'failed', 'cancelled')
+         WHERE issue_id = ?1 AND status IN ('completed', 'cancelled')
          ORDER BY id ASC",
     ) else {
         return;
