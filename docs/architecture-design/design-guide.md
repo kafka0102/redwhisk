@@ -93,6 +93,10 @@ diff 行底色使用 `--color-diff-line-added` / `--color-diff-line-removed`，�
 
 ## 字体系统
 
+> **根字号与 Tailwind `rem` 换算**：`src/shared/styles/tokens.css` 设定 `:root { font-size: 14px }`（`1rem = 14px`，非浏览器默认 `16px`），Tailwind `rem` 类按 `14/16 = 0.875` 换算（例：`text-xs = 10.5px`、`h-6 = 21px`、`h-7 = 24.5px`、`h-8 = 28px`）。
+> 对齐像素设计稿或保证多档字号单调递增时使用显式像素类（如 `text-[11px]`、`h-[24px]`）。
+> `src/app/app.css` 对裸元素的 `font` / `font-size` 重置须包入 `@layer base`（由 `scripts/check-css-tokens.mjs` 拦截），避免压过 Tailwind v4 `@layer utilities`。
+
 ### 字体层级
 
 | 层级        | 字号 | 字重 | 行高 | 用途                 |

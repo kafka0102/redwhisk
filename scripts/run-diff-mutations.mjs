@@ -9,8 +9,8 @@
 // 与调试期增量重跑幸存项（--rerun-survived / --only）。
 //
 // 用法:
-//   node scripts/run-diff-mutations.mjs [--scope frontend] --tests <t1> [t2 ...] [--cached | --from <ref> | --base <ref> | --files f1 ...] [--rerun-survived | --only <file[:line]> ... [--merge-stamp]] [--dry-run] [--json]
-//   node scripts/run-diff-mutations.mjs --scope rust --cargo-filter <f1> [f2 ...] [--cached | --from <ref> | --base <ref> | --files f1 ...] [--rerun-survived | --only <file[:line]> ... [--merge-stamp]] [--dry-run] [--json]
+//   node scripts/run-diff-mutations.mjs [--scope frontend] --tests <t1> [t2 ...] [--cached | --from <ref> | --base <ref> | --files f1 ...] [--rerun-survived] [--only <file[:line]> ... [--merge-stamp]] [--dry-run] [--json]
+//   node scripts/run-diff-mutations.mjs --scope rust --cargo-filter <f1> [f2 ...] [--cached | --from <ref> | --base <ref> | --files f1 ...] [--rerun-survived] [--only <file[:line]> ... [--merge-stamp]] [--dry-run] [--json]
 //   node scripts/run-diff-mutations.mjs [--scope <frontend|rust>] --print-stamp [--json]
 
 import { execFileSync, spawnSync } from "node:child_process";
@@ -31,8 +31,8 @@ function printHelp() {
   console.log(
     [
       "用法:",
-      "  node scripts/run-diff-mutations.mjs [--scope frontend] [--tests <t1> [t2 ...] | --auto-tests] [--cached | --from <ref> | --base <ref> | --files f1 ...] [--rerun-survived | --only <file[:line]> ...] [--dry-run] [--json]",
-      "  node scripts/run-diff-mutations.mjs --scope rust --cargo-filter <f1> [f2 ...] [--cached | --from <ref> | --base <ref> | --files f1 ...] [--rerun-survived | --only <file[:line]> ...] [--dry-run] [--json]",
+      "  node scripts/run-diff-mutations.mjs [--scope frontend] [--tests <t1> [t2 ...] | --auto-tests] [--cached | --from <ref> | --base <ref> | --files f1 ...] [--rerun-survived] [--only <file[:line]> ...] [--dry-run] [--json]",
+      "  node scripts/run-diff-mutations.mjs --scope rust --cargo-filter <f1> [f2 ...] [--cached | --from <ref> | --base <ref> | --files f1 ...] [--rerun-survived] [--only <file[:line]> ...] [--dry-run] [--json]",
       "  node scripts/run-diff-mutations.mjs [--scope <frontend|rust>] --print-stamp [--json]",
       "",
       "选项:",
@@ -43,8 +43,8 @@ function printHelp() {
       "  --cached                  仅变异暂存区 diff 检出项",
       "  --from / --base <ref>     变异 <ref>..HEAD diff 检出项",
       "  --files <f1> [f2 ...]     变异显式指定的生产文件",
-      "  --rerun-survived          读取凭证，仅重跑上轮 SURVIVED 项及新增项（生产代码或模式变更自动回落全量）",
-      "  --only <file[:line]> ...  仅执行指定文件（可选精确行号）的变异，默认不覆写完整凭证（与 --rerun-survived 互斥）",
+      "  --rerun-survived          读取凭证，仅重跑上轮 SURVIVED 项及新增项（可与 --only 及可选 --merge-stamp 联用限定文件/行范围；生产代码或模式变更自动回落全量）",
+      "  --only <file[:line]> ...  仅执行指定文件（可选精确行号）的变异，默认不覆写完整凭证（可与 --rerun-survived 联用）",
       "  --merge-stamp             配合 --only 按相同 prodFingerprint 增量合并写入凭证；全部变异覆齐时置 complete=true",
       "  --print-stamp             只读查询当前树态与最近一次变异凭证及逐项 KILLED/SURVIVED 明细",
       "  --dry-run                 仅列出计划变异项与跳过项，不修改文件也不跑测试",
@@ -168,10 +168,6 @@ function parseArgs(argv) {
     console.error(
       "参数冲突: --print-stamp 不能与 --tests / --cargo-filter / --auto-tests / --dry-run / --rerun-survived / --merge-stamp / --only / --cached / --from / --files 同时使用",
     );
-    process.exit(2);
-  }
-  if (rerunSurvived && onlySpecs.length > 0) {
-    console.error("参数冲突: --rerun-survived 不能与 --only 同时使用");
     process.exit(2);
   }
   if (mergeStamp && onlySpecs.length === 0) {
@@ -1651,6 +1647,49 @@ function buildStampPayload(
   return payload;
 }
 
+function collectDeletedNormalizedLines(opts) {
+  const deleted = new Set();
+  if (opts.mode === "files") return deleted;
+  const diffArgs =
+    opts.mode === "cached"
+      ? ["diff", "--cached", "-U0"]
+      : opts.mode === "from"
+        ? ["diff", "-U0", `${opts.fromRef}..HEAD`]
+        : ["diff", "-U0", "HEAD"];
+  const raw = runGit(diffArgs, { allowFailure: true });
+  for (const line of raw.split(/\r?\n/)) {
+    if (!line.startsWith("-") || line.startsWith("---")) continue;
+    const normalized = line.slice(1).trim();
+    if (normalized.length >= 12) {
+      deleted.add(normalized);
+    }
+  }
+  return deleted;
+}
+
+function annotateMovedLegacyMutations(mutations, sourceCache, deletedLines) {
+  if (deletedLines.size === 0) {
+    for (const m of mutations) {
+      m.movedLegacy = false;
+    }
+    return;
+  }
+  const lineCache = new Map();
+  for (const m of mutations) {
+    let lines = lineCache.get(m.file);
+    if (!lines) {
+      lines = (sourceCache.get(m.file)?.text ?? "").split(/\r?\n/);
+      lineCache.set(m.file, lines);
+    }
+    const lineText = (lines[m.line - 1] ?? "").trim();
+    m.movedLegacy = lineText.length >= 12 && deletedLines.has(lineText);
+  }
+}
+
+function formatMovedSuffix(item) {
+  return item.movedLegacy ? " [moved-legacy?]" : "";
+}
+
 function main() {
   const opts = parseArgs(process.argv.slice(2));
   if (opts.printStamp) {
@@ -1660,11 +1699,34 @@ function main() {
 
   const checklist = loadChecklist(opts);
   const { mutations, skipped, sourceCache } = buildMutationPlan(checklist);
+  const deletedLines = collectDeletedNormalizedLines(opts);
+  annotateMovedLegacyMutations(mutations, sourceCache, deletedLines);
   const stampPath = resolveStampPath(opts.scope);
   const headSha = runGit(["rev-parse", "HEAD"], { allowFailure: true }).trim() || "NO_HEAD";
   const treeFingerprint = computeTreeFingerprint(opts.mode, opts.fromRef, headSha);
   const prodFingerprint = computeProdFingerprint(sourceCache);
   const prevStamp = readStampFile(stampPath);
+  const parsedOnly =
+    opts.onlySpecs.length > 0 ? parseOnlySpecs(opts.onlySpecs) : [];
+  const scopedMutations =
+    opts.onlySpecs.length > 0
+      ? mutations.filter((m) => matchesOnlySpec(m, parsedOnly))
+      : mutations;
+  const canReusePrev =
+    prevStamp &&
+    (prevStamp.scope ?? "frontend") === opts.scope &&
+    prevStamp.mode === opts.mode &&
+    (prevStamp.fromRef ?? "") === opts.fromRef &&
+    prevStamp.prodFingerprint === prodFingerprint &&
+    Array.isArray(prevStamp.results);
+  const carriedKilledById = new Map();
+  if (opts.rerunSurvived && canReusePrev) {
+    for (const r of prevStamp.results) {
+      if (r.status === "KILLED" && r.id) {
+        carriedKilledById.set(r.id, r);
+      }
+    }
+  }
 
   if (opts.autoTests && !opts.dryRun) {
     const autoProdPaths =
@@ -1689,9 +1751,9 @@ function main() {
 
   if (opts.dryRun) {
     const selected =
-      opts.onlySpecs.length > 0
-        ? mutations.filter((m) => matchesOnlySpec(m, parseOnlySpecs(opts.onlySpecs)))
-        : mutations;
+      opts.rerunSurvived && canReusePrev
+        ? scopedMutations.filter((m) => !carriedKilledById.has(m.id))
+        : scopedMutations;
     const payload = {
       dryRun: true,
       total: selected.length,
@@ -1705,6 +1767,7 @@ function main() {
         kind: m.kind,
         label: m.label,
         replacement: m.replacement,
+        movedLegacy: Boolean(m.movedLegacy),
       })),
     };
     if (opts.json) {
@@ -1714,7 +1777,7 @@ function main() {
         `变异计划（dry-run，共 ${selected.length} 项待击杀，跳过 ${skipped.length} 项）:`,
       );
       for (const m of selected) {
-        console.log(`  - ${m.file}:${m.line} ${m.label}`);
+        console.log(`  - ${m.file}:${m.line} ${m.label}${formatMovedSuffix(m)}`);
       }
       for (const s of skipped) {
         console.log(`  [SKIPPED] ${s.file}:${s.line} [${s.kind}] (${s.reason})`);
@@ -1723,49 +1786,47 @@ function main() {
     process.exit(0);
   }
 
-  let targets = mutations;
-  const carriedKilledById = new Map();
+  let targets = scopedMutations;
   let reusedAll = false;
   let shouldWriteStamp = opts.onlySpecs.length === 0 || opts.mergeStamp;
   let modeNote = "";
 
-  if (opts.onlySpecs.length > 0) {
-    const parsedOnly = parseOnlySpecs(opts.onlySpecs);
-    targets = mutations.filter((m) => matchesOnlySpec(m, parsedOnly));
+  if (opts.onlySpecs.length > 0 && opts.rerunSurvived) {
+    if (!canReusePrev) {
+      modeNote = `only-rerun-fallback(${opts.onlySpecs.join(",")})`;
+      if (!opts.json) {
+        console.log("提示: 无匹配的上轮变异凭证或生产文件/模式已变更，仅对 --only 范围回落全量变异。");
+      }
+    } else {
+      targets = scopedMutations.filter((m) => !carriedKilledById.has(m.id));
+      if (scopedMutations.length > 0 && targets.length === 0) {
+        reusedAll = true;
+        modeNote = `only-rerun-reused-all(${opts.onlySpecs.join(",")})`;
+      } else {
+        modeNote = `only-rerun-survived(${targets.length}/${scopedMutations.length})`;
+      }
+    }
+  } else if (opts.onlySpecs.length > 0) {
     modeNote = opts.mergeStamp
       ? `only-merge(${opts.onlySpecs.join(",")})`
       : `only(${opts.onlySpecs.join(",")})`;
   } else if (opts.rerunSurvived) {
-    const canReuse =
-      prevStamp &&
-      (prevStamp.scope ?? "frontend") === opts.scope &&
-      prevStamp.mode === opts.mode &&
-      (prevStamp.fromRef ?? "") === opts.fromRef &&
-      prevStamp.prodFingerprint === prodFingerprint &&
-      Array.isArray(prevStamp.results);
-    if (!canReuse) {
+    if (!canReusePrev) {
       modeNote = "rerun-fallback-full";
       if (!opts.json) {
         console.log("提示: 无匹配的上轮变异凭证或生产文件/模式已变更，自动回落全量变异。");
       }
+    } else if (
+      prevStamp.complete === true &&
+      prevStamp.survived === 0 &&
+      mutations.every((m) => carriedKilledById.has(m.id))
+    ) {
+      targets = [];
+      reusedAll = true;
+      modeNote = "rerun-reused-all";
     } else {
-      for (const r of prevStamp.results) {
-        if (r.status === "KILLED" && r.id) {
-          carriedKilledById.set(r.id, r);
-        }
-      }
-      if (
-        prevStamp.complete === true &&
-        prevStamp.survived === 0 &&
-        mutations.every((m) => carriedKilledById.has(m.id))
-      ) {
-        targets = [];
-        reusedAll = true;
-        modeNote = "rerun-reused-all";
-      } else {
-        targets = mutations.filter((m) => !carriedKilledById.has(m.id));
-        modeNote = `rerun-survived(${targets.length}/${mutations.length})`;
-      }
+      targets = mutations.filter((m) => !carriedKilledById.has(m.id));
+      modeNote = `rerun-survived(${targets.length}/${mutations.length})`;
     }
   }
 
@@ -1813,12 +1874,48 @@ function main() {
         process.exit(2);
       }
     }
-    const mergedResults = mutations.map((m) => carriedKilledById.get(m.id));
+    const mergedResults = scopedMutations.map((m) => ({
+      ...carriedKilledById.get(m.id),
+      movedLegacy: Boolean(m.movedLegacy),
+    }));
     if (shouldWriteStamp) {
-      writeStampFile(
-        stampPath,
-        buildStampPayload(opts, headSha, treeFingerprint, prodFingerprint, skipped, mergedResults),
-      );
+      if (opts.onlySpecs.length > 0 && opts.mergeStamp) {
+        const mergedById = new Map();
+        for (const r of prevStamp.results) {
+          if (r && r.id) mergedById.set(r.id, r);
+        }
+        for (const r of mergedResults) {
+          if (r && r.id) mergedById.set(r.id, r);
+        }
+        const stampResults = mutations
+          .map((m) => mergedById.get(m.id))
+          .filter(Boolean);
+        const isComplete = mutations.every((m) => mergedById.has(m.id));
+        writeStampFile(
+          stampPath,
+          buildStampPayload(
+            opts,
+            headSha,
+            treeFingerprint,
+            prodFingerprint,
+            skipped,
+            stampResults,
+            isComplete,
+          ),
+        );
+      } else {
+        writeStampFile(
+          stampPath,
+          buildStampPayload(
+            opts,
+            headSha,
+            treeFingerprint,
+            prodFingerprint,
+            skipped,
+            mergedResults,
+          ),
+        );
+      }
     }
     if (opts.json) {
       console.log(
@@ -1826,6 +1923,7 @@ function main() {
           {
             dryRun: false,
             reused: true,
+            modeNote,
             rerunCount: 0,
             total: mergedResults.length,
             killed: mergedResults.length,
@@ -1916,6 +2014,7 @@ function main() {
         kind: m.kind,
         label: m.label,
         status,
+        movedLegacy: Boolean(m.movedLegacy),
       });
     }
   } finally {
@@ -1935,7 +2034,13 @@ function main() {
 
   const finalResults =
     opts.onlySpecs.length > 0
-      ? targets.map((m) => ranResultsById.get(m.id))
+      ? scopedMutations.map(
+          (m) =>
+            ranResultsById.get(m.id) ??
+            (carriedKilledById.has(m.id)
+              ? { ...carriedKilledById.get(m.id), movedLegacy: Boolean(m.movedLegacy) }
+              : undefined),
+        ).filter(Boolean)
       : mutations.map((m) => ranResultsById.get(m.id) ?? carriedKilledById.get(m.id));
   const killed = finalResults.filter((r) => r.status === "KILLED").length;
   const survivors = finalResults.filter((r) => r.status === "SURVIVED");
@@ -1944,14 +2049,7 @@ function main() {
   if (shouldWriteStamp) {
     if (opts.onlySpecs.length > 0 && opts.mergeStamp) {
       const mergedById = new Map();
-      const canMergePrev =
-        prevStamp &&
-        (prevStamp.scope ?? "frontend") === opts.scope &&
-        prevStamp.mode === opts.mode &&
-        (prevStamp.fromRef ?? "") === opts.fromRef &&
-        prevStamp.prodFingerprint === prodFingerprint &&
-        Array.isArray(prevStamp.results);
-      if (canMergePrev) {
+      if (canReusePrev) {
         for (const r of prevStamp.results) {
           if (r && r.id) mergedById.set(r.id, r);
         }
@@ -2002,7 +2100,8 @@ function main() {
     );
   } else {
     for (const r of finalResults) {
-      console.log(`[${r.status}] ${r.file}:${r.line} ${r.label}`);
+      const movedTag = r.status === "SURVIVED" ? formatMovedSuffix(r) : "";
+      console.log(`[${r.status}] ${r.file}:${r.line} ${r.label}${movedTag}`);
     }
     for (const s of skipped) {
       console.log(`[SKIPPED] ${s.file}:${s.line} [${s.kind}] (${s.reason})`);
@@ -2014,7 +2113,7 @@ function main() {
     if (survivors.length > 0) {
       console.error("幸存项（需补齐删掉即红隔离测试）：");
       for (const s of survivors) {
-        console.error(`  - ${s.file}:${s.line} ${s.label}`);
+        console.error(`  - ${s.file}:${s.line} ${s.label}${formatMovedSuffix(s)}`);
       }
     }
   }

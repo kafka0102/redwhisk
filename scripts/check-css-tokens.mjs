@@ -2,6 +2,8 @@
 // Diff 级静态门禁：改动或新增的 src/**/*.css 新增行中若引用无回退值的
 // var(--color-*|--radius-*|--shadow-*|--font-*)，该自定义属性必须在
 // src/shared/styles/tokens.css 或当前 CSS 文件中已声明，防止把原型中的未定义变量带入生产样式。
+// 同时拦截恒不命中的 `:root ... html`、缺少收缩链/滚动的 Markdown 容器，
+// 以及 src/app/app.css 中未包入 `@layer base` 的裸元素 font/font-size 重置。
 //
 // 用法:
 //   node scripts/check-css-tokens.mjs              检查工作区未提交/未跟踪改动
@@ -143,13 +145,17 @@ function parseCssRules(css) {
       const prelude = cleaned.slice(segmentStart, i).trim();
       const insideStyleRule = stack.some((item) => item.kind === "style");
       if (prelude.startsWith("@") && !insideStyleRule) {
-        stack.push({ kind: "at" });
+        stack.push({ kind: "at", prelude });
       } else if (!insideStyleRule) {
         stack.push({
           kind: "style",
           selectors: splitCssSelectors(prelude),
           startLine: segmentStartLine,
           bodyStart: i + 1,
+          inLayerBase: stack.some(
+            (item) =>
+              item.kind === "at" && /^@layer\s+base(?:\s|$)/.test(item.prelude),
+          ),
         });
       } else {
         stack.push({ kind: "nested" });
@@ -166,6 +172,7 @@ function parseCssRules(css) {
           startLine: frame.startLine,
           endLine: lineNumber,
           body: cleaned.slice(frame.bodyStart, i),
+          inLayerBase: frame.inLayerBase,
         });
       }
       if (!stack.some((item) => item.kind === "style")) {
@@ -423,7 +430,47 @@ for (const [relPath, addedLines] of [...addedSelectorTargets.entries()].sort()) 
   }
 }
 
+const APP_CSS_REL_PATH = "src/app/app.css";
+const BARE_ELEMENT_SELECTOR_RE =
+  /^(?:button|input|textarea|select|a|p|span|div|h[1-6]|ul|ol|li|td|th|label|form|code|pre|strong|em)$/i;
+const FONT_RESET_DECL_RE = /(?:^|[;\s])font(?:-size)?\s*:/i;
+
+function checkAppCssUnlayeredFontResets(mode, touchedCssLinesByFile) {
+  const touchedLines = touchedCssLinesByFile.get(APP_CSS_REL_PATH);
+  if (!touchedLines || touchedLines.size === 0) return [];
+  const content = readContent(mode, APP_CSS_REL_PATH);
+  if (!content) return [];
+  const violations = [];
+  for (const rule of parseCssRules(content)) {
+    if (rule.inLayerBase) continue;
+    let ruleTouched = false;
+    for (const lineNum of touchedLines) {
+      if (lineNum >= rule.startLine && lineNum <= rule.endLine) {
+        ruleTouched = true;
+        break;
+      }
+    }
+    if (!ruleTouched) continue;
+    if (!FONT_RESET_DECL_RE.test(rule.body)) continue;
+    const bareSelectors = rule.selectors.filter((sel) =>
+      BARE_ELEMENT_SELECTOR_RE.test(sel.trim()),
+    );
+    if (bareSelectors.length > 0) {
+      violations.push({
+        relPath: APP_CSS_REL_PATH,
+        lineNumber: rule.startLine,
+        selectors: bareSelectors,
+      });
+    }
+  }
+  return violations;
+}
+
 const markdownViolations = checkMarkdownPreContainers(
+  mode,
+  touchedCssLinesByFile,
+);
+const appCssFontViolations = checkAppCssUnlayeredFontResets(
   mode,
   touchedCssLinesByFile,
 );
@@ -431,7 +478,8 @@ const markdownViolations = checkMarkdownPreContainers(
 if (
   violations.length > 0 ||
   invalidSelectors.length > 0 ||
-  markdownViolations.length > 0
+  markdownViolations.length > 0 ||
+  appCssFontViolations.length > 0
 ) {
   if (violations.length > 0) {
     console.error(
@@ -463,6 +511,16 @@ if (
         .filter(Boolean)
         .join("、");
       console.error(`  - ${item.relPath} (${item.containerClass}) 缺少: ${missing}`);
+    }
+  }
+  if (appCssFontViolations.length > 0) {
+    console.error(
+      "CSS 级联分层检查失败：`src/app/app.css` 中裸元素 `font` / `font-size` 重置须包入 `@layer base { ... }`，避免压过 Tailwind v4 `@layer utilities`：",
+    );
+    for (const item of appCssFontViolations) {
+      console.error(
+        `  - ${item.relPath}:${item.lineNumber} -> ${item.selectors.join(", ")}`,
+      );
     }
   }
   process.exit(1);

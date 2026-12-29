@@ -6,7 +6,7 @@
 
 ## 阅读边界与门禁复用
 
-1. **按索引切片审查**：先运行 `bash scripts/export-review-diff.sh [--base <ref>] --index-only`（或直接 `git status --short`）拿到真实改动与调用方行号索引；再以 `git diff <base> -- <prod-files>` 读生产改动，对超长文件（`> 500 行`）按索引标出的 `src L*` 区间带 `StartLine`/`EndLine`（单窗 `≤ 200 行`）定向 `read_file` 查看测试与调用方（大 diff 按批最多读取 4 处目标区段）；对 `≤ 500 行` 且为核心改动文件的源码允许单次完整 `read_file`，减少碎片化往返轮次。
+1. **按索引切片审查**：先运行 `bash scripts/export-review-diff.sh [--base <ref>] --index-only`（或直接 `git status --short`）拿到真实改动与调用方行号索引；再以 `git diff <base> -- <prod-files>` 读生产改动（超过 3 个大改动文件或涉及 `> 500` 行 CSS/TS 文件时，按每批 `≤ 2` 个文件拆分执行 `git diff <base> -- <files>`，减少单次输出截断落盘 `output.txt` 引发的二次分页读取），对超长文件（`> 500 行`）按索引标出的 `src L*` 区间带 `StartLine`/`EndLine`（单窗 `≤ 200 行`）定向 `read_file` 查看测试与调用方（大 diff 按批最多读取 4 处目标区段）；对 `≤ 500 行` 且为核心改动文件的源码允许单次完整 `read_file`，减少碎片化往返轮次。
 2. **复用同树态门禁证据**：先核对实现回报里同一 tree state（`HEAD` 与 `git status --short` 一致）的门禁命令与结果；证据完整时直接复用，只聚焦本文下方判断类条款，无需加载已由静态门禁覆核的通用编码或拆分规范。
 3. **按需加载与复审范围**：仅当本次 diff 直接修改脚本、规则或构建配置时才打开对应配置；纯测试或纯文档复审仅重读上轮必须修清单、本次修复改动行与事实源对应行号（长段落单行文档如 `CONTEXT.md`、`docs/architecture-design/tauri-contract.md`、`docs/standards/performance.md` 每批不超过 2 份 `git diff -U0`，并以旧表述做一次全局 `rg` 核对单一事实源）。
 4. **缺失门禁时补跑与只读沙盒边界**：
@@ -39,6 +39,7 @@ diff 里每个改动文件都要能对上本票验收。对不上的，Standards
 - **单门控真源与不可达分支**：同一布尔门控只在唯一真源处拦截（同作用域叠层已由 `check-diff-gate-checklist.mjs --fail-on-stacking` 拦截）。`check-changed-branch-coverage.sh` 0 未覆盖分支不证明副作用门控（如 `setInterval` 未启动、`invalidate_*`、结构体布尔开关）有删掉即红断言；多入口写入同一共享/失效状态时须逐入口锁定隔离测试。V8 分支覆盖不会强迫 `false || rhs` 左支为真，交审前须清理不可达防御子条件，且已被紧随同步 `finally` 兜底收口的冗余短路子条件须移除；外层调用与内层实现复用布尔门控时逐层核对取反语义一致。
 - **卸载守卫保护全局/持久化写入非等价**：异步回调若包含模块级缓存、`localStorage` 或跨组件 store 写入，卸载守卫必须配断言全局状态未被写入的「删掉即红」测试，不得以「React 19 卸载后 `setState` 静默」作为 `SURVIVED` 变异等价依据。
 - **复合 bailout 早退守卫子条件变异非等价**：对 `if (condA && condB) return prev` 类早退守卫，将任一子条件变异为 `true` 会放宽早退条件（在另一侧相等时吞掉状态更新）而非跳过优化，必须用正交用例分别锁定「仅 `condA` 变化」与「仅 `condB` 变化」。
+- **双可空相等守卫非等价**：对 `x != null && a === x` 类复合门控，若 `a` 与 `x` 在运行时均可为 `null`（或同为 `undefined`），将 `x != null` 变异为 `true` 会使 `null === null` 求值为 `true` 造成误命中；不得仅凭 `null === undefined` 声称 `SURVIVED` 等价，须配双空值反例隔离测试。
 - **迁移条件跳过查真实 Schema**：验证尾部迁移条件跳过时，须查询 `sqlite_master` 中真实表/索引存在性（不以 `status.applied_versions` 替代，因为 `src-tauri/src/db/migrations.rs` 的 `MigrationRunner::run` 会把跳过版本同样写入 `schema_migrations`）。
 - **前置守卫遮蔽与状态语义**：测试后置早退守卫（如 `Path::is_dir()`）时，核实前置守卫入参已置为通过态而非掩蔽目标路径；异步/受控浮层关闭测试须先断言打开态，且触发动作不得顺带触发外部 `mousedown`/`blur`；多分支 `IssueStatus` 投影优先使用 `Record<IssueStageKey, ...>` 或带 `assertNever`（`src/shared/issues/issue-stages.ts`）的穷举 `switch`（孤立 `completed` 比较由 `local/no-raw-terminal-issue-status` 拦截）。
 - **弹窗零双层遮罩与不可关闭假绿**：Base UI 模态 `<Dialog>` 会给下层弹窗加 `aria-hidden="true"`，断言「零双层遮罩」须查 `document.querySelectorAll('[data-slot="dialog-overlay"]')` 或 `getAllByRole("dialog", { hidden: true })` 长度为 1，不得仅靠默认 `getAllByRole("dialog")`（裸 `*AllByRole("dialog")` 由 `local/no-bare-all-dialog-role` 拦截）；`LoadingDialog` 默认 `dismissible = true` 且省略 `closeLabel` 时渲染无名 `<button>`，断言「不可关闭」须查 `within(dialog).queryByRole("button")` 不存在与 `[data-slot="dialog-close"]` 为 `null`（不带 `name` 过滤）。

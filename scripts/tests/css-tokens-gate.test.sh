@@ -232,4 +232,63 @@ if CSS_TOKEN_GATE_REPO_ROOT="${repo7}" node "${checker}" >/dev/null 2>&1; then
   exit 1
 fi
 
+echo "测试 8：拦截 src/app/app.css 中未包入 @layer base 的裸元素 font/font-size 重置（含 worktree / --cached / --from）"
+repo8="${tmp}/repo8"
+setup_repo "${repo8}"
+mkdir -p "${repo8}/src/app"
+cat > "${repo8}/src/app/app.css" <<'CSS'
+@layer base {
+  button {
+    font: inherit;
+    letter-spacing: 0;
+  }
+}
+input,
+textarea {
+  text-transform: none;
+}
+html {
+  font-size: 14px;
+}
+body {
+  font-size: 14px;
+}
+button:focus-visible {
+  font-size: 12px;
+}
+CSS
+CSS_TOKEN_GATE_REPO_ROOT="${repo8}" node "${checker}" >/dev/null
+git -C "${repo8}" add src/app/app.css
+git -C "${repo8}" commit -q -m "add valid app.css"
+
+# 未分层 button { font: inherit; } -> worktree 阻断
+cat >> "${repo8}/src/app/app.css" <<'CSS'
+button {
+  font: inherit;
+}
+CSS
+if CSS_TOKEN_GATE_REPO_ROOT="${repo8}" node "${checker}" >/dev/null 2>&1; then
+  echo "失败：应拦截 src/app/app.css 中未分层的 button { font: inherit; }" >&2
+  exit 1
+fi
+git -C "${repo8}" checkout -- src/app/app.css
+
+# 未分层 input { font-size: 14px; } -> --cached 与 --from 阻断
+app_base_sha="$(git -C "${repo8}" rev-parse HEAD)"
+cat >> "${repo8}/src/app/app.css" <<'CSS'
+input {
+  font-size: 14px;
+}
+CSS
+git -C "${repo8}" add src/app/app.css
+if CSS_TOKEN_GATE_REPO_ROOT="${repo8}" node "${checker}" --cached >/dev/null 2>&1; then
+  echo "失败：--cached 应拦截 src/app/app.css 中未分层的 input { font-size: 14px; }" >&2
+  exit 1
+fi
+git -C "${repo8}" commit -q -m "add unlayered input font-size"
+if CSS_TOKEN_GATE_REPO_ROOT="${repo8}" node "${checker}" --from "${app_base_sha}" >/dev/null 2>&1; then
+  echo "失败：--from 应拦截 src/app/app.css 中未分层的 input { font-size: 14px; }" >&2
+  exit 1
+fi
+
 echo "全部 css-tokens 门禁测试通过"

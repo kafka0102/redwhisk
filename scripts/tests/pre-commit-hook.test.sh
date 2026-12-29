@@ -196,6 +196,29 @@ if grep -Fq 'pnpm vitest run' "${calls_file}"; then
   fail "browser=full 且命中同暂存树时不应重跑 CSS 契约测试：$(cat "${calls_file}")"
 fi
 
+mkdir -p "${sample}/src/app"
+printf 'body { margin: 0; }\n' >"${sample}/src/app/app.css"
+git -C "${sample}" add src/app/app.css
+read -r fe_fp rs_fp <<<"$(compute_staged_fps)"
+cat >"${sample}/.git/redwhisk-frontend-gate-stamp.json" <<JSON
+{"coverage":"passed","unit":"full","browser":"skipped","domainContentFingerprint":"${fe_fp}"}
+JSON
+: >"${calls_file}"
+PATH="${bin_dir}:${PATH}" bash -c 'cd "$1" && bash scripts/hooks/pre-commit' _ "${sample}" >/dev/null ||
+  fail "app.css browser=skipped pre-commit 应通过"
+grep -Fq 'pnpm vitest run --reporter=dot src/a-layout.test.ts' "${calls_file}" ||
+  fail "仅暂存 src/app/app.css 且 browser=skipped 时应触发 CSS 契约测试：$(cat "${calls_file}")"
+
+cat >"${sample}/.git/redwhisk-frontend-gate-stamp.json" <<JSON
+{"coverage":"passed","unit":"full","browser":"full","domainContentFingerprint":"${fe_fp}"}
+JSON
+: >"${calls_file}"
+PATH="${bin_dir}:${PATH}" bash -c 'cd "$1" && bash scripts/hooks/pre-commit' _ "${sample}" >/dev/null ||
+  fail "app.css browser=full pre-commit 应通过"
+if grep -Fq 'pnpm vitest run' "${calls_file}"; then
+  fail "app.css browser=full 且命中同暂存树时不应重跑 CSS 契约测试：$(cat "${calls_file}")"
+fi
+
 echo "==> 6. 单提交前端文件时 pre-commit 传 --cached 给大小/租约守卫，且真实守卫不误扫未暂存违规 Rust 文件"
 rm -f "${sample}/.git/redwhisk-rust-gate-stamp.json" "${sample}/.git/redwhisk-frontend-gate-stamp.json"
 printf 'export const a = 4;\n' >"${sample}/src/a.ts"

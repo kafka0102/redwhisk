@@ -159,12 +159,8 @@ set +e
 DIFF_MUTATIONS_REPO_ROOT="${sample}" DIFF_MUTATIONS_STAMP_FILE="${stamp_file}" \
   node "${script}" --print-stamp --tests src/demo/x.test.ts >/dev/null 2>&1
 rc_conflict_print=$?
-DIFF_MUTATIONS_REPO_ROOT="${sample}" DIFF_MUTATIONS_STAMP_FILE="${stamp_file}" \
-  node "${script}" --tests src/demo/x.test.ts --rerun-survived --only src/demo/a.ts >/dev/null 2>&1
-rc_conflict_only=$?
 set -e
 [[ "${rc_conflict_print}" == "2" ]] || fail "--print-stamp 与 --tests 冲突应退出 2，实际 ${rc_conflict_print}"
-[[ "${rc_conflict_only}" == "2" ]] || fail "--rerun-survived 与 --only 冲突应退出 2，实际 ${rc_conflict_only}"
 
 missing_stamp_out="$(
   DIFF_MUTATIONS_REPO_ROOT="${sample}" DIFF_MUTATIONS_STAMP_FILE="${tmp_dir}/missing.json" \
@@ -779,5 +775,97 @@ DIFF_MUTATIONS_REPO_ROOT="${merge_repo}" \
 stamp_part2="$(DIFF_MUTATIONS_REPO_ROOT="${merge_repo}" node "${script}" --print-stamp --json)"
 node -e 'const d = JSON.parse(process.argv[1]); if (!d.found || d.complete !== true || d.total !== 4 || d.killed !== 4 || d.survived !== 0) { console.error(d); process.exit(1); }' "${stamp_part2}" ||
   fail "第 2 批合并后应为 complete=true 且 total=4：${stamp_part2}"
+
+echo "==> --rerun-survived 与 --only 联用：仅重跑限定文件内上次 SURVIVED 项，且零变异复用"
+combo_repo="${tmp_dir}/combo-repo"
+mkdir -p "${combo_repo}/src/demo" "${combo_repo}/node_modules"
+ln -s "${repo_root}/node_modules/typescript" "${combo_repo}/node_modules/typescript"
+git -C "${combo_repo}" init -q
+git -C "${combo_repo}" config user.email "redwhisk@example.test"
+git -C "${combo_repo}" config user.name "RedWhisk Test"
+printf '%s\n' "export const seed = 0;" >"${combo_repo}/src/demo/seed.ts"
+git -C "${combo_repo}" add src
+git -C "${combo_repo}" commit -q -m "init"
+cat >"${combo_repo}/src/demo/part-a.ts" <<'TS'
+export function partA(a: boolean, b: boolean): boolean {
+  return a && b;
+}
+TS
+cat >"${combo_repo}/src/demo/part-b.ts" <<'TS'
+export function partB(x: boolean, y: boolean): boolean {
+  return x || y;
+}
+TS
+combo_calls="${tmp_dir}/combo-calls.log"
+combo_cmd_init="echo call >> '${combo_calls}'; node --input-type=module -e 'import { readFileSync } from \"node:fs\"; const a = readFileSync(\"src/demo/part-a.ts\", \"utf8\"); if (a.includes(\"(true) && b\")) process.exit(1);'"
+: >"${combo_calls}"
+set +e
+DIFF_MUTATIONS_REPO_ROOT="${combo_repo}" DIFF_MUTATIONS_TEST_CMD="${combo_cmd_init}" \
+  node "${script}" --tests src/demo/combo.test.ts --json >/dev/null
+combo_init_rc=$?
+set -e
+[[ "${combo_init_rc}" == "1" ]] || fail "combo 初次应因幸存项退出 1，实际 ${combo_init_rc}"
+
+combo_cmd_fixed="echo call >> '${combo_calls}'; node --input-type=module -e 'import { readFileSync } from \"node:fs\"; const a = readFileSync(\"src/demo/part-a.ts\", \"utf8\"); if (!a.includes(\"a && b\")) process.exit(1);'"
+: >"${combo_calls}"
+combo_rerun_out="$(
+  DIFF_MUTATIONS_REPO_ROOT="${combo_repo}" DIFF_MUTATIONS_TEST_CMD="${combo_cmd_fixed}" \
+    node "${script}" --tests src/demo/combo.test.ts --rerun-survived --only src/demo/part-a.ts --merge-stamp --json
+)" || fail "--rerun-survived --only 联用应退出 0：${combo_rerun_out}"
+combo_rerun_calls="$(wc -l <"${combo_calls}" | tr -d '[:space:]')"
+[[ "${combo_rerun_calls}" == "2" ]] || fail "--rerun-survived --only 应仅跑 1 基线 + 1 幸存（2 次），实际 ${combo_rerun_calls}"
+node -e 'const d = JSON.parse(process.argv[1]); if (d.total !== 2 || d.killed !== 2 || d.survived !== 0 || d.rerunCount !== 1) { console.error(d); process.exit(1); }' "${combo_rerun_out}" ||
+  fail "--rerun-survived --only 返回汇总不符：${combo_rerun_out}"
+combo_stamp="$(DIFF_MUTATIONS_REPO_ROOT="${combo_repo}" node "${script}" --print-stamp --json)"
+node -e 'const d = JSON.parse(process.argv[1]); const a = d.results.filter(r => r.file === "src/demo/part-a.ts"); const b = d.results.filter(r => r.file === "src/demo/part-b.ts"); if (!d.complete || a.some(r => r.status !== "KILLED") || b.some(r => r.status !== "SURVIVED")) { console.error(d); process.exit(1); }' "${combo_stamp}" ||
+  fail "合并后 part-a 应全 KILLED 且 part-b 保持 SURVIVED：${combo_stamp}"
+
+: >"${combo_calls}"
+combo_reuse_out="$(
+  DIFF_MUTATIONS_REPO_ROOT="${combo_repo}" DIFF_MUTATIONS_TEST_CMD="${combo_cmd_fixed}" \
+    node "${script}" --tests src/demo/combo.test.ts --rerun-survived --only src/demo/part-a.ts --json
+)" || fail "全杀后再次 --rerun-survived --only 应退出 0：${combo_reuse_out}"
+combo_reuse_calls="$(wc -l <"${combo_calls}" | tr -d '[:space:]')"
+[[ "${combo_reuse_calls}" == "0" ]] || fail "全杀复用不应调用测试，实际 ${combo_reuse_calls}"
+node -e 'const d = JSON.parse(process.argv[1]); if (d.reused !== true || d.total !== 2 || d.killed !== 2 || d.rerunCount !== 0) { console.error(d); process.exit(1); }' "${combo_reuse_out}" ||
+  fail "复用返回汇总不符：${combo_reuse_out}"
+
+echo "==> [moved-legacy?] 提示：仅对搬移自已删除行的变异标记提示，纯新增行不标记且不跳过"
+moved_repo="${tmp_dir}/moved-repo"
+mkdir -p "${moved_repo}/src/demo" "${moved_repo}/node_modules"
+ln -s "${repo_root}/node_modules/typescript" "${moved_repo}/node_modules/typescript"
+git -C "${moved_repo}" init -q
+git -C "${moved_repo}" config user.email "redwhisk@example.test"
+git -C "${moved_repo}" config user.name "RedWhisk Test"
+cat >"${moved_repo}/src/demo/old.ts" <<'TS'
+export function movedGuard(alphaFlag: boolean, betaFlag: boolean): boolean {
+  return alphaFlag && betaFlag;
+}
+TS
+git -C "${moved_repo}" add src
+git -C "${moved_repo}" commit -q -m "init moved"
+cat >"${moved_repo}/src/demo/old.ts" <<'TS'
+export const placeholder = 1;
+TS
+cat >"${moved_repo}/src/demo/extracted.ts" <<'TS'
+export function movedGuard(alphaFlag: boolean, betaFlag: boolean): boolean {
+  return alphaFlag && betaFlag;
+}
+export function brandNewGuard(gammaFlag: boolean, deltaFlag: boolean): boolean {
+  return gammaFlag && deltaFlag;
+}
+TS
+moved_json="$(DIFF_MUTATIONS_REPO_ROOT="${moved_repo}" node "${script}" --dry-run --json)" ||
+  fail "moved dry-run json 应退出 0"
+node -e 'const d = JSON.parse(process.argv[1]); const moved = d.mutations.filter(m => m.line === 2); const fresh = d.mutations.filter(m => m.line === 5); if (moved.length === 0 || !moved.every(m => m.movedLegacy === true)) { console.error("moved:", moved); process.exit(1); } if (fresh.length === 0 || !fresh.every(m => m.movedLegacy === false)) { console.error("fresh:", fresh); process.exit(1); }' "${moved_json}" ||
+  fail "movedLegacy JSON 标记不符：${moved_json}"
+moved_text="$(DIFF_MUTATIONS_REPO_ROOT="${moved_repo}" node "${script}" --dry-run)" ||
+  fail "moved dry-run 文本应退出 0"
+printf '%s\n' "${moved_text}" | grep -Fq 'extracted.ts:2' || fail "缺少搬移行输出：${moved_text}"
+printf '%s\n' "${moved_text}" | grep -E 'extracted\.ts:2.*\[moved-legacy\?\]' >/dev/null ||
+  fail "搬移行文本输出应含 [moved-legacy?]：${moved_text}"
+if printf '%s\n' "${moved_text}" | grep -E 'extracted\.ts:5.*\[moved-legacy\?\]' >/dev/null; then
+  fail "纯新增行不应带 [moved-legacy?]：${moved_text}"
+fi
 
 echo "PASS: run-diff-mutations.mjs 契约测试全部通过"

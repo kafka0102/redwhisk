@@ -19,7 +19,7 @@
 #   4d. 改动 Markdown 文档时运行 node scripts/check-doc-links.mjs
 #   5a. bash scripts/check-changed-branch-coverage.sh --allow-unmatched（改动前端生产文件时前置输出分支覆盖率汇总并拦截漏测；--static-only 时跳过）
 #   5. pnpm test（全量单测；--static-only 时跳过；--changed-tests-only 且符合纯测试改动或非单元测试指纹命中上次 unit=full 或 unit=related 凭证时只跑变更单元测试并保留对应 unit 等级，否则自动回落全量；--related-only 用于多票系列中间票，仅跑去重后的变更单测与 vitest related 传递受影响测试并标 unit=related，纯 src/shared/i18n/locales/*.json 改动定向运行 src/shared/i18n/ 单测，其他无 src/ 生产与单测改动时回落全量；默认模式存在变更单元测试或改动生产文件时先分别前置快检变更测试与 vitest related 传递受影响测试，第 5a 项已覆盖的变更单测不再在前置快检重复执行）
-#   5b. pnpm test:browser（显式 --with-browser 或改动 src/shared/styles/*.css / src/app/app.css / 浏览器测量基础设施 / vitest.browser.config.ts 时跑全量；改动 *.browser.test.tsx 或其静态直接/传递依赖的生产源码时自动增量运行；可用 --skip-browser 跳过）
+#   5b. pnpm test:browser（显式 --with-browser 或改动 src/shared/styles/*.css / src/app/app.css / 浏览器测量基础设施 / vitest.browser.config.ts 时跑全量；改动 *.browser.test.tsx 或其静态与动态 import() 直接/传递依赖的生产源码时自动增量运行；可用 --skip-browser 跳过）
 #   6. pnpm build（显式 --with-build，或改动依赖 / 构建配置 / 静态资源时自动触发）
 #
 # 跨 worktree 并发控制与低优先级调度:
@@ -112,7 +112,7 @@ usage() {
   check-frontend-gates.sh --changed-tests-only 纯测试返工：仅在纯单元测试/浏览器测试改动或非测试指纹命中上次 unit=full 或 unit=related 凭证时增量运行变更测试或跳过全量单元测试（命中 related 时保持 unit=related 不冒充 full；无浏览器测试改动且 HEAD 与非测试指纹命中同态浏览器凭证时自动复用并跳过重跑 browser；无需全量/browser/build 时不申请重门禁锁；否则自动回落全量）
   check-frontend-gates.sh --related-only       多票系列中间票分级门禁：完整静态 + 改动分支覆盖率 + 去重变更单测 + vitest related（单元测试阶段不申请重门禁锁；若自动触发第 5b 项 browser 或第 6 项 build 仍按需取锁；不写全量指纹，凭证标 unit=related；纯 src/shared/i18n/locales/*.json 改动定向运行 src/shared/i18n/ 单测；其余无 src/ 生产与单测改动时自动回落全量；系列收尾票与独立单票须跑默认全量）
   check-frontend-gates.sh --resume-browser     同内容树（contentTreeFingerprint 一致）已有 coverage=passed 且 unit=full 凭证时，跳过第 5a 项覆盖率与第 5 项全量单测，直接续跑第 5b 项浏览器测试（及按需第 6 项构建）并刷新完整凭证；未命中时自动回落默认全量流程
-  check-frontend-gates.sh --with-browser       追加全量 pnpm test:browser（真实浏览器测量；改动 src/shared/styles/*.css、src/app/app.css、src/app/single-window/*.css、session-monitor-surface.css、src/test/{chrome-measurement,browser-stylesheets,chrome-react-harness}.ts 或 vitest.browser.config.ts 时自动全量开启；改动 *.browser.test.tsx 或其静态直接/传递依赖的生产源码时自动增量运行）
+  check-frontend-gates.sh --with-browser       追加全量 pnpm test:browser（真实浏览器测量；改动 src/shared/styles/*.css、src/app/app.css、src/app/single-window/*.css、session-monitor-surface.css、src/test/{chrome-measurement,browser-stylesheets,chrome-react-harness}.ts 或 vitest.browser.config.ts 时自动全量开启；改动 *.browser.test.tsx 或其静态与动态 import() 直接/传递依赖的生产源码时自动增量运行）
   check-frontend-gates.sh --skip-browser       跳过自动触发的 pnpm test:browser（仅限 CSS/DOM/浏览器测试未变且已复用同状态浏览器通过证据的纯单测返工，不能与 --with-browser/--static-only 同用）
   check-frontend-gates.sh --with-build         追加 pnpm build（依赖/构建配置/静态资源变更时自动开启：package.json / pnpm-lock.yaml / vite.config.ts / tsconfig*.json / index.html / src/assets/**）
   check-frontend-gates.sh --from <ref>         文件大小、测试删减、自动触发、文档改动检测与改动分支覆盖率改用 <ref>..HEAD 口径（提交后复查用，支持 --base 别名）
@@ -877,6 +877,16 @@ const extractImports = (rel, includeSrcMacro = false) => {
   const out = [];
   const esRe = /^\s*(?:import|export)\s+(?!type\b)(?:[\s\S]*?\s+from\s+)?["']([^"']+)["']/gm;
   for (const m of cleaned.matchAll(esRe)) {
+    const spec = m[1];
+    if (spec.startsWith(".") || spec.startsWith("@/")) {
+      const target = resolveTarget(rel, spec);
+      if (target) out.push(target);
+    }
+  }
+  const dynamicImportRe = /(?<![.\w$])import\s*\(\s*["']([^"']+)["']\s*\)/g;
+  for (const m of cleaned.matchAll(dynamicImportRe)) {
+    const prefix = cleaned.slice(Math.max(0, (m.index ?? 0) - 16), m.index ?? 0);
+    if (/\btypeof\s+$/.test(prefix)) continue;
     const spec = m[1];
     if (spec.startsWith(".") || spec.startsWith("@/")) {
       const target = resolveTarget(rel, spec);

@@ -1002,6 +1002,51 @@ PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
   fail "新增 lazy( 的传递依赖应通过"
 grep -Fqx -- 'pnpm test:browser --reporter=dot src/features/demo/drag.browser.test.tsx' "${calls_file}" ||
   fail "新增 lazy( 的传递依赖应自动增量触发受影响浏览器测试：$(cat "${calls_file}")"
+
+# 经动态 import() 懒加载的下游静态依赖变更 -> 应自动增量触发 drag.browser.test.tsx；typeof import() 类型查询不误触发
+cat >"${sample}/src/features/demo/leaf.ts" <<'TS'
+export const leaf = 1;
+TS
+cat >"${sample}/src/features/demo/lazy-child.tsx" <<'TSX'
+import { leaf } from "./leaf";
+export function LazyChild() { return leaf; }
+TSX
+cat >"${sample}/src/features/demo/type-only-dep.ts" <<'TS'
+export type OnlyType = { id: number };
+TS
+cat >"${sample}/src/features/demo/view.tsx" <<'TSX'
+import { lazy } from "react";
+import { Panel } from "./panel";
+const LazyChild = lazy(() => import("./lazy-child"));
+export type T = typeof import("./type-only-dep");
+export function View() { return <><Panel /><LazyChild /></>; }
+TSX
+git -C "${sample}" add src/features/demo
+git -C "${sample}" -c commit.gpgsign=false commit -q -m "add dynamic import browser dep graph"
+
+cat >"${sample}/src/features/demo/leaf.ts" <<'TS'
+export const leaf = 2;
+TS
+: >"${calls_file}"
+PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
+  bash "${sample}/scripts/check-frontend-gates.sh" >/dev/null ||
+  fail "修改动态 import() 下游依赖应通过"
+grep -Fqx -- 'pnpm test:browser --reporter=dot src/features/demo/drag.browser.test.tsx' "${calls_file}" ||
+  fail "动态 import() 传递依赖变更应自动增量触发受影响浏览器测试：$(cat "${calls_file}")"
+git -C "${sample}" checkout -- src/features/demo/leaf.ts
+
+cat >"${sample}/src/features/demo/type-only-dep.ts" <<'TS'
+export type OnlyType = { id: number; name: string };
+TS
+: >"${calls_file}"
+PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
+  bash "${sample}/scripts/check-frontend-gates.sh" >/dev/null ||
+  fail "修改 typeof import() 类型依赖应通过"
+if grep -Fq -- 'pnpm test:browser' "${calls_file}"; then
+  fail "typeof import() 类型查询不应误触发 browser 测试：$(cat "${calls_file}")"
+fi
+git -C "${sample}" checkout -- src/features/demo/type-only-dep.ts
+
 git -C "${sample}" rm -rf -q src/features/demo
 git -C "${sample}" -c commit.gpgsign=false commit -q -m "cleanup demo"
 
