@@ -4,6 +4,7 @@ import { useI18n } from "../../../../shared/i18n/i18n";
 import { AgentMarkdown } from "../../message-stream/agent-markdown";
 import { useAgentMessageStream } from "../../message-stream/use-agent-message-stream";
 import { buildTeamCollabConversationTurns } from "./team-collab-conversation";
+import { TeamCollabLiveStatusLine } from "./team-collab-live-status-line";
 
 export interface TeamCollabDirectiveLiveBodyProps {
   projectId: number;
@@ -46,15 +47,15 @@ export function TeamCollabDirectiveLiveBody({
 
   if (!liveStatus && !latestAgentTurn) {
     return (
-      <p className="tf-feed-notice">
-        {t("agentsFeature.workflowRun.liveStreamReceiving")}
-      </p>
+      <TeamCollabLiveStatusLine
+        text={t("agentsFeature.workflowRun.liveStreamReceiving")}
+      />
     );
   }
 
   return (
     <>
-      {liveStatus ? <p className="tf-feed-notice">{liveStatus}</p> : null}
+      {liveStatus ? <TeamCollabLiveStatusLine text={liveStatus} /> : null}
       {latestAgentTurn ? (
         latestAgentTurn.isError ? (
           <p className="wf-node-card__alert" role="alert">

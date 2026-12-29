@@ -489,6 +489,14 @@ describe("TeamCollabOverviewPanel — 顶置任务卡与 Directive 实时流式�
       readOnly: false,
     });
     expect(dispatchedCard).toHaveTextContent("read_file: src/a.ts");
+    const dispatchedLiveStatus = dispatchedCard.querySelector(
+      '.tf-live-status[role="status"]',
+    );
+    expect(dispatchedLiveStatus).not.toBeNull();
+    expect(
+      dispatchedLiveStatus?.querySelector("p.tf-live-status__text"),
+    ).toHaveTextContent("read_file: src/a.ts");
+    expect(dispatchedCard.querySelector(".tf-feed-notice")).toBeNull();
     expect(dispatchedCard).toHaveTextContent("正在检查边界逻辑");
 
     useAgentMessageStreamMock.mockClear();
@@ -524,6 +532,7 @@ describe("TeamCollabOverviewPanel — 顶置任务卡与 Directive 实时流式�
     );
     expect(dispatchedCard).not.toHaveTextContent("正在检查边界逻辑");
     expect(dispatchedCard).not.toHaveTextContent("read_file: src/a.ts");
+    expect(dispatchedCard.querySelector(".tf-live-status")).toBeNull();
     expect(useAgentMessageStreamMock).not.toHaveBeenCalled();
   });
 
@@ -575,6 +584,15 @@ describe("TeamCollabOverviewPanel — 顶置任务卡与 Directive 实时流式�
       </I18nProvider>,
     );
     expect(screen.getByText("仅思考中")).toBeInTheDocument();
+    const reasoningStatus = container.querySelector(
+      '.tf-live-status[role="status"]',
+    );
+    expect(reasoningStatus).not.toBeNull();
+    expect(
+      reasoningStatus?.querySelector("p.tf-live-status__text"),
+    ).toHaveTextContent("仅思考中");
+    expect(reasoningStatus?.querySelector("svg")).toBeNull();
+    expect(container.querySelector(".tf-feed-notice")).toBeNull();
     expect(container.querySelector(".tf-directive-card__body")).toBeNull();
 
     useAgentMessageStreamMock.mockReturnValue({
@@ -598,6 +616,7 @@ describe("TeamCollabOverviewPanel — 顶置任务卡与 Directive 实时流式�
       </I18nProvider>,
     );
     expect(screen.getByText("仅有回复文本")).toBeInTheDocument();
+    expect(container.querySelector(".tf-live-status")).toBeNull();
     expect(container.querySelector(".tf-feed-notice")).toBeNull();
 
     useAgentMessageStreamMock.mockReturnValue({
@@ -615,6 +634,15 @@ describe("TeamCollabOverviewPanel — 顶置任务卡与 Directive 实时流式�
       </I18nProvider>,
     );
     expect(screen.getByText("流式接收 JSON 事件中…")).toBeInTheDocument();
+    const emptyStatus = container.querySelector(
+      '.tf-live-status[role="status"]',
+    );
+    expect(emptyStatus).not.toBeNull();
+    expect(
+      emptyStatus?.querySelector("p.tf-live-status__text"),
+    ).toHaveTextContent("流式接收 JSON 事件中…");
+    expect(emptyStatus?.querySelector("svg")).toBeNull();
+    expect(container.querySelector(".tf-feed-notice")).toBeNull();
 
     useAgentMessageStreamMock.mockReturnValue({
       state: {
@@ -642,6 +670,12 @@ describe("TeamCollabOverviewPanel — 顶置任务卡与 Directive 实时流式�
       </I18nProvider>,
     );
     expect(screen.getByText("分析失败根因")).toBeInTheDocument();
+    expect(
+      container.querySelector(
+        '.tf-live-status[role="status"] p.tf-live-status__text',
+      ),
+    ).toHaveTextContent("分析失败根因");
+    expect(container.querySelector(".tf-feed-notice")).toBeNull();
     expect(screen.getByRole("alert")).toHaveTextContent("执行失败");
 
     useAgentMessageStreamMock.mockClear();
