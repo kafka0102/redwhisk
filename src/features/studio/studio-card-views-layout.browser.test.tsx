@@ -438,6 +438,57 @@ const MOCK_WORKFLOWS = [
   },
 ];
 
+const MOCK_LABELS = [
+  {
+    id: 1,
+    name: "跨模块架构治理与全链路质量门禁专项",
+    scope: "global",
+    projectId: null,
+    color: "#2563EB",
+    workflowSkill: null,
+    workflowIds: [10, 20, 30, 40],
+    skillIds: [101, 102, 103, 104],
+    del: 0,
+    issueStats: { total: 14, open: 6, running: 2 },
+  },
+  {
+    id: 2,
+    name: "缺陷修复",
+    scope: "global",
+    projectId: null,
+    color: "#DC2626",
+    workflowSkill: null,
+    workflowIds: [20, 10],
+    skillIds: [104, 102, 101],
+    del: 0,
+    issueStats: { total: 8, open: 3, running: 0 },
+  },
+  {
+    id: 3,
+    name: "版本发布与核验",
+    scope: "global",
+    projectId: null,
+    color: "#16A34A",
+    workflowSkill: null,
+    workflowIds: [40],
+    skillIds: [103],
+    del: 0,
+    issueStats: { total: 5, open: 0, running: 0 },
+  },
+  {
+    id: 4,
+    name: "待分类观察项",
+    scope: "global",
+    projectId: null,
+    color: "#64748B",
+    workflowSkill: null,
+    workflowIds: [],
+    skillIds: [],
+    del: 0,
+    issueStats: { total: 0, open: 0, running: 0 },
+  },
+];
+
 window.__invoke = async (command, args) => {
   switch (command) {
     case "list_agent_teams":
@@ -471,7 +522,7 @@ window.__invoke = async (command, args) => {
         ],
       };
     case "list_project_labels":
-      return { labels: [] };
+      return { labels: MOCK_LABELS };
     case "list_agent_profile_models":
       return { models: [], supportsModelSwitching: false };
     default:
@@ -637,7 +688,7 @@ async function mountSection(hostWidth, section) {
 async function runBreakpoint(hostWidth, expectedCols, widthCheck) {
   const failures = [];
   const metrics = [];
-  for (const section of ["skills", "teams", "workflows"]) {
+  for (const section of ["skills", "teams", "workflows", "labels"]) {
     const root = await mountSection(hostWidth, section);
     measureGridColumns(section + "@" + hostWidth, expectedCols, widthCheck, failures, metrics);
     root.unmount();
@@ -793,11 +844,11 @@ describe("Studio 卡片视图真实浏览器多断点布局实测", () => {
   });
 
   it(
-    "1440px 宽屏下技能/小队/工作流三页均为 3 列且零重叠零横向溢出",
+    "1440px 宽屏下技能/小队/工作流/标签四页均为 3 列且零重叠零横向溢出",
     async () => {
       const result = await measure(assets, "cols-3", "1480,920");
       expect(result.failures).toEqual([]);
-      expect(result.metrics).toHaveLength(3);
+      expect(result.metrics).toHaveLength(4);
       for (const metric of result.metrics) {
         expect(metric.containerWidth).toBeGreaterThanOrEqual(820);
         expect(metric.cardCount).toBeGreaterThanOrEqual(4);
@@ -807,11 +858,11 @@ describe("Studio 卡片视图真实浏览器多断点布局实测", () => {
   );
 
   it(
-    "860px 窄宽（容器 540–819px）下三页自动折为 2 列且零横向溢出",
+    "860px 窄宽（容器 540–819px）下四页自动折为 2 列且零横向溢出",
     async () => {
       const result = await measure(assets, "cols-2", "920,920");
       expect(result.failures).toEqual([]);
-      expect(result.metrics).toHaveLength(3);
+      expect(result.metrics).toHaveLength(4);
       for (const metric of result.metrics) {
         expect(metric.containerWidth).toBeGreaterThanOrEqual(540);
         expect(metric.containerWidth).toBeLessThanOrEqual(819);
@@ -821,11 +872,11 @@ describe("Studio 卡片视图真实浏览器多断点布局实测", () => {
   );
 
   it(
-    "700px 极窄（容器 < 540px）下三页自动折为 1 列且零横向溢出",
+    "700px 极窄（容器 < 540px）下四页自动折为 1 列且零横向溢出",
     async () => {
       const result = await measure(assets, "cols-1", "760,920");
       expect(result.failures).toEqual([]);
-      expect(result.metrics).toHaveLength(3);
+      expect(result.metrics).toHaveLength(4);
       for (const metric of result.metrics) {
         expect(metric.containerWidth).toBeLessThan(540);
       }
