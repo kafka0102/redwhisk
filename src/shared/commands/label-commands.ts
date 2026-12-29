@@ -2,6 +2,12 @@ import { invokeCommand } from "./command-client";
 
 export type ProjectLabelScope = "project" | "global";
 
+export interface ProjectLabelIssueStats {
+  total: number;
+  open: number;
+  running: number;
+}
+
 export interface ProjectLabelRecord {
   id: number;
   name: string;
@@ -14,6 +20,7 @@ export interface ProjectLabelRecord {
   // Rust ProjectLabelRecord.del: i64（始终序列化）；前端不直接消费，
   // 但需声明字段以维持 Rust→TS 契约对齐（parity gate）。
   del: number;
+  issueStats?: ProjectLabelIssueStats | null;
 }
 
 export interface ListProjectLabelsInput {
@@ -48,6 +55,7 @@ export interface ProjectLabelDeleteImpact {
   labelId: number;
   workflowNames: string[];
   skillNames: string[];
+  issueStats?: ProjectLabelIssueStats | null;
 }
 
 export function listProjectLabels(

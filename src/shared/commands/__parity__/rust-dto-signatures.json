@@ -2077,9 +2077,17 @@
     },
     "ProjectLabelDeleteImpact": {
       "fields": {
+        "issueStats": "optional",
         "labelId": "required",
         "skillNames": "required",
         "workflowNames": "required"
+      }
+    },
+    "ProjectLabelIssueStats": {
+      "fields": {
+        "open": "required",
+        "running": "required",
+        "total": "required"
       }
     },
     "ProjectLabelListResponse": {
@@ -2092,6 +2100,7 @@
         "color": "required",
         "del": "required",
         "id": "required",
+        "issueStats": "optional",
         "name": "required",
         "projectId": "required",
         "scope": "required",

@@ -13,7 +13,7 @@ use crate::db::workflow_repository::WorkflowRepository;
 use crate::types::errors::CommandErrorCode;
 use crate::types::project_label::{
     DeleteProjectLabelInput, GetProjectLabelDeleteImpactInput, ListProjectLabelsInput,
-    ProjectLabelScope, SaveProjectLabelInput,
+    ProjectLabelIssueStats, ProjectLabelScope, SaveProjectLabelInput,
 };
 
 #[derive(Default, Clone)]
@@ -293,4 +293,86 @@ fn save_project_label_rejects_missing_or_deleted_id_and_preserves_workflow_links
         })
         .expect_err("soft-deleted label id should fail");
     assert_eq!(err.reason.as_deref(), Some("labelNotFound"));
+}
+
+#[test]
+fn save_list_and_delete_impact_include_live_issue_stats() {
+    let (_temp_dir, database, project_id) = setup_service_and_seed();
+    let service = test_service(&database.connection);
+
+    let created = service
+        .save_project_label(SaveProjectLabelInput {
+            id: None,
+            name: "stats-label".to_string(),
+            scope: None,
+            project_id: None,
+            color: "#2563eb".to_string(),
+            workflow_skill: None,
+            workflow_ids: None,
+            skill_ids: None,
+        })
+        .expect("create label");
+    let zero_stats = ProjectLabelIssueStats {
+        total: 0,
+        open: 0,
+        running: 0,
+    };
+    assert_eq!(created.issue_stats, Some(zero_stats.clone()));
+
+    let initial_list = service.list_project_labels(None).expect("initial list");
+    assert_eq!(initial_list.labels, vec![created.clone()]);
+
+    let initial_impact = service
+        .get_project_label_delete_impact(GetProjectLabelDeleteImpactInput { id: created.id })
+        .expect("initial delete impact");
+    assert_eq!(initial_impact.issue_stats, Some(zero_stats));
+
+    let label_json = format!("[{}]", created.id);
+    database
+        .connection
+        .execute(
+            "INSERT INTO issues (
+                project_id, number, title, description, status, label_ids, created_at, updated_at, del
+             ) VALUES
+               (?1, 1, 'Issue 1', '', 'planning', ?2, 1, 1, 0),
+               (?1, 2, 'Issue 2', '', 'running', ?2, 1, 1, 0),
+               (?1, 3, 'Issue 3', '', 'completed', ?2, 1, 1, 0),
+               (?1, 4, 'Issue 4', '', 'running', ?2, 1, 1, 1)",
+            rusqlite::params![project_id, label_json],
+        )
+        .expect("insert issues");
+
+    let expected_stats = ProjectLabelIssueStats {
+        total: 3,
+        open: 2,
+        running: 1,
+    };
+
+    let listed = service.list_project_labels(None).expect("list with issues");
+    assert_eq!(listed.labels.len(), 1);
+    assert_eq!(listed.labels[0].issue_stats, Some(expected_stats.clone()));
+
+    let updated = service
+        .save_project_label(SaveProjectLabelInput {
+            id: Some(created.id),
+            name: "stats-v2".to_string(),
+            scope: None,
+            project_id: None,
+            color: "#0f766e".to_string(),
+            workflow_skill: None,
+            workflow_ids: None,
+            skill_ids: None,
+        })
+        .expect("update label");
+    assert_eq!(updated.issue_stats, Some(expected_stats.clone()));
+
+    let listed_after_update = service
+        .list_project_labels(None)
+        .expect("list after update");
+    assert_eq!(listed_after_update.labels, vec![updated]);
+
+    let impact = service
+        .get_project_label_delete_impact(GetProjectLabelDeleteImpactInput { id: created.id })
+        .expect("delete impact with issues");
+    assert_eq!(impact.issue_stats, Some(expected_stats));
 }

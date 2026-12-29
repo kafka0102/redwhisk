@@ -7,6 +7,14 @@ pub enum ProjectLabelScope {
     Global,
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectLabelIssueStats {
+    pub total: i64,
+    pub open: i64,
+    pub running: i64,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectLabelRecord {
@@ -19,6 +27,8 @@ pub struct ProjectLabelRecord {
     pub workflow_ids: Vec<i64>,
     pub skill_ids: Vec<i64>,
     pub del: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub issue_stats: Option<ProjectLabelIssueStats>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Default)]
@@ -73,4 +83,6 @@ pub struct ProjectLabelDeleteImpact {
     pub label_id: i64,
     pub workflow_names: Vec<String>,
     pub skill_names: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub issue_stats: Option<ProjectLabelIssueStats>,
 }
