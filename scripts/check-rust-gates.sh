@@ -18,16 +18,16 @@ json_output=0
 usage() {
   local count="${#RUST_STATIC_GATE_SCRIPTS[@]}"
   local checklist_idx=$((count + 1))
-  local compile_idx=$((count + 2))
-  local mig_idx=$((count + 3))
-  local dto_idx=$((count + 4))
+  local dto_idx=$((count + 2))
+  local compile_idx=$((count + 3))
+  local mig_idx=$((count + 4))
   local doc_idx=$((count + 5))
   local residue_idx=$((count + 6))
   cat <<USAGE
 用法:
   check-rust-gates.sh                      检查未提交改动（完整通过后写入 <git-dir>/redwhisk-rust-gate-stamp.json）
   check-rust-gates.sh --from <ref>         已提交后按 <ref>..HEAD 复查 diff 类门禁（支持 --base 别名，不覆盖全量凭证）
-  check-rust-gates.sh --static-only        仅跑第 1–${checklist_idx} 与第 ${doc_idx} 项静态/契约检查（跳过第 ${compile_idx}–${dto_idx} 项 cargo 编译/迁移/DTO 校验，不覆盖全量凭证；可与 --from <ref> 联用）
+  check-rust-gates.sh --static-only        仅跑第 1–${checklist_idx} 与第 ${doc_idx} 项静态/契约检查（跳过第 ${dto_idx}–${mig_idx} 项 DTO/cargo 编译/迁移校验，不覆盖全量凭证；可与 --from <ref> 联用）
   check-rust-gates.sh --print-stamp        只读查询最近一次 Rust 门禁凭证（兼容 linked worktree，不写锁也不跑检查）
   check-rust-gates.sh --print-stamp --json 以 JSON 输出只读门禁凭证查询结果
 
@@ -40,9 +40,9 @@ USAGE
   done
   cat <<USAGE
   ${checklist_idx}. check-diff-gate-checklist.mjs
+  ${dto_idx}. check-rust-dto-parity.sh
   ${compile_idx}. check-rust-compile.sh
   ${mig_idx}. check-migration-schema.sh
-  ${dto_idx}. check-rust-dto-parity.sh
   ${doc_idx}. check-doc-links.mjs（当 src-tauri/ 存在删除/重命名或改动 AGENTS.md / CONTEXT.md / docs/**/*.md 时触发）
   ${residue_idx}. 工作区 .redwhisk 残留检查
 
@@ -403,8 +403,15 @@ if (( ${#failed_static_checks[@]} > 0 )); then
 fi
 
 if (( static_only )); then
-  printf '\n==> 跳过第 17–19 项（--static-only：不运行 check-rust-compile.sh / check-migration-schema.sh / check-rust-dto-parity.sh）\n'
+  printf '\n==> 跳过第 17–19 项（--static-only：不运行 check-rust-dto-parity.sh / check-rust-compile.sh / check-migration-schema.sh）\n'
 else
+  printf '\n==> %s\n' "check-rust-dto-parity.sh"
+  if [[ -n "${from_ref}" ]]; then
+    bash "${SCRIPT_DIR}/check-rust-dto-parity.sh" --from "${from_ref}"
+  else
+    bash "${SCRIPT_DIR}/check-rust-dto-parity.sh" --working-tree
+  fi
+
   printf '\n==> %s\n' "check-rust-compile.sh"
   bash "${SCRIPT_DIR}/check-rust-compile.sh"
 
@@ -413,13 +420,6 @@ else
     bash "${SCRIPT_DIR}/check-migration-schema.sh" --from "${from_ref}"
   else
     bash "${SCRIPT_DIR}/check-migration-schema.sh" --working-tree
-  fi
-
-  printf '\n==> %s\n' "check-rust-dto-parity.sh"
-  if [[ -n "${from_ref}" ]]; then
-    bash "${SCRIPT_DIR}/check-rust-dto-parity.sh" --from "${from_ref}"
-  else
-    bash "${SCRIPT_DIR}/check-rust-dto-parity.sh" --working-tree
   fi
 fi
 

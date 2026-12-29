@@ -964,7 +964,7 @@ TSX
 git -C "${sample}" add src/features/demo
 git -C "${sample}" -c commit.gpgsign=false commit -q -m "add browser dep graph"
 
-# 仅改间接依赖 panel.tsx 且未新增 lazy(/Suspense -> 不应误拉 drag.browser.test.tsx
+# 仅改间接依赖 panel.tsx（无 lazy/Suspense）-> 也应自动增量触发 drag.browser.test.tsx
 cat >"${sample}/src/features/demo/panel.tsx" <<'TSX'
 export function Panel() { return "updated"; }
 TSX
@@ -972,11 +972,25 @@ TSX
 PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
   bash "${sample}/scripts/check-frontend-gates.sh" >/dev/null ||
   fail "修改无 lazy 的间接依赖应通过"
-if grep -Fq -- 'pnpm test:browser' "${calls_file}"; then
-  fail "未引入 lazy/Suspense 的间接依赖不应误触发 browser 测试：$(cat "${calls_file}")"
-fi
+grep -Fqx -- 'pnpm test:browser --reporter=dot src/features/demo/drag.browser.test.tsx' "${calls_file}" ||
+  fail "无 lazy/Suspense 的静态传递依赖变更应自动增量触发受影响浏览器测试：$(cat "${calls_file}")"
 
-# 在间接依赖 panel.tsx 新增 lazy( -> 应自动增量触发 drag.browser.test.tsx
+# 修改图外无关生产文件 -> 不应误触发 drag.browser.test.tsx
+git -C "${sample}" checkout -- src/features/demo/panel.tsx
+mkdir -p "${sample}/src/features/unrelated"
+cat >"${sample}/src/features/unrelated/foo.ts" <<'TS'
+export const foo = 1;
+TS
+: >"${calls_file}"
+PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
+  bash "${sample}/scripts/check-frontend-gates.sh" >/dev/null ||
+  fail "修改依赖图外无关生产文件应通过"
+if grep -Fq -- 'pnpm test:browser' "${calls_file}"; then
+  fail "依赖图外无关生产文件变更不应误触发 browser 测试：$(cat "${calls_file}")"
+fi
+rm -rf "${sample}/src/features/unrelated"
+
+# 在间接依赖 panel.tsx 新增 lazy( -> 同样自动增量触发 drag.browser.test.tsx
 cat >"${sample}/src/features/demo/panel.tsx" <<'TSX'
 import { lazy } from "react";
 const LazySub = lazy(() => import("./sub"));
