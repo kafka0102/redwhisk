@@ -366,11 +366,9 @@ describe("StudioActivity", () => {
 
     await user.click(screen.getByRole("button", { name: "小队" }));
     expect(
-      await screen.findByRole("heading", { name: "小队" }),
-    ).toBeInTheDocument();
-    expect(
       await screen.findByRole("button", { name: "新建小队" }),
     ).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "小队" })).toBeInTheDocument();
     expect(await screen.findByText("默认研发小队")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "工作流" }));
