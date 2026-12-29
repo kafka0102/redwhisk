@@ -1,10 +1,4 @@
-import {
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-  within,
-} from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -138,6 +132,14 @@ function setupBackend(
         return { teams };
       case "list_agent_profiles":
         return { profiles: [] };
+      case "list_workflow_template_suites":
+        return { suites: [] };
+      case "discover_local_agent_clis":
+        return { profileStatuses: [], unconfiguredClis: [] };
+      case "list_saved_agent_skills":
+        return { skills: [] };
+      case "list_agent_skills":
+        return { skills: [] };
       case "create_workflow_from_template": {
         const created: WorkflowDefinitionRecord = {
           id: nextId++,
@@ -272,16 +274,19 @@ describe("StudioWorkflows 创建与删除影响校验", () => {
     );
 
     await user.click(await screen.findByRole("button", { name: "新建工作流" }));
-    const dialog = screen.getByRole("dialog", { name: "新建工作流" });
-    expect(within(dialog).getAllByRole("radio")).toHaveLength(4);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await user.click(
+      await screen.findByRole("button", { name: /通用 \/ 空白模板/ }),
+    );
+    expect(screen.getAllByRole("radio")).toHaveLength(4);
+    expect(screen.getByRole("button", { name: "创建工作流" })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "取消" }));
     expect(
-      within(dialog).getByRole("button", { name: "创建并编排" }),
-    ).toBeDisabled();
-    await user.click(within(dialog).getByRole("button", { name: "取消" }));
-    expect(screen.queryByRole("dialog", { name: "新建工作流" })).toBeNull();
+      screen.queryByRole("heading", { name: "从模板新建工作流" }),
+    ).toBeNull();
   });
 
-  it("teams 为空时在工作流名称输入框按 Enter 或提交表单不会调用创建命令且不渲染 TypeError", async () => {
+  it("teams 为空时在工作流名称输入框输入按 Enter 不会调用创建命令且不渲染报错", async () => {
     const user = userEvent.setup();
     setupBackend([], { emptyTeams: true });
 
@@ -292,24 +297,22 @@ describe("StudioWorkflows 创建与删除影响校验", () => {
     );
 
     await user.click(await screen.findByRole("button", { name: "新建工作流" }));
-    const dialog = screen.getByRole("dialog", { name: "新建工作流" });
-    const nameInput = within(dialog).getByRole("textbox", {
-      name: "工作流名称",
-    });
+    await user.click(
+      await screen.findByRole("button", { name: /通用 \/ 空白模板/ }),
+    );
+    const nameInput = screen.getByRole("textbox", { name: "工作流名称" });
 
-    await user.type(nameInput, "空小队尝试提交");
-    const form = nameInput.closest("form");
-    expect(form).not.toBeNull();
-    fireEvent.submit(form!);
+    await user.type(nameInput, "空小队尝试提交{Enter}");
+    expect(screen.getByRole("button", { name: "创建工作流" })).toBeDisabled();
 
     expect(invokeCommandMock).not.toHaveBeenCalledWith(
       "create_workflow_from_template",
       expect.anything(),
     );
-    expect(within(dialog).queryByRole("alert")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
-  it("新建工作流弹窗支持 4 模板选择并创建进入详情，详情返回按钮严格纯「返回」", async () => {
+  it("全页向导通用模板支持 4 模板选择并创建进入详情，详情返回按钮严格纯「返回」", async () => {
     const user = userEvent.setup();
     setupBackend(
       [
@@ -335,19 +338,18 @@ describe("StudioWorkflows 创建与删除影响校验", () => {
     );
 
     await user.click(await screen.findByRole("button", { name: "新建工作流" }));
-    const dialog = screen.getByRole("dialog", { name: "新建工作流" });
-    expect(within(dialog).getAllByRole("radio")).toHaveLength(4);
-
+    expect(screen.queryByRole("dialog")).toBeNull();
     await user.click(
-      within(dialog).getByRole("radio", { name: /Bug 快速修复/ }),
+      await screen.findByRole("button", { name: /通用 \/ 空白模板/ }),
     );
+    expect(screen.getAllByRole("radio")).toHaveLength(4);
+
+    await user.click(screen.getByRole("radio", { name: /Bug 快速修复/ }));
     await user.type(
-      within(dialog).getByRole("textbox", { name: "工作流名称" }),
+      screen.getByRole("textbox", { name: "工作流名称" }),
       "紧急热修流",
     );
-    await user.click(
-      within(dialog).getByRole("button", { name: "创建并编排" }),
-    );
+    await user.click(screen.getByRole("button", { name: "创建工作流" }));
 
     expect(
       await screen.findByRole("textbox", { name: "工作流名称" }),

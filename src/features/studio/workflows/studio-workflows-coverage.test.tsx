@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -140,6 +140,14 @@ describe("StudioWorkflows 边界态、错误恢复与交互细节覆盖", () => 
           return { teams };
         case "list_agent_profiles":
           return { profiles: [] };
+        case "list_workflow_template_suites":
+          return { suites: [] };
+        case "discover_local_agent_clis":
+          return { profileStatuses: [], unconfiguredClis: [] };
+        case "list_saved_agent_skills":
+          return { skills: [] };
+        case "list_agent_skills":
+          return { skills: [] };
         case "create_workflow_from_template":
           if (rejectCreate) throw new Error("create boom");
           return new Promise<WorkflowDefinitionRecord>((resolve) => {
@@ -160,30 +168,36 @@ describe("StudioWorkflows 边界态、错误恢复与交互细节覆盖", () => 
     expect(screen.getByText("无启用节点")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "新建工作流" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(
-      screen.getByRole("dialog", { name: "新建工作流" }),
+      await screen.findByRole("heading", { name: "从模板新建工作流" }),
     ).toBeInTheDocument();
-    await user.keyboard("{Escape}");
-    expect(screen.queryByRole("dialog", { name: "新建工作流" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "取消" }));
+    expect(
+      screen.queryByRole("heading", { name: "从模板新建工作流" }),
+    ).toBeNull();
 
-    // 打开新建弹窗，测试提交报错、输入清除报错、选二队、等待创建中态
+    // 打开全页向导通用模板，测试提交报错、输入清除报错、选二队、等待创建中态
     await user.click(screen.getByRole("button", { name: "新建工作流" }));
-    await user.click(screen.getByRole("button", { name: "创建并编排" }));
+    await user.click(
+      await screen.findByRole("button", { name: /通用 \/ 空白模板/ }),
+    );
+    await user.click(screen.getByRole("radio", { name: /标准研发交付/ }));
+    await user.click(screen.getByRole("button", { name: "创建工作流" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("create boom");
 
     await user.type(
-      within(screen.getByRole("dialog", { name: "新建工作流" })).getByRole(
-        "textbox",
-        { name: "工作流名称" },
-      ),
+      screen.getByRole("textbox", { name: "工作流名称" }),
       "测试流",
     );
     expect(screen.queryByRole("alert")).toBeNull();
     await selectShadcnOption(user, screen, "默认小队", "二队");
 
     rejectCreate = false;
-    await user.click(screen.getByRole("button", { name: "创建并编排" }));
+    await user.click(screen.getByRole("button", { name: "创建工作流" }));
     expect(screen.getByRole("button", { name: "创建中..." })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "返回" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "取消" })).toBeDisabled();
     await act(async () => {
       resolveCreate({
         ...workflows[0],
@@ -238,6 +252,14 @@ describe("StudioWorkflows 边界态、错误恢复与交互细节覆盖", () => 
           return { teams };
         case "list_agent_profiles":
           return { profiles: [] };
+        case "list_workflow_template_suites":
+          return { suites: [] };
+        case "discover_local_agent_clis":
+          return { profileStatuses: [], unconfiguredClis: [] };
+        case "list_saved_agent_skills":
+          return { skills: [] };
+        case "list_agent_skills":
+          return { skills: [] };
         case "list_agent_profile_models":
           return {
             models: [],

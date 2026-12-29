@@ -121,15 +121,12 @@ describe("WorkflowWizardStepAgents (Step 2)", () => {
 
     await openShadcnSelect(user, screen, "Agent 类型");
     expect(
+      await screen.findByRole("option", { name: "Codex" }),
+    ).toBeInTheDocument();
+    expect(
       screen.queryByRole("option", { name: "DeepSeek" }),
     ).not.toBeInTheDocument();
-    for (const visibleLabel of [
-      "Codex",
-      "Claude",
-      "OpenCode",
-      "Grok",
-      "Antigravity",
-    ]) {
+    for (const visibleLabel of ["Claude", "OpenCode", "Grok", "Antigravity"]) {
       expect(
         screen.getByRole("option", { name: visibleLabel }),
       ).toBeInTheDocument();
