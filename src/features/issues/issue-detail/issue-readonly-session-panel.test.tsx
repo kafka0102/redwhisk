@@ -366,6 +366,11 @@ describe("IssueReadonlySessionPanel 执行状态卡片与主按钮", () => {
     const goBtn = within(execCard).getByRole("button", {
       name: /前往执行页处理/,
     });
+    expect(goBtn.className).toContain("w-full");
+    expect(goBtn.classList.contains("h-auto")).toBe(true);
+    expect(goBtn.classList.contains("min-h-[33px]")).toBe(true);
+    expect(goBtn.classList.contains("py-[4px]")).toBe(true);
+    expect(goBtn.classList.contains("h-7")).toBe(false);
     expect(goBtn).toBeEnabled();
     await user.click(goBtn);
     expect(onOpenSession).toHaveBeenCalledTimes(1);

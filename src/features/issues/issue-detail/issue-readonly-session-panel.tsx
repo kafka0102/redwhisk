@@ -293,7 +293,7 @@ export function IssueReadonlySessionPanel({
           ) : null}
         </dl>
         <Button
-          className="w-full"
+          className="h-auto min-h-[33px] w-full py-[4px]"
           disabled={!canOpenSession}
           size="sm"
           type="button"

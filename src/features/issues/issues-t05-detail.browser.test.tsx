@@ -120,6 +120,61 @@ window.__invoke = async (command, args) => {
         commentBody: args?.input?.body ?? "", createdAt: Date.now(),
       }];
       return undefined;
+    case "list_agent_sessions":
+      return {
+        sessions: [
+          {
+            sessionId: 77,
+            number: 19,
+            projectId: 1,
+            projectName: "RedWhisk",
+            issueId: 102,
+            issueNumber: 19,
+            issueTitle: "已完成 Issue 执行按钮高度验证",
+            issueStatus: "completed",
+            issueSource: "local",
+            issueExternalProvider: null,
+            agentProfileId: 3,
+            agentProfileName: "Antigravity",
+            workflowSkillName: "matt-dev-workflow",
+            canCompleteClean: false,
+            canCompleteAgentCommit: false,
+            title: null,
+            agentType: "antigravity",
+            displayMode: "json",
+            status: "closed",
+            attention: "none",
+            isTurnRunning: false,
+            workspaceMode: "worktree",
+            workingDir: "/tmp/repo",
+            workspacePath: "/tmp/repo/.worktrees/issue-19-redwhisk",
+            originBranch: "main",
+            targetBranch: null,
+            workspaceBranch: "issue-19-redwhisk",
+            worktreeOwner: "redwhisk",
+            logPath: "/tmp/session.log",
+            runtimeLogPath: null,
+            latestOutput: null,
+            lastActiveAt: NOW - 5000,
+            startedAt: NOW - 60000,
+            closedAt: NOW - 5000,
+            processingMs: 55000,
+            lastOutputAt: NOW - 5000,
+            startupModel: "gemini-pro-orchestrator-neon",
+            startupModelDisplayName: "Orchestrator (Neon)",
+            tokenInput: null,
+            tokenOutput: null,
+            tokenCache: null,
+            providerSessionId: null,
+            originalSessionUnavailableReason: null,
+            sessionKind: "single_execution",
+            parentSessionId: null,
+            workflowRunNodeId: null,
+          },
+        ],
+      };
+    case "list_workflow_runs":
+      return { runs: [] };
     default:
       return undefined;
   }
@@ -353,12 +408,72 @@ async function runLinkedBadgeColorCheck(root) {
   return failures;
 }
 
+async function runCompletedExecutionButtonCheck(root) {
+  const failures = [];
+  const completedIssue = {
+    id: 102, number: 19, projectId: 1, title: "已完成 Issue 执行按钮高度验证",
+    description: "验证已完成 Issue 右侧执行状态主按钮高度与上下内边距。",
+    attachments: [], labels: [], status: "completed",
+    linkedSessionId: 77, linkedSessionStatus: "closed", linkedSessionAttention: "none",
+    linkedSessionLogPath: "/tmp/session.log", linkedSessionLatestOutput: null,
+    linkedSessionAgentProfileId: 3, linkedSessionDisplayMode: "json",
+    linkedSessionProviderSessionId: null, linkedSessionAgentType: "antigravity",
+    createdAt: NOW - 60000, updatedAt: NOW - 5000, statusChangedAt: NOW - 5000,
+  };
+  root.render(
+    <I18nProvider fixedLocale="zh">
+      <div style={{ width: "100vw", height: "100vh", display: "grid", gridTemplateRows: "minmax(0, 1fr)" }}>
+        <main className="activity-surface activity-surface--issues">
+          <IssueReadOnlyPage
+            canOpenAgentsActivity
+            errorMessage={null}
+            form={{ title: completedIssue.title, description: completedIssue.description, attachments: [], labelIds: [] }}
+            hasLinkedSession
+            isSaving={false}
+            projectName="RedWhisk"
+            selectedIssue={completedIssue}
+            onAdvanceStatus={() => undefined}
+            onBack={() => undefined}
+            onDeleteIssue={() => undefined}
+            onDownloadAttachment={() => undefined}
+            onEditIssue={() => undefined}
+            onOpenLinkedSession={() => undefined}
+            onPreviewAttachment={() => undefined}
+            onRunIssue={() => undefined}
+          />
+        </main>
+      </div>
+    </I18nProvider>,
+  );
+
+  const side = await waitFor(() => document.querySelector(".issue-page__side--readonly"), "completed readonly side panel");
+  const goBtn = await waitFor(
+    () => [...side.querySelectorAll("button")].find((b) => b.textContent.includes("前往执行页处理")) ?? null,
+    "前往执行页处理 button",
+  );
+  const goStyle = window.getComputedStyle(goBtn);
+  const goHeight = goBtn.getBoundingClientRect().height;
+  const rootFontSize = window.getComputedStyle(document.documentElement).fontSize;
+  if (goStyle.paddingTop !== "4px" || goStyle.paddingBottom !== "4px") {
+    failures.push("go-to-execution button expected vertical padding 4px, got top=" + goStyle.paddingTop + " bottom=" + goStyle.paddingBottom);
+  }
+  if (Math.round(goHeight) !== 33 || goHeight < 32.5) {
+    failures.push("go-to-execution button expected height 33px, got " + goHeight);
+  }
+  if (goStyle.fontSize !== rootFontSize) {
+    failures.push("go-to-execution button expected fontSize " + rootFontSize + ", got " + goStyle.fontSize);
+  }
+  checkNoOverflow(goBtn, "go-to-execution button", failures, side.getBoundingClientRect());
+  return failures;
+}
+
 async function main() {
   const root = createRoot(document.getElementById("root"));
   try {
     const detail = await runReadonlyDetail(root);
     const badgeFailures = await runLinkedBadgeColorCheck(root);
-    out.textContent = JSON.stringify({ failures: [...detail.failures, ...badgeFailures] });
+    const completedBtnFailures = await runCompletedExecutionButtonCheck(root);
+    out.textContent = JSON.stringify({ failures: [...detail.failures, ...badgeFailures, ...completedBtnFailures] });
   } catch (error) {
     out.textContent = JSON.stringify({
       failures: ["harness error: " + String(error && error.message).replace(/[<>&]/g, "_")],
