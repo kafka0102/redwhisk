@@ -263,7 +263,6 @@ describe("studio dark cards theme", () => {
           teams={[makeTeam()]}
           workflows={workflows}
           onOpenDetail={vi.fn<(teamId: number) => void>()}
-          onRequestDelete={vi.fn<(team: AgentTeamRecord) => void>()}
           onCreateTeam={vi
             .fn<(name: string, description: string) => Promise<unknown>>()
             .mockResolvedValue(null)}

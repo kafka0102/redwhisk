@@ -217,13 +217,12 @@ describe("StudioTeams 竞态取消、空模型与对话框关闭分支", () => {
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog", { name: "新建小队" })).toBeNull();
 
-    // 删除弹窗 Escape 关闭
-    await user.click(screen.getByRole("button", { name: "删除 空小队" }));
+    // 进入 空小队 详情后验证删除弹窗 Escape 关闭与保存空成员小队 (activeMemberIndex === -1)
+    await user.click(screen.getByRole("button", { name: "查看小队 空小队" }));
+    await user.click(await screen.findByRole("button", { name: "删除" }));
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog", { name: "删除小队" })).toBeNull();
 
-    // 保存空成员小队 (activeMemberIndex === -1)
-    await user.click(screen.getByRole("button", { name: "编辑 空小队" }));
     await user.click(screen.getByRole("button", { name: "保存" }));
     await waitFor(() => {
       expect(invokeCommandMock).toHaveBeenCalledWith(
@@ -234,7 +233,7 @@ describe("StudioTeams 竞态取消、空模型与对话框关闭分支", () => {
     await user.click(screen.getByRole("button", { name: "返回" }));
 
     // 进入 小队A 成员配置
-    await user.click(screen.getByRole("button", { name: "编辑 小队A" }));
+    await user.click(screen.getByRole("button", { name: "查看小队 小队A" }));
     await user.click(screen.getByRole("tab", { name: "成员配置 (2)" }));
 
     // 切到成员乙（绑定了已删除智能体 999），验证警告提示及清空名称后上移按钮的「未命名成员」aria-label

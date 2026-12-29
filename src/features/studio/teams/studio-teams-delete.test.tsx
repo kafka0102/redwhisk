@@ -129,8 +129,9 @@ describe("StudioTeamsPanel 删除确认、设为默认、校验与深链", () =>
     );
 
     await user.click(
-      await screen.findByRole("button", { name: "删除 核心研发小队" }),
+      await screen.findByRole("button", { name: "查看小队 核心研发小队" }),
     );
+    await user.click(await screen.findByRole("button", { name: "删除" }));
     const blockedDialog = screen.getByRole("dialog", { name: "删除小队" });
     expect(
       await within(blockedDialog).findByText(/至少需保留一个小队，无法删除/),
@@ -154,8 +155,9 @@ describe("StudioTeamsPanel 删除确认、设为默认、校验与深链", () =>
     );
 
     await user.click(
-      await screen.findByRole("button", { name: "删除 核心研发小队" }),
+      await screen.findByRole("button", { name: "查看小队 核心研发小队" }),
     );
+    await user.click(await screen.findByRole("button", { name: "删除" }));
     const dialog = screen.getByRole("dialog", { name: "删除小队" });
     expect(await within(dialog).findByText("标准研发交付")).toBeInTheDocument();
     await user.click(within(dialog).getByRole("button", { name: "确认删除" }));

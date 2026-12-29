@@ -221,7 +221,7 @@ describe("StudioTeamMembersTab 成员配置与交互边界", () => {
     );
 
     await user.click(
-      await screen.findByRole("button", { name: "编辑 核心研发小队" }),
+      await screen.findByRole("button", { name: "查看小队 核心研发小队" }),
     );
     await user.click(screen.getByRole("tab", { name: "成员配置 (2)" }));
 
@@ -285,7 +285,7 @@ describe("StudioTeamMembersTab 成员配置与交互边界", () => {
     );
 
     await user.click(
-      await screen.findByRole("button", { name: "编辑 核心研发小队" }),
+      await screen.findByRole("button", { name: "查看小队 核心研发小队" }),
     );
     await user.click(screen.getByRole("tab", { name: "成员配置 (2)" }));
 
@@ -354,7 +354,7 @@ describe("StudioTeamMembersTab 成员配置与交互边界", () => {
       </I18nProvider>,
     );
     await user.click(
-      await screen.findByRole("button", { name: "编辑 核心研发小队" }),
+      await screen.findByRole("button", { name: "查看小队 核心研发小队" }),
     );
     await user.click(screen.getByRole("tab", { name: "成员配置 (2)" }));
 

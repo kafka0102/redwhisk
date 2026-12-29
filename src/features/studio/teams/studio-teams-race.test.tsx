@@ -146,7 +146,9 @@ describe("StudioTeams 详情代际隔离与空草稿防护", () => {
     );
 
     // 1. 触发模型探测后点击返回，旧探测 resolve 不抛出异常且停在列表
-    await user.click(await screen.findByRole("button", { name: "编辑 小队A" }));
+    await user.click(
+      await screen.findByRole("button", { name: "查看小队 小队A" }),
+    );
     await user.click(screen.getByRole("tab", { name: "成员配置 (1)" }));
     await selectShadcnOption(user, screen, "智能体", "未指定");
     await selectShadcnOption(user, screen, "智能体", "Claude");
@@ -205,14 +207,14 @@ describe("StudioTeams 详情代际隔离与空草稿防护", () => {
     );
     await user.click(
       await screen.findByRole("button", {
-        name: "编辑 小队A",
+        name: "查看小队 小队A",
       }),
     );
     await user.click(screen.getByRole("tab", { name: "成员配置 (1)" }));
     await selectShadcnOption(user, screen, "智能体", "未指定");
     await selectShadcnOption(user, screen, "智能体", "Claude");
     await user.click(screen.getByRole("button", { name: "返回" }));
-    await user.click(screen.getByRole("button", { name: "编辑 小队A" }));
+    await user.click(screen.getByRole("button", { name: "查看小队 小队A" }));
     await user.click(screen.getByRole("tab", { name: "成员配置 (1)" }));
 
     await act(async () => {
@@ -298,7 +300,9 @@ describe("StudioTeams 详情代际隔离与空草稿防护", () => {
         <StudioTeamsPanel />
       </I18nProvider>,
     );
-    await user.click(await screen.findByRole("button", { name: "编辑 小队A" }));
+    await user.click(
+      await screen.findByRole("button", { name: "查看小队 小队A" }),
+    );
     await user.click(screen.getByRole("checkbox", { name: /启用可选 Leader/ }));
     expect(
       screen.getByRole("combobox", { name: "指定 Leader 成员" }),

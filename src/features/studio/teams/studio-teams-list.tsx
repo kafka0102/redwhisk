@@ -32,7 +32,6 @@ interface StudioTeamsListProps {
   teams: readonly AgentTeamRecord[];
   workflows: readonly WorkflowDefinitionRecord[];
   onOpenDetail: (teamId: number) => void;
-  onRequestDelete: (team: AgentTeamRecord) => void;
   onCreateTeam: (name: string, description: string) => Promise<unknown>;
 }
 
@@ -40,7 +39,6 @@ export function StudioTeamsList({
   teams,
   workflows,
   onOpenDetail,
-  onRequestDelete,
   onCreateTeam,
 }: StudioTeamsListProps): ReactElement {
   const { t } = useI18n();
@@ -170,7 +168,7 @@ export function StudioTeamsList({
                     <div
                       role="button"
                       tabIndex={0}
-                      className="studio-entity-card__main"
+                      className="studio-entity-card__main studio-entity-card__main--full"
                       aria-label={t("studio.teams.openTeamAria", {
                         name: team.name,
                       })}
@@ -319,43 +317,14 @@ export function StudioTeamsList({
                           </span>
                         </div>
                       </div>
-                    </div>
-
-                    <div className="studio-card-foot-bar">
-                      <span>
-                        {team.enableLeader
-                          ? t("studio.teams.dispatchLimit", {
-                              count: team.maxDispatchRounds,
-                            })
-                          : t("studio.teams.directDispatch")}
-                      </span>
-                      <div className="studio-entity-card__actions">
-                        <Button
-                          type="button"
-                          size="xs"
-                          variant="ghost"
-                          aria-label={t("studio.teams.editTeamAria", {
-                            name: team.name,
-                          })}
-                          onClick={() => onOpenDetail(team.id)}
-                        >
-                          {t("studio.teams.edit")}
-                        </Button>
-                        <Button
-                          type="button"
-                          size="xs"
-                          variant="ghost"
-                          className="text-destructive hover:bg-destructive/10 hover:text-destructive"
-                          aria-label={t("studio.teams.deleteTeamAria", {
-                            name: team.name,
-                          })}
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            onRequestDelete(team);
-                          }}
-                        >
-                          {t("studio.teams.delete")}
-                        </Button>
+                      <div className="studio-card-foot-bar">
+                        <span>
+                          {team.enableLeader
+                            ? t("studio.teams.dispatchLimit", {
+                                count: team.maxDispatchRounds,
+                              })
+                            : t("studio.teams.directDispatch")}
+                        </span>
                       </div>
                     </div>
                   </article>

@@ -70,31 +70,24 @@ function makeWorkflow(
 function renderList(props?: {
   teams?: AgentTeamRecord[];
   workflows?: WorkflowDefinitionRecord[];
-  parentOnClick?: () => void;
 }) {
   const onOpenDetail = vi.fn<(teamId: number) => void>();
-  const onRequestDelete = vi.fn<(team: AgentTeamRecord) => void>();
   const onCreateTeam = vi
     .fn<(name: string, description: string) => Promise<unknown>>()
     .mockResolvedValue(null);
-  const content = (
+  const view = render(
     <I18nProvider fixedLocale="zh">
       <StudioTeamsList
         teams={props?.teams ?? [makeTeam()]}
         workflows={props?.workflows ?? []}
         onOpenDetail={onOpenDetail}
-        onRequestDelete={onRequestDelete}
         onCreateTeam={onCreateTeam}
       />
-    </I18nProvider>
+    </I18nProvider>,
   );
-  const view = props?.parentOnClick
-    ? render(<div onClick={props.parentOnClick}>{content}</div>)
-    : render(content);
   return {
     ...view,
     onOpenDetail,
-    onRequestDelete,
     onCreateTeam,
   };
 }
@@ -452,7 +445,7 @@ describe("StudioTeamsList 卡片视图", () => {
     expect(readStatValue(cardC, "累计运行")).toBe("18");
   });
 
-  it("底栏区分熔断上限与主干直推，严禁复制按钮且严禁嵌套 button", () => {
+  it("底栏区分熔断上限与主干直推，移除编辑/删除/复制按钮，底栏并入整卡主体且严禁嵌套 button", () => {
     const { container } = renderList({
       teams: [
         makeTeam({
@@ -471,15 +464,33 @@ describe("StudioTeamsList 卡片视图", () => {
     });
 
     const leaderCard = getCardByTeamName("仲裁队");
+    const leaderMain = leaderCard.querySelector(
+      ".studio-entity-card__main.studio-entity-card__main--full",
+    );
+    expect(leaderMain).not.toBeNull();
+    expect(leaderMain?.querySelector(".studio-card-foot-bar")).not.toBeNull();
     expect(within(leaderCard).getByText("熔断上限 ≤9 轮")).toBeInTheDocument();
     expect(within(leaderCard).queryByText("主干直推")).toBeNull();
     expect(
       within(leaderCard).queryByRole("button", { name: /复制/ }),
     ).toBeNull();
+    expect(
+      within(leaderCard).queryByRole("button", { name: /编辑/ }),
+    ).toBeNull();
+    expect(
+      within(leaderCard).queryByRole("button", { name: /删除/ }),
+    ).toBeNull();
+    expect(leaderCard.querySelector(".studio-entity-card__actions")).toBeNull();
 
     const directCard = getCardByTeamName("直推队");
+    const directMain = directCard.querySelector(
+      ".studio-entity-card__main.studio-entity-card__main--full",
+    );
+    expect(directMain).not.toBeNull();
+    expect(directMain?.querySelector(".studio-card-foot-bar")).not.toBeNull();
     expect(within(directCard).getByText("主干直推")).toBeInTheDocument();
     expect(within(directCard).queryByText(/熔断上限/)).toBeNull();
+    expect(directCard.querySelector(".studio-entity-card__actions")).toBeNull();
 
     expect(
       container.querySelectorAll(
@@ -488,21 +499,30 @@ describe("StudioTeamsList 卡片视图", () => {
     ).toHaveLength(0);
   });
 
-  it("支持鼠标点击与键盘 Enter/Space 打开详情，忽略无关按键，且删除阻止冒泡", async () => {
+  it("支持鼠标点击整卡与底栏状态文案、键盘 Enter/Space 打开详情，忽略无关按键且无编辑/删除操作按钮", async () => {
     const user = userEvent.setup();
-    const parentOnClick = vi.fn();
-    const team = makeTeam({ id: 7, name: "交互队" });
-    const { onOpenDetail, onRequestDelete } = renderList({
+    const team = makeTeam({
+      id: 7,
+      name: "交互队",
+      enableLeader: true,
+      maxDispatchRounds: 6,
+    });
+    const { onOpenDetail } = renderList({
       teams: [team],
-      parentOnClick,
     });
 
     const main = screen.getByRole("button", { name: "查看小队 交互队" });
+    expect(main).toHaveClass("studio-entity-card__main--full");
     await user.click(main);
     expect(onOpenDetail).toHaveBeenCalledTimes(1);
     expect(onOpenDetail).toHaveBeenCalledWith(7);
 
-    parentOnClick.mockClear();
+    onOpenDetail.mockClear();
+    const footStatus = within(main).getByText("熔断上限 ≤6 轮");
+    await user.click(footStatus);
+    expect(onOpenDetail).toHaveBeenCalledTimes(1);
+    expect(onOpenDetail).toHaveBeenCalledWith(7);
+
     onOpenDetail.mockClear();
     main.focus();
     expect(fireEvent.keyDown(main, { key: "Enter" })).toBe(false);
@@ -518,17 +538,10 @@ describe("StudioTeamsList 卡片视图", () => {
     expect(fireEvent.keyDown(main, { key: "a" })).toBe(true);
     expect(onOpenDetail).not.toHaveBeenCalled();
 
-    onOpenDetail.mockClear();
-    parentOnClick.mockClear();
-    await user.click(screen.getByRole("button", { name: "删除 交互队" }));
-    expect(onRequestDelete).toHaveBeenCalledTimes(1);
-    expect(onRequestDelete).toHaveBeenCalledWith(team);
-    expect(onOpenDetail).not.toHaveBeenCalled();
-    expect(parentOnClick).not.toHaveBeenCalled();
-
-    onOpenDetail.mockClear();
-    await user.click(screen.getByRole("button", { name: "编辑 交互队" }));
-    expect(onOpenDetail).toHaveBeenCalledTimes(1);
-    expect(onOpenDetail).toHaveBeenCalledWith(7);
+    expect(screen.queryByRole("button", { name: "删除 交互队" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "编辑 交互队" })).toBeNull();
+    expect(
+      main.closest("article")?.querySelector(".studio-entity-card__actions"),
+    ).toBeNull();
   });
 });
