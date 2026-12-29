@@ -469,12 +469,22 @@ describe("createWorkflowRunsProjector", () => {
     expect(third.executionMetaBySessionId[-20].activeNodeStatus).toBe(
       "waiting_approval",
     );
+    expect(third.executionMetaBySessionId[-20].teamActivelyRunning).toBe(false);
     expect(third.teamMembersBySessionId).toBe(first.teamMembersBySessionId);
     expect(third.teamMembersBySessionId[101]).toBe(
       first.teamMembersBySessionId[101],
     );
     expect(third.runsByDisplaySessionId).toBe(first.runsByDisplaySessionId);
-    expect(third.projectedSessions).toBe(first.projectedSessions);
+    expect(third.projectedSessions).not.toBe(first.projectedSessions);
+    expect(
+      third.projectedSessions.find((s) => s.sessionId === -20)?.isTurnRunning,
+    ).toBe(false);
+    expect(third.projectedSessions.find((s) => s.sessionId === 101)).toBe(
+      first.projectedSessions.find((s) => s.sessionId === 101),
+    );
+    expect(third.projectedSessions.find((s) => s.sessionId === 999)).toBe(
+      first.projectedSessions.find((s) => s.sessionId === 999),
+    );
     expect(third.hiddenSessionIds).toBe(first.hiddenSessionIds);
     expect(third.resolveDisplaySessionId).toBe(first.resolveDisplaySessionId);
   });

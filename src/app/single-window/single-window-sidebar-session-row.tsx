@@ -7,12 +7,12 @@ import {
   ContextMenuItem,
 } from "@/components/ui/context-menu";
 import type { AgentSessionListItem } from "../../features/agents/agent-session-commands";
-import { formatSessionStatusLabel } from "../../features/agents/agent-session-formatters";
 import {
   EMPTY_EXECUTION_ATTENTION_CONTEXT,
   type ExecutionAttentionContext,
 } from "../../features/agents/single-window/execution-attention";
 import {
+  formatExecutionCardStatusLabel,
   resolveExecutionCardViewModel,
   type ExecutionDisplayMeta,
   type ExecutionKind,
@@ -139,7 +139,12 @@ export const SingleWindowSidebarSessionRow = memo(
       attentionContext,
     });
     const timeLabel = formatRelativeSessionTime(session.startedAt, t);
-    const statusLabel = formatSessionStatusLabel(messages, session);
+    const statusLabel = formatExecutionCardStatusLabel(
+      messages,
+      t,
+      session,
+      viewModel,
+    );
     const { Icon: KindIcon, labelKey: kindLabelKey } =
       EXECUTION_KIND_META[viewModel.kind];
     const kindLabel = t(kindLabelKey);

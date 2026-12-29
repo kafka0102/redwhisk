@@ -1,6 +1,8 @@
 import type { AgentType } from "../../../shared/agents/agent-type";
+import type { I18nMessages } from "../../../shared/i18n/messages";
 import type { AgentSessionListItem } from "../agent-session-commands";
 import {
+  formatSessionStatusLabel,
   formatSessionTitle,
   resolveSessionBranchName,
 } from "../agent-session-formatters";
@@ -25,6 +27,7 @@ export interface ExecutionDisplayMeta {
   teamName?: string | null;
   activeMemberAgentType?: AgentType | null;
   activeNodeStatus?: string | null;
+  teamActivelyRunning?: boolean | null;
 }
 
 export interface ExecutionCardViewModel {
@@ -114,6 +117,36 @@ export function isExecutionCardConfirmStatus(
   return (
     resolveStatusTone(session, attentionContext, executionMeta) === "confirm"
   );
+}
+
+/**
+ * 解析执行卡片无障碍状态文本：
+ * - 非 team 卡片直接复用会话状态标签；
+ * - team 卡片按 viewModel.statusTone 映射小队实时状态，避免误读已关闭的锚点会话。
+ */
+export function formatExecutionCardStatusLabel(
+  messages: I18nMessages,
+  t: (key: string) => string,
+  session: AgentSessionListItem,
+  viewModel: Pick<ExecutionCardViewModel, "kind" | "statusTone">,
+): string {
+  if (viewModel.kind !== "team") {
+    return formatSessionStatusLabel(messages, session);
+  }
+  switch (viewModel.statusTone) {
+    case "confirm":
+      return t("agentsFeature.workflowRun.runStatusWaitingApproval");
+    case "running":
+      return messages.agentsFeature.running;
+    case "in-progress":
+      return session.issueStatus === "review"
+        ? messages.agentsFeature.review
+        : messages.agentsFeature.inProgress;
+    case "done":
+      return session.issueStatus === "cancelled"
+        ? messages.agentsFeature.sessionClosed
+        : messages.agentsFeature.done;
+  }
 }
 
 /**

@@ -5,10 +5,12 @@ import type {
   WorkflowRunNodeStatus,
   WorkflowRunStatus,
 } from "../../../shared/commands/workflow-run-commands";
+import { isTerminalIssueStatus } from "../../../shared/issues/issue-stages";
 import type {
   AgentSessionListItem,
   IssueStatus,
 } from "../agent-session-commands";
+import { isAgentTurnActivelyRunning } from "../agent-session-formatters";
 import { formatSubagentElapsed } from "../message-stream/subagent-roster";
 import type { TeamMemberCardItem } from "../session-side-panel/session-subagent-panel";
 import type { ExecutionDisplayMeta } from "../single-window/execution-card-model";
@@ -89,7 +91,7 @@ function selectPrimaryRunIds(runs: readonly WorkflowRunDetail[]): Set<number> {
   return new Set(Array.from(byIssue.values(), (d) => d.run.id));
 }
 
-function resolveActiveNode(
+export function resolveActiveNode(
   detail: WorkflowRunDetail,
 ): WorkflowRunNodeRecord | null {
   if (detail.run.activeNodeId != null) {
@@ -168,6 +170,7 @@ function buildSyntheticSession(
   detail: WorkflowRunDetail,
   activeNode: WorkflowRunNodeRecord | null,
   sessions: readonly AgentSessionListItem[],
+  teamActivelyRunning: boolean,
 ): AgentSessionListItem {
   const { run } = detail;
   const issuePeer = sessions.find((s) => s.issueId === run.issueId);
@@ -193,7 +196,7 @@ function buildSyntheticSession(
     agentType:
       activeNode?.agentTypeSnapshot ?? resolveFallbackAgentType(detail),
     status: done ? "closed" : "running",
-    isTurnRunning: run.status === "running",
+    isTurnRunning: teamActivelyRunning,
     workspaceMode: run.workspaceMode,
     workingDir: run.workspacePath ?? "",
     workspacePath: run.workspacePath,
@@ -265,6 +268,7 @@ export function computeWorkflowRunsProjection(
     if (rid != null) ownedByRun.get(rid)?.add(s.sessionId);
   }
 
+  const sessionsById = new Map(sessions.map((s) => [s.sessionId, s]));
   const hiddenIds = new Set<number>();
   const toPrimary = new Map<number, { runId: number; displayId: number }>();
   const executionMetaBySessionId: Record<number, ExecutionDisplayMeta> = {};
@@ -286,15 +290,53 @@ export function computeWorkflowRunsProjection(
       toPrimary.set(sid, { runId: detail.run.id, displayId });
 
     const activeNode = resolveActiveNode(detail);
+    const issueStatus =
+      sessionsById.get(displayId)?.issueStatus ??
+      sessions.find((s) => s.issueId === detail.run.issueId)?.issueStatus;
+    const isIssueTerminal = isTerminalIssueStatus(issueStatus);
+    const isRunActive = !isIssueTerminal && detail.run.status !== "cancelled";
+    const hasRunningDirective =
+      isRunActive &&
+      Array.from(owned).some((sid) => {
+        const s = sessionsById.get(sid);
+        return s?.sessionKind === "subagent" && isAgentTurnActivelyRunning(s);
+      });
     const permWait =
-      detail.run.status === "running" &&
+      isRunActive &&
       pendingPermissionSessionIds != null &&
       Array.from(owned).some((sid) => pendingPermissionSessionIds.has(sid));
+    const planRevisionWait =
+      isRunActive && (detail.pendingPlanRevisionCount ?? 0) > 0;
     const isWaiting =
       detail.run.status === "waiting_approval" ||
       detail.run.status === "failed" ||
-      permWait;
+      permWait ||
+      planRevisionWait;
     if (isWaiting) externalWaitingConfirmSessionIds.add(displayId);
+
+    let teamActivelyRunning: boolean;
+    if (isWaiting || detail.run.status === "cancelled") {
+      teamActivelyRunning = false;
+    } else if (hasRunningDirective) {
+      teamActivelyRunning = true;
+    } else if (detail.run.status !== "running") {
+      teamActivelyRunning = false;
+    } else if (
+      activeNode?.nodeType === "interactive" &&
+      activeNode.status === "running"
+    ) {
+      const nodeSession =
+        activeNode.sessionId == null
+          ? undefined
+          : sessionsById.get(activeNode.sessionId);
+      teamActivelyRunning = nodeSession
+        ? isAgentTurnActivelyRunning(nodeSession)
+        : true;
+    } else {
+      teamActivelyRunning =
+        activeNode?.status === "running" ||
+        activeNode?.status === "waiting_children";
+    }
 
     executionMetaBySessionId[displayId] = {
       kind: "team",
@@ -305,6 +347,7 @@ export function computeWorkflowRunsProjection(
       activeNodeStatus: isWaiting
         ? "waiting_approval"
         : (activeNode?.status ?? detail.run.status),
+      teamActivelyRunning,
     };
     const canReuseMembers =
       previous != null &&
@@ -317,7 +360,14 @@ export function computeWorkflowRunsProjection(
       ? previous.teamMembersBySessionId[displayId]
       : buildTeamMembers(detail, nowMs);
     if (detail.run.anchorSessionId == null) {
-      synthetics.push(buildSyntheticSession(detail, activeNode, sessions));
+      synthetics.push(
+        buildSyntheticSession(
+          detail,
+          activeNode,
+          sessions,
+          teamActivelyRunning,
+        ),
+      );
     }
   }
 

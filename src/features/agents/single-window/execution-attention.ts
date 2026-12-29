@@ -13,6 +13,7 @@ export type ExecutionPanelFocus = "active" | "completed";
 
 export interface ExecutionActiveNodeMeta {
   activeNodeStatus?: string | null;
+  teamActivelyRunning?: boolean | null;
 }
 
 export interface ExecutionAttentionContext {
@@ -120,6 +121,9 @@ export function isExecutionSessionActivelyRunning(
   session: AgentSessionListItem,
   executionMeta?: ExecutionActiveNodeMeta | null,
 ): boolean {
+  if (executionMeta?.teamActivelyRunning != null) {
+    return executionMeta.teamActivelyRunning;
+  }
   const activeNodeStatus = executionMeta?.activeNodeStatus;
   if (
     activeNodeStatus === "running" ||
@@ -355,6 +359,8 @@ export function reconcileAttentionSnapshot({
     );
     const newlyExternalSoftTriggered =
       externalSoftTriggered && !(prev?.externalSoftTriggered ?? false);
+    const externalSoftCleared =
+      (prev?.externalSoftTriggered ?? false) && !externalSoftTriggered;
     const turnEndedToIdle =
       prev !== undefined &&
       prev.isTurnActivelyRunning &&
@@ -379,6 +385,7 @@ export function reconcileAttentionSnapshot({
       wasSoftUnread &&
       !clearedByFocus &&
       !attentionExternallyCleared &&
+      !externalSoftCleared &&
       !clearedByTurnResume;
     const softTriggered =
       !clearedByFocus &&
