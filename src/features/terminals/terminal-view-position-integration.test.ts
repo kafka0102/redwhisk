@@ -127,6 +127,7 @@ function createTerminalSurface(
       viewKey: VIEW_KEY,
       sequence: pipeline.getLatestSequence(),
       reportedViewportY: terminal.viewportY,
+      baseY: terminal.baseY,
       hostWidth: host.width,
       hostHeight: host.height,
     });
@@ -168,6 +169,7 @@ describe("Session 内嵌终端跨切换位置保持", () => {
     expect(peekTerminalViewState(VIEW_KEY)).toEqual({
       sequence: LIVE_SEQUENCE,
       viewportY: USER_VIEWPORT_Y,
+      isAtBottom: false,
     });
 
     await surface.show();
@@ -190,6 +192,7 @@ describe("Session 内嵌终端跨切换位置保持", () => {
     expect(peekTerminalViewState(VIEW_KEY)).toEqual({
       sequence: LIVE_SEQUENCE,
       viewportY: USER_VIEWPORT_Y,
+      isAtBottom: false,
     });
   });
 
@@ -208,19 +211,86 @@ describe("Session 内嵌终端跨切换位置保持", () => {
     expect(terminal.viewportY).toBe(USER_VIEWPORT_Y);
   });
 
-  it("scrolls to the latest output when new output arrived while the surface was away", async () => {
+  it("keeps off-bottom viewport on writeHistory and writeDelta when sequence advanced, and follows when at bottom", async () => {
+    // 1. writeHistory（重挂载）：离底记录即使 seq 5->6 仍保持 3
     persistTerminalViewPosition(VIEW_KEY, LIVE_SEQUENCE, USER_VIEWPORT_Y);
-    const terminal = createFakeTerminal();
-    const surface = createTerminalSurface(
+    const offBottomHistoryTerminal = createFakeTerminal();
+    const offBottomHistorySurface = createTerminalSurface(
       createTransport(NEW_SEQUENCE),
-      terminal,
+      offBottomHistoryTerminal,
     );
 
-    await surface.show();
+    await offBottomHistorySurface.show();
 
-    expect(terminal.scrollToBottom).toHaveBeenCalledTimes(1);
-    expect(terminal.scrollToLine).not.toHaveBeenCalled();
-    expect(terminal.viewportY).toBe(BASE_Y);
+    expect(offBottomHistoryTerminal.scrollToLine).toHaveBeenCalledWith(
+      USER_VIEWPORT_Y,
+    );
+    expect(offBottomHistoryTerminal.scrollToBottom).not.toHaveBeenCalled();
+    expect(offBottomHistoryTerminal.viewportY).toBe(USER_VIEWPORT_Y);
+    expect(peekTerminalViewState(VIEW_KEY)).toEqual({
+      sequence: NEW_SEQUENCE,
+      viewportY: USER_VIEWPORT_Y,
+      isAtBottom: false,
+    });
+
+    // 2. writeDelta（keep-alive 切离隐藏期间 seq 5->6）：离底保持 12；贴底跟随到新 baseY=80
+    clearTerminalViewStatesForTests();
+    let seq = LIVE_SEQUENCE;
+    const transport = createTransport(seq);
+    transport.restore = vi.fn(async () => ({
+      sequence: seq,
+      chunks: [],
+      isComplete: true,
+      isActive: true,
+      ...(seq === LIVE_SEQUENCE ? {} : { deltaBase64: "dGFpbA==" }),
+    }));
+    const keepAliveTerminal = createFakeTerminal();
+    const keepAliveSurface = createTerminalSurface(
+      transport,
+      keepAliveTerminal,
+    );
+    await keepAliveSurface.show();
+    const resetCallsAfterFirstShow = keepAliveTerminal.reset.mock.calls.length;
+    keepAliveTerminal.viewportY = 12;
+    await keepAliveSurface.hide();
+    seq = NEW_SEQUENCE;
+    keepAliveTerminal.baseY = 60;
+    await keepAliveSurface.show();
+    expect(keepAliveTerminal.reset).toHaveBeenCalledTimes(
+      resetCallsAfterFirstShow,
+    );
+    expect(
+      keepAliveTerminal.write.mock.calls[
+        keepAliveTerminal.write.mock.calls.length - 1
+      ]?.[0],
+    ).toBeInstanceOf(Uint8Array);
+    expect(keepAliveTerminal.viewportY).toBe(12);
+    expect(peekTerminalViewState(VIEW_KEY)).toEqual({
+      sequence: NEW_SEQUENCE,
+      viewportY: 12,
+      isAtBottom: false,
+    });
+
+    // 贴底（60/60）隐藏期间 seq 6->7 且 baseY 增至 80 -> 切回跟随到 80
+    keepAliveTerminal.viewportY = 60;
+    await keepAliveSurface.hide();
+    seq = NEW_SEQUENCE + 1;
+    keepAliveTerminal.baseY = 80;
+    await keepAliveSurface.show();
+    expect(keepAliveTerminal.reset).toHaveBeenCalledTimes(
+      resetCallsAfterFirstShow,
+    );
+    expect(
+      keepAliveTerminal.write.mock.calls[
+        keepAliveTerminal.write.mock.calls.length - 1
+      ]?.[0],
+    ).toBeInstanceOf(Uint8Array);
+    expect(keepAliveTerminal.viewportY).toBe(80);
+    expect(peekTerminalViewState(VIEW_KEY)).toEqual({
+      sequence: NEW_SEQUENCE + 1,
+      viewportY: 80,
+      isAtBottom: true,
+    });
   });
 
   it("starts at the latest output when the surface is mounted for the first time", async () => {
@@ -498,6 +568,7 @@ describe("Session 内嵌终端跨切换位置保持", () => {
       viewKey: VIEW_KEY,
       sequence: pipeline.getLatestSequence(),
       reportedViewportY: terminal.viewportY,
+      baseY: terminal.baseY,
       hostWidth: 800,
       hostHeight: 400,
       wasTurnRunning: isTurnRunning,

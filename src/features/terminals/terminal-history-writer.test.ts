@@ -425,8 +425,12 @@ describe("writeTerminalHistoryPreservingView", () => {
     expect(scrollToBottom).not.toHaveBeenCalled();
   });
 
-  it("scrolls to bottom when sequence advanced", async () => {
-    saveTerminalViewState("term-a", { sequence: 8, viewportY: 4 });
+  it("preserves off-bottom viewport when sequence advanced", async () => {
+    saveTerminalViewState("term-a", {
+      sequence: 8,
+      viewportY: 4,
+      isAtBottom: false,
+    });
     const scrollToBottom = vi.fn();
     const scrollToLine = vi.fn();
     const fakeTerminal = {
@@ -447,8 +451,83 @@ describe("writeTerminalHistoryPreservingView", () => {
       12,
     );
 
+    expect(scrollToLine).toHaveBeenCalledWith(4);
+    expect(scrollToBottom).not.toHaveBeenCalled();
+    expect(peekTerminalViewState("term-a")).toEqual({
+      sequence: 12,
+      viewportY: 4,
+      isAtBottom: false,
+    });
+  });
+
+  it("scrolls to bottom when previously at bottom and sequence advanced", async () => {
+    saveTerminalViewState("term-a", {
+      sequence: 8,
+      viewportY: 20,
+      isAtBottom: true,
+    });
+    const scrollToBottom = vi.fn();
+    const scrollToLine = vi.fn();
+    const fakeTerminal = {
+      reset: vi.fn(),
+      write: vi.fn((_data: string | Uint8Array, callback?: () => void) => {
+        callback?.();
+      }),
+      scrollToBottom,
+      scrollToLine,
+      buffer: { active: { baseY: 35, viewportY: 20 } },
+    };
+
+    await writeTerminalHistoryPreservingView(
+      fakeTerminal,
+      "history",
+      () => undefined,
+      "term-a",
+      12,
+    );
+
     expect(scrollToBottom).toHaveBeenCalledTimes(1);
     expect(scrollToLine).not.toHaveBeenCalled();
+    expect(peekTerminalViewState("term-a")).toEqual({
+      sequence: 12,
+      viewportY: 35,
+      isAtBottom: true,
+    });
+  });
+
+  it("marks isAtBottom true when baseY shrinks to or below restored viewportY", async () => {
+    saveTerminalViewState("term-a", {
+      sequence: 8,
+      viewportY: 30,
+      isAtBottom: false,
+    });
+    const scrollToBottom = vi.fn();
+    const scrollToLine = vi.fn();
+    const fakeTerminal = {
+      reset: vi.fn(),
+      write: vi.fn((_data: string | Uint8Array, callback?: () => void) => {
+        callback?.();
+      }),
+      scrollToBottom,
+      scrollToLine,
+      buffer: { active: { baseY: 20, viewportY: 0 } },
+    };
+
+    await writeTerminalHistoryPreservingView(
+      fakeTerminal,
+      "history",
+      () => undefined,
+      "term-a",
+      10,
+    );
+
+    expect(scrollToLine).toHaveBeenCalledWith(20);
+    expect(scrollToBottom).not.toHaveBeenCalled();
+    expect(peekTerminalViewState("term-a")).toEqual({
+      sequence: 10,
+      viewportY: 20,
+      isAtBottom: true,
+    });
   });
 });
 
@@ -491,27 +570,50 @@ describe("session terminal view position round trip", () => {
     expect(peekTerminalViewState("session:7:terminal:1")).toEqual({
       sequence: 42,
       viewportY: 17,
+      isAtBottom: false,
     });
   });
 
-  it("scrolls to the latest output when the sequence advanced while hidden", async () => {
+  it("keeps the off-bottom viewport when the sequence advanced while hidden and follows when at bottom", async () => {
     persistTerminalViewPosition("session:7:terminal:1", 42, 17);
-    const terminal = createReplayTarget(60);
+    const offBottomTerminal = createReplayTarget(60);
 
     await writeTerminalHistoryPreservingView(
-      terminal,
+      offBottomTerminal,
       "history",
       () => undefined,
       "session:7:terminal:1",
       44,
     );
 
-    expect(terminal.scrollToBottom).toHaveBeenCalledTimes(1);
-    expect(terminal.scrollToLine).not.toHaveBeenCalled();
-    // 回放后刷新缓存，下一次隐藏再回来仍以最新位置为准。
+    expect(offBottomTerminal.scrollToLine).toHaveBeenCalledWith(17);
+    expect(offBottomTerminal.scrollToBottom).not.toHaveBeenCalled();
     expect(peekTerminalViewState("session:7:terminal:1")).toEqual({
       sequence: 44,
+      viewportY: 17,
+      isAtBottom: false,
+    });
+
+    // 离开前贴底且隐藏期间输出增长至 baseY=80 时跟随到新底部
+    saveTerminalViewState("session:7:terminal:1", {
+      sequence: 44,
       viewportY: 60,
+      isAtBottom: true,
+    });
+    const atBottomTerminal = createReplayTarget(80);
+    await writeTerminalHistoryPreservingView(
+      atBottomTerminal,
+      "history",
+      () => undefined,
+      "session:7:terminal:1",
+      46,
+    );
+    expect(atBottomTerminal.scrollToBottom).toHaveBeenCalledTimes(1);
+    expect(atBottomTerminal.scrollToLine).not.toHaveBeenCalled();
+    expect(peekTerminalViewState("session:7:terminal:1")).toEqual({
+      sequence: 46,
+      viewportY: 80,
+      isAtBottom: true,
     });
   });
 
@@ -555,6 +657,7 @@ describe("session terminal view position round trip", () => {
     expect(peekTerminalViewState("session:8:terminal:1")).toEqual({
       sequence: 5,
       viewportY: 40,
+      isAtBottom: true,
       wasTurnRunning: true,
     });
 
@@ -569,11 +672,12 @@ describe("session terminal view position round trip", () => {
       7,
       { scrollToBottom: false, writer },
     );
-    expect(returningTerminal.scrollToBottom).not.toHaveBeenCalled();
-    expect(returningTerminal.scrollToLine).toHaveBeenCalledWith(40);
+    expect(returningTerminal.scrollToBottom).toHaveBeenCalledTimes(1);
+    expect(returningTerminal.scrollToLine).not.toHaveBeenCalled();
     expect(peekTerminalViewState("session:8:terminal:1")).toEqual({
       sequence: 7,
       viewportY: 40,
+      isAtBottom: true,
       wasTurnRunning: false,
     });
 
@@ -594,10 +698,11 @@ describe("session terminal view position round trip", () => {
     const viewKey = "reconcile:1";
     const writer = createTerminalViewStateWriter(viewKey);
 
-    // 1. 离开时在运行 -> 返回已结束保持离开前 viewportY
+    // 1. 离底状态（即使曾 running）：返回时保持离开前 viewportY 并写 isAtBottom: false
     saveTerminalViewState(viewKey, {
       sequence: 10,
       viewportY: 5,
+      isAtBottom: false,
       wasTurnRunning: true,
     });
     const bottomTerminal = {
@@ -619,6 +724,7 @@ describe("session terminal view position round trip", () => {
     expect(peekTerminalViewState(viewKey)).toEqual({
       sequence: 12,
       viewportY: 5,
+      isAtBottom: false,
       wasTurnRunning: false,
     });
 
@@ -626,6 +732,7 @@ describe("session terminal view position round trip", () => {
     saveTerminalViewState(viewKey, {
       sequence: 12,
       viewportY: 7,
+      isAtBottom: false,
       wasTurnRunning: false,
     });
     const alignedTerminal = {
@@ -645,13 +752,15 @@ describe("session terminal view position round trip", () => {
     expect(peekTerminalViewState(viewKey)).toEqual({
       sequence: 15,
       viewportY: 7,
+      isAtBottom: false,
       wasTurnRunning: false,
     });
 
-    // 3. 非运行态视口漂移且目标超出 baseY -> clamp 到 [0, baseY] 并调用 scrollToLine
+    // 3. baseY 收缩使 clampedViewportY >= baseY -> 记为 isAtBottom: true
     saveTerminalViewState(viewKey, {
       sequence: 15,
       viewportY: 99,
+      isAtBottom: false,
       wasTurnRunning: false,
     });
     const driftedTerminal = {
@@ -672,28 +781,63 @@ describe("session terminal view position round trip", () => {
     expect(peekTerminalViewState(viewKey)).toEqual({
       sequence: 16,
       viewportY: 18,
+      isAtBottom: true,
       wasTurnRunning: false,
     });
 
-    // 4. clear 后旧 writer 不复活
+    // 4. 贴底决策走 scrollToBottom 并写 isAtBottom: true（即使 scrollToBottom 后 baseY 增长）
+    const followingTerminal = {
+      scrollToBottom: vi.fn(() => {
+        followingTerminal.buffer.active.baseY = 45;
+        followingTerminal.buffer.active.viewportY = 45;
+      }),
+      scrollToLine: vi.fn(),
+      buffer: { active: { baseY: 18, viewportY: 18 } },
+    };
+    reconcileTerminalReturnViewport({
+      terminal: followingTerminal,
+      viewKey,
+      restoreSequence: 17,
+      writer,
+    });
+    expect(followingTerminal.scrollToBottom).toHaveBeenCalledTimes(1);
+    expect(peekTerminalViewState(viewKey)).toEqual({
+      sequence: 17,
+      viewportY: 45,
+      isAtBottom: true,
+    });
+
+    // 5. clear 后旧 writer 不复活
     clearTerminalViewState(viewKey);
     reconcileTerminalReturnViewport({
       terminal: driftedTerminal,
       viewKey,
-      restoreSequence: 17,
+      restoreSequence: 18,
       scrollToBottom: false,
       writer,
     });
     expect(peekTerminalViewState(viewKey)).toBeNull();
   });
 
-  it("persistMeasuredTerminalViewport keeps explicit 0 on collapse and writes wasTurnRunning via writer", () => {
+  it("persistMeasuredTerminalViewport preserves explicit 0 and isAtBottom on collapse and skips when empty", () => {
+    const emptyKey = "measured:empty";
+    persistMeasuredTerminalViewport({
+      viewKey: emptyKey,
+      sequence: 1,
+      reportedViewportY: 0,
+      baseY: 0,
+      hostWidth: 0,
+      hostHeight: 0,
+    });
+    expect(peekTerminalViewState(emptyKey)).toBeNull();
+
     const viewKey = "measured:0";
     const writer = createTerminalViewStateWriter(viewKey);
     persistMeasuredTerminalViewport({
       viewKey,
       sequence: 2,
       reportedViewportY: 0,
+      baseY: 40,
       hostWidth: 800,
       hostHeight: 400,
       wasTurnRunning: false,
@@ -702,14 +846,16 @@ describe("session terminal view position round trip", () => {
     expect(peekTerminalViewState(viewKey)).toEqual({
       sequence: 2,
       viewportY: 0,
+      isAtBottom: false,
       wasTurnRunning: false,
     });
 
-    // 折叠态不得丢弃真实顶部 0，同时更新 sequence 与 wasTurnRunning
+    // 折叠态不得丢弃真实顶部 0 与 isAtBottom: false（即使 baseY=0）
     persistMeasuredTerminalViewport({
       viewKey,
       sequence: 3,
       reportedViewportY: 0,
+      baseY: 0,
       hostWidth: 0,
       hostHeight: 0,
       wasTurnRunning: true,
@@ -718,7 +864,24 @@ describe("session terminal view position round trip", () => {
     expect(peekTerminalViewState(viewKey)).toEqual({
       sequence: 3,
       viewportY: 0,
+      isAtBottom: false,
       wasTurnRunning: true,
+    });
+
+    // 可见态贴底记为 isAtBottom: true
+    persistMeasuredTerminalViewport({
+      viewKey,
+      sequence: 4,
+      reportedViewportY: 40,
+      baseY: 40,
+      hostWidth: 800,
+      hostHeight: 400,
+      writer,
+    });
+    expect(peekTerminalViewState(viewKey)).toEqual({
+      sequence: 4,
+      viewportY: 40,
+      isAtBottom: true,
     });
   });
 });

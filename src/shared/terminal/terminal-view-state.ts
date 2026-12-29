@@ -4,14 +4,21 @@ import { evictLruEntries, touchLruEntry } from "../workspace/lru-map";
  * 终端视图滚动状态缓存。
  *
  * 用于在 workspace tab / Activity 切换与窗口失焦聚焦后恢复滚动位置：
- * - 隐藏、失焦或卸载时记录 viewportY 与 sequence（`wasTurnRunning` 仅保留离开快照兼容，不再驱动返回滚底）
- * - 项目终端与无 Turn Hook 的运行中 Agent TUI（未传 `scrollToBottom`）：sequence 未变则恢复原位置，前进则滚到底部
- * - Agent 会话终端显式传 `scrollToBottom`：`true` 滚到底、`false` 保持离开前位置（忽略 sequence 与历史 `wasTurnRunning`）
+ * - 隐藏、失焦、滚动采样或卸载时记录 viewportY、sequence 与 `isAtBottom`（`wasTurnRunning` 仅作暂留兼容字段）
+ * - 离底（`isAtBottom === false` 或存量缺省记录）一律恢复原 viewportY，忽略 sequence 前进
+ * - 贴底（`isAtBottom === true`）或无历史记录时滚到底部
+ * - `options.scrollToBottom === true` 仅作 Ticket 02 收缩前兼容分支保留
  */
 export interface TerminalViewState {
   sequence: number;
   viewportY: number;
+  isAtBottom?: boolean;
   wasTurnRunning?: boolean;
+}
+
+export interface TerminalViewportSnapshotToPersist {
+  viewportY: number;
+  isAtBottom: boolean;
 }
 
 export type TerminalReturnScrollDecision =
@@ -102,29 +109,22 @@ export function clearTerminalViewStatesForTests(): void {
 
 /**
  * 切回或重新聚焦终端时的滚动策略决策：
- * - `scrollToBottom === true` → 滚到底
- * - 无历史记录 → 滚到底
- * - `scrollToBottom === false` → 恢复离开前 viewportY，即使 sequence 已前进或离开时曾在运行
- * - 未指定时：sequence 未变恢复原 viewportY；否则滚到底
+ * - `options.scrollToBottom === true` → 滚到底（暂留兼容分支，供后续收敛）
+ * - 无历史记录或离开前贴底（`isAtBottom === true`）→ 滚到底
+ * - 其余情况（离底或缺少 `isAtBottom` 的存量记录）→ 恢复离开前 viewportY
  */
 export function resolveReturnScrollDecision(
   saved: TerminalViewState | null,
-  restoreSequence: number,
+  _restoreSequence: number,
   options?: { scrollToBottom?: boolean },
 ): TerminalReturnScrollDecision {
   if (options?.scrollToBottom === true) {
     return { kind: "bottom" };
   }
-  if (saved === null) {
+  if (saved === null || saved.isAtBottom === true) {
     return { kind: "bottom" };
   }
-  if (options?.scrollToBottom === false) {
-    return { kind: "viewport", viewportY: saved.viewportY };
-  }
-  if (saved.sequence === restoreSequence) {
-    return { kind: "viewport", viewportY: saved.viewportY };
-  }
-  return { kind: "bottom" };
+  return { kind: "viewport", viewportY: saved.viewportY };
 }
 
 /**
@@ -142,18 +142,28 @@ export function resolveHistoryScrollViewportY(
 
 /**
  * 零高度时 xterm 可能把 viewport 报成 0。
- * 已记录的位置（含真实顶部 0）不得在折叠态丢弃；仅在没有任何历史记录时跳过写入。
- * 返回 null 表示不要覆盖缓存。
+ * 折叠态上报 0 时同时保留已记录的 viewportY 与 isAtBottom，避免 baseY=0 把离底误写为贴底；
+ * 仅在没有任何历史记录时跳过写入。返回 null 表示不要覆盖缓存。
  */
-export function viewportYToPersist(
-  reportedViewportY: number,
-  hostWidth: number,
-  hostHeight: number,
-  savedViewportY: number | null,
-): number | null {
-  const collapsed = hostWidth === 0 || hostHeight === 0;
-  if (collapsed && reportedViewportY === 0) {
-    return savedViewportY;
+export function resolveViewportSnapshotToPersist(input: {
+  reportedViewportY: number;
+  baseY: number;
+  hostWidth: number;
+  hostHeight: number;
+  saved: TerminalViewState | null;
+}): TerminalViewportSnapshotToPersist | null {
+  const collapsed = input.hostWidth === 0 || input.hostHeight === 0;
+  if (collapsed && input.reportedViewportY === 0) {
+    if (input.saved === null) {
+      return null;
+    }
+    return {
+      viewportY: input.saved.viewportY,
+      isAtBottom: input.saved.isAtBottom === true,
+    };
   }
-  return reportedViewportY;
+  return {
+    viewportY: input.reportedViewportY,
+    isAtBottom: input.reportedViewportY >= input.baseY,
+  };
 }

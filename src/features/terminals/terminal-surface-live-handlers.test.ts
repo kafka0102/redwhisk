@@ -195,6 +195,7 @@ describe("createTerminalSurfaceLiveHandlers viewStateKey and reconcileReturnView
     expect(peekTerminalViewState(viewKey)).toEqual({
       sequence: 5,
       viewportY: 30,
+      isAtBottom: true,
       wasTurnRunning: false,
     });
 
@@ -271,6 +272,7 @@ describe("createTerminalSurfaceLiveHandlers viewStateKey and reconcileReturnView
     expect(peekTerminalViewState(viewKey)).toEqual({
       sequence: 18,
       viewportY: 12,
+      isAtBottom: true,
       wasTurnRunning: true,
     });
   });

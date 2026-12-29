@@ -9,8 +9,8 @@ import {
   peekTerminalViewState,
   resolveHistoryScrollViewportY,
   resolveReturnScrollDecision,
+  resolveViewportSnapshotToPersist,
   saveTerminalViewState,
-  viewportYToPersist,
   writeTerminalViewState,
   type TerminalViewState,
   type TerminalViewStateWriter,
@@ -112,9 +112,10 @@ export async function writeTerminalHistory(
 
 /**
  * 回放历史并按缓存的 view state 决定滚动：
- * - 未指定 scrollToBottom：sequence 未变恢复原 viewport，否则滚到底部
- * - scrollToBottom 为 true / false 时覆盖序号规则，仅在为 true 时滚到底，为 false 时恢复离开前 viewport
- * 写完后更新缓存。
+ * - 无历史记录或离前贴底（`isAtBottom === true`）滚到底部
+ * - 离底（`isAtBottom === false` 或存量缺省记录）恢复离开前 viewport
+ * - `options.scrollToBottom === true` 暂留兼容分支强制滚到底部
+ * 写完后更新缓存（含精确计算的 `isAtBottom`）。
  */
 export async function writeTerminalHistoryPreservingView(
   terminal: TerminalHistoryTarget,
@@ -143,6 +144,7 @@ export async function writeTerminalHistoryPreservingView(
   const nextState: TerminalViewState = {
     sequence: restoreSequence,
     viewportY: resolvedViewportY,
+    isAtBottom: resolvedViewportY >= baseY,
     ...(options?.scrollToBottom === undefined
       ? {}
       : { wasTurnRunning: options.scrollToBottom }),
@@ -154,7 +156,7 @@ export async function writeTerminalHistoryPreservingView(
  * 跳过全量历史重写时（切回或窗口重聚焦），按最新决策对齐返回视口：
  * - `bottom`：滚到底部
  * - `viewport`：clamp 到 `[0, baseY]`，仅当视口发生漂移时调 `scrollToLine`
- * 随后刷新缓存中的 sequence、viewportY 与 wasTurnRunning。
+ * 随后刷新缓存中的 sequence、viewportY、isAtBottom 与暂留 wasTurnRunning。
  */
 export function reconcileTerminalReturnViewport(input: {
   terminal: TerminalViewportTarget;
@@ -188,6 +190,7 @@ export function reconcileTerminalReturnViewport(input: {
   const nextState: TerminalViewState = {
     sequence: input.restoreSequence,
     viewportY: nextViewportY,
+    isAtBottom: decision.kind === "bottom" ? true : nextViewportY >= baseY,
     ...(input.scrollToBottom === undefined
       ? {}
       : { wasTurnRunning: input.scrollToBottom }),
@@ -203,28 +206,31 @@ export function persistTerminalViewPosition(
   saveTerminalViewState(viewKey, { sequence, viewportY });
 }
 
-/** 零高度上报的 viewport 0 不覆盖已记录位置。 */
+/** 零高度上报的 viewport 0 不覆盖已记录位置与贴底态。 */
 export function persistMeasuredTerminalViewport(input: {
   viewKey: string;
   sequence: number;
   reportedViewportY: number;
+  baseY: number;
   hostWidth: number;
   hostHeight: number;
   wasTurnRunning?: boolean;
   writer?: TerminalViewStateWriter;
 }): void {
-  const viewportY = viewportYToPersist(
-    input.reportedViewportY,
-    input.hostWidth,
-    input.hostHeight,
-    peekTerminalViewState(input.viewKey)?.viewportY ?? null,
-  );
-  if (viewportY === null) {
+  const snapshot = resolveViewportSnapshotToPersist({
+    reportedViewportY: input.reportedViewportY,
+    baseY: input.baseY,
+    hostWidth: input.hostWidth,
+    hostHeight: input.hostHeight,
+    saved: peekTerminalViewState(input.viewKey),
+  });
+  if (snapshot === null) {
     return;
   }
   const nextState: TerminalViewState = {
     sequence: input.sequence,
-    viewportY,
+    viewportY: snapshot.viewportY,
+    isAtBottom: snapshot.isAtBottom,
     ...(input.wasTurnRunning === undefined
       ? {}
       : { wasTurnRunning: input.wasTurnRunning }),

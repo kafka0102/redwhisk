@@ -383,7 +383,7 @@ describe("Issue #597 TUI session return scroll regressions", () => {
   );
 
   it.each(["claude", "claude_code", "opencode"] as const)(
-    "R3-running: 无 Hook TUI（%s）运行态有新输出 seq 10->11 聚焦滚到底部 40，无新输出保持 12",
+    "R3-running: 无 Hook TUI（%s）离底 12 有新输出 seq 10->11 仍保持 12，贴底 40 有新输出跟随至 60",
     async (agentType) => {
       render(
         <AgentTuiSessionView
@@ -413,7 +413,7 @@ describe("Issue #597 TUI session return scroll regressions", () => {
       await flushAsync();
       expect(term.viewportY).toBe(12);
 
-      // 有新输出：seq 10 -> 11，聚焦滚到底部 40
+      // 有新输出：seq 10 -> 11，离底仍保持 12
       act(() => {
         mockState.windowFocused = false;
       });
@@ -431,8 +431,29 @@ describe("Issue #597 TUI session return scroll regressions", () => {
         mockState.windowFocused = true;
       });
       await flushAsync();
+      expect(term.viewportY).toBe(12);
 
-      expect(term.viewportY).toBe(40);
+      // 贴底 40 后失焦期间产生新输出且 baseY 增长至 60 -> 聚焦跟随至新底部 60
+      term.emitScroll(40);
+      act(() => {
+        mockState.windowFocused = false;
+      });
+      await flushAsync();
+      act(() => {
+        term.baseY = 60;
+        mockState.outputHandler?.({
+          projectId: 1,
+          sessionId: 42,
+          sequence: 12,
+          data: btoa("output2"),
+        });
+      });
+      await flushAsync();
+      act(() => {
+        mockState.windowFocused = true;
+      });
+      await flushAsync();
+      expect(term.viewportY).toBe(60);
     },
   );
 

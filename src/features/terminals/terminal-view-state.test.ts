@@ -8,8 +8,8 @@ import {
   peekTerminalViewState,
   resolveHistoryScrollViewportY,
   resolveReturnScrollDecision,
+  resolveViewportSnapshotToPersist,
   saveTerminalViewState,
-  viewportYToPersist,
   writeTerminalViewState,
 } from "./terminal-view-state";
 
@@ -21,28 +21,59 @@ describe("terminal-view-state", () => {
   it("stores and peeks view state by key", () => {
     expect(peekTerminalViewState("t1")).toBeNull();
 
-    saveTerminalViewState("t1", { sequence: 3, viewportY: 12 });
+    saveTerminalViewState("t1", {
+      sequence: 3,
+      viewportY: 12,
+      isAtBottom: false,
+    });
     expect(peekTerminalViewState("t1")).toEqual({
       sequence: 3,
       viewportY: 12,
+      isAtBottom: false,
     });
 
-    saveTerminalViewState("t1", { sequence: 5, viewportY: 0 });
+    saveTerminalViewState("t1", {
+      sequence: 5,
+      viewportY: 0,
+      isAtBottom: false,
+    });
     expect(peekTerminalViewState("t1")).toEqual({
       sequence: 5,
       viewportY: 0,
+      isAtBottom: false,
     });
     expect(peekTerminalViewState("t2")).toBeNull();
   });
 
-  it("restores viewport only when restore sequence is unchanged", () => {
+  it("preserves off-bottom viewport regardless of sequence and follows bottom when at bottom or empty", () => {
     expect(resolveHistoryScrollViewportY(null, 1)).toBeNull();
     expect(
-      resolveHistoryScrollViewportY({ sequence: 10, viewportY: 7 }, 10),
+      resolveHistoryScrollViewportY(
+        { sequence: 10, viewportY: 40, isAtBottom: true },
+        10,
+      ),
+    ).toBeNull();
+    expect(
+      resolveHistoryScrollViewportY(
+        { sequence: 10, viewportY: 40, isAtBottom: true },
+        11,
+      ),
+    ).toBeNull();
+    expect(
+      resolveHistoryScrollViewportY(
+        { sequence: 10, viewportY: 7, isAtBottom: false },
+        10,
+      ),
+    ).toBe(7);
+    expect(
+      resolveHistoryScrollViewportY(
+        { sequence: 10, viewportY: 7, isAtBottom: false },
+        11,
+      ),
     ).toBe(7);
     expect(
       resolveHistoryScrollViewportY({ sequence: 10, viewportY: 7 }, 11),
-    ).toBeNull();
+    ).toBe(7);
   });
 
   it("builds agent TUI terminal view key", () => {
@@ -52,12 +83,102 @@ describe("terminal-view-state", () => {
     expect(agentTuiTerminalViewKey(42, 99)).toBe("agent-tui:42:99");
   });
 
-  it("preserves explicit top viewportY 0 and resolves persisted viewportY", () => {
-    expect(viewportYToPersist(0, 0, 0, 0)).toBe(0);
-    expect(viewportYToPersist(0, 0, 0, 18)).toBe(18);
-    expect(viewportYToPersist(0, 0, 0, null)).toBeNull();
-    expect(viewportYToPersist(0, 800, 400, 40)).toBe(0);
-    expect(viewportYToPersist(24, 800, 400, null)).toBe(24);
+  it("resolves persisted viewport snapshot for visible and collapsed states", () => {
+    // 可见态：离底、真实顶部 0 离底、贴底（= baseY、0/0、> baseY）
+    expect(
+      resolveViewportSnapshotToPersist({
+        reportedViewportY: 12,
+        baseY: 40,
+        hostWidth: 800,
+        hostHeight: 400,
+        saved: null,
+      }),
+    ).toEqual({ viewportY: 12, isAtBottom: false });
+    expect(
+      resolveViewportSnapshotToPersist({
+        reportedViewportY: 0,
+        baseY: 40,
+        hostWidth: 800,
+        hostHeight: 400,
+        saved: { sequence: 10, viewportY: 40, isAtBottom: true },
+      }),
+    ).toEqual({ viewportY: 0, isAtBottom: false });
+    expect(
+      resolveViewportSnapshotToPersist({
+        reportedViewportY: 40,
+        baseY: 40,
+        hostWidth: 800,
+        hostHeight: 400,
+        saved: null,
+      }),
+    ).toEqual({ viewportY: 40, isAtBottom: true });
+    expect(
+      resolveViewportSnapshotToPersist({
+        reportedViewportY: 0,
+        baseY: 0,
+        hostWidth: 800,
+        hostHeight: 400,
+        saved: null,
+      }),
+    ).toEqual({ viewportY: 0, isAtBottom: true });
+    expect(
+      resolveViewportSnapshotToPersist({
+        reportedViewportY: 45,
+        baseY: 40,
+        hostWidth: 800,
+        hostHeight: 400,
+        saved: null,
+      }),
+    ).toEqual({ viewportY: 45, isAtBottom: true });
+
+    // 折叠态（w=0 / h=0 / 0×0）且 reportedViewportY=0
+    expect(
+      resolveViewportSnapshotToPersist({
+        reportedViewportY: 0,
+        baseY: 0,
+        hostWidth: 0,
+        hostHeight: 0,
+        saved: null,
+      }),
+    ).toBeNull();
+    expect(
+      resolveViewportSnapshotToPersist({
+        reportedViewportY: 0,
+        baseY: 0,
+        hostWidth: 0,
+        hostHeight: 400,
+        saved: { sequence: 10, viewportY: 0, isAtBottom: false },
+      }),
+    ).toEqual({ viewportY: 0, isAtBottom: false });
+    expect(
+      resolveViewportSnapshotToPersist({
+        reportedViewportY: 0,
+        baseY: 0,
+        hostWidth: 800,
+        hostHeight: 0,
+        saved: { sequence: 10, viewportY: 40, isAtBottom: true },
+      }),
+    ).toEqual({ viewportY: 40, isAtBottom: true });
+    expect(
+      resolveViewportSnapshotToPersist({
+        reportedViewportY: 0,
+        baseY: 0,
+        hostWidth: 0,
+        hostHeight: 0,
+        saved: { sequence: 10, viewportY: 18 },
+      }),
+    ).toEqual({ viewportY: 18, isAtBottom: false });
+
+    // 折叠态但上报非零 viewportY 时仍按实测持久化
+    expect(
+      resolveViewportSnapshotToPersist({
+        reportedViewportY: 12,
+        baseY: 40,
+        hostWidth: 0,
+        hostHeight: 0,
+        saved: { sequence: 10, viewportY: 40, isAtBottom: true },
+      }),
+    ).toEqual({ viewportY: 12, isAtBottom: false });
   });
 
   it("invalidates stale writers on clearTerminalViewState and allows new writers", () => {
@@ -66,11 +187,13 @@ describe("terminal-view-state", () => {
     writeTerminalViewState(writer1, {
       sequence: 1,
       viewportY: 10,
+      isAtBottom: false,
       wasTurnRunning: true,
     });
     writeTerminalViewState(otherWriter, {
       sequence: 1,
       viewportY: 4,
+      isAtBottom: false,
       wasTurnRunning: false,
     });
 
@@ -79,6 +202,7 @@ describe("terminal-view-state", () => {
     expect(peekTerminalViewState("t2")).toEqual({
       sequence: 1,
       viewportY: 4,
+      isAtBottom: false,
       wasTurnRunning: false,
     });
 
@@ -86,6 +210,7 @@ describe("terminal-view-state", () => {
     writeTerminalViewState(writer1, {
       sequence: 2,
       viewportY: 12,
+      isAtBottom: false,
       wasTurnRunning: false,
     });
     expect(peekTerminalViewState("t1")).toBeNull();
@@ -95,115 +220,106 @@ describe("terminal-view-state", () => {
     writeTerminalViewState(writer2, {
       sequence: 3,
       viewportY: 0,
+      isAtBottom: false,
       wasTurnRunning: false,
     });
     expect(peekTerminalViewState("t1")).toEqual({
       sequence: 3,
       viewportY: 0,
+      isAtBottom: false,
       wasTurnRunning: false,
     });
   });
 
-  it("resolves all 8 return-scroll truth combinations plus active and empty bounds", () => {
-    const truthMatrix: Array<{
+  it("resolves return scroll by isAtBottom with legacy missing field and temporary scrollToBottom compat", () => {
+    const cases: Array<{
       label: string;
-      wasTurnRunning: boolean;
-      sequenceMatches: boolean;
-      scrollToBottom: boolean | undefined;
-      viewportY: number;
+      saved: Parameters<typeof resolveReturnScrollDecision>[0];
+      restoreSequence: number;
+      options?: Parameters<typeof resolveReturnScrollDecision>[2];
       expected: ReturnType<typeof resolveReturnScrollDecision>;
     }> = [
       {
-        label: "false + wasRunning + seqSame",
-        scrollToBottom: false,
-        wasTurnRunning: true,
-        sequenceMatches: true,
-        viewportY: 8,
-        expected: { kind: "viewport", viewportY: 8 },
+        label: "saved === null",
+        saved: null,
+        restoreSequence: 10,
+        expected: { kind: "bottom" },
       },
       {
-        label: "false + wasRunning + seqAdvanced",
-        scrollToBottom: false,
-        wasTurnRunning: true,
-        sequenceMatches: false,
-        viewportY: 8,
-        expected: { kind: "viewport", viewportY: 8 },
+        label: "saved === null with scrollToBottom=false",
+        saved: null,
+        restoreSequence: 10,
+        options: { scrollToBottom: false },
+        expected: { kind: "bottom" },
       },
       {
-        label: "false + notRunning + seqSame",
-        scrollToBottom: false,
-        wasTurnRunning: false,
-        sequenceMatches: true,
-        viewportY: 0,
+        label: "isAtBottom=true + seqSame",
+        saved: { sequence: 10, viewportY: 40, isAtBottom: true },
+        restoreSequence: 10,
+        expected: { kind: "bottom" },
+      },
+      {
+        label: "isAtBottom=true + seqAdvanced",
+        saved: { sequence: 10, viewportY: 40, isAtBottom: true },
+        restoreSequence: 12,
+        expected: { kind: "bottom" },
+      },
+      {
+        label: "isAtBottom=true + scrollToBottom=false ignored",
+        saved: { sequence: 10, viewportY: 40, isAtBottom: true },
+        restoreSequence: 12,
+        options: { scrollToBottom: false },
+        expected: { kind: "bottom" },
+      },
+      {
+        label: "isAtBottom=false + seqSame",
+        saved: { sequence: 10, viewportY: 12, isAtBottom: false },
+        restoreSequence: 10,
+        expected: { kind: "viewport", viewportY: 12 },
+      },
+      {
+        label: "isAtBottom=false + seqAdvanced",
+        saved: { sequence: 10, viewportY: 12, isAtBottom: false },
+        restoreSequence: 12,
+        expected: { kind: "viewport", viewportY: 12 },
+      },
+      {
+        label: "isAtBottom=false + viewportY=0",
+        saved: { sequence: 10, viewportY: 0, isAtBottom: false },
+        restoreSequence: 12,
         expected: { kind: "viewport", viewportY: 0 },
       },
       {
-        label: "false + notRunning + seqAdvanced",
-        scrollToBottom: false,
-        wasTurnRunning: false,
-        sequenceMatches: false,
-        viewportY: 8,
-        expected: { kind: "viewport", viewportY: 8 },
+        label: "legacy missing isAtBottom + seqAdvanced",
+        saved: { sequence: 10, viewportY: 12 },
+        restoreSequence: 12,
+        expected: { kind: "viewport", viewportY: 12 },
       },
       {
-        label: "undefined + wasRunning + seqSame",
-        scrollToBottom: undefined,
-        wasTurnRunning: true,
-        sequenceMatches: true,
-        viewportY: 8,
-        expected: { kind: "viewport", viewportY: 8 },
-      },
-      {
-        label: "undefined + wasRunning + seqAdvanced",
-        scrollToBottom: undefined,
-        wasTurnRunning: true,
-        sequenceMatches: false,
-        viewportY: 8,
+        label: "temporary scrollToBottom=true compat overrides off-bottom",
+        saved: { sequence: 10, viewportY: 12, isAtBottom: false },
+        restoreSequence: 10,
+        options: { scrollToBottom: true },
         expected: { kind: "bottom" },
       },
       {
-        label: "undefined + notRunning + seqSame",
-        scrollToBottom: undefined,
-        wasTurnRunning: false,
-        sequenceMatches: true,
-        viewportY: 8,
-        expected: { kind: "viewport", viewportY: 8 },
-      },
-      {
-        label: "undefined + notRunning + seqAdvanced",
-        scrollToBottom: undefined,
-        wasTurnRunning: false,
-        sequenceMatches: false,
-        viewportY: 8,
-        expected: { kind: "bottom" },
+        label: "scrollToBottom=false is ignored when isAtBottom=false",
+        saved: { sequence: 10, viewportY: 12, isAtBottom: false },
+        restoreSequence: 12,
+        options: { scrollToBottom: false },
+        expected: { kind: "viewport", viewportY: 12 },
       },
     ];
 
-    for (const row of truthMatrix) {
-      const saved = {
-        sequence: 10,
-        viewportY: row.viewportY,
-        wasTurnRunning: row.wasTurnRunning,
-      };
-      const restoreSequence = row.sequenceMatches ? 10 : 12;
+    for (const row of cases) {
       expect(
-        resolveReturnScrollDecision(saved, restoreSequence, {
-          scrollToBottom: row.scrollToBottom,
-        }),
+        resolveReturnScrollDecision(
+          row.saved,
+          row.restoreSequence,
+          row.options,
+        ),
         row.label,
       ).toEqual(row.expected);
     }
-
-    expect(
-      resolveReturnScrollDecision(
-        { sequence: 10, viewportY: 8, wasTurnRunning: false },
-        10,
-        { scrollToBottom: true },
-      ),
-    ).toEqual({ kind: "bottom" });
-    expect(
-      resolveReturnScrollDecision(null, 10, { scrollToBottom: false }),
-    ).toEqual({ kind: "bottom" });
-    expect(resolveReturnScrollDecision(null, 10)).toEqual({ kind: "bottom" });
   });
 });

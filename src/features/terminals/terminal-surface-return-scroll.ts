@@ -97,7 +97,6 @@ export function createTerminalSurfaceReturnScrollController(
   const writer =
     deps.writer ?? createTerminalViewStateWriter(deps.viewStateKey);
   let isReconciling = false;
-  let hasLatchedWhileUnfocused = false;
 
   const persistSnapshot = (
     wasTurnRunning: boolean | undefined,
@@ -108,6 +107,7 @@ export function createTerminalSurfaceReturnScrollController(
       viewKey: deps.viewStateKey,
       sequence: deps.pipeline.getLatestSequence(),
       reportedViewportY,
+      baseY: deps.terminal.buffer.active.baseY,
       hostWidth: width,
       hostHeight: height,
       wasTurnRunning,
@@ -116,9 +116,7 @@ export function createTerminalSurfaceReturnScrollController(
   };
 
   const canPersistActiveSurface = (): boolean =>
-    deps.pipeline.hasLoaded() &&
-    deps.pipeline.getPhase() !== "catchingUp" &&
-    (deps.isWindowFocused() || !hasLatchedWhileUnfocused);
+    deps.pipeline.hasLoaded() && deps.pipeline.getPhase() !== "catchingUp";
 
   const reconcileReturnViewport = (): void => {
     isReconciling = true;
@@ -148,7 +146,6 @@ export function createTerminalSurfaceReturnScrollController(
       if (
         isReconciling ||
         !deps.isTerminalVisible() ||
-        !deps.isWindowFocused() ||
         !deps.pipeline.hasLoaded() ||
         deps.pipeline.getPhase() === "catchingUp"
       ) {
@@ -177,7 +174,6 @@ export function createTerminalSurfaceReturnScrollController(
         return;
       }
       if (!wasActive && isActive) {
-        hasLatchedWhileUnfocused = false;
         deps.onSyncVisibleVisibility();
       }
     },
@@ -193,12 +189,10 @@ export function createTerminalSurfaceReturnScrollController(
           deps.pipeline.getPhase() !== "catchingUp"
         ) {
           persistSnapshot(previousScrollToBottomOnReturn);
-          hasLatchedWhileUnfocused = true;
         }
         return false;
       }
       if (!wasFocused && isFocused) {
-        hasLatchedWhileUnfocused = false;
         if (canApplyConfirmReturnScroll()) {
           reconcileReturnViewport();
           return true;
@@ -211,9 +205,7 @@ export function createTerminalSurfaceReturnScrollController(
         persistSnapshot(deps.readScrollToBottomOnReturn());
       }
     },
-    handleVisibilityVisible: () => {
-      hasLatchedWhileUnfocused = false;
-    },
+    handleVisibilityVisible: () => {},
     handleDispose: (wasDesiredVisible) => {
       if (wasDesiredVisible && canPersistActiveSurface()) {
         persistSnapshot(deps.readScrollToBottomOnReturn());

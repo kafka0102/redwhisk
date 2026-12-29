@@ -6,10 +6,11 @@ export {
   peekTerminalViewState,
   resolveHistoryScrollViewportY,
   resolveReturnScrollDecision,
+  resolveViewportSnapshotToPersist,
   saveTerminalViewState,
-  viewportYToPersist,
   writeTerminalViewState,
   type TerminalReturnScrollDecision,
+  type TerminalViewportSnapshotToPersist,
   type TerminalViewState,
   type TerminalViewStateWriter,
 } from "../../shared/terminal/terminal-view-state";
