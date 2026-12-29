@@ -57,7 +57,7 @@ export function TeamCollabRunEvalRecItem({
       }
       data-recommendation-id={rec.id}
     >
-      <div className="tf-eval-rec__main">
+      <div className="tf-eval-rec__head">
         <div className="tf-eval-rec__meta">
           <Badge variant="outline">
             {t(RECOMMENDATION_KIND_KEY[rec.kind])}
@@ -65,12 +65,51 @@ export function TeamCollabRunEvalRecItem({
           {targetCrumb ? (
             <span className="tf-eval-rec__crumb">{targetCrumb}</span>
           ) : null}
-          <span className="tf-eval-rec__field">
-            {t("agentsFeature.workflowRun.runEvalRecFieldLabel")}: {fieldLabel}
-          </span>
+          {rec.applied ? (
+            <Badge
+              className="tf-eval-rec__applied-badge"
+              data-applied="true"
+              variant="secondary"
+            >
+              <CheckCircle2 aria-hidden="true" className="size-3" />
+              {t("agentsFeature.workflowRun.runEvalAppliedButton")}
+            </Badge>
+          ) : null}
         </div>
 
+        <div className="tf-eval-rec__action">
+          {rec.applied ? (
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              onClick={() => onInspect(rec)}
+            >
+              <FileDiff aria-hidden="true" className="size-3.5" />
+              {t("agentsFeature.workflowRun.runEvalViewAppliedDiffButton")}
+            </Button>
+          ) : (
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              disabled={isBusy}
+              onClick={() => onInspect(rec)}
+            >
+              <FileDiff aria-hidden="true" className="size-3.5" />
+              {isBusy
+                ? t("agentsFeature.workflowRun.runEvalApplyingButton")
+                : t("agentsFeature.workflowRun.runEvalViewDiffApplyButton")}
+            </Button>
+          )}
+        </div>
+      </div>
+
+      <div className="tf-eval-rec__main">
         <strong className="tf-eval-rec__title">{title}</strong>
+        <span className="tf-eval-rec__field">
+          {t("agentsFeature.workflowRun.runEvalRecFieldLabel")}: {fieldLabel}
+        </span>
         {description ? (
           <p className="tf-eval-rec__desc">{description}</p>
         ) : null}
@@ -126,43 +165,6 @@ export function TeamCollabRunEvalRecItem({
             {applyError}
           </p>
         ) : null}
-      </div>
-
-      <div className="tf-eval-rec__action">
-        {rec.applied ? (
-          <>
-            <Badge
-              className="tf-eval-rec__applied-badge"
-              data-applied="true"
-              variant="secondary"
-            >
-              <CheckCircle2 aria-hidden="true" className="size-3" />
-              {t("agentsFeature.workflowRun.runEvalAppliedButton")}
-            </Badge>
-            <Button
-              type="button"
-              size="xs"
-              variant="outline"
-              onClick={() => onInspect(rec)}
-            >
-              <FileDiff aria-hidden="true" className="size-3.5" />
-              {t("agentsFeature.workflowRun.runEvalViewAppliedDiffButton")}
-            </Button>
-          </>
-        ) : (
-          <Button
-            type="button"
-            size="xs"
-            variant="outline"
-            disabled={isBusy}
-            onClick={() => onInspect(rec)}
-          >
-            <FileDiff aria-hidden="true" className="size-3.5" />
-            {isBusy
-              ? t("agentsFeature.workflowRun.runEvalApplyingButton")
-              : t("agentsFeature.workflowRun.runEvalViewDiffApplyButton")}
-          </Button>
-        )}
       </div>
     </li>
   );

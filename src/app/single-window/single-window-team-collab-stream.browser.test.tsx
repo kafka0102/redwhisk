@@ -809,7 +809,13 @@ async function runScenario(root) {
   if (!reviewGateSlot.classList.contains("tf-row--gate")) failures.push("failed slot missing tf-row--gate");
   if (!reviewGateSlot.querySelector(".wf-node-card__alert")?.textContent.includes("单测断言未通过")) failures.push("failed gate reason missing");
   const reviewGateBtns = [...reviewGateSlot.querySelectorAll(".wf-node-card__actions button")].map((b) => b.textContent.trim());
-  for (const label of ["批准继续", "退回上游…", "补充重跑…", "在 Tab 打开会话 →"]) {
+  for (const label of [
+    "重试此节点",
+    "退回阶段重跑…",
+    "带补充说明重跑…",
+    "跳过失败并继续",
+    "在 Tab 打开会话 →",
+  ]) {
     if (!reviewGateBtns.some((t) => t.includes(label))) failures.push("failed gate missing action: " + label);
   }
 

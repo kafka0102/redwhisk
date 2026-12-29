@@ -243,13 +243,13 @@ async function runLaunchDialog(root) {
 
   skillTrigger.click();
   const skillPopup = await waitFor(
-    () => document.querySelector('[data-slot="select-content"][data-open]'),
-    "skill select popup",
+    () => document.querySelector('[data-slot="popover-content"][data-open]'),
+    "skill popover popup",
   );
   await sleep(40);
-  checkPortalPopup(skillPopup, "skill select popup", failures);
-  const longSkillItem = [...skillPopup.querySelectorAll('[data-slot="select-item"]')].find((el) => el.textContent.includes(LONG_SKILL_NAME));
-  const codeReviewItem = [...skillPopup.querySelectorAll('[data-slot="select-item"]')].find((el) => el.textContent.includes("code-review"));
+  checkPortalPopup(skillPopup, "skill popover popup", failures);
+  const longSkillItem = [...skillPopup.querySelectorAll('[role="option"]')].find((el) => el.textContent.includes(LONG_SKILL_NAME));
+  const codeReviewItem = [...skillPopup.querySelectorAll('[role="option"]')].find((el) => el.textContent.includes("code-review"));
   if (!longSkillItem) {
     failures.push("longSkillItem not found in skillPopup");
   } else {
@@ -265,13 +265,13 @@ async function runLaunchDialog(root) {
   }
   await waitFor(
     () => skillTrigger.getAttribute("aria-expanded") !== "true",
-    "skill popup closed (expanded=" + skillTrigger.getAttribute("aria-expanded") + ", openPopups=" + document.querySelectorAll('[data-slot="select-content"][data-open]').length + ", items=" + skillPopup.querySelectorAll('[data-slot="select-item"]').length + ")",
+    "skill popup closed (expanded=" + skillTrigger.getAttribute("aria-expanded") + ", openPopups=" + document.querySelectorAll('[data-slot="popover-content"][data-open]').length + ", items=" + skillPopup.querySelectorAll('[role="option"]').length + ")",
   );
   if (codeReviewItem) {
     await sleep(30);
     skillTrigger.click();
-    const skillPopup2 = await waitFor(() => document.querySelector('[data-slot="select-content"][data-open]'), "skill select popup 2");
-    const longItem2 = [...skillPopup2.querySelectorAll('[data-slot="select-item"]')].find((el) => el.textContent.includes(LONG_SKILL_NAME));
+    const skillPopup2 = await waitFor(() => document.querySelector('[data-slot="popover-content"][data-open]'), "skill popover popup 2");
+    const longItem2 = [...skillPopup2.querySelectorAll('[role="option"]')].find((el) => el.textContent.includes(LONG_SKILL_NAME));
     if (longItem2) longItem2.click();
     await waitFor(() => skillTrigger.getAttribute("aria-expanded") !== "true", "skill popup 2 closed");
   }

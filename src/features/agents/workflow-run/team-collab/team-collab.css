@@ -1141,10 +1141,11 @@
 
 .tf-eval-rec {
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 8px 10px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  min-width: 0;
+  padding: 10px 12px;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-control);
   background: var(--color-app);
@@ -1152,6 +1153,15 @@
 
 .tf-eval-rec--applied {
   border-color: var(--color-success);
+}
+
+.tf-eval-rec__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
 }
 
 .tf-eval-rec__main {
@@ -1167,6 +1177,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
+  min-width: 0;
 }
 
 .tf-eval-rec__crumb {
@@ -1176,6 +1187,7 @@
 }
 
 .tf-eval-rec__field {
+  align-self: flex-start;
   padding: 1px 5px;
   border-radius: var(--radius-control);
   background: var(--color-surface-muted);
@@ -1259,8 +1271,7 @@
 .tf-eval-rec__action {
   display: flex;
   flex-shrink: 0;
-  flex-direction: column;
-  align-items: flex-end;
+  align-items: center;
   gap: 6px;
 }
 
