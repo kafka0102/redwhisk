@@ -190,32 +190,27 @@ describe("createTerminalSurfaceLiveHandlers viewStateKey and reconcileReturnView
 
     await handlers.writeHistory("line\r\n", {
       restoreSequence: 5,
-      scrollToBottom: false,
     });
     expect(peekTerminalViewState(viewKey)).toEqual({
       sequence: 5,
       viewportY: 30,
       isAtBottom: true,
-      wasTurnRunning: false,
     });
 
     // 漂移后对齐
     saveTerminalViewState(viewKey, {
       sequence: 5,
       viewportY: 4,
-      wasTurnRunning: false,
     });
     terminal.buffer.active.viewportY = 0;
     handlers.reconcileReturnViewport?.({
       restoreSequence: 5,
-      scrollToBottom: false,
     });
     expect(terminal.scrollToLine).toHaveBeenCalledWith(4);
 
     // 未漂移不冗余调用
     handlers.reconcileReturnViewport?.({
       restoreSequence: 6,
-      scrollToBottom: false,
     });
     expect(terminal.scrollToLine).toHaveBeenCalledTimes(1);
 
@@ -223,7 +218,6 @@ describe("createTerminalSurfaceLiveHandlers viewStateKey and reconcileReturnView
     clearTerminalViewState(viewKey);
     handlers.reconcileReturnViewport?.({
       restoreSequence: 7,
-      scrollToBottom: false,
     });
     expect(peekTerminalViewState(viewKey)).toBeNull();
   });
@@ -260,7 +254,6 @@ describe("createTerminalSurfaceLiveHandlers viewStateKey and reconcileReturnView
     await handlers.writeDelta?.(rawDelta, {
       restoreSequence: 18,
       preserveBuffer: true,
-      scrollToBottom: true,
     });
 
     expect(terminal.reset).not.toHaveBeenCalled();
@@ -273,11 +266,10 @@ describe("createTerminalSurfaceLiveHandlers viewStateKey and reconcileReturnView
       sequence: 18,
       viewportY: 12,
       isAtBottom: true,
-      wasTurnRunning: true,
     });
   });
 
-  it("calls onInactive cleanly when onReturnScrollApplied is omitted", () => {
+  it("calls onInactive and clears inactive status cleanly", () => {
     const clearStatusMessage = vi.fn();
     const handlers = createTerminalSurfaceLiveHandlers({
       clearStatusMessage,

@@ -4,16 +4,14 @@ import { evictLruEntries, touchLruEntry } from "../workspace/lru-map";
  * 终端视图滚动状态缓存。
  *
  * 用于在 workspace tab / Activity 切换与窗口失焦聚焦后恢复滚动位置：
- * - 隐藏、失焦、滚动采样或卸载时记录 viewportY、sequence 与 `isAtBottom`（`wasTurnRunning` 仅作暂留兼容字段）
+ * - 隐藏、失焦、滚动采样或卸载时记录 viewportY、sequence 与 `isAtBottom`
  * - 离底（`isAtBottom === false` 或存量缺省记录）一律恢复原 viewportY，忽略 sequence 前进
  * - 贴底（`isAtBottom === true`）或无历史记录时滚到底部
- * - `options.scrollToBottom === true` 仅作 Ticket 02 收缩前兼容分支保留
  */
 export interface TerminalViewState {
   sequence: number;
   viewportY: number;
   isAtBottom?: boolean;
-  wasTurnRunning?: boolean;
 }
 
 export interface TerminalViewportSnapshotToPersist {
@@ -109,18 +107,12 @@ export function clearTerminalViewStatesForTests(): void {
 
 /**
  * 切回或重新聚焦终端时的滚动策略决策：
- * - `options.scrollToBottom === true` → 滚到底（暂留兼容分支，供后续收敛）
  * - 无历史记录或离开前贴底（`isAtBottom === true`）→ 滚到底
  * - 其余情况（离底或缺少 `isAtBottom` 的存量记录）→ 恢复离开前 viewportY
  */
 export function resolveReturnScrollDecision(
   saved: TerminalViewState | null,
-  _restoreSequence: number,
-  options?: { scrollToBottom?: boolean },
 ): TerminalReturnScrollDecision {
-  if (options?.scrollToBottom === true) {
-    return { kind: "bottom" };
-  }
   if (saved === null || saved.isAtBottom === true) {
     return { kind: "bottom" };
   }
@@ -133,10 +125,8 @@ export function resolveReturnScrollDecision(
  */
 export function resolveHistoryScrollViewportY(
   saved: TerminalViewState | null,
-  restoreSequence: number,
-  options?: { scrollToBottom?: boolean },
 ): number | null {
-  const decision = resolveReturnScrollDecision(saved, restoreSequence, options);
+  const decision = resolveReturnScrollDecision(saved);
   return decision.kind === "viewport" ? decision.viewportY : null;
 }
 

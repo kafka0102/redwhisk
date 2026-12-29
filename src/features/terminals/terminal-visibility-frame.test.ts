@@ -80,9 +80,6 @@ function createVisibilityHarness(subscribe = true) {
   const isActiveRef = { current: false };
   const isWindowFocusedRef = { current: true };
   let disposed = false;
-  const scrollToBottomOnReturnRef: { current: boolean | undefined } = {
-    current: undefined,
-  };
   let phase: "idle" | "catchingUp" | "live" = "live";
   const becomeVisible = vi.fn().mockResolvedValue(undefined);
   const becomeHidden = vi.fn().mockResolvedValue(undefined);
@@ -125,7 +122,6 @@ function createVisibilityHarness(subscribe = true) {
     isDisposed: () => disposed,
     isActiveRef,
     isWindowFocusedRef,
-    scrollToBottomOnReturnRef,
     syncSize,
   });
   if (subscribe) {
@@ -137,7 +133,6 @@ function createVisibilityHarness(subscribe = true) {
     host,
     isActiveRef,
     isWindowFocusedRef,
-    scrollToBottomOnReturnRef,
     setDisposed: (next: boolean) => {
       disposed = next;
     },
@@ -203,7 +198,7 @@ describe("terminal visibility sync restore and sleep-resume rAF scheduling", () 
     document.dispatchEvent(new Event("visibilitychange"));
     expect(raf.pendingCount()).toBe(1);
 
-    harness.attached.controller.handleActiveChange(false, true, undefined);
+    harness.attached.controller.handleActiveChange(false, true);
     expect(harness.syncSize).toHaveBeenCalledTimes(1);
     expect(harness.setActive).toHaveBeenCalledWith(true);
     expect(harness.syncStatusPoll).toHaveBeenCalledWith(true);
@@ -216,7 +211,7 @@ describe("terminal visibility sync restore and sleep-resume rAF scheduling", () 
     // 未订阅输出时不执行 syncSize / setActive(true) / becomeVisible
     const unsubscribed = createVisibilityHarness(false);
     unsubscribed.isActiveRef.current = true;
-    unsubscribed.attached.controller.handleActiveChange(false, true, undefined);
+    unsubscribed.attached.controller.handleActiveChange(false, true);
     expect(unsubscribed.syncSize).not.toHaveBeenCalled();
     expect(unsubscribed.setActive).not.toHaveBeenCalledWith(true);
     expect(unsubscribed.becomeVisible).not.toHaveBeenCalled();
@@ -225,34 +220,23 @@ describe("terminal visibility sync restore and sleep-resume rAF scheduling", () 
     unsubscribed.attached.dispose();
   });
 
-  it("runs useTerminalSurfaceReturnScroll in layout phase and updates scrollToBottomOnReturnRef before handleActiveChange", () => {
+  it("runs useTerminalSurfaceReturnScroll in layout phase and calls handleActiveChange before useEffect", () => {
     const harness = createVisibilityHarness();
     let seenSyncSizeInEffect = 0;
     let seenSetActiveCallsInEffect: boolean[] = [];
-    let observedScrollToBottomOnReturn: boolean | undefined;
 
     const origHandleActiveChange =
       harness.attached.controller.handleActiveChange;
     const handleActiveChangeSpy = vi.fn(
-      (
-        wasActive: boolean,
-        isActive: boolean,
-        previousScrollToBottomOnReturn: boolean | undefined,
-      ) => {
-        observedScrollToBottomOnReturn =
-          harness.scrollToBottomOnReturnRef.current;
+      (wasActive: boolean, isActive: boolean) => {
         harness.isActiveRef.current = isActive;
-        origHandleActiveChange(
-          wasActive,
-          isActive,
-          previousScrollToBottomOnReturn,
-        );
+        origHandleActiveChange(wasActive, isActive);
       },
     );
     harness.attached.controller.handleActiveChange = handleActiveChangeSpy;
 
     const { rerender, unmount } = renderHook(
-      (props: { isActive: boolean; scrollToBottomOnReturn: boolean }) => {
+      (props: { isActive: boolean }) => {
         // 先注册 useEffect 探针：若 hook 退回 useEffect，此处观测到的 syncSize/setActive 必为空
         useEffect(() => {
           if (props.isActive) {
@@ -266,19 +250,17 @@ describe("terminal visibility sync restore and sleep-resume rAF scheduling", () 
         const result = useTerminalSurfaceReturnScroll({
           isActive: props.isActive,
           isWindowFocused: true,
-          scrollToBottomOnReturn: props.scrollToBottomOnReturn,
         });
         result.controllerRef.current = harness.attached.controller;
-        harness.scrollToBottomOnReturnRef = result.scrollToBottomOnReturnRef;
         return result;
       },
-      { initialProps: { isActive: false, scrollToBottomOnReturn: true } },
+      { initialProps: { isActive: false } },
     );
 
-    rerender({ isActive: true, scrollToBottomOnReturn: false });
+    rerender({ isActive: true });
     expect(seenSyncSizeInEffect).toBe(1);
     expect(seenSetActiveCallsInEffect).toContain(true);
-    expect(observedScrollToBottomOnReturn).toBe(false);
+    expect(handleActiveChangeSpy).toHaveBeenCalledWith(false, true);
     expect(raf.pendingCount()).toBe(0);
 
     unmount();
@@ -335,7 +317,7 @@ describe("terminal visibility sync restore and sleep-resume rAF scheduling", () 
     hHidden.attached.dispose();
   });
 
-  it("keeps sleep-resume recreate WebGL on two-frame rAF and gates canApplyConfirmReturnScroll via isMeasurePending", () => {
+  it("keeps sleep-resume recreate WebGL on two-frame rAF and gates canReconcileReturnViewport via all 5 guards", () => {
     const harness = createVisibilityHarness();
     harness.isActiveRef.current = true;
 
@@ -352,8 +334,8 @@ describe("terminal visibility sync restore and sleep-resume rAF scheduling", () 
     expect(harness.syncSize).not.toHaveBeenCalled();
     expect(harness.setActive).not.toHaveBeenCalledWith(true);
     expect(harness.recreate).not.toHaveBeenCalled();
-    // Frame 1 未执行前不得消费 confirmReturnScroll
-    expect(harness.attached.controller.canApplyConfirmReturnScroll()).toBe(
+    // 守卫 1（!isRestorePending?.()）：Frame 1 未执行前不得执行聚焦对齐
+    expect(harness.attached.controller.canReconcileReturnViewport()).toBe(
       false,
     );
 
@@ -361,9 +343,7 @@ describe("terminal visibility sync restore and sleep-resume rAF scheduling", () 
     expect(harness.syncSize).toHaveBeenCalledTimes(1);
     expect(harness.setActive).not.toHaveBeenCalledWith(true);
     expect(harness.recreate).not.toHaveBeenCalled();
-    expect(harness.attached.controller.canApplyConfirmReturnScroll()).toBe(
-      true,
-    );
+    expect(harness.attached.controller.canReconcileReturnViewport()).toBe(true);
 
     raf.flushNextFrame();
     expect(harness.setActive).toHaveBeenCalledWith(true);
@@ -376,7 +356,7 @@ describe("terminal visibility sync restore and sleep-resume rAF scheduling", () 
     raf.flushNextFrame();
     expect(raf.pendingCount()).toBe(1);
     harness.isActiveRef.current = false;
-    harness.attached.controller.handleActiveChange(true, false, undefined);
+    harness.attached.controller.handleActiveChange(true, false);
     expect(harness.setActive).toHaveBeenCalledWith(false);
     expect(harness.syncStatusPoll).toHaveBeenCalledWith(false);
     expect(harness.becomeHidden).toHaveBeenCalledTimes(1);
@@ -384,18 +364,21 @@ describe("terminal visibility sync restore and sleep-resume rAF scheduling", () 
     raf.flushNextFrame();
     expect(harness.recreate).not.toHaveBeenCalled();
 
-    // 直接调用 controller 省略 isRestorePending 时可消费，且逐项隔离全部子条件
+    // 直接调用 controller 省略 isRestorePending 时可对齐，且逐项独立隔离全部 5 个子条件
     const standaloneState = {
+      restorePending: false,
       visible: true,
       focused: true,
       hasLoaded: true,
       phase: "live" as "idle" | "catchingUp" | "live",
     };
+    const scrollToBottom = vi.fn();
+    const scrollToLine = vi.fn();
     const standalone = createTerminalSurfaceReturnScrollController({
       viewStateKey: "term-standalone",
       terminal: {
-        scrollToBottom: vi.fn(),
-        scrollToLine: vi.fn(),
+        scrollToBottom,
+        scrollToLine,
         buffer: { active: { baseY: 20, viewportY: 12 } },
       },
       pipeline: {
@@ -407,22 +390,51 @@ describe("terminal visibility sync restore and sleep-resume rAF scheduling", () 
       readHostSize: () => ({ width: 800, height: 400 }),
       isTerminalVisible: () => standaloneState.visible,
       isWindowFocused: () => standaloneState.focused,
-      readScrollToBottomOnReturn: () => undefined,
+      isRestorePending: () => standaloneState.restorePending,
       onSyncHiddenVisibility: vi.fn(),
       onSyncVisibleVisibility: vi.fn(),
     });
-    expect(standalone.canApplyConfirmReturnScroll()).toBe(true);
+    expect(standalone.canReconcileReturnViewport()).toBe(true);
+    // 1. !isRestorePending?.()
+    standaloneState.restorePending = true;
+    expect(standalone.canReconcileReturnViewport()).toBe(false);
+    standalone.handleWindowFocusChange(false, true);
+    expect(scrollToBottom).not.toHaveBeenCalled();
+    expect(scrollToLine).not.toHaveBeenCalled();
+    standaloneState.restorePending = false;
+    // 2. isTerminalVisible()
     standaloneState.visible = false;
-    expect(standalone.canApplyConfirmReturnScroll()).toBe(false);
+    expect(standalone.canReconcileReturnViewport()).toBe(false);
+    standalone.handleWindowFocusChange(false, true);
+    expect(scrollToBottom).not.toHaveBeenCalled();
     standaloneState.visible = true;
+    // 3. isWindowFocused()
     standaloneState.focused = false;
-    expect(standalone.canApplyConfirmReturnScroll()).toBe(false);
+    expect(standalone.canReconcileReturnViewport()).toBe(false);
+    standalone.handleWindowFocusChange(false, true);
+    expect(scrollToBottom).not.toHaveBeenCalled();
     standaloneState.focused = true;
+    // 4. pipeline.hasLoaded()
     standaloneState.hasLoaded = false;
-    expect(standalone.canApplyConfirmReturnScroll()).toBe(false);
+    expect(standalone.canReconcileReturnViewport()).toBe(false);
+    standalone.handleWindowFocusChange(false, true);
+    expect(scrollToBottom).not.toHaveBeenCalled();
     standaloneState.hasLoaded = true;
+    // 5. pipeline.getPhase() !== "catchingUp"
     standaloneState.phase = "catchingUp";
-    expect(standalone.canApplyConfirmReturnScroll()).toBe(false);
+    expect(standalone.canReconcileReturnViewport()).toBe(false);
+    standalone.handleWindowFocusChange(false, true);
+    expect(scrollToBottom).not.toHaveBeenCalled();
+    standaloneState.phase = "live";
+    // 全部满足时聚焦重对齐生效
+    standalone.handleWindowFocusChange(false, true);
+    expect(scrollToBottom).toHaveBeenCalledTimes(1);
+    // !wasFocused：已聚焦再次通知 (true -> true) 不触发对齐
+    standalone.handleWindowFocusChange(true, true);
+    expect(scrollToBottom).toHaveBeenCalledTimes(1);
+    // isFocused：保持失焦 (false -> false) 不触发对齐
+    standalone.handleWindowFocusChange(false, false);
+    expect(scrollToBottom).toHaveBeenCalledTimes(1);
 
     harness.attached.dispose();
   });

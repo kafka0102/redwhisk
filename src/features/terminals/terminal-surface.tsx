@@ -35,7 +35,6 @@ import {
 import {
   attachTerminalVisibilityAndReturnScroll,
   useTerminalSurfaceReturnScroll,
-  type TerminalConfirmReturnScroll,
 } from "./terminal-surface-return-scroll";
 import {
   syncTerminalSurfaceSize,
@@ -63,11 +62,10 @@ import { useWindowFocus } from "../../shared/window/use-window-focus";
 const TERMINAL_STATUS_MAX_BYTES = 1;
 const TERMINAL_STATUS_POLL_MS = 2_000;
 
-export type { TerminalConfirmReturnScroll, TerminalSurfaceHandle };
+export type { TerminalSurfaceHandle };
 
 interface TerminalSurfaceProps {
   ariaLabel: string;
-  confirmReturnScroll?: TerminalConfirmReturnScroll | null;
   /** 只读回放：不接收键盘输入，也不把按键写回进程。 */
   disableInput?: boolean;
   /** 表面当前是否可见/激活；切走时在 layoutEffect 同步落盘并退订 live。 */
@@ -80,22 +78,18 @@ interface TerminalSurfaceProps {
   transportKey: string | number;
   /** 视口状态缓存键；默认 `String(transportKey)`。 */
   viewStateKey?: string;
-  /** 未传时按输出序号决定。true 切回滚到底，false 停在离开前的视口。 */
-  scrollToBottomOnReturn?: boolean;
   /** 是否在离底且有足够历史时显示右下角滚动跳转按钮。 */
   showScrollNav?: boolean;
 }
 
 export const TerminalSurface = memo(function TerminalSurface({
   ariaLabel,
-  confirmReturnScroll,
   disableInput = false,
   isActive = true,
   ref,
   scrollbackProfile,
   shellClassName = "terminal-surface-shell",
   terminalClassName = "terminal-surface",
-  scrollToBottomOnReturn,
   showScrollNav = false,
   transport,
   transportKey,
@@ -134,13 +128,9 @@ export const TerminalSurface = memo(function TerminalSurface({
     controllerRef: returnScrollControllerRef,
     isActiveRef,
     isWindowFocusedRef,
-    scrollToBottomOnReturnRef,
-    consumeConfirmReturnScroll,
   } = useTerminalSurfaceReturnScroll({
     isActive,
     isWindowFocused,
-    scrollToBottomOnReturn,
-    confirmReturnScroll,
   });
 
   useImperativeHandle(ref, () =>
@@ -345,7 +335,6 @@ export const TerminalSurface = memo(function TerminalSurface({
       pipelineTransport,
       createTerminalSurfaceLiveHandlers({
         clearStatusMessage,
-        onReturnScrollApplied: consumeConfirmReturnScroll,
         setInputSuppressed: (suppressed) => {
           suppressPtyInput = suppressed;
         },
@@ -356,9 +345,6 @@ export const TerminalSurface = memo(function TerminalSurface({
         viewStateKey: resolvedViewStateKey,
         writer: viewStateWriter,
       }),
-      {
-        readTurnRunning: () => scrollToBottomOnReturnRef.current,
-      },
     );
 
     const refreshStatus = async () => {
@@ -404,7 +390,6 @@ export const TerminalSurface = memo(function TerminalSurface({
       isDisposed: () => isDisposed,
       isActiveRef,
       isWindowFocusedRef,
-      scrollToBottomOnReturnRef,
       syncSize,
     });
     returnScrollControllerRef.current = visibility.controller;
@@ -459,13 +444,11 @@ export const TerminalSurface = memo(function TerminalSurface({
     };
   }, [
     canBootXterm,
-    consumeConfirmReturnScroll,
     disableInput,
     isActiveRef,
     isWindowFocusedRef,
     resolvedViewStateKey,
     returnScrollControllerRef,
-    scrollToBottomOnReturnRef,
     scrollbackProfile,
     showScrollNav,
     t,

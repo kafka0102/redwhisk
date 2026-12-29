@@ -16,11 +16,6 @@ export interface WriteTerminalHistoryMeta {
    * reset 后再灌会留下近乎空白的一屏。
    */
   preserveBuffer?: boolean;
-  /**
-   * 未设置：按序号决定是否滚到底（项目终端）。
-   * true：切回滚到底。false：停在离开前的 viewport。
-   */
-  scrollToBottom?: boolean;
 }
 
 export interface TerminalLivePipelineCallbacks {
@@ -39,19 +34,7 @@ export interface TerminalLivePipelineCallbacks {
   onLiveReady: () => void;
   onPendingDropped: () => void;
   /** 跳过整段回放时，对齐返回视口。 */
-  reconcileReturnViewport?: (meta: {
-    restoreSequence: number;
-    scrollToBottom?: boolean;
-  }) => void;
-  /** 跳过整段回放且未提供 reconcileReturnViewport 时的兼容回落。 */
-  scrollToBottom?: () => void;
-}
-
-export interface TerminalLivePipelineOptions {
-  /** 构造时的 Turn 状态。项目终端不传。 */
-  isTurnRunning?: boolean;
-  /** 每次切回时读取。Agent 表面用它跟上后来的 Turn 变化，且不在可见期间改视口。 */
-  readTurnRunning?: () => boolean | undefined;
+  reconcileReturnViewport?: (meta: { restoreSequence: number }) => void;
 }
 
 /**
@@ -73,16 +56,11 @@ export class TerminalLivePipeline {
   private rafBytes = 0;
   /** 已进入 rAF 缓冲但尚未写进 xterm 的最大 sequence；flush 后再提交给 latestSequence。 */
   private rafMaxSequence = 0;
-  private readonly readTurnRunning: () => boolean | undefined;
 
   constructor(
     private readonly transport: TerminalTransport,
     private readonly callbacks: TerminalLivePipelineCallbacks,
-    options?: TerminalLivePipelineOptions,
-  ) {
-    this.readTurnRunning =
-      options?.readTurnRunning ?? (() => options?.isTurnRunning);
-  }
+  ) {}
 
   getPhase(): TerminalLivePhase {
     return this.phase;
@@ -145,7 +123,6 @@ export class TerminalLivePipeline {
         return;
       }
 
-      const turnRunning = this.readTurnRunning();
       const sequenceUnchanged =
         hasExistingBuffer && restoreResult.sequence === previousSequence;
       const decodedDelta =
@@ -158,16 +135,12 @@ export class TerminalLivePipeline {
 
       if (sequenceUnchanged) {
         this.latestSequence = restoreResult.sequence;
-        this.reconcileSkippedRewriteViewport(
-          restoreResult.sequence,
-          turnRunning,
-        );
+        this.reconcileSkippedRewriteViewport(restoreResult.sequence);
       } else if (decodedDelta !== null) {
         if (decodedDelta.length > 0) {
           const deltaMeta: WriteTerminalHistoryMeta = {
             restoreSequence: restoreResult.sequence,
             preserveBuffer: true,
-            scrollToBottom: turnRunning,
           };
           if (this.callbacks.writeDelta) {
             await this.callbacks.writeDelta(decodedDelta, deltaMeta);
@@ -181,10 +154,7 @@ export class TerminalLivePipeline {
             return;
           }
         } else {
-          this.reconcileSkippedRewriteViewport(
-            restoreResult.sequence,
-            turnRunning,
-          );
+          this.reconcileSkippedRewriteViewport(restoreResult.sequence);
         }
         this.hasLoadedHistory = true;
         this.latestSequence = restoreResult.sequence;
@@ -202,7 +172,6 @@ export class TerminalLivePipeline {
           await this.callbacks.writeHistory(snapshotResult.snapshot, {
             restoreSequence: restoreResult.sequence,
             preserveBuffer,
-            scrollToBottom: turnRunning,
           });
           if (!this.isCurrentGeneration(generation)) {
             return;
@@ -384,20 +353,8 @@ export class TerminalLivePipeline {
     return !this.disposed && this.generation === generation;
   }
 
-  private reconcileSkippedRewriteViewport(
-    restoreSequence: number,
-    scrollToBottom: boolean | undefined,
-  ): void {
-    if (this.callbacks.reconcileReturnViewport) {
-      this.callbacks.reconcileReturnViewport({
-        restoreSequence,
-        scrollToBottom,
-      });
-      return;
-    }
-    if (scrollToBottom === true) {
-      this.callbacks.scrollToBottom?.();
-    }
+  private reconcileSkippedRewriteViewport(restoreSequence: number): void {
+    this.callbacks.reconcileReturnViewport?.({ restoreSequence });
   }
 
   private async safeSetLiveSubscription(active: boolean): Promise<void> {

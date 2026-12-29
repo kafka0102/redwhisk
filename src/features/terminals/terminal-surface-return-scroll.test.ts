@@ -195,7 +195,6 @@ describe("createTerminalSurfaceReturnScrollController", () => {
     hasLoaded?: boolean;
     visible?: boolean;
     focused?: boolean;
-    scrollToBottomOnReturn?: boolean | undefined;
     hostSize?: { width: number; height: number };
   }) {
     const state = {
@@ -204,7 +203,6 @@ describe("createTerminalSurfaceReturnScrollController", () => {
       hasLoaded: overrides?.hasLoaded ?? true,
       visible: overrides?.visible ?? true,
       focused: overrides?.focused ?? true,
-      scrollToBottomOnReturn: overrides?.scrollToBottomOnReturn,
       hostSize: overrides?.hostSize ?? { width: 800, height: 400 },
     };
     const terminal = {
@@ -232,7 +230,6 @@ describe("createTerminalSurfaceReturnScrollController", () => {
       readHostSize: () => state.hostSize,
       isTerminalVisible: () => state.visible,
       isWindowFocused: () => state.focused,
-      readScrollToBottomOnReturn: () => state.scrollToBottomOnReturn,
       onSyncHiddenVisibility,
       onSyncVisibleVisibility,
     });
@@ -248,16 +245,13 @@ describe("createTerminalSurfaceReturnScrollController", () => {
   }
 
   it("records onScroll while unfocused and skips writes on all 4 guards", () => {
-    const harness = createControllerHarness({
-      scrollToBottomOnReturn: false,
-    });
+    const harness = createControllerHarness();
 
     harness.controller.handleTerminalScroll(15);
     expect(peekTerminalViewState("agent-tui:1:2")).toEqual({
       sequence: 10,
       viewportY: 15,
       isAtBottom: false,
-      wasTurnRunning: false,
     });
 
     // 失焦期间仍记录最新 viewportY 与 isAtBottom
@@ -267,7 +261,6 @@ describe("createTerminalSurfaceReturnScrollController", () => {
       sequence: 10,
       viewportY: 40,
       isAtBottom: true,
-      wasTurnRunning: false,
     });
 
     harness.state.sequence = 11;
@@ -276,7 +269,6 @@ describe("createTerminalSurfaceReturnScrollController", () => {
       sequence: 11,
       viewportY: 12,
       isAtBottom: false,
-      wasTurnRunning: false,
     });
 
     // 守卫 1：catchingUp 期间不覆写
@@ -304,7 +296,6 @@ describe("createTerminalSurfaceReturnScrollController", () => {
       sequence: 11,
       viewportY: 12,
       isAtBottom: false,
-      wasTurnRunning: false,
     };
     let observedDuringReconcile:
       | ReturnType<typeof peekTerminalViewState>
@@ -321,45 +312,37 @@ describe("createTerminalSurfaceReturnScrollController", () => {
   });
 
   it("keeps live on blur and persists latest scroll snapshot when hiding while unfocused", () => {
-    const harness = createControllerHarness({
-      scrollToBottomOnReturn: true,
-    });
+    const harness = createControllerHarness();
     harness.terminal.buffer.active.viewportY = 6;
 
-    // 失焦：记录离开前状态（isAtBottom: false, wasTurnRunning: true），不断开 live
+    // 失焦：记录离开前状态（isAtBottom: false），不断开 live
     harness.state.focused = false;
-    harness.controller.handleWindowFocusChange(true, false, true);
+    harness.controller.handleWindowFocusChange(true, false);
     expect(harness.becomeHidden).not.toHaveBeenCalled();
     expect(harness.onSyncHiddenVisibility).not.toHaveBeenCalled();
     expect(peekTerminalViewState("agent-tui:1:2")).toEqual({
       sequence: 10,
       viewportY: 6,
       isAtBottom: false,
-      wasTurnRunning: true,
     });
 
-    // 失焦期间滚动到 12 并产生新输出，随后切走 isActive 应写入最新视口 12（不再被旧锁存阻断）
+    // 失焦期间滚动到 12 并产生新输出，随后切走 isActive 应写入最新视口 12
     harness.state.sequence = 14;
     harness.terminal.buffer.active.viewportY = 12;
-    harness.state.scrollToBottomOnReturn = false;
-    harness.controller.handleActiveChange(true, false, false);
+    harness.controller.handleActiveChange(true, false);
     expect(harness.becomeHidden).toHaveBeenCalledTimes(1);
     expect(peekTerminalViewState("agent-tui:1:2")).toEqual({
       sequence: 14,
       viewportY: 12,
       isAtBottom: false,
-      wasTurnRunning: false,
     });
   });
 
   it("prevents stale writer resurrection after clearTerminalViewState on dispose", () => {
-    const harness = createControllerHarness({
-      scrollToBottomOnReturn: false,
-    });
+    const harness = createControllerHarness();
     saveTerminalViewState("agent-tui:1:2", {
       sequence: 10,
       viewportY: 9,
-      wasTurnRunning: false,
     });
 
     clearTerminalViewState("agent-tui:1:2");
@@ -369,11 +352,10 @@ describe("createTerminalSurfaceReturnScrollController", () => {
 
   it("skips persisting in canPersistActiveSurface when not loaded or catchingUp", () => {
     const harness = createControllerHarness({
-      scrollToBottomOnReturn: false,
       hasLoaded: false,
     });
     harness.terminal.buffer.active.viewportY = 6;
-    harness.controller.handleActiveChange(true, false, false);
+    harness.controller.handleActiveChange(true, false);
     expect(peekTerminalViewState("agent-tui:1:2")).toBeNull();
 
     harness.state.hasLoaded = true;
@@ -387,8 +369,28 @@ describe("createTerminalSurfaceReturnScrollController", () => {
       sequence: 10,
       viewportY: 6,
       isAtBottom: false,
-      wasTurnRunning: false,
     });
+
+    // blur 守卫：使用未失效的新鲜 controller 验证隐藏态 / 未加载 / catchingUp 均不得写入快照
+    clearTerminalViewStatesForTests();
+    const freshBlurHidden = createControllerHarness({
+      visible: false,
+      hasLoaded: true,
+      phase: "live",
+    });
+    freshBlurHidden.terminal.buffer.active.viewportY = 6;
+    freshBlurHidden.controller.handleWindowFocusChange(true, false);
+    expect(peekTerminalViewState("agent-tui:1:2")).toBeNull();
+
+    freshBlurHidden.state.visible = true;
+    freshBlurHidden.state.hasLoaded = false;
+    freshBlurHidden.controller.handleWindowFocusChange(true, false);
+    expect(peekTerminalViewState("agent-tui:1:2")).toBeNull();
+
+    freshBlurHidden.state.hasLoaded = true;
+    freshBlurHidden.state.phase = "catchingUp";
+    freshBlurHidden.controller.handleWindowFocusChange(true, false);
+    expect(peekTerminalViewState("agent-tui:1:2")).toBeNull();
   });
 });
 
@@ -528,7 +530,6 @@ describe("<TerminalSurface /> return scroll and resize dedupe", () => {
         transportKey: "agent-tui:1:2:0",
         viewStateKey: "agent-tui:1:2",
         isActive: true,
-        scrollToBottomOnReturn: false,
       }),
     );
     await flushAsync();
@@ -541,7 +542,6 @@ describe("<TerminalSurface /> return scroll and resize dedupe", () => {
       sequence: 10,
       viewportY: 7,
       isAtBottom: false,
-      wasTurnRunning: false,
     });
     expect(peekTerminalViewState("agent-tui:1:2:0")).toBeNull();
 
@@ -553,7 +553,6 @@ describe("<TerminalSurface /> return scroll and resize dedupe", () => {
         transportKey: "agent-tui:1:2:1",
         viewStateKey: "agent-tui:1:2",
         isActive: true,
-        scrollToBottomOnReturn: false,
       }),
     );
     await flushAsync();
@@ -563,7 +562,7 @@ describe("<TerminalSurface /> return scroll and resize dedupe", () => {
     expect(secondTerminal.scrollToLine).toHaveBeenCalledWith(7);
   });
 
-  it("uses previous scrollToBottomOnReturn snapshot on isActive true -> false and calls becomeHidden", async () => {
+  it("persists off-bottom snapshot on isActive true -> false, calls becomeHidden, and preserves viewport on return", async () => {
     const { transport } = createHarnessTransport(10);
     const { rerender } = render(
       createElement(TerminalSurface, {
@@ -572,7 +571,6 @@ describe("<TerminalSurface /> return scroll and resize dedupe", () => {
         transportKey: "agent-tui:1:3:0",
         viewStateKey: "agent-tui:1:3",
         isActive: true,
-        scrollToBottomOnReturn: true,
       }),
     );
     await flushAsync();
@@ -582,7 +580,6 @@ describe("<TerminalSurface /> return scroll and resize dedupe", () => {
       term.emitScroll(5);
     });
 
-    // 同帧 isActive true -> false 且 scrollToBottomOnReturn 变为 false，必须使用离开前快照 true
     rerender(
       createElement(TerminalSurface, {
         ariaLabel: "TUI",
@@ -590,7 +587,6 @@ describe("<TerminalSurface /> return scroll and resize dedupe", () => {
         transportKey: "agent-tui:1:3:0",
         viewStateKey: "agent-tui:1:3",
         isActive: false,
-        scrollToBottomOnReturn: false,
       }),
     );
     await flushAsync();
@@ -599,11 +595,9 @@ describe("<TerminalSurface /> return scroll and resize dedupe", () => {
       sequence: 10,
       viewportY: 5,
       isAtBottom: false,
-      wasTurnRunning: true,
     });
     expect(transport.setLiveSubscription).toHaveBeenLastCalledWith(false);
 
-    // 切回后 scrollToBottomOnReturn=false 时保持离开前位置，即使离开时曾在运行
     rerender(
       createElement(TerminalSurface, {
         ariaLabel: "TUI",
@@ -611,29 +605,31 @@ describe("<TerminalSurface /> return scroll and resize dedupe", () => {
         transportKey: "agent-tui:1:3:0",
         viewStateKey: "agent-tui:1:3",
         isActive: true,
-        scrollToBottomOnReturn: false,
       }),
     );
     await flushAsync();
 
     expect(term.viewportY).toBe(5);
-    expect(peekTerminalViewState("agent-tui:1:3")?.wasTurnRunning).toBe(false);
+    expect(peekTerminalViewState("agent-tui:1:3")).toEqual({
+      sequence: 10,
+      viewportY: 5,
+      isAtBottom: false,
+    });
   });
 
   it("keeps live subscription on window blur, tracks unfocused scroll, and preserves off-bottom across sequence advance", async () => {
     const harness = createHarnessTransport(10);
-    const renderProps = (scrollToBottomOnReturn: boolean | undefined) =>
+    const renderSurface = () =>
       createElement(TerminalSurface, {
         ariaLabel: "TUI",
         transport: harness.transport,
         transportKey: "agent-tui:1:4:0",
         viewStateKey: "agent-tui:1:4",
         isActive: true,
-        scrollToBottomOnReturn,
       });
 
-    // 1. 失焦时运行中 -> 失焦期记录最新滚动，聚焦时已结束保持最新离底位置
-    const { rerender } = render(renderProps(true));
+    // 1. 失焦期间保留 live 订阅，记录未聚焦滚动，重聚焦保持最新离底位置
+    render(renderSurface());
     await flushAsync();
     const term = latestTerminal();
     act(() => {
@@ -646,7 +642,6 @@ describe("<TerminalSurface /> return scroll and resize dedupe", () => {
     act(() => {
       mockState.windowFocused = false;
     });
-    rerender(renderProps(true));
     await flushAsync();
     expect(
       vi
@@ -663,11 +658,8 @@ describe("<TerminalSurface /> return scroll and resize dedupe", () => {
       sequence: 11,
       viewportY: 12,
       isAtBottom: false,
-      wasTurnRunning: true,
     });
 
-    // 失焦期间回合结束，随后聚焦 -> 保持未聚焦滚动到的 12
-    rerender(renderProps(false));
     act(() => {
       mockState.windowFocused = true;
     });
@@ -678,7 +670,6 @@ describe("<TerminalSurface /> return scroll and resize dedupe", () => {
     act(() => {
       mockState.windowFocused = false;
     });
-    rerender(renderProps(false));
     await flushAsync();
     act(() => {
       term.emitScroll(40);
@@ -687,40 +678,21 @@ describe("<TerminalSurface /> return scroll and resize dedupe", () => {
       sequence: 11,
       viewportY: 40,
       isAtBottom: true,
-      wasTurnRunning: false,
     });
     term.baseY = 50;
     act(() => {
       mockState.windowFocused = true;
     });
-    rerender(renderProps(false));
     await flushAsync();
     expect(term.viewportY).toBe(50);
 
-    // 3. 暂留 compat：scrollToBottomOnReturn=true 时聚焦滚到底
-    act(() => {
-      term.emitScroll(10);
-      mockState.windowFocused = false;
-    });
-    rerender(renderProps(true));
-    await flushAsync();
-    act(() => {
-      mockState.windowFocused = true;
-    });
-    rerender(renderProps(true));
-    await flushAsync();
-    expect(term.viewportY).toBe(50);
-
-    // 4. 项目终端/无 Hook（undefined）：离底期间 seq 11->12 保持 12；贴底期间 baseY 50->60 跟随到 60
-    rerender(renderProps(undefined));
-    await flushAsync();
+    // 3. 离底期间 seq 11->12 保持 12；贴底期间 baseY 50->60 跟随到 60
     act(() => {
       term.emitScroll(12);
     });
     act(() => {
       mockState.windowFocused = false;
     });
-    rerender(renderProps(undefined));
     await flushAsync();
     act(() => {
       harness.emitOutput(12, "project-output");
@@ -728,7 +700,6 @@ describe("<TerminalSurface /> return scroll and resize dedupe", () => {
     act(() => {
       mockState.windowFocused = true;
     });
-    rerender(renderProps(undefined));
     await flushAsync();
     expect(term.viewportY).toBe(12);
 
@@ -739,7 +710,6 @@ describe("<TerminalSurface /> return scroll and resize dedupe", () => {
     act(() => {
       mockState.windowFocused = false;
     });
-    rerender(renderProps(undefined));
     await flushAsync();
     act(() => {
       term.baseY = 60;
@@ -748,7 +718,6 @@ describe("<TerminalSurface /> return scroll and resize dedupe", () => {
     act(() => {
       mockState.windowFocused = true;
     });
-    rerender(renderProps(undefined));
     await flushAsync();
     expect(term.viewportY).toBe(60);
   });
@@ -900,7 +869,6 @@ describe("<TerminalSurface /> return scroll and resize dedupe", () => {
     saveTerminalViewState("agent-tui:1:9", {
       sequence: 10,
       viewportY: 14,
-      wasTurnRunning: false,
     });
 
     const { rerender, unmount } = render(
@@ -910,7 +878,6 @@ describe("<TerminalSurface /> return scroll and resize dedupe", () => {
         transportKey: "agent-tui:1:9:0",
         viewStateKey: "agent-tui:1:9",
         isActive: false,
-        scrollToBottomOnReturn: false,
       }),
     );
     await flushAsync();
@@ -927,7 +894,6 @@ describe("<TerminalSurface /> return scroll and resize dedupe", () => {
         transportKey: "agent-tui:1:9:0",
         viewStateKey: "agent-tui:1:9",
         isActive: true,
-        scrollToBottomOnReturn: false,
       }),
     );
     await flushAsync();

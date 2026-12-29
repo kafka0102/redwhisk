@@ -641,7 +641,7 @@ describe("session terminal view position round trip", () => {
     expect(terminal.scrollToLine).toHaveBeenCalledWith(9);
   });
 
-  it("persists wasTurnRunning and respects writer generation across clearTerminalViewState", async () => {
+  it("persists isAtBottom and respects writer generation across clearTerminalViewState", async () => {
     const writer = createTerminalViewStateWriter("session:8:terminal:1");
     const terminal = createReplayTarget(40);
     terminal.buffer.active.viewportY = 14;
@@ -652,17 +652,16 @@ describe("session terminal view position round trip", () => {
       () => undefined,
       "session:8:terminal:1",
       5,
-      { scrollToBottom: true, writer },
+      { writer },
     );
     expect(peekTerminalViewState("session:8:terminal:1")).toEqual({
       sequence: 5,
       viewportY: 40,
       isAtBottom: true,
-      wasTurnRunning: true,
     });
 
-    // 离开时运行，返回时已结束（scrollToBottom: false）恢复离开前 viewport 并清除 wasTurnRunning
-    const returningTerminal = createReplayTarget(40);
+    // 贴底状态继续跟随底部
+    const returningTerminal = createReplayTarget(50);
     returningTerminal.buffer.active.viewportY = 40;
     await writeTerminalHistoryPreservingView(
       returningTerminal,
@@ -670,15 +669,14 @@ describe("session terminal view position round trip", () => {
       () => undefined,
       "session:8:terminal:1",
       7,
-      { scrollToBottom: false, writer },
+      { writer },
     );
     expect(returningTerminal.scrollToBottom).toHaveBeenCalledTimes(1);
     expect(returningTerminal.scrollToLine).not.toHaveBeenCalled();
     expect(peekTerminalViewState("session:8:terminal:1")).toEqual({
       sequence: 7,
-      viewportY: 40,
+      viewportY: 50,
       isAtBottom: true,
-      wasTurnRunning: false,
     });
 
     // clear 后旧 writer 不得再写入
@@ -689,7 +687,7 @@ describe("session terminal view position round trip", () => {
       () => undefined,
       "session:8:terminal:1",
       9,
-      { scrollToBottom: false, writer },
+      { writer },
     );
     expect(peekTerminalViewState("session:8:terminal:1")).toBeNull();
   });
@@ -698,12 +696,11 @@ describe("session terminal view position round trip", () => {
     const viewKey = "reconcile:1";
     const writer = createTerminalViewStateWriter(viewKey);
 
-    // 1. 离底状态（即使曾 running）：返回时保持离开前 viewportY 并写 isAtBottom: false
+    // 1. 离底状态：返回时保持离开前 viewportY 并写 isAtBottom: false
     saveTerminalViewState(viewKey, {
       sequence: 10,
       viewportY: 5,
       isAtBottom: false,
-      wasTurnRunning: true,
     });
     const bottomTerminal = {
       scrollToBottom: vi.fn(() => {
@@ -716,7 +713,6 @@ describe("session terminal view position round trip", () => {
       terminal: bottomTerminal,
       viewKey,
       restoreSequence: 12,
-      scrollToBottom: false,
       writer,
     });
     expect(bottomTerminal.scrollToBottom).not.toHaveBeenCalled();
@@ -725,15 +721,13 @@ describe("session terminal view position round trip", () => {
       sequence: 12,
       viewportY: 5,
       isAtBottom: false,
-      wasTurnRunning: false,
     });
 
-    // 2. 非运行态视口未漂移 -> 不冗余调用 scrollToLine
+    // 2. 视口未漂移 -> 不冗余调用 scrollToLine
     saveTerminalViewState(viewKey, {
       sequence: 12,
       viewportY: 7,
       isAtBottom: false,
-      wasTurnRunning: false,
     });
     const alignedTerminal = {
       scrollToBottom: vi.fn(),
@@ -744,7 +738,6 @@ describe("session terminal view position round trip", () => {
       terminal: alignedTerminal,
       viewKey,
       restoreSequence: 15,
-      scrollToBottom: false,
       writer,
     });
     expect(alignedTerminal.scrollToLine).not.toHaveBeenCalled();
@@ -753,7 +746,6 @@ describe("session terminal view position round trip", () => {
       sequence: 15,
       viewportY: 7,
       isAtBottom: false,
-      wasTurnRunning: false,
     });
 
     // 3. baseY 收缩使 clampedViewportY >= baseY -> 记为 isAtBottom: true
@@ -761,7 +753,6 @@ describe("session terminal view position round trip", () => {
       sequence: 15,
       viewportY: 99,
       isAtBottom: false,
-      wasTurnRunning: false,
     });
     const driftedTerminal = {
       scrollToBottom: vi.fn(),
@@ -774,7 +765,6 @@ describe("session terminal view position round trip", () => {
       terminal: driftedTerminal,
       viewKey,
       restoreSequence: 16,
-      scrollToBottom: false,
       writer,
     });
     expect(driftedTerminal.scrollToLine).toHaveBeenCalledWith(18);
@@ -782,7 +772,6 @@ describe("session terminal view position round trip", () => {
       sequence: 16,
       viewportY: 18,
       isAtBottom: true,
-      wasTurnRunning: false,
     });
 
     // 4. 贴底决策走 scrollToBottom 并写 isAtBottom: true（即使 scrollToBottom 后 baseY 增长）
@@ -813,7 +802,6 @@ describe("session terminal view position round trip", () => {
       terminal: driftedTerminal,
       viewKey,
       restoreSequence: 18,
-      scrollToBottom: false,
       writer,
     });
     expect(peekTerminalViewState(viewKey)).toBeNull();
@@ -840,14 +828,12 @@ describe("session terminal view position round trip", () => {
       baseY: 40,
       hostWidth: 800,
       hostHeight: 400,
-      wasTurnRunning: false,
       writer,
     });
     expect(peekTerminalViewState(viewKey)).toEqual({
       sequence: 2,
       viewportY: 0,
       isAtBottom: false,
-      wasTurnRunning: false,
     });
 
     // 折叠态不得丢弃真实顶部 0 与 isAtBottom: false（即使 baseY=0）
@@ -858,14 +844,12 @@ describe("session terminal view position round trip", () => {
       baseY: 0,
       hostWidth: 0,
       hostHeight: 0,
-      wasTurnRunning: true,
       writer,
     });
     expect(peekTerminalViewState(viewKey)).toEqual({
       sequence: 3,
       viewportY: 0,
       isAtBottom: false,
-      wasTurnRunning: true,
     });
 
     // 可见态贴底记为 isAtBottom: true

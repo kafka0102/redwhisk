@@ -15,7 +15,7 @@ const terminalSurfaceMock = vi.hoisted(() => ({
   lastIsActive: null as boolean | null | undefined,
   lastAriaLabel: null as string | null,
   lastScrollbackProfile: null as string | null | undefined,
-  lastScrollToBottomOnReturn: null as boolean | null | undefined,
+  lastProps: null as Record<string, unknown> | null,
   lastShowScrollNav: null as boolean | null | undefined,
   remountCount: 0,
 }));
@@ -44,17 +44,7 @@ const eventMocks = vi.hoisted(() => ({
 }));
 
 vi.mock("../../terminals/terminal-surface", () => ({
-  TerminalSurface: ({
-    ariaLabel,
-    disableInput,
-    transport,
-    transportKey,
-    viewStateKey,
-    isActive,
-    scrollbackProfile,
-    scrollToBottomOnReturn,
-    showScrollNav,
-  }: {
+  TerminalSurface: (props: {
     ariaLabel: string;
     disableInput?: boolean;
     transport: TerminalTransport;
@@ -62,21 +52,21 @@ vi.mock("../../terminals/terminal-surface", () => ({
     viewStateKey?: string;
     isActive?: boolean;
     scrollbackProfile?: string;
-    scrollToBottomOnReturn?: boolean;
     showScrollNav?: boolean;
+    [key: string]: unknown;
   }) => {
-    terminalSurfaceMock.lastAriaLabel = ariaLabel;
-    terminalSurfaceMock.lastDisableInput = disableInput;
-    terminalSurfaceMock.lastTransport = transport;
-    terminalSurfaceMock.lastTransportKey = transportKey;
-    terminalSurfaceMock.lastViewStateKey = viewStateKey;
-    terminalSurfaceMock.lastIsActive = isActive;
-    terminalSurfaceMock.lastScrollbackProfile = scrollbackProfile;
-    terminalSurfaceMock.lastScrollToBottomOnReturn = scrollToBottomOnReturn;
-    terminalSurfaceMock.lastShowScrollNav = showScrollNav;
+    terminalSurfaceMock.lastAriaLabel = props.ariaLabel;
+    terminalSurfaceMock.lastDisableInput = props.disableInput;
+    terminalSurfaceMock.lastTransport = props.transport;
+    terminalSurfaceMock.lastTransportKey = props.transportKey;
+    terminalSurfaceMock.lastViewStateKey = props.viewStateKey;
+    terminalSurfaceMock.lastIsActive = props.isActive;
+    terminalSurfaceMock.lastScrollbackProfile = props.scrollbackProfile;
+    terminalSurfaceMock.lastProps = props;
+    terminalSurfaceMock.lastShowScrollNav = props.showScrollNav;
     terminalSurfaceMock.remountCount += 1;
     return createElement("div", {
-      "aria-label": ariaLabel,
+      "aria-label": props.ariaLabel,
       "data-testid": "agent-tui-terminal-surface",
     });
   },
@@ -148,7 +138,7 @@ describe("AgentTuiSessionView", () => {
     terminalSurfaceMock.lastIsActive = null;
     terminalSurfaceMock.lastAriaLabel = null;
     terminalSurfaceMock.lastScrollbackProfile = null;
-    terminalSurfaceMock.lastScrollToBottomOnReturn = null;
+    terminalSurfaceMock.lastProps = null;
     terminalSurfaceMock.lastShowScrollNav = null;
     terminalSurfaceMock.remountCount = 0;
     eventMocks.handler = null;
@@ -575,13 +565,18 @@ describe("AgentTuiSessionView", () => {
     expect(commandMocks.resumeAgentSession).not.toHaveBeenCalled();
   });
 
-  it("isTurnRunning 为真时把切回滚到底传给终端表面", () => {
+  it("isTurnRunning 为真时不再向终端表面传递切回滚底或 confirmReturnScroll", () => {
     render(<AgentTuiSessionView projectId={7} sessionId={42} isTurnRunning />);
 
-    expect(terminalSurfaceMock.lastScrollToBottomOnReturn).toBe(true);
+    expect(terminalSurfaceMock.lastProps).not.toHaveProperty(
+      "scrollToBottomOnReturn",
+    );
+    expect(terminalSurfaceMock.lastProps).not.toHaveProperty(
+      "confirmReturnScroll",
+    );
   });
 
-  it("isTurnRunning 为假时切回不滚到底", () => {
+  it("isTurnRunning 为假时不再向终端表面传递切回滚底或 confirmReturnScroll", () => {
     render(
       <AgentTuiSessionView
         projectId={7}
@@ -590,7 +585,12 @@ describe("AgentTuiSessionView", () => {
       />,
     );
 
-    expect(terminalSurfaceMock.lastScrollToBottomOnReturn).toBe(false);
+    expect(terminalSurfaceMock.lastProps).not.toHaveProperty(
+      "scrollToBottomOnReturn",
+    );
+    expect(terminalSurfaceMock.lastProps).not.toHaveProperty(
+      "confirmReturnScroll",
+    );
   });
 
   it("透传 isActive 与不含 surfaceEpoch 的 viewStateKey（默认 isActive 为 true）", () => {
@@ -610,7 +610,7 @@ describe("AgentTuiSessionView", () => {
     expect(terminalSurfaceMock.lastViewStateKey).toBe("agent-tui:7:42");
   });
 
-  it("分级按 Turn Hook 能力、待确认态（attention / review）与只读态解析 scrollToBottomOnReturn", () => {
+  it("各智能体、待确认态（attention / review）、非运行态与只读态均不传 scrollToBottomOnReturn 或 confirmReturnScroll", () => {
     const { rerender } = render(
       <AgentTuiSessionView
         projectId={7}
@@ -622,7 +622,16 @@ describe("AgentTuiSessionView", () => {
       />,
     );
 
-    expect(terminalSurfaceMock.lastScrollToBottomOnReturn).toBeUndefined();
+    const expectUnifiedProps = () => {
+      expect(terminalSurfaceMock.lastProps).not.toHaveProperty(
+        "scrollToBottomOnReturn",
+      );
+      expect(terminalSurfaceMock.lastProps).not.toHaveProperty(
+        "confirmReturnScroll",
+      );
+    };
+
+    expectUnifiedProps();
 
     rerender(
       <AgentTuiSessionView
@@ -634,8 +643,7 @@ describe("AgentTuiSessionView", () => {
         isTurnRunning={false}
       />,
     );
-
-    expect(terminalSurfaceMock.lastScrollToBottomOnReturn).toBe(false);
+    expectUnifiedProps();
 
     rerender(
       <AgentTuiSessionView
@@ -648,8 +656,7 @@ describe("AgentTuiSessionView", () => {
         isTurnRunning={false}
       />,
     );
-
-    expect(terminalSurfaceMock.lastScrollToBottomOnReturn).toBe(false);
+    expectUnifiedProps();
 
     rerender(
       <AgentTuiSessionView
@@ -660,8 +667,7 @@ describe("AgentTuiSessionView", () => {
         isTurnRunning
       />,
     );
-
-    expect(terminalSurfaceMock.lastScrollToBottomOnReturn).toBe(false);
+    expectUnifiedProps();
 
     rerender(
       <AgentTuiSessionView
@@ -672,21 +678,19 @@ describe("AgentTuiSessionView", () => {
         isTurnRunning
       />,
     );
-
-    expect(terminalSurfaceMock.lastScrollToBottomOnReturn).toBe(true);
+    expectUnifiedProps();
 
     rerender(
       <AgentTuiSessionView
         projectId={7}
         sessionId={42}
-        agentType="codex"
+        agentType="antigravity"
         sessionStatus="running"
         attention="requested"
         isTurnRunning
       />,
     );
-
-    expect(terminalSurfaceMock.lastScrollToBottomOnReturn).toBe(false);
+    expectUnifiedProps();
 
     rerender(
       <AgentTuiSessionView
@@ -698,20 +702,7 @@ describe("AgentTuiSessionView", () => {
         isTurnRunning
       />,
     );
-
-    expect(terminalSurfaceMock.lastScrollToBottomOnReturn).toBe(false);
-
-    rerender(
-      <AgentTuiSessionView
-        projectId={7}
-        sessionId={42}
-        agentType="codex"
-        sessionStatus="running"
-        isTurnRunning={false}
-      />,
-    );
-
-    expect(terminalSurfaceMock.lastScrollToBottomOnReturn).toBe(false);
+    expectUnifiedProps();
   });
 
   it("自动 resume 递增 surfaceEpoch 重挂载时复用同一个 viewStateKey", async () => {

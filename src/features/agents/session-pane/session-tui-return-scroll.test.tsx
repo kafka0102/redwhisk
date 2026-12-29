@@ -7,6 +7,11 @@ import { clearTerminalViewStatesForTests } from "../../../shared/terminal/termin
 import { makeAgentSession } from "../../../test/agent-session-fixture";
 import type { AgentSessionListItem } from "../agent-session-commands";
 import { clearAgentModelsCacheForTest } from "../composer/agent-models-cache";
+import {
+  requestConfirmReturnScroll,
+  resetConfirmReturnScrollIntentsForTests,
+  sessionConfirmReturnScrollKey,
+} from "../single-window/confirm-return-scroll-intent";
 import { useSingleWindowSessionActions } from "../single-window/use-single-window-session-actions";
 import { WorkflowMemberTabHost } from "../workflow-run/workflow-member-tab-host";
 import { AgentTuiSessionView } from "./agent-tui-session-view";
@@ -200,6 +205,7 @@ const origOffsetHeight = Object.getOwnPropertyDescriptor(
 
 beforeEach(() => {
   clearTerminalViewStatesForTests();
+  resetConfirmReturnScrollIntentsForTests();
   mockState.terminals.length = 0;
   mockState.windowFocused = true;
   mockState.outputHandler = null;
@@ -282,6 +288,7 @@ beforeEach(() => {
 
 afterEach(() => {
   clearTerminalViewStatesForTests();
+  resetConfirmReturnScrollIntentsForTests();
   vi.unstubAllGlobals();
   if (origOffsetWidth) {
     Object.defineProperty(
@@ -496,8 +503,8 @@ describe("Issue #597 TUI session return scroll regressions", () => {
     expect(term.viewportY).toBe(12);
   });
 
-  it("Control-tui: codex 运行中聚焦应定位到底部 40", async () => {
-    render(
+  it("Control-tui: codex 运行中或挂起 confirm token 时离底 12 失焦重聚焦与切离切回均保持 12；贴底 40 跟随至 60", async () => {
+    const { rerender } = render(
       <AgentTuiSessionView
         projectId={1}
         sessionId={44}
@@ -509,22 +516,69 @@ describe("Issue #597 TUI session return scroll regressions", () => {
     );
     await flushAsync();
     const term = mockState.terminals[0]!;
+    // 首次挂载无缓存定位到底部
+    expect(term.viewportY).toBe(40);
     term.baseY = 40;
     term.emitScroll(12);
 
     act(() => {
       mockState.windowFocused = false;
+      requestConfirmReturnScroll(sessionConfirmReturnScrollKey(44));
     });
     await flushAsync();
     act(() => {
       mockState.windowFocused = true;
     });
     await flushAsync();
+    expect(term.viewportY).toBe(12);
 
-    expect(term.viewportY).toBe(40);
+    rerender(
+      <AgentTuiSessionView
+        projectId={1}
+        sessionId={44}
+        agentType="codex"
+        sessionStatus="running"
+        isTurnRunning
+        isActive={false}
+      />,
+    );
+    await flushAsync();
+    rerender(
+      <AgentTuiSessionView
+        projectId={1}
+        sessionId={44}
+        agentType="codex"
+        sessionStatus="running"
+        isTurnRunning
+        isActive
+      />,
+    );
+    await flushAsync();
+    expect(term.viewportY).toBe(12);
+
+    term.emitScroll(40);
+    act(() => {
+      mockState.windowFocused = false;
+    });
+    await flushAsync();
+    act(() => {
+      term.baseY = 60;
+      mockState.outputHandler?.({
+        projectId: 1,
+        sessionId: 44,
+        sequence: 11,
+        data: btoa("follow"),
+      });
+    });
+    await flushAsync();
+    act(() => {
+      mockState.windowFocused = true;
+    });
+    await flushAsync();
+    expect(term.viewportY).toBe(60);
   });
 
-  it("R2b: antigravity attention='requested' 时失焦聚焦保持 12；'none' 与省略均滚到底部 40", async () => {
+  it("R2b: antigravity 在 requested、none、省略 attention 及挂起 confirm token 下离底均保持 12", async () => {
     const { rerender } = render(
       <AgentTuiSessionView
         projectId={1}
@@ -543,6 +597,7 @@ describe("Issue #597 TUI session return scroll regressions", () => {
 
     act(() => {
       mockState.windowFocused = false;
+      requestConfirmReturnScroll(sessionConfirmReturnScrollKey(45));
     });
     await flushAsync();
     act(() => {
@@ -551,7 +606,6 @@ describe("Issue #597 TUI session return scroll regressions", () => {
     await flushAsync();
     expect(term.viewportY).toBe(12);
 
-    // 显式 attention="none" 滚底
     rerender(
       <AgentTuiSessionView
         projectId={1}
@@ -573,9 +627,8 @@ describe("Issue #597 TUI session return scroll regressions", () => {
       mockState.windowFocused = true;
     });
     await flushAsync();
-    expect(term.viewportY).toBe(40);
+    expect(term.viewportY).toBe(12);
 
-    // 省略 attention 默认视为 "none"，滚底
     rerender(
       <AgentTuiSessionView
         projectId={1}
@@ -590,14 +643,115 @@ describe("Issue #597 TUI session return scroll regressions", () => {
     term.emitScroll(12);
     act(() => {
       mockState.windowFocused = false;
+      requestConfirmReturnScroll(sessionConfirmReturnScrollKey(45));
     });
     await flushAsync();
     act(() => {
       mockState.windowFocused = true;
     });
     await flushAsync();
-    expect(term.viewportY).toBe(40);
+    expect(term.viewportY).toBe(12);
   });
+
+  it.each([
+    "codex",
+    "grok",
+    "antigravity",
+    "claude",
+    "claude_code",
+    "opencode",
+  ] as const)(
+    "AC6: %s 统一离底必保（无视运行态/待确认/只读/confirm token）且贴底跟随至 60",
+    async (agentType) => {
+      const sessionId = 100;
+      const { rerender } = render(
+        <AgentTuiSessionView
+          projectId={1}
+          sessionId={sessionId}
+          agentType={agentType}
+          sessionStatus="running"
+          issueStatus="running"
+          attention="none"
+          isTurnRunning
+          isActive
+        />,
+      );
+      await flushAsync();
+      const term = mockState.terminals[0]!;
+      expect(term.viewportY).toBe(40);
+
+      term.baseY = 40;
+      term.emitScroll(12);
+      act(() => {
+        mockState.windowFocused = false;
+        requestConfirmReturnScroll(sessionConfirmReturnScrollKey(sessionId));
+        mockState.outputHandler?.({
+          projectId: 1,
+          sessionId,
+          sequence: 11,
+          data: btoa("delta"),
+        });
+      });
+      await flushAsync();
+      act(() => {
+        mockState.windowFocused = true;
+      });
+      await flushAsync();
+      expect(term.viewportY).toBe(12);
+
+      rerender(
+        <AgentTuiSessionView
+          projectId={1}
+          sessionId={sessionId}
+          agentType={agentType}
+          sessionStatus="running"
+          issueStatus="review"
+          attention="requested"
+          readOnly
+          isTurnRunning={false}
+          isActive={false}
+        />,
+      );
+      await flushAsync();
+      rerender(
+        <AgentTuiSessionView
+          projectId={1}
+          sessionId={sessionId}
+          agentType={agentType}
+          sessionStatus="running"
+          issueStatus="review"
+          attention="requested"
+          readOnly
+          isTurnRunning={false}
+          isActive
+        />,
+      );
+      await flushAsync();
+      const activeTerm = mockState.terminals[mockState.terminals.length - 1]!;
+      expect(activeTerm.viewportY).toBe(12);
+
+      activeTerm.emitScroll(40);
+      act(() => {
+        mockState.windowFocused = false;
+      });
+      await flushAsync();
+      act(() => {
+        activeTerm.baseY = 60;
+        mockState.outputHandler?.({
+          projectId: 1,
+          sessionId,
+          sequence: 12,
+          data: btoa("more"),
+        });
+      });
+      await flushAsync();
+      act(() => {
+        mockState.windowFocused = true;
+      });
+      await flushAsync();
+      expect(activeTerm.viewportY).toBe(60);
+    },
+  );
 
   it.each([
     { label: "readOnly=true", readOnly: true, issueStatus: "running" as const },
@@ -859,7 +1013,7 @@ describe("Issue #597 TUI session return scroll regressions", () => {
     clearArchiveReviewScrollState(48);
   });
 
-  it("WorkflowMemberTabHost 真实渲染 TUI 会话透传 attention='requested' 保持 12，切为 'none' 后滚底 40", async () => {
+  it("WorkflowMemberTabHost 真实渲染 TUI 会话在 attention='requested' 与 'none' 下离底均保持 12，贴底跟随至 60", async () => {
     const waitingTui = makeAgentSession({
       sessionId: 49,
       projectId: 1,
@@ -913,6 +1067,27 @@ describe("Issue #597 TUI session return scroll regressions", () => {
       mockState.windowFocused = true;
     });
     await flushAsync();
-    expect(term.viewportY).toBe(40);
+    expect(term.viewportY).toBe(12);
+
+    term.emitScroll(40);
+    act(() => {
+      mockState.windowFocused = false;
+    });
+    await flushAsync();
+    act(() => {
+      term.baseY = 60;
+      mockState.outputHandler?.({
+        projectId: 1,
+        sessionId: 49,
+        sequence: 11,
+        data: btoa("member"),
+      });
+    });
+    await flushAsync();
+    act(() => {
+      mockState.windowFocused = true;
+    });
+    await flushAsync();
+    expect(term.viewportY).toBe(60);
   });
 });

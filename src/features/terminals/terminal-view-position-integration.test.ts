@@ -98,12 +98,10 @@ function createTransport(sequence: number): TerminalTransport {
 /**
  * 照 `TerminalSurface` 的装配方式创建终端表面：
  * 可见 → `pipeline.becomeVisible()`；隐藏 / 卸载 → 先记录 viewport 与 sequence 再切换。
- * Agent TUI 传入「当前 Turn 是否正在运行」；项目终端不传。
  */
 function createTerminalSurface(
   transport: TerminalTransport,
   terminal: FakeTerminal,
-  options?: { isTurnRunning?: boolean },
 ) {
   const handlers = createTerminalSurfaceLiveHandlers({
     clearStatusMessage: vi.fn(),
@@ -113,12 +111,7 @@ function createTerminalSurface(
     terminal: terminal as unknown as Terminal,
     transportKey: VIEW_KEY,
   });
-  const pipeline =
-    options && "isTurnRunning" in options
-      ? new TerminalLivePipeline(transport, handlers, {
-          isTurnRunning: options.isTurnRunning,
-        })
-      : new TerminalLivePipeline(transport, handlers);
+  const pipeline = new TerminalLivePipeline(transport, handlers);
 
   const persistViewState = (
     host: { width: number; height: number } = { width: 80, height: 24 },
@@ -135,7 +128,6 @@ function createTerminalSurface(
 
   return {
     pipeline,
-    isTurnRunning: options?.isTurnRunning === true,
     show: () => pipeline.becomeVisible(),
     hide: async (host?: { width: number; height: number }) => {
       persistViewState(host);
@@ -321,17 +313,13 @@ describe("Session 内嵌终端跨切换位置保持", () => {
       isActive: true,
     }));
     const terminal = createFakeTerminal();
-    const isTurnRunning = false;
-    const surface = createTerminalSurface(transport, terminal, {
-      isTurnRunning,
-    });
+    const surface = createTerminalSurface(transport, terminal);
 
     await surface.show();
     terminal.viewportY = USER_VIEWPORT_Y;
 
     expect(terminal.buffer.active.viewportY).toBe(3);
     expect(terminal.buffer.active.baseY).toBe(40);
-    expect(surface.isTurnRunning).toBe(false);
     expect(surface.pipeline.getLatestSequence()).toBe(5);
     expect(terminal.writes).toEqual([HISTORY]);
 
@@ -359,7 +347,6 @@ describe("Session 内嵌终端跨切换位置保持", () => {
     const surface = createTerminalSurface(
       createTransport(LIVE_SEQUENCE),
       terminal,
-      { isTurnRunning: false },
     );
 
     await surface.show();
@@ -369,7 +356,6 @@ describe("Session 内嵌终端跨切换位置保持", () => {
     await surface.hide();
     await surface.show();
 
-    expect(surface.isTurnRunning).toBe(false);
     expect(surface.pipeline.getLatestSequence()).toBe(LIVE_SEQUENCE);
     expect(terminal.write).toHaveBeenCalledTimes(writesBeforeReturn);
     expect(terminal.reset).toHaveBeenCalledTimes(resetsBeforeReturn);
@@ -384,7 +370,6 @@ describe("Session 内嵌终端跨切换位置保持", () => {
     const surface = createTerminalSurface(
       createTransport(NEW_SEQUENCE),
       terminal,
-      { isTurnRunning: false },
     );
 
     await surface.show();
@@ -395,29 +380,27 @@ describe("Session 内嵌终端跨切换位置保持", () => {
     expect(terminal.buffer.active.viewportY).not.toBe(BASE_Y);
   });
 
-  it("当前 Turn 正在运行时序号未变仍滚到底且不重写缓冲区", async () => {
+  it("离开前贴底且序号未变时保持底部且不重写缓冲区", async () => {
     const terminal = createFakeTerminal();
     const surface = createTerminalSurface(
       createTransport(LIVE_SEQUENCE),
       terminal,
-      { isTurnRunning: true },
     );
 
     await surface.show();
-    terminal.viewportY = USER_VIEWPORT_Y;
+    terminal.viewportY = BASE_Y;
     const writesBeforeReturn = terminal.write.mock.calls.length;
     const resetsBeforeReturn = terminal.reset.mock.calls.length;
     await surface.hide();
     await surface.show();
 
-    expect(surface.isTurnRunning).toBe(true);
     expect(terminal.write).toHaveBeenCalledTimes(writesBeforeReturn);
     expect(terminal.reset).toHaveBeenCalledTimes(resetsBeforeReturn);
     expect(terminal.buffer.active.viewportY).toBe(BASE_Y);
     expect(terminal.buffer.active.viewportY).not.toBe(3);
   });
 
-  it("当前 Turn 正在运行时隐藏期间序号前进仍滚到底", async () => {
+  it("离开前贴底且隐藏期间序号前进并增长 baseY 时跟随到新底部", async () => {
     let sequence = LIVE_SEQUENCE;
     const transport = createTransport(sequence);
     transport.restore = vi.fn(async () => ({
@@ -427,27 +410,25 @@ describe("Session 内嵌终端跨切换位置保持", () => {
       isActive: true,
     }));
     const terminal = createFakeTerminal();
-    const surface = createTerminalSurface(transport, terminal, {
-      isTurnRunning: true,
-    });
+    const surface = createTerminalSurface(transport, terminal);
 
     await surface.show();
-    terminal.viewportY = USER_VIEWPORT_Y;
+    terminal.viewportY = BASE_Y;
     await surface.hide();
     sequence = NEW_SEQUENCE;
+    terminal.baseY = 60;
     await surface.show();
 
     expect(surface.pipeline.getLatestSequence()).toBe(NEW_SEQUENCE);
-    expect(terminal.buffer.active.viewportY).toBe(BASE_Y);
+    expect(terminal.buffer.active.viewportY).toBe(60);
     expect(terminal.buffer.active.viewportY).not.toBe(3);
   });
 
-  it("人还停在页面上时即使当前 Turn 正在运行也不把视口拽到底", async () => {
+  it("人还停在页面上时新输出不把已离底视口拽到底", async () => {
     const terminal = createFakeTerminal();
     const surface = createTerminalSurface(
       createTransport(LIVE_SEQUENCE),
       terminal,
-      { isTurnRunning: true },
     );
 
     await surface.show();
@@ -518,7 +499,6 @@ describe("Session 内嵌终端跨切换位置保持", () => {
     const surface = createTerminalSurface(
       createTransport(LIVE_SEQUENCE),
       terminal,
-      { isTurnRunning: false },
     );
 
     await surface.show();
@@ -539,8 +519,7 @@ describe("Session 内嵌终端跨切换位置保持", () => {
     expect(terminal.viewportY).toBe(USER_VIEWPORT_Y);
   });
 
-  it("离开时在运行、返回时已结束保持离开前视口", async () => {
-    let isTurnRunning = true;
+  it("离底隐藏期间产生新输出后返回保持离开前视口且不写 wasTurnRunning", async () => {
     let sequence = LIVE_SEQUENCE;
     const terminal = createFakeTerminal();
     const transport = createTransport(sequence);
@@ -558,9 +537,7 @@ describe("Session 内嵌终端跨切换位置保持", () => {
       terminal: terminal as unknown as Terminal,
       transportKey: VIEW_KEY,
     });
-    const pipeline = new TerminalLivePipeline(transport, handlers, {
-      readTurnRunning: () => isTurnRunning,
-    });
+    const pipeline = new TerminalLivePipeline(transport, handlers);
 
     await pipeline.becomeVisible();
     terminal.viewportY = USER_VIEWPORT_Y;
@@ -571,17 +548,18 @@ describe("Session 内嵌终端跨切换位置保持", () => {
       baseY: terminal.baseY,
       hostWidth: 800,
       hostHeight: 400,
-      wasTurnRunning: isTurnRunning,
     });
     await pipeline.becomeHidden();
 
-    // 隐藏期间 Turn 结束
-    isTurnRunning = false;
     sequence = NEW_SEQUENCE;
     await pipeline.becomeVisible();
 
     expect(terminal.viewportY).toBe(USER_VIEWPORT_Y);
-    expect(peekTerminalViewState(VIEW_KEY)?.wasTurnRunning).toBe(false);
+    expect(peekTerminalViewState(VIEW_KEY)).toEqual({
+      sequence: NEW_SEQUENCE,
+      viewportY: USER_VIEWPORT_Y,
+      isAtBottom: false,
+    });
   });
 
   it("非活跃终端重复返回时不重放历史且保持视口", async () => {
@@ -602,9 +580,7 @@ describe("Session 内嵌终端跨切换位置保持", () => {
       subscribeOutput: vi.fn(async () => () => undefined),
       write: vi.fn(async () => undefined),
     };
-    const surface = createTerminalSurface(transport, terminal, {
-      isTurnRunning: false,
-    });
+    const surface = createTerminalSurface(transport, terminal);
 
     await surface.show();
     expect(transport.readSnapshot).toHaveBeenCalledTimes(1);

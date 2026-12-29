@@ -1,5 +1,5 @@
 import type { Terminal } from "@xterm/xterm";
-import { useCallback, useLayoutEffect, useRef, type RefObject } from "react";
+import { useLayoutEffect, useRef, type RefObject } from "react";
 
 import {
   createTerminalViewStateWriter,
@@ -34,14 +34,8 @@ export interface TerminalSurfaceReturnScrollControllerDeps {
   isTerminalVisible: () => boolean;
   isWindowFocused: () => boolean;
   isRestorePending?: () => boolean;
-  readScrollToBottomOnReturn: () => boolean | undefined;
   onSyncHiddenVisibility: () => void;
   onSyncVisibleVisibility: () => void;
-}
-
-export interface TerminalConfirmReturnScroll {
-  token: number;
-  onConsumed: (token: number) => void;
 }
 
 export interface TerminalSurfaceReturnScrollController {
@@ -49,17 +43,9 @@ export interface TerminalSurfaceReturnScrollController {
   handleTerminalScroll: (reportedViewportY?: number) => void;
   reconcileReturnViewport: () => void;
   isTerminalVisible: () => boolean;
-  canApplyConfirmReturnScroll: () => boolean;
-  handleActiveChange: (
-    wasActive: boolean,
-    isActive: boolean,
-    previousScrollToBottomOnReturn: boolean | undefined,
-  ) => void;
-  handleWindowFocusChange: (
-    wasFocused: boolean,
-    isFocused: boolean,
-    previousScrollToBottomOnReturn: boolean | undefined,
-  ) => boolean;
+  canReconcileReturnViewport: () => boolean;
+  handleActiveChange: (wasActive: boolean, isActive: boolean) => void;
+  handleWindowFocusChange: (wasFocused: boolean, isFocused: boolean) => void;
   handleVisibilityHidden: () => void;
   handleVisibilityVisible: () => void;
   handleDispose: (wasDesiredVisible: boolean) => void;
@@ -79,7 +65,6 @@ export interface AttachTerminalVisibilityOptions {
   isDisposed: () => boolean;
   isActiveRef: RefObject<boolean>;
   isWindowFocusedRef: RefObject<boolean>;
-  scrollToBottomOnReturnRef: RefObject<boolean | undefined>;
   syncSize: () => void;
 }
 
@@ -99,7 +84,6 @@ export function createTerminalSurfaceReturnScrollController(
   let isReconciling = false;
 
   const persistSnapshot = (
-    wasTurnRunning: boolean | undefined,
     reportedViewportY = deps.terminal.buffer.active.viewportY,
   ) => {
     const { width, height } = deps.readHostSize();
@@ -110,7 +94,6 @@ export function createTerminalSurfaceReturnScrollController(
       baseY: deps.terminal.buffer.active.baseY,
       hostWidth: width,
       hostHeight: height,
-      wasTurnRunning,
       writer,
     });
   };
@@ -125,7 +108,6 @@ export function createTerminalSurfaceReturnScrollController(
         terminal: deps.terminal,
         viewKey: deps.viewStateKey,
         restoreSequence: deps.pipeline.getLatestSequence(),
-        scrollToBottom: deps.readScrollToBottomOnReturn(),
         writer,
       });
     } finally {
@@ -133,7 +115,7 @@ export function createTerminalSurfaceReturnScrollController(
     }
   };
 
-  const canApplyConfirmReturnScroll = (): boolean =>
+  const canReconcileReturnViewport = (): boolean =>
     !deps.isRestorePending?.() &&
     deps.isTerminalVisible() &&
     deps.isWindowFocused() &&
@@ -155,19 +137,15 @@ export function createTerminalSurfaceReturnScrollController(
         typeof reportedViewportY === "number"
           ? reportedViewportY
           : deps.terminal.buffer.active.viewportY;
-      persistSnapshot(deps.readScrollToBottomOnReturn(), nextViewportY);
+      persistSnapshot(nextViewportY);
     },
     reconcileReturnViewport,
     isTerminalVisible: deps.isTerminalVisible,
-    canApplyConfirmReturnScroll,
-    handleActiveChange: (
-      wasActive,
-      isActive,
-      previousScrollToBottomOnReturn,
-    ) => {
+    canReconcileReturnViewport,
+    handleActiveChange: (wasActive, isActive) => {
       if (wasActive && !isActive) {
         if (canPersistActiveSurface()) {
-          persistSnapshot(previousScrollToBottomOnReturn);
+          persistSnapshot();
         }
         deps.onSyncHiddenVisibility();
         void deps.pipeline.becomeHidden();
@@ -177,38 +155,26 @@ export function createTerminalSurfaceReturnScrollController(
         deps.onSyncVisibleVisibility();
       }
     },
-    handleWindowFocusChange: (
-      wasFocused,
-      isFocused,
-      previousScrollToBottomOnReturn,
-    ) => {
+    handleWindowFocusChange: (wasFocused, isFocused) => {
       if (wasFocused && !isFocused) {
-        if (
-          deps.isTerminalVisible() &&
-          deps.pipeline.hasLoaded() &&
-          deps.pipeline.getPhase() !== "catchingUp"
-        ) {
-          persistSnapshot(previousScrollToBottomOnReturn);
+        if (deps.isTerminalVisible() && canPersistActiveSurface()) {
+          persistSnapshot();
         }
-        return false;
+        return;
       }
-      if (!wasFocused && isFocused) {
-        if (canApplyConfirmReturnScroll()) {
-          reconcileReturnViewport();
-          return true;
-        }
+      if (!wasFocused && isFocused && canReconcileReturnViewport()) {
+        reconcileReturnViewport();
       }
-      return false;
     },
     handleVisibilityHidden: () => {
       if (canPersistActiveSurface()) {
-        persistSnapshot(deps.readScrollToBottomOnReturn());
+        persistSnapshot();
       }
     },
     handleVisibilityVisible: () => {},
     handleDispose: (wasDesiredVisible) => {
       if (wasDesiredVisible && canPersistActiveSurface()) {
-        persistSnapshot(deps.readScrollToBottomOnReturn());
+        persistSnapshot();
       }
     },
   };
@@ -276,7 +242,6 @@ export function attachTerminalVisibilityAndReturnScroll(
     isTerminalVisible,
     isWindowFocused: () => options.isWindowFocusedRef.current,
     isRestorePending: visibilityScheduler.isMeasurePending,
-    readScrollToBottomOnReturn: () => options.scrollToBottomOnReturnRef.current,
     onSyncHiddenVisibility: () => {
       visibilityScheduler.cancel();
       desiredVisible = false;
@@ -356,130 +321,39 @@ export function attachTerminalVisibilityAndReturnScroll(
 export function useTerminalSurfaceReturnScroll({
   isActive,
   isWindowFocused,
-  scrollToBottomOnReturn,
-  confirmReturnScroll,
 }: {
   isActive: boolean;
   isWindowFocused: boolean;
-  scrollToBottomOnReturn: boolean | undefined;
-  confirmReturnScroll?: TerminalConfirmReturnScroll | null;
 }): {
   controllerRef: RefObject<TerminalSurfaceReturnScrollController | null>;
   isActiveRef: RefObject<boolean>;
   isWindowFocusedRef: RefObject<boolean>;
-  scrollToBottomOnReturnRef: RefObject<boolean | undefined>;
-  consumeConfirmReturnScroll: (meta: { scrolledToBottom: boolean }) => void;
-  handleConfirmReturnScrollRequest: (
-    confirm: TerminalConfirmReturnScroll | null | undefined,
-  ) => void;
 } {
-  const effectiveScrollToBottomOnReturn = confirmReturnScroll
-    ? true
-    : scrollToBottomOnReturn;
   const controllerRef = useRef<TerminalSurfaceReturnScrollController | null>(
     null,
   );
   const isActiveRef = useRef(isActive);
   const isWindowFocusedRef = useRef(isWindowFocused);
-  const scrollToBottomOnReturnRef = useRef(effectiveScrollToBottomOnReturn);
-  const confirmReturnScrollRef = useRef<
-    TerminalConfirmReturnScroll | null | undefined
-  >(confirmReturnScroll);
-  const lastConsumedConfirmTokenRef = useRef<number | null>(null);
-  const previousActiveStateRef = useRef({
-    isActive,
-    scrollToBottomOnReturn: effectiveScrollToBottomOnReturn,
-  });
-  const previousFocusStateRef = useRef({
-    isWindowFocused,
-    scrollToBottomOnReturn: effectiveScrollToBottomOnReturn,
-  });
-
-  const consumeConfirmReturnScroll = useCallback(
-    (meta: { scrolledToBottom: boolean }) => {
-      const pending = confirmReturnScrollRef.current;
-      if (!pending || lastConsumedConfirmTokenRef.current === pending.token) {
-        return;
-      }
-      const controller = controllerRef.current;
-      if (!controller?.isTerminalVisible()) {
-        return;
-      }
-      if (!meta.scrolledToBottom) {
-        controller.reconcileReturnViewport();
-      }
-      lastConsumedConfirmTokenRef.current = pending.token;
-      pending.onConsumed(pending.token);
-    },
-    [],
-  );
-
-  const handleConfirmReturnScrollRequest = useCallback(
-    (confirm: TerminalConfirmReturnScroll | null | undefined) => {
-      if (!confirm || lastConsumedConfirmTokenRef.current === confirm.token) {
-        return;
-      }
-      const controller = controllerRef.current;
-      if (!controller?.canApplyConfirmReturnScroll()) {
-        return;
-      }
-      controller.reconcileReturnViewport();
-      consumeConfirmReturnScroll({ scrolledToBottom: true });
-    },
-    [consumeConfirmReturnScroll],
-  );
-
-  useLayoutEffect(() => {
-    confirmReturnScrollRef.current = confirmReturnScroll;
-    scrollToBottomOnReturnRef.current = effectiveScrollToBottomOnReturn;
-  }, [confirmReturnScroll, effectiveScrollToBottomOnReturn]);
+  const previousActiveRef = useRef(isActive);
+  const previousFocusedRef = useRef(isWindowFocused);
 
   useLayoutEffect(() => {
     isActiveRef.current = isActive;
-    const previous = previousActiveStateRef.current;
-    previousActiveStateRef.current = {
-      isActive,
-      scrollToBottomOnReturn: effectiveScrollToBottomOnReturn,
-    };
-    controllerRef.current?.handleActiveChange(
-      previous.isActive,
-      isActive,
-      previous.scrollToBottomOnReturn,
-    );
-  }, [isActive, effectiveScrollToBottomOnReturn]);
+    const wasActive = previousActiveRef.current;
+    previousActiveRef.current = isActive;
+    controllerRef.current?.handleActiveChange(wasActive, isActive);
+  }, [isActive]);
 
   useLayoutEffect(() => {
     isWindowFocusedRef.current = isWindowFocused;
-    const previous = previousFocusStateRef.current;
-    previousFocusStateRef.current = {
-      isWindowFocused,
-      scrollToBottomOnReturn: effectiveScrollToBottomOnReturn,
-    };
-    if (
-      controllerRef.current?.handleWindowFocusChange(
-        previous.isWindowFocused,
-        isWindowFocused,
-        previous.scrollToBottomOnReturn,
-      )
-    ) {
-      consumeConfirmReturnScroll({ scrolledToBottom: true });
-    }
-  }, [
-    consumeConfirmReturnScroll,
-    isWindowFocused,
-    effectiveScrollToBottomOnReturn,
-  ]);
-
-  useLayoutEffect(() => {
-    handleConfirmReturnScrollRequest(confirmReturnScroll);
-  }, [confirmReturnScroll, handleConfirmReturnScrollRequest]);
+    const wasFocused = previousFocusedRef.current;
+    previousFocusedRef.current = isWindowFocused;
+    controllerRef.current?.handleWindowFocusChange(wasFocused, isWindowFocused);
+  }, [isWindowFocused]);
 
   return {
     controllerRef,
     isActiveRef,
     isWindowFocusedRef,
-    scrollToBottomOnReturnRef,
-    consumeConfirmReturnScroll,
-    handleConfirmReturnScrollRequest,
   };
 }

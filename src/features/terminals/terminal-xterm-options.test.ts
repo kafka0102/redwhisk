@@ -72,8 +72,6 @@ vi.mock("./terminal-surface-return-scroll", () => ({
     controllerRef: { current: null },
     isActiveRef: { current: true },
     isWindowFocusedRef: { current: true },
-    scrollToBottomOnReturnRef: { current: false },
-    consumeConfirmReturnScroll: vi.fn(),
   }),
 }));
 
