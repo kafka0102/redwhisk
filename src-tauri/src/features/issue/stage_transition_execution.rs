@@ -106,11 +106,9 @@ pub(super) fn advance_to_execution_or_done_with_secrets_and_progress(
         }
     }
 
-    let transaction = service
-        .issue_repository
-        .connection()
-        .unchecked_transaction()
-        .map_err(issue_database_error)?;
+    let transaction =
+        crate::db::transaction::begin_immediate_transaction(service.issue_repository.connection())
+            .map_err(issue_database_error)?;
     let mut issue_archive = None;
 
     let updated_issue = match input.target_status {

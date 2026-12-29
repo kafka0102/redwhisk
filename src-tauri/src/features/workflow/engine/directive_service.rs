@@ -166,9 +166,7 @@ impl WorkflowEngineService<'_> {
             payload["effort"] = json!(effort);
         }
         let event = {
-            let tx = db
-                .connection
-                .unchecked_transaction()
+            let tx = crate::db::transaction::begin_immediate_transaction(&db.connection)
                 .map_err(persistence_err)?;
             let repo = WorkflowRunRepository::new(&tx);
             repo.update_directive_counters(

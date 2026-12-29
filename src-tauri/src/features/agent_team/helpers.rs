@@ -25,23 +25,12 @@ pub(super) fn with_savepoint<T, F>(
 where
     F: FnOnce() -> Result<T, CommandError>,
 {
-    connection
-        .execute_batch(&format!("SAVEPOINT {name};"))
-        .map_err(team_database_error)?;
-    match action() {
-        Ok(value) => {
-            connection
-                .execute_batch(&format!("RELEASE SAVEPOINT {name};"))
-                .map_err(team_database_error)?;
-            Ok(value)
-        }
-        Err(error) => {
-            let _ = connection.execute_batch(&format!(
-                "ROLLBACK TO SAVEPOINT {name}; RELEASE SAVEPOINT {name};"
-            ));
-            Err(error)
-        }
-    }
+    crate::db::transaction::with_immediate_or_savepoint(
+        connection,
+        name,
+        team_database_error,
+        action,
+    )
 }
 
 pub(super) fn agent_team_not_found(team_id: i64) -> CommandError {

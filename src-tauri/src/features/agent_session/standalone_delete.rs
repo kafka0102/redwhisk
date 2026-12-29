@@ -121,11 +121,9 @@ impl AgentSessionService<'_> {
         }
 
         let deleted_at = current_epoch_millis()?;
-        let transaction = self
-            .issue_repository
-            .connection()
-            .unchecked_transaction()
-            .map_err(agent_session_database_error)?;
+        let transaction =
+            crate::db::transaction::begin_immediate_transaction(self.issue_repository.connection())
+                .map_err(agent_session_database_error)?;
         let deleted = AgentSessionRepository::soft_delete_in_transaction(
             &transaction,
             input.session_id,

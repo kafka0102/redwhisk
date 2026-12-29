@@ -29,6 +29,7 @@ use crate::db::connection::DatabaseConfig;
 use crate::db::event_repository::EventRepository;
 use crate::db::issue_repository::IssueRepository;
 use crate::db::project_repository::ProjectRepository;
+use crate::db::transaction::begin_immediate_transaction;
 use crate::types::agent_session::{
     AgentMessageAttachment, AgentSessionRecord, InjectAgentSessionPromptInput,
     InjectAgentSessionPromptResult, ResumeAgentSessionInput, ResumeAgentSessionResult,
@@ -466,10 +467,7 @@ impl AgentSessionService<'_> {
             "providerSessionId": provider_session_id,
         })
         .to_string();
-        let transaction = self
-            .issue_repository
-            .connection()
-            .unchecked_transaction()
+        let transaction = begin_immediate_transaction(self.issue_repository.connection())
             .map_err(agent_session_database_error)?;
         EventRepository::insert_session_event_in_transaction(
             &transaction,

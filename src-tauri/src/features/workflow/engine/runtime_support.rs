@@ -399,7 +399,8 @@ pub(super) fn bind_standalone_worktree_to_issue(
             .flatten()
             .is_some();
     if is_valid_worktree {
-        let tx = conn.unchecked_transaction().map_err(persistence_err)?;
+        let tx =
+            crate::db::transaction::begin_immediate_transaction(conn).map_err(persistence_err)?;
         if session.closed_at.is_none() {
             WorktreeRefcountRepository::register_and_acquire_in_transaction(
                 &tx,

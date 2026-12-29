@@ -118,7 +118,8 @@ impl WorkflowEngineService<'_> {
                 .rev()
                 .find(|n| n.status != WorkflowRunNodeStatus::Skipped)
                 .map(|n| n.node_id.clone());
-            let tx = conn.unchecked_transaction().map_err(persistence_err)?;
+            let tx = crate::db::transaction::begin_immediate_transaction(conn)
+                .map_err(persistence_err)?;
             let repo = WorkflowRunRepository::new(&tx);
             let draft = RunEventDraft::sanitized(
                 &detail.run,
@@ -181,7 +182,8 @@ impl WorkflowEngineService<'_> {
                 )
             })?;
 
-        let tx = conn.unchecked_transaction().map_err(persistence_err)?;
+        let tx =
+            crate::db::transaction::begin_immediate_transaction(conn).map_err(persistence_err)?;
         let repo = WorkflowRunRepository::new(&tx);
 
         tx.execute(

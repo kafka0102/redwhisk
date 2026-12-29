@@ -200,11 +200,9 @@ impl<'connection> AgentSessionService<'connection> {
         target: SessionDisplayMode,
         log_path: &str,
     ) -> Result<(), CommandError> {
-        let transaction = self
-            .issue_repository
-            .connection()
-            .unchecked_transaction()
-            .map_err(agent_session_database_error)?;
+        let transaction =
+            crate::db::transaction::begin_immediate_transaction(self.issue_repository.connection())
+                .map_err(agent_session_database_error)?;
         let changed = transaction
             .execute(
                 "UPDATE agent_sessions

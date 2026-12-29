@@ -252,11 +252,9 @@ impl AgentSessionService<'_> {
         session_id: i64,
         previous_issue_status: IssueStatus,
     ) -> Result<(), CommandError> {
-        let transaction = self
-            .issue_repository
-            .connection()
-            .unchecked_transaction()
-            .map_err(agent_session_database_error)?;
+        let transaction =
+            crate::db::transaction::begin_immediate_transaction(self.issue_repository.connection())
+                .map_err(agent_session_database_error)?;
         rollback_failed_issue_session_in_transaction(
             &transaction,
             project_id,

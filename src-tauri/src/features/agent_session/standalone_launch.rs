@@ -14,6 +14,7 @@ use crate::db::agent_session_standalone_repository::{
     AgentSessionStandaloneRepository, StandaloneSessionInsert,
 };
 use crate::db::event_repository::EventRepository;
+use crate::db::transaction::begin_immediate_transaction;
 use crate::features::issue::cleanup_consumed_attachment_drafts;
 use crate::types::agent_session::{
     AgentSessionRecord, SessionTitleSource, StartStandaloneAgentSessionInput,
@@ -358,10 +359,7 @@ impl AgentSessionService<'_> {
             launch.log_path.clone()
         };
         let mut marked_starting_id = None;
-        let transaction = self
-            .issue_repository
-            .connection()
-            .unchecked_transaction()
+        let transaction = begin_immediate_transaction(self.issue_repository.connection())
             .map_err(agent_session_database_error)?;
         let session = (|| -> Result<AgentSessionRecord, rusqlite::Error> {
             let mut session =
@@ -454,10 +452,7 @@ impl AgentSessionService<'_> {
             Some(data_dir),
             session_id,
         );
-        let transaction = self
-            .issue_repository
-            .connection()
-            .unchecked_transaction()
+        let transaction = begin_immediate_transaction(self.issue_repository.connection())
             .map_err(agent_session_database_error)?;
         let now_ms = current_epoch_millis()?;
         AgentSessionRepository::soft_delete_in_transaction(&transaction, session_id, now_ms)

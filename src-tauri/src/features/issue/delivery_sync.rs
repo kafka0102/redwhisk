@@ -72,7 +72,8 @@ pub(crate) fn sync_session_turn_completed_progress(
         .unwrap_or_default();
     let now_ms = current_epoch_millis()?;
 
-    let tx = conn.unchecked_transaction().map_err(issue_database_error)?;
+    let tx =
+        crate::db::transaction::begin_immediate_transaction(conn).map_err(issue_database_error)?;
     let inserted = tx
         .execute(
             "INSERT INTO issue_comments (

@@ -387,7 +387,10 @@ pub(super) fn cleanup_owned_worktree_if_unreferenced(
     if cleanup_worktree(&project.repo_path, path, branch).is_err() {
         return;
     }
-    if let (Ok(now_ms), Ok(tx)) = (current_epoch_millis(), conn.unchecked_transaction()) {
+    if let (Ok(now_ms), Ok(tx)) = (
+        current_epoch_millis(),
+        crate::db::transaction::begin_immediate_transaction(conn),
+    ) {
         if WorktreeRefcountRepository::mark_cleaned_by_workspace_path_in_transaction(
             &tx, path, now_ms,
         )

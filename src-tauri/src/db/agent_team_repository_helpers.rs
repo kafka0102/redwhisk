@@ -46,19 +46,7 @@ pub(crate) fn with_savepoint<T, F>(
 where
     F: FnOnce() -> rusqlite::Result<T>,
 {
-    connection.execute_batch(&format!("SAVEPOINT {name};"))?;
-    match action() {
-        Ok(value) => {
-            connection.execute_batch(&format!("RELEASE SAVEPOINT {name};"))?;
-            Ok(value)
-        }
-        Err(error) => {
-            let _ = connection.execute_batch(&format!(
-                "ROLLBACK TO SAVEPOINT {name}; RELEASE SAVEPOINT {name};"
-            ));
-            Err(error)
-        }
-    }
+    super::transaction::with_immediate_or_savepoint(connection, name, |error| error, action)
 }
 
 pub(super) fn load_members_for_teams(

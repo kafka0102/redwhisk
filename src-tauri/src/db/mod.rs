@@ -44,6 +44,7 @@ pub mod saved_agent_skill_ref_queries;
 pub mod saved_agent_skill_repository;
 pub mod skill_delivery_receipt_repository;
 pub mod skill_usage_repository;
+pub mod transaction;
 pub mod tui_hook_preference_repository;
 pub mod user_profile_repository;
 pub(crate) mod workflow_node_codec;

@@ -34,7 +34,8 @@ impl WorkflowEngineService<'_> {
         sessions_to_close: &[i64],
         now_ms: i64,
     ) -> Result<Vec<WorkflowRunEventRecord>, CommandError> {
-        let tx = conn.unchecked_transaction().map_err(persistence_err)?;
+        let tx =
+            crate::db::transaction::begin_immediate_transaction(conn).map_err(persistence_err)?;
         let repo = WorkflowRunRepository::new(&tx);
         repo.update_run_state(
             tr.state.run.id,
@@ -353,7 +354,7 @@ pub(super) fn rollback_failed_run_start(
         params![created_run_id],
     );
     if status_changed_on_start {
-        if let Ok(tx) = conn.unchecked_transaction() {
+        if let Ok(tx) = crate::db::transaction::begin_immediate_transaction(conn) {
             let _ = IssueRepository::update_status_in_transaction(
                 &tx,
                 project_id,

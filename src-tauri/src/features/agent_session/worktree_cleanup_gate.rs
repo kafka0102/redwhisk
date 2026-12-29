@@ -132,8 +132,7 @@ pub(crate) fn mark_worktree_cleaned(
     workspace_path: &str,
 ) -> Result<(), CommandError> {
     let now_ms = current_epoch_millis()?;
-    let transaction = connection
-        .unchecked_transaction()
+    let transaction = crate::db::transaction::begin_immediate_transaction(connection)
         .map_err(agent_session_database_error)?;
     mark_worktree_cleaned_in_transaction(&transaction, workspace_path, now_ms)
         .map_err(agent_session_database_error)?;

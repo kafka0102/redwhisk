@@ -226,7 +226,7 @@ pub(super) fn persist_stream_event_to_db(
     let (resumed_turn_running, title_updated, usage_updated, turn_source, next_accumulator) =
         db_pool
             .with_connection(data_dir, |conn| {
-                let tx = conn.unchecked_transaction()?;
+                let tx = crate::db::transaction::begin_immediate_transaction(conn)?;
                 let result = {
                     let repository = AgentSessionRepository::new(&tx);
                     let mut accumulator = input.token_accumulator;

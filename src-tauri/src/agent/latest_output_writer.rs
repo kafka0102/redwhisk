@@ -350,7 +350,7 @@ fn flush_updates(data_dir: &Path, db_pool: &BroadcasterDbPool, updates: Vec<Pend
     }
 
     let _ = db_pool.with_connection(data_dir, |conn| {
-        let tx = conn.unchecked_transaction()?;
+        let tx = crate::db::transaction::begin_immediate_transaction(conn)?;
         {
             let repository = AgentSessionRepository::new(&tx);
             for update in &updates {

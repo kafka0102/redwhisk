@@ -56,11 +56,9 @@ pub(super) fn mark_resumed_issue_running(
     from_status: &str,
     reopen_completed: bool,
 ) -> Result<(), CommandError> {
-    let transaction = service
-        .issue_repository
-        .connection()
-        .unchecked_transaction()
-        .map_err(agent_session_database_error)?;
+    let transaction =
+        crate::db::transaction::begin_immediate_transaction(service.issue_repository.connection())
+            .map_err(agent_session_database_error)?;
     let updated = IssueRepository::update_status_in_transaction(
         &transaction,
         project_id,

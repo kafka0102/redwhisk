@@ -6,6 +6,7 @@ use crate::agent::agent_event_broadcaster::AgentEventBroadcaster;
 use crate::agent::pty_session_manager::PtySessionManager;
 use crate::agent::session_registry::AgentSessionRegistry;
 use crate::db::issue_repository::IssueRepository;
+use crate::db::transaction::begin_immediate_transaction;
 use crate::db::workflow_run_repository::WorkflowRunRepository;
 use crate::db::worktree_refcount_repository::WorktreeRefcountRepository;
 use crate::types::errors::{CommandError, CommandErrorCode};
@@ -178,10 +179,7 @@ impl<'a> WorkflowEngineService<'a> {
         let prev_issue_status = issue.status.clone();
         let mut status_changed_on_start = false;
         let (created_run_id, persisted_events) = {
-            let tx = db
-                .connection
-                .unchecked_transaction()
-                .map_err(persistence_err)?;
+            let tx = begin_immediate_transaction(&db.connection).map_err(persistence_err)?;
             if prev_issue_status != IssueStatus::Running {
                 IssueRepository::update_status_in_transaction(
                     &tx,

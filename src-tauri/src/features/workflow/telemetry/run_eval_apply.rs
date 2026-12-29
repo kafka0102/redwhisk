@@ -289,8 +289,7 @@ pub fn apply_run_eval_recommendation(
     }
 
     let rec = eval.recommendations[rec_idx].clone();
-    let tx = conn
-        .unchecked_transaction()
+    let tx = crate::db::transaction::begin_immediate_transaction(conn)
         .map_err(|e| db_err("Failed to start recommendation transaction", e))?;
     match rec.kind {
         RunEvalRecommendationKind::IncreaseMaxReworks

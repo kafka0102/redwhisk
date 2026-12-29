@@ -68,8 +68,7 @@ fn create_child_issue_record_with_service(
     let initial_status = resolve_initial_issue_status(connection, input.status)?;
 
     let now_ms = current_epoch_millis()?;
-    let tx = connection
-        .unchecked_transaction()
+    let tx = crate::db::transaction::begin_immediate_transaction(connection)
         .map_err(issue_database_error)?;
 
     let parent = IssueRepository::find_by_id_in_transaction(&tx, input.parent_issue_id)

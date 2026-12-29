@@ -333,11 +333,9 @@ impl<'connection> IssueService<'connection> {
     ) -> Result<(), CommandError> {
         let is_user_actor = matches!(actor, IssueActionActor::User { .. });
         let created_at = current_epoch_millis()?;
-        let transaction = self
-            .issue_repository
-            .connection()
-            .unchecked_transaction()
-            .map_err(issue_database_error)?;
+        let transaction =
+            crate::db::transaction::begin_immediate_transaction(self.issue_repository.connection())
+                .map_err(issue_database_error)?;
 
         let comment_id = IssueCommentRepository::insert_if_absent_in_transaction(
             &transaction,
@@ -480,11 +478,9 @@ impl<'connection> IssueService<'connection> {
                 &description,
             )?;
         }
-        let transaction = self
-            .issue_repository
-            .connection()
-            .unchecked_transaction()
-            .map_err(issue_database_error)?;
+        let transaction =
+            crate::db::transaction::begin_immediate_transaction(self.issue_repository.connection())
+                .map_err(issue_database_error)?;
         let issue = IssueRepository::find_by_id_in_transaction(&transaction, input.issue_id)
             .map_err(issue_database_error)?
             .filter(|issue| issue.project_id == input.project_id)
@@ -613,11 +609,9 @@ impl<'connection> IssueService<'connection> {
         input: MarkIssueReviewInput,
     ) -> Result<IssueRecord, CommandError> {
         self.ensure_project_exists(input.project_id)?;
-        let transaction = self
-            .issue_repository
-            .connection()
-            .unchecked_transaction()
-            .map_err(issue_database_error)?;
+        let transaction =
+            crate::db::transaction::begin_immediate_transaction(self.issue_repository.connection())
+                .map_err(issue_database_error)?;
         let issue = IssueRepository::find_by_id_in_transaction(&transaction, input.issue_id)
             .map_err(issue_database_error)?
             .filter(|issue| issue.project_id == input.project_id)
@@ -805,11 +799,9 @@ impl<'connection> IssueService<'connection> {
                 .find_latest_worktree_session_by_issue_id(input.issue_id)
                 .map_err(issue_database_error)?;
 
-        let transaction = self
-            .issue_repository
-            .connection()
-            .unchecked_transaction()
-            .map_err(issue_database_error)?;
+        let transaction =
+            crate::db::transaction::begin_immediate_transaction(self.issue_repository.connection())
+                .map_err(issue_database_error)?;
         let issue = IssueRepository::find_by_id_in_transaction(&transaction, input.issue_id)
             .map_err(issue_database_error)?
             .filter(|issue| issue.project_id == input.project_id)

@@ -74,9 +74,7 @@ impl WorkflowEngineService<'_> {
         let clean_reason = sanitize_text(trimmed_reason);
 
         let (revision, event) = {
-            let tx = db
-                .connection
-                .unchecked_transaction()
+            let tx = crate::db::transaction::begin_immediate_transaction(&db.connection)
                 .map_err(persistence_err)?;
             let rev_repo = WorkflowPlanRevisionRepository::new(&tx);
             let revision = rev_repo
@@ -152,9 +150,7 @@ impl WorkflowEngineService<'_> {
             .map(sanitize_text);
 
         let (updated_rev, updated_detail, persisted_event, prev_nodes) = {
-            let tx = db
-                .connection
-                .unchecked_transaction()
+            let tx = crate::db::transaction::begin_immediate_transaction(&db.connection)
                 .map_err(persistence_err)?;
             let rev_repo = WorkflowPlanRevisionRepository::new(&tx);
             let run_repo = WorkflowRunRepository::new(&tx);

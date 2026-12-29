@@ -259,11 +259,9 @@ fn mark_switched_session_running(
     spawn: Option<SessionSpawnParams<'_>>,
 ) -> Result<(), CommandError> {
     let resumed_at = current_epoch_millis()?;
-    let transaction = service
-        .issue_repository
-        .connection()
-        .unchecked_transaction()
-        .map_err(agent_session_database_error)?;
+    let transaction =
+        crate::db::transaction::begin_immediate_transaction(service.issue_repository.connection())
+            .map_err(agent_session_database_error)?;
     let updated =
         AgentSessionRepository::mark_running_in_transaction(&transaction, session.id, resumed_at)
             .map_err(agent_session_database_error)?;

@@ -48,11 +48,9 @@ impl AgentSessionService<'_> {
         let archive_guard = ArchiveRollbackGuard::new(Some(archive));
         let completed_at = current_epoch_millis()?;
 
-        let transaction = self
-            .issue_repository
-            .connection()
-            .unchecked_transaction()
-            .map_err(agent_session_database_error)?;
+        let transaction =
+            crate::db::transaction::begin_immediate_transaction(self.issue_repository.connection())
+                .map_err(agent_session_database_error)?;
         let completed_session = AgentSessionRepository::mark_completed_in_transaction(
             &transaction,
             ctx.session.id,

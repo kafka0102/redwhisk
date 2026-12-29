@@ -196,11 +196,9 @@ fn return_issue_with_session_cleanup(
     close_err: (&'static str, &'static str),
     remove_err: (&'static str, &'static str),
 ) -> Result<IssueRecord, CommandError> {
-    let transaction = service
-        .issue_repository
-        .connection()
-        .unchecked_transaction()
-        .map_err(issue_database_error)?;
+    let transaction =
+        crate::db::transaction::begin_immediate_transaction(service.issue_repository.connection())
+            .map_err(issue_database_error)?;
 
     let updated_issue = IssueRepository::update_status_in_transaction(
         &transaction,
@@ -256,11 +254,9 @@ fn transition_to_blocked(
     input: AdvanceIssueStatusInput,
     issue: IssueRecord,
 ) -> Result<IssueRecord, CommandError> {
-    let transaction = service
-        .issue_repository
-        .connection()
-        .unchecked_transaction()
-        .map_err(issue_database_error)?;
+    let transaction =
+        crate::db::transaction::begin_immediate_transaction(service.issue_repository.connection())
+            .map_err(issue_database_error)?;
 
     let updated_issue = IssueRepository::update_status_in_transaction(
         &transaction,
@@ -298,11 +294,9 @@ fn transition_to_cancelled(
     input: AdvanceIssueStatusInput,
     issue: IssueRecord,
 ) -> Result<IssueRecord, CommandError> {
-    let transaction = service
-        .issue_repository
-        .connection()
-        .unchecked_transaction()
-        .map_err(issue_database_error)?;
+    let transaction =
+        crate::db::transaction::begin_immediate_transaction(service.issue_repository.connection())
+            .map_err(issue_database_error)?;
 
     let updated_issue = IssueRepository::update_status_in_transaction(
         &transaction,

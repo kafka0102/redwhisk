@@ -26,7 +26,8 @@ pub(crate) fn sync_workflow_progress_in_connection(
         return Ok(None);
     }
     let now_ms = current_epoch_millis()?;
-    let tx = conn.unchecked_transaction().map_err(issue_database_error)?;
+    let tx =
+        crate::db::transaction::begin_immediate_transaction(conn).map_err(issue_database_error)?;
     let issue_id = sync_workflow_progress_in_transaction(&tx, run_id, events, now_ms)?;
     tx.commit().map_err(issue_database_error)?;
     Ok(issue_id)

@@ -27,6 +27,7 @@ use crate::db::connection::DatabaseConfig;
 use crate::db::event_repository::EventRepository;
 use crate::db::issue_repository::IssueRepository;
 use crate::db::project_repository::ProjectRepository;
+use crate::db::transaction::begin_immediate_transaction;
 use crate::features::issue::IssueService;
 use crate::git::worktree::{
     cleanup_worktree, list_local_branches, recreate_issue_worktree_from_base_with_progress,
@@ -510,10 +511,7 @@ impl<'connection> AgentSessionService<'connection> {
             input.model.as_deref(),
         );
 
-        let transaction = self
-            .issue_repository
-            .connection()
-            .unchecked_transaction()
+        let transaction = begin_immediate_transaction(self.issue_repository.connection())
             .map_err(agent_session_database_error)?;
 
         let mut marked_starting_session_id: Option<i64> = None;
@@ -808,10 +806,7 @@ impl<'connection> AgentSessionService<'connection> {
             input.model.as_deref(),
         );
         let mut marked_starting_session_id: Option<i64> = None;
-        let transaction = self
-            .issue_repository
-            .connection()
-            .unchecked_transaction()
+        let transaction = begin_immediate_transaction(self.issue_repository.connection())
             .map_err(agent_session_database_error)?;
 
         let transaction_result: Result<StartAgentSessionResult, rusqlite::Error> = (|| {
@@ -1088,10 +1083,7 @@ impl<'connection> AgentSessionService<'connection> {
             AgentSessionAttention::None => SessionEventType::SessionAttentionCleared,
         };
 
-        let transaction = self
-            .issue_repository
-            .connection()
-            .unchecked_transaction()
+        let transaction = begin_immediate_transaction(self.issue_repository.connection())
             .map_err(agent_session_database_error)?;
         EventRepository::insert_session_event_in_transaction(
             &transaction,
@@ -1148,10 +1140,7 @@ impl<'connection> AgentSessionService<'connection> {
         })
         .to_string();
 
-        let transaction = self
-            .issue_repository
-            .connection()
-            .unchecked_transaction()
+        let transaction = begin_immediate_transaction(self.issue_repository.connection())
             .map_err(agent_session_database_error)?;
         EventRepository::insert_session_event_in_transaction(
             &transaction,
@@ -2325,10 +2314,7 @@ impl AgentSessionService<'_> {
         }
         run_worktree_setup_command(&workspace_path, session.worktree_setup_command.as_deref())?;
 
-        let transaction = self
-            .issue_repository
-            .connection()
-            .unchecked_transaction()
+        let transaction = begin_immediate_transaction(self.issue_repository.connection())
             .map_err(agent_session_database_error)?;
         let changed = transaction
             .execute(
@@ -2421,10 +2407,7 @@ impl AgentSessionService<'_> {
         spawn: Option<SessionSpawnParams<'_>>,
     ) -> Result<(), CommandError> {
         let resumed_at = current_epoch_millis()?;
-        let transaction = self
-            .issue_repository
-            .connection()
-            .unchecked_transaction()
+        let transaction = begin_immediate_transaction(self.issue_repository.connection())
             .map_err(agent_session_database_error)?;
         let updated_session = AgentSessionRepository::mark_running_in_transaction(
             &transaction,
@@ -2665,9 +2648,7 @@ impl AgentSessionService<'_> {
         let reason = termination_reason(exit_status.exit_code);
         let status_literal = termination_status_literal(&termination_status);
 
-        let transaction = database
-            .connection
-            .unchecked_transaction()
+        let transaction = begin_immediate_transaction(&database.connection)
             .map_err(agent_session_database_error)?;
 
         let updated_session = AgentSessionRepository::mark_terminated_in_transaction(
@@ -2739,10 +2720,7 @@ impl AgentSessionService<'_> {
         session: &crate::types::agent_session::AgentSessionRecord,
     ) -> Result<(), CommandError> {
         let terminated_at = current_epoch_millis()?;
-        let transaction = self
-            .issue_repository
-            .connection()
-            .unchecked_transaction()
+        let transaction = begin_immediate_transaction(self.issue_repository.connection())
             .map_err(agent_session_database_error)?;
 
         let updated_session = AgentSessionRepository::mark_terminated_in_transaction(

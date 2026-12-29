@@ -331,7 +331,7 @@ fn persist_pending_items(
 
     let updated_at = current_epoch_millis();
     let Ok(updated) = db_pool.with_connection(data_dir, |conn| {
-        let tx = conn.unchecked_transaction()?;
+        let tx = crate::db::transaction::begin_immediate_transaction(conn)?;
         let mut emitted = Vec::new();
         {
             let repo = AgentSessionStandaloneRepository::new(&tx);
