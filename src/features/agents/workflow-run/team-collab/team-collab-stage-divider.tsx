@@ -2,6 +2,7 @@ import type { ReactElement } from "react";
 
 import { useI18n } from "../../../../shared/i18n/i18n";
 import { WORKFLOW_NODE_STATUS_I18N_KEY } from "../workflow-run-node-labels";
+import { isTeamCollabAttemptFailed } from "./team-collab-slot-helpers";
 import type { TeamCollabMemberSlotItem } from "./team-collab-types";
 
 export interface TeamCollabStageDividerProps {
@@ -15,10 +16,14 @@ export function TeamCollabStageDivider({
   timeText,
 }: TeamCollabStageDividerProps): ReactElement {
   const { t } = useI18n();
-  const statusLabel =
-    slot.phase === "streaming"
-      ? t("agentsFeature.workflowRun.runStatusRunning")
-      : slot.phase === "gate"
+  const isStreaming = slot.phase === "streaming";
+  const isAttemptFailed = isTeamCollabAttemptFailed(slot);
+  const isGate = slot.phase === "gate";
+  const statusLabel = isStreaming
+    ? t("agentsFeature.workflowRun.runStatusRunning")
+    : isAttemptFailed
+      ? t("agentsFeature.workflowRun.nodeStatusFailed")
+      : isGate
         ? t(WORKFLOW_NODE_STATUS_I18N_KEY[slot.node.status])
         : t("agentsFeature.workflowRun.runStatusCompleted");
   const label = [slot.node.name, statusLabel, timeText]
@@ -26,8 +31,13 @@ export function TeamCollabStageDivider({
     .join(" · ");
   const dividerCls = [
     "tf-stage-divider",
-    slot.phase === "streaming" ? "tf-stage-divider--streaming" : "",
-    slot.phase === "gate" ? "tf-stage-divider--gate" : "",
+    isStreaming
+      ? "tf-stage-divider--streaming"
+      : isAttemptFailed
+        ? "tf-stage-divider--failed"
+        : isGate
+          ? "tf-stage-divider--gate"
+          : "",
   ]
     .filter(Boolean)
     .join(" ");

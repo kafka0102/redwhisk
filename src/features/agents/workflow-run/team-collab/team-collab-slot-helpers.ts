@@ -26,6 +26,16 @@ export type AssembledMemberSlot = TeamCollabMemberSlotItem & {
 
 const DEFAULT_AVATAR_COLOR = "#64748b";
 
+/** 判定槽位对应 attempt（含历史重跑 attempt）是否以失败终结。 */
+export function isTeamCollabAttemptFailed(
+  slot: TeamCollabMemberSlotItem,
+): boolean {
+  return (
+    slot.attemptOutcome === "failed" ||
+    (slot.isLatestAttempt && slot.node.status === "failed")
+  );
+}
+
 export function isJsonConversationSlot(
   slot: TeamCollabMemberSlotItem | undefined,
 ): boolean {

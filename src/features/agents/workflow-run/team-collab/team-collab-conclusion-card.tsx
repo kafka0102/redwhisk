@@ -19,6 +19,7 @@ import {
   OpenMemberTabButton,
   TeamCollabMemberAvatar,
 } from "./team-collab-header";
+import { isTeamCollabAttemptFailed } from "./team-collab-slot-helpers";
 import type {
   TeamCollabArtifact,
   TeamCollabFinding,
@@ -85,7 +86,7 @@ export function TeamCollabConclusionCard({
 }: TeamCollabConclusionCardProps): ReactElement {
   const { t } = useI18n();
   const isGate = slot.phase === "gate";
-  const isFailed = slot.node.status === "failed";
+  const isAttemptFailed = isTeamCollabAttemptFailed(slot);
   const {
     artifacts,
     findings,
@@ -109,11 +110,11 @@ export function TeamCollabConclusionCard({
 
   const cardCls = [
     "tf-conclusion-card",
-    isGate
-      ? isFailed
-        ? "tf-conclusion-card--failed"
-        : "tf-conclusion-card--gate"
-      : "",
+    isAttemptFailed
+      ? "tf-conclusion-card--failed"
+      : isGate
+        ? "tf-conclusion-card--gate"
+        : "",
   ]
     .filter(Boolean)
     .join(" ");
@@ -139,8 +140,12 @@ export function TeamCollabConclusionCard({
           {slot.node.name !== slot.memberName ? (
             <Badge variant="outline">{slot.node.name}</Badge>
           ) : null}
-          {isGate ? (
-            <Badge variant={isFailed ? "destructive" : "default"}>
+          {isAttemptFailed ? (
+            <Badge variant="destructive">
+              {t("agentsFeature.workflowRun.nodeStatusFailed")}
+            </Badge>
+          ) : isGate ? (
+            <Badge variant="default">
               {t(WORKFLOW_NODE_STATUS_I18N_KEY[slot.node.status])}
             </Badge>
           ) : (
@@ -167,7 +172,9 @@ export function TeamCollabConclusionCard({
           {reasonLine ? (
             <p
               className={
-                isFailed ? "wf-node-card__alert" : "wf-node-card__waiting"
+                isAttemptFailed
+                  ? "wf-node-card__alert"
+                  : "wf-node-card__waiting"
               }
               role="status"
             >
@@ -251,7 +258,7 @@ export function TeamCollabConclusionCard({
 
           {canDecideGate ? (
             <div className="wf-node-card__actions">
-              {isFailed ? (
+              {isAttemptFailed ? (
                 <>
                   <Button
                     disabled={isPending}

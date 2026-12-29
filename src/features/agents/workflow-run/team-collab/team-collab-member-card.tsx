@@ -12,6 +12,7 @@ import { buildTeamCollabConversationTurns } from "./team-collab-conversation";
 import { TeamCollabConversationList } from "./team-collab-conversation-list";
 import { TeamCollabAgentCardShell } from "./team-collab-header";
 import { TeamCollabLiveSlotBody } from "./team-collab-live-slot-body";
+import { isTeamCollabAttemptFailed } from "./team-collab-slot-helpers";
 import { TeamCollabStageDivider } from "./team-collab-stage-divider";
 import { formatCollabTime } from "./team-collab-steps-and-composer";
 import type {
@@ -177,12 +178,14 @@ export const TeamCollabMemberCard = memo(function TeamCollabMemberCard({
 
   const turns = conversation?.turns ?? [];
 
+  const isAttemptFailed = isTeamCollabAttemptFailed(slot);
   const waitText = slot.waitingReason
     ? t(WORKFLOW_REASON_I18N_KEY[slot.waitingReason] ?? slot.waitingReason)
     : null;
-  const reasonLine = isGate
-    ? [waitText, slot.gateReason].filter(Boolean).join(" · ")
-    : "";
+  const reasonLine =
+    isGate || isAttemptFailed
+      ? [waitText, slot.gateReason].filter(Boolean).join(" · ")
+      : "";
 
   return (
     <article
@@ -196,12 +199,18 @@ export const TeamCollabMemberCard = memo(function TeamCollabMemberCard({
       <div className="tf-settled-trace">
         <button
           aria-expanded={isExpanded}
-          className="tf-fold-bar"
+          className={
+            isAttemptFailed ? "tf-fold-bar tf-fold-bar--failed" : "tf-fold-bar"
+          }
           type="button"
           onClick={() => onToggleFold?.(slot)}
         >
           <span className="tf-fold-bar__summary">
-            {t("agentsFeature.workflowRun.foldSummary")}
+            {t(
+              isAttemptFailed
+                ? "agentsFeature.workflowRun.foldSummaryFailed"
+                : "agentsFeature.workflowRun.foldSummary",
+            )}
           </span>
           {isExpanded ? (
             <ChevronDown aria-hidden="true" size={12} strokeWidth={2} />

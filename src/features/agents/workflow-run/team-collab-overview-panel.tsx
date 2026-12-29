@@ -20,6 +20,7 @@ import type { SubagentDisplayItem } from "../message-stream/subagent-roster";
 import { RetroReportDialog } from "./retro-report-dialog";
 import { assembleTeamCollabFeed } from "./team-collab/team-collab-assembler";
 import { TeamCollabComposer } from "./team-collab/team-collab-composer";
+import { splitFeedAtRunCompletion } from "./team-collab/team-collab-feed-reconcile";
 import { TeamCollabFeedRow } from "./team-collab/team-collab-feed-row";
 import {
   TeamCollabHeader,
@@ -32,6 +33,7 @@ import {
   resolveTeamCollabStickyTarget,
 } from "./team-collab/team-collab-steps-and-composer";
 import type {
+  TeamCollabFeedItem,
   TeamCollabLiveActivity,
   TeamCollabMemberSlotItem,
 } from "./team-collab/team-collab-types";
@@ -114,7 +116,6 @@ export function TeamCollabOverviewPanel(
     liveActivityReducer,
     {},
   );
-
   useEffect(() => {
     dispatchLiveActivity({ type: "prune", runId: detail.run.id });
   }, [detail.run.id]);
@@ -161,7 +162,10 @@ export function TeamCollabOverviewPanel(
       }),
     [childIssues, detail, events, pendingSteers, planRevisions, sessions],
   );
-
+  const { preEvalFeed, postEvalFeed } = useMemo(
+    () => splitFeedAtRunCompletion(feed, events, detail),
+    [detail, events, feed],
+  );
   const slots = useMemo(
     () =>
       feed.filter(
@@ -181,7 +185,6 @@ export function TeamCollabOverviewPanel(
     runId: detail.run.id,
     slots,
   });
-
   const handleLiveActivityChange = useCallback(
     (nodeId: string, activity: TeamCollabLiveActivity) => {
       dispatchLiveActivity({
@@ -252,7 +255,6 @@ export function TeamCollabOverviewPanel(
       slots,
     ],
   );
-
   const fileLinksBySessionId = useMemo(() => {
     const map = new Map<number, SessionFileLinks>();
     if (!onOpenFilePath) return map;
@@ -320,6 +322,67 @@ export function TeamCollabOverviewPanel(
     },
     [mergeConfirmedEvent, onRefreshRun],
   );
+  const renderFeedItem = (item: TeamCollabFeedItem): ReactElement => {
+    const isSlot = item.kind === "member_slot";
+    const isRevision = item.kind === "plan_revision";
+    const sessionFileLinks =
+      item.kind === "initial_prompt"
+        ? ((item.sourceSessionId != null
+            ? fileLinksBySessionId.get(item.sourceSessionId)
+            : undefined) ?? firstFileLinks)
+        : isSlot && item.sessionId != null
+          ? fileLinksBySessionId.get(item.sessionId)
+          : undefined;
+    return (
+      <TeamCollabFeedRow
+        key={item.id}
+        directiveFallbackNode={
+          item.kind === "directive" ? detail.nodes[0] : undefined
+        }
+        isActiveMember={
+          isSlot &&
+          activeMemberSessionId != null &&
+          item.sessionId === activeMemberSessionId
+        }
+        isExpanded={expandedSlotIds.has(item.id)}
+        isJustSettled={justSettledSlotId === item.id}
+        isSubmittingRevision={
+          isRevision && submittingRevisionId === item.revision.id
+        }
+        item={item}
+        pendingNodeId={
+          isSlot && pendingNodeId === item.nodeId ? pendingNodeId : null
+        }
+        projectId={detail.run.projectId}
+        revisionErrorMessage={
+          isRevision ? (revisionErrorById[item.revision.id] ?? null) : null
+        }
+        revisionMembers={
+          isRevision ? detail.run.snapshot.execution.members : undefined
+        }
+        revisionNodes={isRevision ? detail.nodes : undefined}
+        sessionFileLinks={sessionFileLinks}
+        traceState={traceBySlotId[item.id]}
+        onApproveGate={onApproveGate}
+        onRetryNode={onRetryNode}
+        onSkipFailedGate={onSkipFailedGate}
+        onApproveRevision={handleApproveRevision}
+        onLiveActivityChange={handleLiveActivityChange}
+        onOpenChangesDrawer={onOpenChangesDrawer}
+        onOpenChildIssue={onOpenChildIssue}
+        onOpenChildRun={onOpenChildRun}
+        onOpenDiffPath={onOpenDiffPath}
+        onOpenFilePath={onOpenFilePath}
+        onOpenMemberTab={onOpenMemberTab}
+        onRejectRevision={handleRejectRevision}
+        onRejectToUpstream={onRejectToUpstream}
+        onRerunNode={onRerunNode}
+        onRetryFoldTrace={retrySlot}
+        onSessionSubagentsChange={onSessionSubagentsChange}
+        onToggleFold={toggleSlot}
+      />
+    );
+  };
 
   return (
     <div className="wf-overview">
@@ -363,73 +426,7 @@ export function TeamCollabOverviewPanel(
               {t("agentsFeature.workflowRun.feedEmpty")}
             </p>
           ) : (
-            feed.map((item) => {
-              const isSlot = item.kind === "member_slot";
-              const isRevision = item.kind === "plan_revision";
-              return (
-                <TeamCollabFeedRow
-                  key={item.id}
-                  directiveFallbackNode={
-                    item.kind === "directive" ? detail.nodes[0] : undefined
-                  }
-                  isActiveMember={
-                    isSlot &&
-                    activeMemberSessionId != null &&
-                    item.sessionId === activeMemberSessionId
-                  }
-                  isExpanded={expandedSlotIds.has(item.id)}
-                  isJustSettled={justSettledSlotId === item.id}
-                  isSubmittingRevision={
-                    isRevision && submittingRevisionId === item.revision.id
-                  }
-                  item={item}
-                  pendingNodeId={
-                    isSlot && pendingNodeId === item.nodeId
-                      ? pendingNodeId
-                      : null
-                  }
-                  projectId={detail.run.projectId}
-                  revisionErrorMessage={
-                    isRevision
-                      ? (revisionErrorById[item.revision.id] ?? null)
-                      : null
-                  }
-                  revisionMembers={
-                    isRevision
-                      ? detail.run.snapshot.execution.members
-                      : undefined
-                  }
-                  revisionNodes={isRevision ? detail.nodes : undefined}
-                  sessionFileLinks={
-                    item.kind === "initial_prompt"
-                      ? ((item.sourceSessionId != null
-                          ? fileLinksBySessionId.get(item.sourceSessionId)
-                          : undefined) ?? firstFileLinks)
-                      : isSlot && item.sessionId != null
-                        ? fileLinksBySessionId.get(item.sessionId)
-                        : undefined
-                  }
-                  traceState={traceBySlotId[item.id]}
-                  onApproveGate={onApproveGate}
-                  onRetryNode={onRetryNode}
-                  onSkipFailedGate={onSkipFailedGate}
-                  onApproveRevision={handleApproveRevision}
-                  onLiveActivityChange={handleLiveActivityChange}
-                  onOpenChangesDrawer={onOpenChangesDrawer}
-                  onOpenChildIssue={onOpenChildIssue}
-                  onOpenChildRun={onOpenChildRun}
-                  onOpenDiffPath={onOpenDiffPath}
-                  onOpenFilePath={onOpenFilePath}
-                  onOpenMemberTab={onOpenMemberTab}
-                  onRejectRevision={handleRejectRevision}
-                  onRejectToUpstream={onRejectToUpstream}
-                  onRerunNode={onRerunNode}
-                  onRetryFoldTrace={retrySlot}
-                  onSessionSubagentsChange={onSessionSubagentsChange}
-                  onToggleFold={toggleSlot}
-                />
-              );
-            })
+            preEvalFeed.map(renderFeedItem)
           )}
           {isTerminalRun ? (
             <TeamCollabRunEvalCard
@@ -451,6 +448,20 @@ export function TeamCollabOverviewPanel(
               onOpenRetro={handleOpenRetro}
               onLaunchManualRetro={runEval.launchManualRetro}
             />
+          ) : null}
+          {postEvalFeed.length > 0 ? (
+            <>
+              <div className="tf-stage-divider tf-eval-post-divider">
+                <span aria-hidden="true" className="tf-stage-divider__line" />
+                <span className="tf-stage-divider__text">
+                  {t(
+                    "agentsFeature.workflowRun.postCompletionDirectivesDivider",
+                  )}
+                </span>
+                <span aria-hidden="true" className="tf-stage-divider__line" />
+              </div>
+              {postEvalFeed.map(renderFeedItem)}
+            </>
           ) : null}
         </div>
 
