@@ -1549,6 +1549,8 @@
       "liveStreamNoSessionHint": "No structured session is available for this stage yet.",
       "foldSummary": "Finished · View conversation",
       "stageConclusionBadge": "Stage conclusion",
+      "latestProgressBadge": "Latest progress",
+      "finalReplyBadge": "Final reply",
       "foldLoading": "Loading execution steps…",
       "foldLoadFailed": "Failed to load steps: {{error}}",
       "foldRetry": "Retry",

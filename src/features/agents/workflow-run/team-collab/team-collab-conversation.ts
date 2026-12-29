@@ -5,6 +5,7 @@ import type {
 } from "../../agent-stream-types";
 import type { MessageStreamEntry } from "../../message-stream/message-stream-types";
 import type {
+  TeamCollabConversationAgentTurn,
   TeamCollabConversationTurn,
   TeamCollabConversationUserTurn,
   TeamCollabEmbeddedSteer,
@@ -21,6 +22,7 @@ export interface BuildTeamCollabConversationTurnsInput {
   entries: readonly MessageStreamEntry[];
   isFirstConversationSlot: boolean;
   nodeType: WorkflowNodeType;
+  suppressReworkPrompt?: boolean;
   embeddedSteers?: readonly TeamCollabEmbeddedSteer[];
   pendingSteers?: readonly TeamCollabPendingSteer[];
 }
@@ -159,25 +161,33 @@ function userTurn(
   };
 }
 
+type BuiltAgentTurn = TeamCollabConversationAgentTurn & {
+  segments: string[];
+};
+
 function appendAssistantText(
   turns: TeamCollabConversationTurn[],
+  lastAgentTurn: BuiltAgentTurn | null,
   entryId: string,
   rawText: string,
-): void {
+): BuiltAgentTurn | null {
   const text = rawText.trim();
-  if (text.length === 0) return;
-  const lastTurn = turns[turns.length - 1];
-  if (lastTurn?.role === "agent" && !lastTurn.isError) {
-    lastTurn.text = `${lastTurn.text}\n\n${text}`;
-    return;
+  if (text.length === 0) return lastAgentTurn;
+  if (lastAgentTurn) {
+    lastAgentTurn.text = `${lastAgentTurn.text}\n\n${text}`;
+    lastAgentTurn.segments.push(text);
+    return lastAgentTurn;
   }
-  turns.push({
+  const turn: BuiltAgentTurn = {
     role: "agent",
     id: entryId,
     text,
+    segments: [text],
     timestamp: null,
     isError: false,
-  });
+  };
+  turns.push(turn);
+  return turn;
 }
 
 /**
@@ -190,6 +200,7 @@ export function buildTeamCollabConversationTurns(
   const {
     entries,
     isFirstConversationSlot,
+    suppressReworkPrompt = false,
     embeddedSteers = [],
     pendingSteers = [],
   } = input;
@@ -199,12 +210,20 @@ export function buildTeamCollabConversationTurns(
   const matchSteer = (text: string) =>
     consumeMatchingSteer(text, embeddedSteers, consumedSteerIds);
   let handledFirstUserMessage = false;
+  let lastAgentTurn: BuiltAgentTurn | null = null;
   let runningToolStatus: string | null = null;
   let lastActivityStatus: string | null = null;
 
   for (const entry of entries) {
     if (entry.kind === "turn_boundary") continue;
     const { item } = entry;
+    if (
+      "subagentId" in item &&
+      typeof item.subagentId === "string" &&
+      item.subagentId.trim().length > 0
+    ) {
+      continue;
+    }
     switch (item.type) {
       case "user_message": {
         if (!handledFirstUserMessage) {
@@ -222,12 +241,14 @@ export function buildTeamCollabConversationTurns(
               ...userTurn(entry.id, primaryText, steer?.deliveredAt ?? null),
               isInitialIssuePrompt: isFirstConversationSlot,
             });
+            lastAgentTurn = null;
           }
-          if (parsed.reworkReason) {
+          if (parsed.reworkReason && !suppressReworkPrompt) {
             turns.push({
               ...userTurn(`${entry.id}:rework`, parsed.reworkReason, null),
               isRework: true,
             });
+            lastAgentTurn = null;
           }
           break;
         }
@@ -235,6 +256,7 @@ export function buildTeamCollabConversationTurns(
         if (trimmed.length === 0) break;
         const steer = matchSteer(trimmed);
         turns.push(userTurn(entry.id, trimmed, steer?.deliveredAt ?? null));
+        lastAgentTurn = null;
         break;
       }
       case "reasoning": {
@@ -249,7 +271,12 @@ export function buildTeamCollabConversationTurns(
         break;
       }
       case "assistant_message":
-        appendAssistantText(turns, entry.id, item.text);
+        lastAgentTurn = appendAssistantText(
+          turns,
+          lastAgentTurn,
+          entry.id,
+          item.text,
+        );
         break;
       case "error":
         turns.push({
@@ -259,6 +286,7 @@ export function buildTeamCollabConversationTurns(
           timestamp: null,
           isError: true,
         });
+        lastAgentTurn = null;
         break;
       case "todo":
       case "compaction":

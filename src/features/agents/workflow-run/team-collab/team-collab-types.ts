@@ -102,6 +102,7 @@ export interface TeamCollabConversationAgentTurn {
   role: "agent";
   id: string;
   text: string;
+  segments?: string[];
   timestamp: number | null;
   isError: boolean;
 }

@@ -77,6 +77,7 @@ function LiveJsonStreamSlot({
         entries: state.entries,
         isFirstConversationSlot: slot.isFirstConversationSlot ?? false,
         nodeType: slot.node.nodeType,
+        suppressReworkPrompt: slot.suppressReworkPrompt,
         embeddedSteers: slot.embeddedSteers,
         pendingSteers: slot.pendingSteers,
       }),
@@ -85,6 +86,7 @@ function LiveJsonStreamSlot({
       slot.isFirstConversationSlot,
       slot.node.nodeType,
       slot.pendingSteers,
+      slot.suppressReworkPrompt,
       state.entries,
     ],
   );
@@ -136,6 +138,7 @@ function LiveJsonStreamSlot({
     ? "tf-live-slot tf-row--streaming tf-row--active-member"
     : "tf-live-slot tf-row--streaming";
   const timeText = formatCollabTime(slot.startedAt, locale);
+  const needsTrailingLiveCard = turns[turns.length - 1]?.role !== "agent";
 
   return (
     <section
@@ -148,12 +151,16 @@ function LiveJsonStreamSlot({
       {turns.length > 0 ? (
         <TeamCollabConversationList
           isTurnRunning={isTurnRunning}
+          liveStatus={
+            !needsTrailingLiveCard && isTurnRunning ? liveStatus : null
+          }
           sessionFileLinks={sessionFileLinks}
           slot={slot}
           turns={turns}
           onOpenMemberTab={onOpenMemberTab}
         />
-      ) : (
+      ) : null}
+      {needsTrailingLiveCard ? (
         <TeamCollabAgentCardShell
           slot={slot}
           timeText={timeText}
@@ -165,7 +172,7 @@ function LiveJsonStreamSlot({
             }
           />
         </TeamCollabAgentCardShell>
-      )}
+      ) : null}
     </section>
   );
 }

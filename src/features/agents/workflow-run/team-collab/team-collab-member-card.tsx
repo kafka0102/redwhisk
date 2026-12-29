@@ -93,6 +93,7 @@ export const TeamCollabMemberCard = memo(function TeamCollabMemberCard({
             entries: traceState?.entries ?? [],
             isFirstConversationSlot: slot.isFirstConversationSlot ?? false,
             nodeType: slot.node.nodeType,
+            suppressReworkPrompt: slot.suppressReworkPrompt,
             embeddedSteers: slot.embeddedSteers,
             pendingSteers: slot.pendingSteers,
           }),
@@ -102,6 +103,7 @@ export const TeamCollabMemberCard = memo(function TeamCollabMemberCard({
       slot.isFirstConversationSlot,
       slot.node.nodeType,
       slot.pendingSteers,
+      slot.suppressReworkPrompt,
       traceState?.entries,
     ],
   );

@@ -1592,8 +1592,107 @@
   line-height: 1.45;
 }
 
+.tf-agent-timeline {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  padding-left: 18px;
+}
+
+.tf-agent-timeline::before {
+  content: "";
+  position: absolute;
+  left: 4px;
+  top: 8px;
+  bottom: 8px;
+  width: 1px;
+  background: var(--color-border-strong);
+}
+
+.tf-agent-step {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.tf-agent-step__dot {
+  position: absolute;
+  left: -17.5px;
+  top: 6px;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--color-app);
+  border: 1.5px solid var(--color-text-subtle);
+}
+
+.tf-agent-step__text {
+  min-width: 0;
+}
+
+.tf-agent-step--past .tf-agent-step__text,
+.tf-agent-step--past .tf-agent-step__text .agents-message__markdown {
+  color: var(--color-text-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.tf-agent-step--past .tf-agent-step__text code {
+  font-size: 0.88em;
+  color: var(--color-text-muted);
+  background: color-mix(in srgb, var(--color-surface-muted) 75%, transparent);
+}
+
+.tf-agent-step--latest {
+  margin-left: -4px;
+  padding: 6px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: color-mix(in srgb, var(--color-surface) 78%, transparent);
+}
+
+.tf-agent-step--latest .tf-agent-step__dot {
+  left: -14.5px;
+  top: 10px;
+  width: 10px;
+  height: 10px;
+  background: var(--color-lane-completed-marker);
+  border: 2px solid var(--color-app);
+}
+
+.tf-agent-step--streaming .tf-agent-step__dot {
+  background: var(--color-lane-running-marker);
+  box-shadow: 0 0 0 3px
+    color-mix(in srgb, var(--color-lane-running-marker) 26%, transparent);
+  animation: tfPulse 1.8s ease-in-out infinite;
+}
+
+.tf-agent-step__meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.tf-agent-step__badge--streaming {
+  border-color: var(--color-warning);
+  background: var(--color-warning-muted);
+  color: var(--color-warning);
+}
+
+.tf-agent-step--latest .tf-agent-step__text,
+.tf-agent-step--latest .tf-agent-step__text .agents-message__markdown {
+  color: var(--color-text);
+  font-size: 13.5px;
+  line-height: 1.6;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .tf-row--just-settled {
+  .tf-row--just-settled,
+  .tf-agent-step--streaming .tf-agent-step__dot {
     animation: none;
   }
 

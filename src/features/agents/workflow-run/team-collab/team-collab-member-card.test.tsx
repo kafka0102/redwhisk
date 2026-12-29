@@ -282,12 +282,15 @@ describe("TeamCollabMemberCard", () => {
       "工具调用告警",
     );
     expect(container.querySelector(".tf-live-pill")).toBeNull();
-    expect(container.querySelector(".tf-live-status")).toBeNull();
+    expect(container.querySelectorAll(".tf-live-status")).toHaveLength(1);
+    expect(rows[1]?.querySelector(".tf-live-status")).toBeNull();
+    expect(rows[2]?.querySelector(".tf-live-status")).toHaveTextContent(
+      "read_file: src/app.ts",
+    );
     expect(container.querySelector(".tf-feed-notice")).toBeNull();
     expect(container.querySelector(".tf-stream-draft")).toBeNull();
     expect(container.querySelector(".tf-steps")).toBeNull();
     expect(screen.queryByText("检查边界条件")).toBeNull();
-    expect(screen.queryByText("read_file: src/app.ts")).toBeNull();
     expect(screen.queryByRole("button", { name: "完成本阶段" })).toBeNull();
     expect(screen.getAllByText("架构师").length).toBeGreaterThan(0);
     expect(screen.getAllByText("方案澄清").length).toBeGreaterThan(0);
