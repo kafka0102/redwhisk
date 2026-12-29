@@ -113,13 +113,15 @@ const ANTIGRAVITY_MODELS: AgentModel[] = [
     isDefault: false,
     defaultReasoningEffort: "high",
     supportedReasoningEfforts: ["low", "medium", "high"],
+    supportsReasoningEffort: true,
   },
   {
-    modelId: "gemini-pro-orchestrator-neon",
-    displayName: "Orchestrator (Neon)",
+    modelId: "gemini-4-carbon",
+    displayName: "Gemini 4 Carbon",
     isDefault: true,
     defaultReasoningEffort: "high",
     supportedReasoningEfforts: ["low", "medium", "high"],
+    supportsReasoningEffort: true,
   },
 ];
 
@@ -145,7 +147,7 @@ const LEADER_MEMBER: TeamCollabDirectiveMember = {
   agentProfileId: 12,
   agentProfileName: "Antigravity",
   agentType: "antigravity",
-  defaultModel: "Orchestrator (Neon)",
+  defaultModel: "Gemini 4 Carbon",
 };
 
 function makeDirectiveResponse(): DispatchWorkflowDirectiveResponse {
@@ -291,7 +293,7 @@ describe("小队协作默认思考等级与显示名模型对齐回归测试", (
     });
   });
 
-  it("显示名 defaultModel（Orchestrator (Neon)）匹配归一化目录后展示高且透传规范 modelId/effort", async () => {
+  it("显示名 defaultModel（Gemini 4 Carbon）匹配归一化目录后展示高且透传规范 modelId/effort", async () => {
     const user = userEvent.setup();
     listAgentProfileModelsMock.mockResolvedValue(ANTIGRAVITY_CATALOG);
 
@@ -326,10 +328,10 @@ describe("小队协作默认思考等级与显示名模型对齐回归测试", (
     // 模型下拉应高亮归一化后的规范条目
     const modelTrigger = screen.getByRole("combobox", { name: "选择模型" });
     await user.click(modelTrigger);
-    const orchestratorOption = await screen.findByRole("option", {
-      name: /Orchestrator \(Neon\)/,
+    const carbonOption = await screen.findByRole("option", {
+      name: /Gemini 4 Carbon/,
     });
-    expect(orchestratorOption).toHaveAttribute("aria-selected", "true");
+    expect(carbonOption).toHaveAttribute("aria-selected", "true");
     expect(
       screen.getByRole("option", { name: /Gemini 4 Neon/ }),
     ).toHaveAttribute("aria-selected", "false");
@@ -345,7 +347,7 @@ describe("小队协作默认思考等级与显示名模型对齐回归测试", (
         runId: 4,
         targetMemberId: 1,
         prompt: "继续推进",
-        model: "gemini-pro-orchestrator-neon",
+        model: "gemini-4-carbon",
         effort: "high",
       }),
     );
@@ -474,13 +476,15 @@ describe("小队协作默认思考等级与显示名模型对齐回归测试", (
           isDefault: true,
           defaultReasoningEffort: "medium",
           supportedReasoningEfforts: ["low", "medium", "high"],
+          supportsReasoningEffort: true,
         },
         {
-          modelId: "gemini-pro-orchestrator-neon",
-          displayName: "Orchestrator (Neon)",
+          modelId: "gemini-4-carbon",
+          displayName: "Gemini 4 Carbon",
           isDefault: false,
           defaultReasoningEffort: "low",
           supportedReasoningEfforts: ["low", "medium", "high"],
+          supportsReasoningEffort: true,
         },
       ],
     };
@@ -649,7 +653,7 @@ describe("小队协作默认思考等级与显示名模型对齐回归测试", (
     const modelTrigger = screen.getByRole("combobox", { name: "选择模型" });
     await user.click(modelTrigger);
     await user.click(
-      await screen.findByRole("option", { name: /Orchestrator \(Neon\)/ }),
+      await screen.findByRole("option", { name: /Gemini 4 Carbon/ }),
     );
     await waitFor(() => expect(effortTrigger).toHaveTextContent("低"));
     unmount();
@@ -723,7 +727,7 @@ describe("小队协作默认思考等级与显示名模型对齐回归测试", (
           ]}
           currentAgentId={12}
           models={ANTIGRAVITY_MODELS}
-          selectedModelId="Orchestrator (Neon)"
+          selectedModelId="Gemini 4 Carbon"
           isLoadingModels={false}
           modelsError={null}
           isModelReadOnly={false}
@@ -833,14 +837,14 @@ describe("小队协作默认思考等级与显示名模型对齐回归测试", (
         <AgentModelCombobox
           ariaLabel="成员默认模型"
           models={ANTIGRAVITY_MODELS}
-          value="Orchestrator (Neon)"
+          value="Gemini 4 Carbon"
           onChange={vi.fn()}
         />
       </I18nProvider>,
     );
     await user.click(screen.getByRole("combobox", { name: "成员默认模型" }));
     expect(
-      await screen.findByRole("option", { name: /Orchestrator \(Neon\)/ }),
+      await screen.findByRole("option", { name: /Gemini 4 Carbon/ }),
     ).toHaveAttribute("aria-selected", "true");
     expect(
       screen.getByRole("option", { name: /Gemini 4 Neon/ }),
@@ -858,7 +862,7 @@ describe("小队协作默认思考等级与显示名模型对齐回归测试", (
       </I18nProvider>,
     );
     expect(
-      screen.getByRole("option", { name: /Orchestrator \(Neon\)/ }),
+      screen.getByRole("option", { name: /Gemini 4 Carbon/ }),
     ).toHaveAttribute("aria-selected", "false");
     expect(
       screen.getByRole("option", { name: /Gemini 4 Neon/ }),

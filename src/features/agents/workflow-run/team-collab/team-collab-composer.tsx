@@ -164,8 +164,7 @@ export function TeamCollabComposer({
     vm.canDirective &&
     capabilities.canShowModel &&
     (isModelReadOnly || !capabilities.supportsModelSwitching);
-  const showThinkSelect =
-    vm.canDirective && capabilities.supportsReasoningEffort;
+  const showThinkSelect = vm.canDirective && modelPicker.showThinkSelect;
   const modelLabel =
     getAgentModelDisplayLabel(currentModel, selectedModelId) ||
     capabilities.modelTypeLabel;

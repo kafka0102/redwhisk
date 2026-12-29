@@ -31,7 +31,10 @@ import {
   UnifiedComposerShell,
   type UnifiedComposerErrorItem,
 } from "./unified-composer-shell";
+import { resolveModelEffortSupport } from "./effort-level-meta";
 import { useComposerTriggerMenu } from "./use-composer-trigger-menu";
+
+const DEFAULT_THINK_OPTIONS = ["low", "medium", "high", "xhigh"] as const;
 
 export const AgentComposer = memo(function AgentComposer({
   projectId,
@@ -197,15 +200,20 @@ export const AgentComposer = memo(function AgentComposer({
     workspacePath,
   });
 
-  // Think 选项取当前模型的 supportedReasoningEfforts，空则回退常见取值。
-  const thinkOptions = useMemo(() => {
-    const currentModel = findAgentModelByIdOrAlias(models, selectedModelId);
-    const supported = currentModel?.supportedReasoningEfforts ?? [];
-    if (supported.length > 0) {
-      return supported;
-    }
-    return ["low", "medium", "high", "xhigh"];
-  }, [models, selectedModelId]);
+  // Think 选项经共享能力判定解析：supportsReasoningEffort=false 时置空，Codex 空列表保留回退。
+  const currentModel = useMemo(
+    () => findAgentModelByIdOrAlias(models, selectedModelId),
+    [models, selectedModelId],
+  );
+  const { thinkOptions } = useMemo(
+    () =>
+      resolveModelEffortSupport(
+        currentModel,
+        capabilities.supportsReasoningEffort,
+        DEFAULT_THINK_OPTIONS,
+      ),
+    [capabilities.supportsReasoningEffort, currentModel],
+  );
 
   const hasSavedAttachment = attachments.some(
     (attachment) => attachment.status === "saved",

@@ -157,20 +157,6 @@ export function useAgentModels({
   // 选中值优先级：数据源 currentModelId > 列表默认。纯渲染期派生，无 setState。
   const selectedModelId = currentModelId ?? deriveDefaultModelId(models);
 
-  const selectModel = useCallback(
-    async (modelId: string) => {
-      setError(null);
-      try {
-        await onBeforeSelectModel?.();
-        await setAgentModel({ projectId, sessionId, modelId });
-        // 后端经 model_changed 事件回传 currentModelId，选择器自动跟随。
-      } catch (selectError) {
-        setError(getCommandErrorMessage(selectError, t));
-      }
-    },
-    [onBeforeSelectModel, projectId, sessionId, t],
-  );
-
   const refreshModels = useCallback(async () => {
     if (!enabled) {
       return;
@@ -212,6 +198,22 @@ export function useAgentModels({
       }
     }
   }, [agentProfileId, enabled, projectId, sessionId, t]);
+
+  const selectModel = useCallback(
+    async (modelId: string) => {
+      setError(null);
+      try {
+        await onBeforeSelectModel?.();
+        await setAgentModel({ projectId, sessionId, modelId });
+        // 后端经 model_changed 事件回传 currentModelId，选择器自动跟随。
+        // 非阻塞刷新活跃目录，获取新模型的 supportsReasoningEffort 与 supportedReasoningEfforts。
+        void refreshModels();
+      } catch (selectError) {
+        setError(getCommandErrorMessage(selectError, t));
+      }
+    },
+    [onBeforeSelectModel, projectId, refreshModels, sessionId, t],
+  );
 
   return {
     models,

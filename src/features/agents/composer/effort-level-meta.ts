@@ -3,6 +3,8 @@
  * 与 React 组件 `EffortSignalIcon` 分离以兼容 Vite React Fast Refresh。
  */
 
+import type { AgentModel } from "../agent-stream-types";
+
 export type EffortTone = "low" | "medium" | "high" | "xhigh";
 
 export type EffortDescriptionKey =
@@ -86,4 +88,65 @@ export function resolveDefaultReasoningEffort(
   if (thinkOptions.includes("medium")) return "medium";
   if (thinkOptions.includes("high")) return "high";
   return thinkOptions[0] ?? null;
+}
+
+export interface ModelEffortSupport {
+  showThinkSelect: boolean;
+  thinkOptions: readonly string[];
+  defaultEffort: string | null;
+}
+
+/**
+ * 结合 provider 能力与模型自身 supportsReasoningEffort 解析思考级别展示状态。
+ * 保持 supportsReasoningEffort === undefined 且支持列表为空时的 fallbackOptions 回退语义（如 Codex）。
+ */
+export function resolveModelEffortSupport(
+  model: AgentModel | undefined,
+  providerSupportsEffort: boolean,
+  fallbackOptions: readonly string[],
+): ModelEffortSupport {
+  if (!providerSupportsEffort || model?.supportsReasoningEffort === false) {
+    return {
+      showThinkSelect: false,
+      thinkOptions: [],
+      defaultEffort: null,
+    };
+  }
+  const thinkOptions =
+    model && model.supportedReasoningEfforts.length > 0
+      ? model.supportedReasoningEfforts
+      : fallbackOptions;
+  return {
+    showThinkSelect: true,
+    thinkOptions,
+    defaultEffort: resolveDefaultReasoningEffort(
+      model?.defaultReasoningEffort,
+      thinkOptions,
+    ),
+  };
+}
+
+/**
+ * 校验并规范化当前 effort 覆盖值是否适用于目标模型；
+ * 不支持或不在目标选项集合内（忽略大小写）时返回 null，否则返回规范选项原值。
+ */
+export function reconcileEffortOverrideForModel(
+  overrideEffort: string | null,
+  model: AgentModel | undefined,
+  providerSupportsEffort: boolean,
+  fallbackOptions: readonly string[],
+): string | null {
+  const trimmed = overrideEffort?.trim() ?? "";
+  if (trimmed === "") return null;
+  const support = resolveModelEffortSupport(
+    model,
+    providerSupportsEffort,
+    fallbackOptions,
+  );
+  if (!support.showThinkSelect) return null;
+  const lower = trimmed.toLowerCase();
+  return (
+    support.thinkOptions.find((option) => option.toLowerCase() === lower) ??
+    null
+  );
 }

@@ -23,7 +23,7 @@ import type { ComposerEffort } from "./composer-types";
 import { EffortSignalIcon } from "./effort-level-icon";
 import {
   getEffortLevelMeta,
-  resolveDefaultReasoningEffort,
+  resolveModelEffortSupport,
 } from "./effort-level-meta";
 
 interface ComposerControlsProps {
@@ -40,7 +40,7 @@ interface ComposerControlsProps {
   onRefreshModels?: () => void;
   onModelPickerOpenChange?: (open: boolean) => void;
   effort: ComposerEffort;
-  thinkOptions: string[];
+  thinkOptions: readonly string[];
   onSelectEffort: (effort: ComposerEffort) => void;
   isSending: boolean;
   isSubmitting: boolean;
@@ -93,13 +93,12 @@ export function ComposerControls({
   const effortLabel = (value: string): string =>
     EFFORT_KEY[value] ? t(EFFORT_KEY[value]) : value;
   const currentModel = findAgentModelByIdOrAlias(models, selectedModelId);
-  const effortValue =
-    effort ??
-    resolveDefaultReasoningEffort(
-      currentModel?.defaultReasoningEffort,
-      thinkOptions,
-    ) ??
-    "";
+  const modelEffortSupport = resolveModelEffortSupport(
+    currentModel,
+    capabilities.supportsReasoningEffort,
+    thinkOptions,
+  );
+  const effortValue = effort ?? modelEffortSupport.defaultEffort ?? "";
   // canShowModel 控制是否展示模型区域；isModelReadOnly（后端按第三方接口判定）
   // 与 supportsModelSwitching 决定是只读标签还是可切换双栏下拉。
   const showModelSelect =
@@ -109,7 +108,7 @@ export function ComposerControls({
   const showReadOnlyModel =
     capabilities.canShowModel &&
     (isModelReadOnly || !capabilities.supportsModelSwitching);
-  const showThinkSelect = capabilities.supportsReasoningEffort && !isReadOnly;
+  const showThinkSelect = modelEffortSupport.showThinkSelect && !isReadOnly;
   // 遵循 ADR-0076：优先展示 displayName，其次 wireModel，再其次 modelId。
   const modelLabel =
     getAgentModelDisplayLabel(currentModel, selectedModelId) ||

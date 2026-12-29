@@ -12,7 +12,11 @@ import type {
 } from "../../agent-stream-types";
 import { buildSessionPickerAgents } from "../../composer/agent-model-picker-types";
 import type { ComposerEffort } from "../../composer/composer-types";
-import { resolveDefaultReasoningEffort } from "../../composer/effort-level-meta";
+import {
+  reconcileEffortOverrideForModel,
+  resolveDefaultReasoningEffort,
+  resolveModelEffortSupport,
+} from "../../composer/effort-level-meta";
 import { SAFE_DEFAULT_CAPABILITIES } from "../../composer/use-agent-models";
 import type { TeamCollabDirectiveMember } from "./team-collab-types";
 
@@ -129,25 +133,39 @@ export function useTeamCollabModelPicker({
     [models, rawSelectedModelId],
   );
   const selectedModelId = currentModel?.modelId ?? rawSelectedModelId;
-  const thinkOptions = useMemo(
+  const { showThinkSelect, thinkOptions } = useMemo(
     () =>
-      currentModel && currentModel.supportedReasoningEfforts.length > 0
-        ? currentModel.supportedReasoningEfforts
-        : DEFAULT_THINK_OPTIONS,
-    [currentModel],
+      resolveModelEffortSupport(
+        currentModel,
+        capabilities.supportsReasoningEffort,
+        DEFAULT_THINK_OPTIONS,
+      ),
+    [capabilities.supportsReasoningEffort, currentModel],
+  );
+  const validatedEffortOverride = useMemo(
+    () =>
+      reconcileEffortOverrideForModel(
+        effortOverride,
+        currentModel,
+        capabilities.supportsReasoningEffort,
+        DEFAULT_THINK_OPTIONS,
+      ),
+    [capabilities.supportsReasoningEffort, currentModel, effortOverride],
   );
   const trimmedLiveEffort =
     modelOverride === null ? activeSessionEffort?.trim() || null : null;
-  const liveEffort =
-    trimmedLiveEffort && thinkOptions.includes(trimmedLiveEffort)
-      ? trimmedLiveEffort
-      : null;
-  const directiveEffort: ComposerEffort = capabilities.supportsReasoningEffort
-    ? (effortOverride ??
+  const liveEffort = reconcileEffortOverrideForModel(
+    trimmedLiveEffort,
+    currentModel,
+    capabilities.supportsReasoningEffort,
+    DEFAULT_THINK_OPTIONS,
+  );
+  const directiveEffort: ComposerEffort = showThinkSelect
+    ? (validatedEffortOverride ??
       liveEffort ??
       (currentModel?.defaultReasoningEffort?.trim() || null))
     : null;
-  const selectedEffort: ComposerEffort = capabilities.supportsReasoningEffort
+  const selectedEffort: ComposerEffort = showThinkSelect
     ? (directiveEffort ?? resolveDefaultReasoningEffort(null, thinkOptions))
     : null;
 
@@ -171,12 +189,21 @@ export function useTeamCollabModelPicker({
 
   const selectModel = useCallback(
     (modelId: string) =>
-      setOverride((prev) => ({
-        scopeKey,
-        model: modelId,
-        effort: prev.scopeKey === scopeKey ? prev.effort : null,
-      })),
-    [scopeKey],
+      setOverride((prev) => {
+        const prevEffort = prev.scopeKey === scopeKey ? prev.effort : null;
+        const nextModel = findAgentModelByIdOrAlias(models, modelId);
+        return {
+          scopeKey,
+          model: modelId,
+          effort: reconcileEffortOverrideForModel(
+            prevEffort,
+            nextModel,
+            capabilities.supportsReasoningEffort,
+            DEFAULT_THINK_OPTIONS,
+          ),
+        };
+      }),
+    [capabilities.supportsReasoningEffort, models, scopeKey],
   );
 
   const selectEffort = useCallback(
@@ -219,6 +246,7 @@ export function useTeamCollabModelPicker({
     directiveEffort,
     selectedEffort,
     thinkOptions,
+    showThinkSelect,
     capabilities,
     isModelReadOnly,
     isLoadingModels,

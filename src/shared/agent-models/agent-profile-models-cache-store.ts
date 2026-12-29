@@ -83,6 +83,9 @@ function parseAgentModel(raw: unknown): AgentModel | null {
   if (typeof raw.defaultReasoningEffort === "string") {
     model.defaultReasoningEffort = raw.defaultReasoningEffort;
   }
+  if (typeof raw.supportsReasoningEffort === "boolean") {
+    model.supportsReasoningEffort = raw.supportsReasoningEffort;
+  }
   if (raw.costTier === "free" || raw.costTier === "paid") {
     model.costTier = raw.costTier;
   }
