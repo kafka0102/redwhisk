@@ -2,26 +2,32 @@ import { useEffect, useRef } from "react";
 
 import { playNotificationSound } from "../../../shared/audio/notification-sound";
 import {
+  WORKFLOW_PROGRESS_EVENT,
   WORKFLOW_RUN_UPDATED_EVENT,
+  type WorkflowProgressEvent,
   type WorkflowRunStatus,
   type WorkflowRunUpdatedEvent,
 } from "../../../shared/commands/workflow-run-commands";
 import { useAppPreferences, useI18n } from "../../../shared/i18n/i18n";
 import { useTauriEvent } from "../../../shared/tauri-event/use-tauri-event";
-import {
-  evictLruEntries,
-  touchLruEntry,
-} from "../../../shared/workspace/lru-map";
-import { readAgentTimeline } from "../agent-session-commands";
+import { touchLruEntry } from "../../../shared/workspace/lru-map";
 import type { AgentSessionListItem } from "../agent-session-commands";
 import {
   AGENT_SESSION_CONTROL_EVENT,
   type AgentSessionControlEventEnvelope,
 } from "../agent-control-events";
-import type {
-  AgentTimelineItem,
-  TimelineHistoryItem,
-} from "../agent-stream-types";
+import { parseWorkflowRunId } from "../workflow-run/workflow-run-projection";
+import {
+  createWorkflowRunNotificationCopy,
+  DEFAULT_DELIVERY_GUARD,
+  deliverNotification,
+  deliverSessionStatusNotification,
+  MAX_TRACKED_WORKFLOW_RUNS,
+  pruneTrackedWorkflowRuns,
+  recordNotifiedKey,
+  touchTrackedWorkflowRun,
+  type WorkflowRunTrackingState,
+} from "./agent-session-notification-helpers";
 import {
   createAgentSessionNotificationIntent,
   type AgentSessionNotificationIntent,
@@ -30,12 +36,24 @@ import {
   agentSessionNotificationTransport,
   type AgentSessionNotificationTransport,
 } from "./agent-session-notification-transport";
-import { createAgentSessionStatusNotificationIntent } from "./session-monitor-rules";
 import {
+  createWorkflowDirectiveCompletedIntent,
+  createWorkflowInteractiveTurnCompletedIntent,
+  createWorkflowPlanRevisionNotificationIntent,
   createWorkflowRunNotificationIntent,
   getWorkflowRunNotificationToastId,
-  type WorkflowRunNotificationCopy,
+  isWorkflowProgressDismissalEvent,
+  parseDirectiveRoundFromWorkflowNodeId,
 } from "./workflow-run-notification-rules";
+
+export {
+  MAX_NOTIFIED_KEYS,
+  MAX_TRACKED_WORKFLOW_RUNS,
+  pruneTrackedWorkflowRuns,
+  recordNotifiedKey,
+  touchTrackedWorkflowRun,
+  type WorkflowRunTrackingState,
+} from "./agent-session-notification-helpers";
 
 interface AgentSessionNotificationProject {
   id: number;
@@ -46,33 +64,27 @@ interface SessionNotificationMeta {
   issueNumber: number | null;
   projectName: string;
   sessionKind: AgentSessionListItem["sessionKind"];
+  workflowRunNodeId: string | null;
+  workflowRunId: number | null;
 }
 
-function createWorkflowRunNotificationCopy(
-  t: ReturnType<typeof useI18n>["t"],
-): WorkflowRunNotificationCopy {
-  return {
-    completedTitle: (projectName) =>
-      t("agentsFeature.workflowRun.notifyCompletedTitle", { projectName }),
-    completedBody: (runId) =>
-      t("agentsFeature.workflowRun.notifyCompletedBody", { runId }),
-    waitingTitle: (projectName) =>
-      t("agentsFeature.workflowRun.notifyWaitingTitle", { projectName }),
-    waitingBody: (runId) =>
-      t("agentsFeature.workflowRun.notifyWaitingBody", { runId }),
-    failedTitle: (projectName) =>
-      t("agentsFeature.workflowRun.notifyFailedTitle", { projectName }),
-    failedBody: (runId) =>
-      t("agentsFeature.workflowRun.notifyFailedBody", { runId }),
-    fallbackProjectName: t(
-      "agentsFeature.workflowRun.notifyFallbackProjectName",
-    ),
-  };
+interface InteractiveNodeNotificationTarget {
+  runId: number;
+  nodeName: string;
+}
+
+export interface WorkflowRunNotificationNodeSnapshot {
+  nodeId: string;
+  name: string;
+  nodeType: string;
+  sessionId: number | null;
 }
 
 export interface WorkflowRunNotificationSnapshot {
   id: number;
   status: WorkflowRunStatus;
+  activeNodeId?: string | null;
+  nodes?: ReadonlyArray<WorkflowRunNotificationNodeSnapshot>;
 }
 
 interface UseAgentSessionNotificationsArgs {
@@ -81,81 +93,6 @@ interface UseAgentSessionNotificationsArgs {
   workflowRuns?: ReadonlyArray<WorkflowRunNotificationSnapshot>;
   activeWorkflowRunId?: number | null;
   transport?: AgentSessionNotificationTransport;
-}
-
-export const MAX_NOTIFIED_KEYS = 500;
-export const MAX_TRACKED_WORKFLOW_RUNS = 500;
-
-export interface WorkflowRunTrackingState {
-  lastStatusByRunId: Map<number, WorkflowRunStatus>;
-  seenRunIds: Set<number>;
-  deliverySeqByRunId: Map<number, number>;
-}
-
-/** 刷新指定 runId 在 3 个跟踪容器中的 LRU 顺序（仅更新已存在项）。 */
-export function touchTrackedWorkflowRun(
-  state: WorkflowRunTrackingState,
-  runId: number,
-): void {
-  state.seenRunIds.delete(runId);
-  state.seenRunIds.add(runId);
-  const status = state.lastStatusByRunId.get(runId);
-  if (status !== undefined) {
-    touchLruEntry(state.lastStatusByRunId, runId, status);
-  }
-  const seq = state.deliverySeqByRunId.get(runId);
-  if (seq !== undefined) {
-    touchLruEntry(state.deliverySeqByRunId, runId, seq);
-  }
-}
-
-/** 裁剪 workflow run 跟踪容器至上限，并保护当前活跃与正在处理的 runId。 */
-export function pruneTrackedWorkflowRuns(
-  state: WorkflowRunTrackingState,
-  activeRunIds: ReadonlySet<number>,
-  maxSize: number = MAX_TRACKED_WORKFLOW_RUNS,
-  protectedRunId?: number,
-): void {
-  const isProtected = (runId: number) =>
-    runId === protectedRunId || activeRunIds.has(runId);
-  if (state.seenRunIds.size > maxSize) {
-    for (const runId of state.seenRunIds) {
-      if (state.seenRunIds.size <= maxSize) {
-        break;
-      }
-      if (isProtected(runId)) {
-        continue;
-      }
-      state.seenRunIds.delete(runId);
-      state.lastStatusByRunId.delete(runId);
-      state.deliverySeqByRunId.delete(runId);
-    }
-  }
-  evictLruEntries(state.lastStatusByRunId, maxSize, isProtected);
-  evictLruEntries(state.deliverySeqByRunId, maxSize, isProtected);
-}
-
-/**
- * 将已通知键记入有界 FIFO 集合；若键已存在返回 `false`，否则写入并按上限淘汰最旧键。
- */
-export function recordNotifiedKey(
-  set: Set<string>,
-  key: string,
-  maxSize: number = MAX_NOTIFIED_KEYS,
-): boolean {
-  if (set.has(key)) {
-    return false;
-  }
-  set.add(key);
-  if (set.size > maxSize) {
-    for (const oldest of set) {
-      set.delete(oldest);
-      if (set.size <= maxSize) {
-        break;
-      }
-    }
-  }
-  return true;
 }
 
 export function useAgentSessionNotifications({
@@ -174,6 +111,9 @@ export function useAgentSessionNotifications({
   const seenWorkflowRunIdsRef = useRef<Set<number>>(new Set());
   const workflowDeliverySeqByRunIdRef = useRef<Map<number, number>>(new Map());
   const activeWorkflowRunIdsRef = useRef<Set<number>>(new Set());
+  const workflowInteractiveNodeBySessionIdRef = useRef<
+    Map<number, InteractiveNodeNotificationTarget>
+  >(new Map());
   const activeWorkflowRunIdRef = useRef<number | null>(
     activeWorkflowRunId ?? null,
   );
@@ -200,6 +140,29 @@ export function useAgentSessionNotifications({
     return next;
   };
 
+  const dispatchWorkflowIntent = (
+    runId: number,
+    intent: AgentSessionNotificationIntent,
+  ): void => {
+    const trackingState = getWorkflowTrackingState();
+    touchTrackedWorkflowRun(trackingState, runId);
+    const deliverySeq = bumpWorkflowDeliverySeq(runId);
+    pruneTrackedWorkflowRuns(
+      trackingState,
+      activeWorkflowRunIdsRef.current,
+      MAX_TRACKED_WORKFLOW_RUNS,
+      runId,
+    );
+    if (notificationReminderRef.current) {
+      playNotificationSound();
+    }
+    void deliverNotification(intent, transport, {
+      shouldDeliver: () =>
+        workflowDeliverySeqByRunIdRef.current.get(runId) === deliverySeq,
+      suppressInApp: () => activeWorkflowRunIdRef.current === runId,
+    });
+  };
+
   useEffect(() => {
     activeWorkflowRunIdRef.current = activeWorkflowRunId ?? null;
     if (activeWorkflowRunId != null) {
@@ -215,8 +178,22 @@ export function useAgentSessionNotifications({
     }
     const trackingState = getWorkflowTrackingState();
     const activeRunIds = new Set<number>();
+    const nextInteractiveBySessionId = new Map<
+      number,
+      InteractiveNodeNotificationTarget
+    >();
     for (const run of workflowRuns) {
       activeRunIds.add(run.id);
+      if (run.nodes) {
+        for (const node of run.nodes) {
+          if (node.nodeType === "interactive" && node.sessionId != null) {
+            nextInteractiveBySessionId.set(node.sessionId, {
+              runId: run.id,
+              nodeName: node.name,
+            });
+          }
+        }
+      }
       const alreadySeen = seenWorkflowRunIdsRef.current.has(run.id);
       touchTrackedWorkflowRun(trackingState, run.id);
       if (run.status === "running" || run.status === "cancelled") {
@@ -233,6 +210,7 @@ export function useAgentSessionNotifications({
       }
     }
     activeWorkflowRunIdsRef.current = activeRunIds;
+    workflowInteractiveNodeBySessionIdRef.current = nextInteractiveBySessionId;
     pruneTrackedWorkflowRuns(trackingState, activeRunIds);
   }, [transport, workflowRuns]);
 
@@ -254,16 +232,56 @@ export function useAgentSessionNotifications({
     AGENT_SESSION_CONTROL_EVENT,
     (envelope) => {
       const sessionMeta = sessionMetaByIdRef.current.get(envelope.sessionId);
-      if (
-        sessionMeta?.sessionKind === "workflow_node" &&
-        envelope.event.type === "turn_completed"
-      ) {
-        return;
-      }
       const projectName =
         projectsByIdRef.current.get(envelope.projectId) ??
         sessionMeta?.projectName ??
         "";
+      if (
+        sessionMeta?.sessionKind === "subagent" &&
+        sessionMeta.workflowRunId !== null
+      ) {
+        if (envelope.event.type === "turn_completed") {
+          return;
+        }
+        if (envelope.event.type === "turn_failed") {
+          const round = parseDirectiveRoundFromWorkflowNodeId(
+            sessionMeta.workflowRunNodeId,
+          );
+          if (round !== null) {
+            recordNotifiedKey(
+              notifiedKeysRef.current,
+              `workflow-directive-completed:${sessionMeta.workflowRunId}:${round}`,
+            );
+          }
+        }
+      }
+      if (
+        sessionMeta?.sessionKind === "workflow_node" &&
+        envelope.event.type === "turn_completed"
+      ) {
+        const interactiveNode =
+          workflowInteractiveNodeBySessionIdRef.current.get(envelope.sessionId);
+        if (!interactiveNode) {
+          return;
+        }
+        const intent = createWorkflowInteractiveTurnCompletedIntent(
+          {
+            runId: interactiveNode.runId,
+            sessionId: envelope.sessionId,
+            turnKey: envelope.event.turnId ?? envelope.seq,
+            nodeName: interactiveNode.nodeName,
+          },
+          {
+            copy: createWorkflowRunNotificationCopy(tRef.current),
+            projectName,
+          },
+        );
+        if (!recordNotifiedKey(notifiedKeysRef.current, intent.key)) {
+          return;
+        }
+        dispatchWorkflowIntent(interactiveNode.runId, intent);
+        return;
+      }
       const intent = createAgentSessionNotificationIntent(envelope, {
         copy: messagesRef.current.agentNotifications,
         issueNumber: sessionMeta?.issueNumber ?? undefined,
@@ -286,6 +304,30 @@ export function useAgentSessionNotifications({
       void deliverNotification(intent, transport, DEFAULT_DELIVERY_GUARD);
     },
   );
+
+  useTauriEvent<WorkflowProgressEvent>(WORKFLOW_PROGRESS_EVENT, (event) => {
+    if (isWorkflowProgressDismissalEvent(event.eventType)) {
+      bumpWorkflowDeliverySeq(event.runId);
+      transport.dismissInAppNotification(
+        getWorkflowRunNotificationToastId(event.runId),
+      );
+      return;
+    }
+    const context = {
+      copy: createWorkflowRunNotificationCopy(tRef.current),
+      projectName: projectsByIdRef.current.get(event.projectId) ?? "",
+    };
+    const intent =
+      createWorkflowPlanRevisionNotificationIntent(event, context) ??
+      createWorkflowDirectiveCompletedIntent(event, context);
+    if (!intent) {
+      return;
+    }
+    if (!recordNotifiedKey(notifiedKeysRef.current, intent.key)) {
+      return;
+    }
+    dispatchWorkflowIntent(event.runId, intent);
+  });
 
   useTauriEvent<WorkflowRunUpdatedEvent>(
     WORKFLOW_RUN_UPDATED_EVENT,
@@ -348,15 +390,20 @@ export function useAgentSessionNotifications({
       const previousStatus = sessionStatusByIdRef.current.get(
         session.sessionId,
       );
+      const workflowRunId = parseWorkflowRunId(session.workflowRunNodeId);
       nextStatusById.set(session.sessionId, session.status);
       nextSessionMetaById.set(session.sessionId, {
         issueNumber: session.issueNumber,
         projectName: session.projectName,
         sessionKind: session.sessionKind,
+        workflowRunNodeId: session.workflowRunNodeId,
+        workflowRunId,
       });
 
       const isSuppressedWorkflowClose =
-        session.sessionKind === "workflow_node" && session.status === "closed";
+        session.status === "closed" &&
+        (session.sessionKind === "workflow_node" ||
+          (session.sessionKind === "subagent" && workflowRunId !== null));
       if (
         previousStatus === "running" &&
         (session.status === "closed" || session.status === "crashed") &&
@@ -377,96 +424,4 @@ export function useAgentSessionNotifications({
     sessionStatusByIdRef.current = nextStatusById;
     sessionMetaByIdRef.current = nextSessionMetaById;
   }, [sessions, transport]);
-}
-
-const DEFAULT_DELIVERY_GUARD: DeliveryGuard = {
-  shouldDeliver: () => true,
-  suppressInApp: () => false,
-};
-
-interface DeliveryGuard {
-  shouldDeliver: () => boolean;
-  suppressInApp: () => boolean;
-}
-
-async function deliverNotification(
-  intent: AgentSessionNotificationIntent,
-  transport: AgentSessionNotificationTransport,
-  guard: DeliveryGuard,
-): Promise<void> {
-  let windowFocused: boolean;
-  try {
-    windowFocused = await transport.isWindowFocused();
-  } catch {
-    windowFocused = true;
-  }
-
-  if (!guard.shouldDeliver()) {
-    return;
-  }
-
-  if (windowFocused) {
-    if (!guard.suppressInApp()) {
-      transport.showInAppNotification(intent);
-    }
-    return;
-  }
-
-  await Promise.allSettled([
-    transport.requestAttention(intent.level),
-    transport.sendSystemNotification(intent),
-  ]);
-}
-
-function timelineItemOf(
-  entry: TimelineHistoryItem | AgentTimelineItem,
-): AgentTimelineItem {
-  return "item" in entry ? entry.item : entry;
-}
-
-async function deliverSessionStatusNotification({
-  messages,
-  projectId,
-  projectName,
-  session,
-  transport,
-}: {
-  messages: ReturnType<typeof useI18n>["messages"];
-  projectId: number;
-  projectName: string;
-  session: AgentSessionListItem;
-  transport: AgentSessionNotificationTransport;
-}): Promise<void> {
-  let timelineItems: AgentTimelineItem[];
-
-  try {
-    const timeline = await readAgentTimeline({
-      projectId,
-      sessionId: session.sessionId,
-    });
-    timelineItems = timeline.items.map(timelineItemOf);
-  } catch {
-    timelineItems = [];
-  }
-
-  const intent = createAgentSessionStatusNotificationIntent(
-    session,
-    timelineItems,
-    {
-      copy: messages.agentNotifications,
-      projectName,
-    },
-  );
-
-  if (!intent) {
-    return;
-  }
-
-  const closedAndFocused =
-    session.status === "closed" && (await transport.isWindowFocused());
-  if (closedAndFocused) {
-    return;
-  }
-
-  await deliverNotification(intent, transport, DEFAULT_DELIVERY_GUARD);
 }
