@@ -306,8 +306,15 @@ pub(in crate::features::agent_session) fn scan_capped_prefix_state(
         record_prefix_probe_bytes(bytes);
         return Ok(state);
     }
-    let (header_delta, header_bytes) =
-        scan_prefix_state_range(path, 0, PREFIX_HEADER_PROBE_BYTES, true)?;
+    // 跳过中间段时，头部 64 KiB 仅用于兜底恢复 model/effort；
+    // 绝不从头部收集 SubagentRoster 或 PermissionRequested，避免其配对的
+    // Ended/Resolved 落在被跳过的中间区间，导致历史子智能体永久卡在 running
+    // 或已解决审批幽灵复活。
+    let (mut state, header_bytes) = if need_model_or_effort {
+        scan_model_effort_range(path, 0, PREFIX_HEADER_PROBE_BYTES, false)?
+    } else {
+        (TimelineState::default(), 0)
+    };
     let tail_start = window_start.saturating_sub(PREFIX_COLD_SCAN_TAIL_BUDGET_BYTES);
     let mut reader =
         open_session_log_reader_range(path, tail_start, Some(window_start - tail_start))?;
@@ -318,8 +325,6 @@ pub(in crate::features::agent_session) fn scan_capped_prefix_state(
     } else {
         Default::default()
     };
-    let mut state = TimelineState::default();
-    header_delta.apply_into(&mut state);
     tail_delta.apply_into(&mut state);
     record_prefix_probe_bytes(
         header_bytes
