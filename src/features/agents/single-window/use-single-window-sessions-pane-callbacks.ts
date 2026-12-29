@@ -57,6 +57,10 @@ interface UseSingleWindowSessionsPaneCallbacksInput {
   onOpenIssue?: (request: SingleWindowOpenIssueRequest) => void;
   onPromoteToWorkflow?: (sessionId: number) => void;
   onApproveTeamGate?: (sessionId: number) => void;
+  onRetryTeamGate?: (sessionId: number) => void;
+  onRerunTeamNote?: (sessionId: number) => void;
+  onSkipFailedTeamGate?: (sessionId: number) => void;
+  onCancelWorkflow?: (sessionId: number) => void;
   onRerunTeamUpstream?: (sessionId: number) => void;
   onRerunReviewWorkflow?: (sessionId: number) => void;
   activeMemberId: number | null;
@@ -102,6 +106,10 @@ export function useSingleWindowSessionsPaneCallbacks({
   onOpenIssue,
   onPromoteToWorkflow: rawPromoteToWorkflow,
   onApproveTeamGate: rawApproveTeamGate,
+  onRetryTeamGate: rawRetryTeamGate,
+  onRerunTeamNote: rawRerunTeamNote,
+  onSkipFailedTeamGate: rawSkipFailedTeamGate,
+  onCancelWorkflow: rawCancelWorkflow,
   onRerunTeamUpstream: rawRerunTeamUpstream,
   onRerunReviewWorkflow: rawRerunReviewWorkflow,
   activeMemberId,
@@ -235,6 +243,30 @@ export function useSingleWindowSessionsPaneCallbacks({
         : undefined,
     [rawApproveTeamGate, selectedSessionId],
   );
+  const onRetryTeamGate = useMemo(
+    () =>
+      rawRetryTeamGate ? () => rawRetryTeamGate(selectedSessionId) : undefined,
+    [rawRetryTeamGate, selectedSessionId],
+  );
+  const onRerunTeamNote = useMemo(
+    () =>
+      rawRerunTeamNote ? () => rawRerunTeamNote(selectedSessionId) : undefined,
+    [rawRerunTeamNote, selectedSessionId],
+  );
+  const onSkipFailedTeamGate = useMemo(
+    () =>
+      rawSkipFailedTeamGate
+        ? () => rawSkipFailedTeamGate(selectedSessionId)
+        : undefined,
+    [rawSkipFailedTeamGate, selectedSessionId],
+  );
+  const onCancelWorkflow = useMemo(
+    () =>
+      rawCancelWorkflow
+        ? () => rawCancelWorkflow(selectedSessionId)
+        : undefined,
+    [rawCancelWorkflow, selectedSessionId],
+  );
 
   const onRerunTeamUpstream = useMemo(
     () =>
@@ -332,6 +364,10 @@ export function useSingleWindowSessionsPaneCallbacks({
     () => ({
       onPromoteToWorkflow,
       onApproveTeamGate,
+      onRetryTeamGate,
+      onRerunTeamNote,
+      onSkipFailedTeamGate,
+      onCancelWorkflow,
       onRerunTeamUpstream,
       onRerunReviewWorkflow,
       onToggleSidePanel,
@@ -342,10 +378,14 @@ export function useSingleWindowSessionsPaneCallbacks({
     }),
     [
       onApproveTeamGate,
+      onCancelWorkflow,
       onCloseTransitionMenu,
       onPromoteToWorkflow,
       onRerunReviewWorkflow,
+      onRerunTeamNote,
       onRerunTeamUpstream,
+      onRetryTeamGate,
+      onSkipFailedTeamGate,
       onToggleSidePanel,
       onToggleTransitionMenu,
       onTransitionAction,

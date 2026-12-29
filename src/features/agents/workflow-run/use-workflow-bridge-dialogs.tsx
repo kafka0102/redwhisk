@@ -2,6 +2,7 @@ import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { getCommandErrorMessage } from "../../../shared/commands/command-error";
 import {
+  cancelWorkflowRun,
   decideWorkflowGate,
   type WorkflowRunDetail,
   type WorkflowRunNodeRecord,
@@ -15,8 +16,10 @@ import {
 import {
   EMPTY_WORKFLOW_NODES,
   type GateDialogState,
+  type RecoveryConfirmDialogState,
 } from "./workflow-bridge-stores";
 import { WorkflowGateDialogs } from "./workflow-gate-dialogs";
+import { WorkflowRecoveryConfirmDialogs } from "./workflow-recovery-confirm-dialogs";
 
 export interface UseWorkflowBridgeDialogsOptions {
   loadLocalIssues: (projectId: number) => Promise<PromoteTargetIssueOption[]>;
@@ -38,6 +41,10 @@ export function useWorkflowBridgeDialogs({
   const [gateDialog, setGateDialog] = useState<GateDialogState | null>(null);
   const [gateSubmitting, setGateSubmitting] = useState(false);
   const [gateError, setGateError] = useState<string | null>(null);
+  const [recoveryDialog, setRecoveryDialog] =
+    useState<RecoveryConfirmDialogState | null>(null);
+  const [recoverySubmitting, setRecoverySubmitting] = useState(false);
+  const [recoveryError, setRecoveryError] = useState<string | null>(null);
   const [promoteSession, setPromoteSession] =
     useState<AgentSessionListItem | null>(null);
 
@@ -59,6 +66,11 @@ export function useWorkflowBridgeDialogs({
   const openGateDialog = useCallback((next: GateDialogState) => {
     setGateError(null);
     setGateDialog(next);
+  }, []);
+
+  const openRecoveryDialog = useCallback((next: RecoveryConfirmDialogState) => {
+    setRecoveryError(null);
+    setRecoveryDialog(next);
   }, []);
 
   const openPromoteDialog = useCallback((session: AgentSessionListItem) => {
@@ -101,7 +113,7 @@ export function useWorkflowBridgeDialogs({
   );
 
   const handleConfirmRerun = useCallback(
-    async (node: WorkflowRunNodeRecord, reason: string) => {
+    async (node: WorkflowRunNodeRecord, reason: string | null) => {
       await submitGate({
         runId: node.runId,
         nodeId: node.nodeId,
@@ -111,6 +123,37 @@ export function useWorkflowBridgeDialogs({
     },
     [submitGate],
   );
+
+  const handleCancelRecovery = useCallback(() => {
+    if (recoverySubmitting) return;
+    setRecoveryDialog(null);
+    setRecoveryError(null);
+  }, [recoverySubmitting]);
+
+  const handleConfirmRecovery = useCallback(async () => {
+    if (!recoveryDialog || recoverySubmitting) return;
+    setRecoverySubmitting(true);
+    setRecoveryError(null);
+    try {
+      if (recoveryDialog.kind === "skip_failed") {
+        await decideWorkflowGate({
+          runId: recoveryDialog.detail.run.id,
+          nodeId: recoveryDialog.targetNode.nodeId,
+          action: "approve",
+          reason: null,
+        });
+      } else {
+        await cancelWorkflowRun({ runId: recoveryDialog.detail.run.id });
+      }
+      await refreshRuns();
+      await refreshSessions();
+      setRecoveryDialog(null);
+    } catch (error: unknown) {
+      setRecoveryError(getCommandErrorMessage(error, t));
+    } finally {
+      setRecoverySubmitting(false);
+    }
+  }, [recoveryDialog, recoverySubmitting, refreshRuns, refreshSessions, t]);
 
   const handleGateDialogOpenChange = useCallback((nextOpen: boolean) => {
     if (!nextOpen) {
@@ -133,7 +176,11 @@ export function useWorkflowBridgeDialogs({
   }, []);
 
   const dialogsNode = useMemo(() => {
-    if (gateDialog === null && promoteSession === null) {
+    if (
+      gateDialog === null &&
+      recoveryDialog === null &&
+      promoteSession === null
+    ) {
       return null;
     }
     return (
@@ -152,6 +199,18 @@ export function useWorkflowBridgeDialogs({
             onOpenChange={handleGateDialogOpenChange}
           />
         ) : null}
+        {recoveryDialog !== null ? (
+          <WorkflowRecoveryConfirmDialogs
+            errorMessage={recoveryError}
+            isSubmitting={recoverySubmitting}
+            kind={recoveryDialog.kind}
+            open
+            targetNodeName={recoveryDialog.targetNode?.name ?? null}
+            workflowName={recoveryDialog.detail.run.workflowNameSnapshot}
+            onCancel={handleCancelRecovery}
+            onConfirm={handleConfirmRecovery}
+          />
+        ) : null}
         {promoteSession !== null ? (
           <PromoteToWorkflowDialog
             loadLocalIssues={loadLocalIssues}
@@ -167,6 +226,8 @@ export function useWorkflowBridgeDialogs({
     gateDialog,
     gateError,
     gateSubmitting,
+    handleCancelRecovery,
+    handleConfirmRecovery,
     handleConfirmRejectTo,
     handleConfirmRerun,
     handleGateDialogOpenChange,
@@ -174,10 +235,14 @@ export function useWorkflowBridgeDialogs({
     handlePromoted,
     loadLocalIssues,
     promoteSession,
+    recoveryDialog,
+    recoveryError,
+    recoverySubmitting,
   ]);
 
   return {
     openGateDialog,
+    openRecoveryDialog,
     openPromoteDialog,
     dialogsNode,
   };

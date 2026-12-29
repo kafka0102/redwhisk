@@ -24,6 +24,127 @@ export interface GateDialogState {
   reviewMode: boolean;
 }
 
+export type RecoveryConfirmDialogState =
+  | {
+      detail: WorkflowRunDetail;
+      kind: "skip_failed";
+      targetNode: WorkflowRunNodeRecord;
+    }
+  | {
+      detail: WorkflowRunDetail;
+      kind: "cancel_run";
+      targetNode: WorkflowRunNodeRecord | null;
+    };
+
+export interface TeamTopbarGateHandlersInput {
+  selectedRun: WorkflowRunDetail | null;
+  waitingNode: WorkflowRunNodeRecord | null;
+  reviewAnchorNode: WorkflowRunNodeRecord | null;
+  runNodeMutation: (
+    nodeId: string,
+    task: () => Promise<unknown>,
+  ) => Promise<void>;
+  decideGate: (input: {
+    runId: number;
+    nodeId: string;
+    action: "approve" | "rerun";
+    reason?: string | null;
+  }) => Promise<unknown>;
+  openGateDialog: (next: GateDialogState) => void;
+  openRecoveryDialog: (next: RecoveryConfirmDialogState) => void;
+}
+
+export function buildTeamTopbarGateHandlers(
+  input: TeamTopbarGateHandlersInput,
+) {
+  const {
+    selectedRun,
+    waitingNode,
+    reviewAnchorNode,
+    runNodeMutation,
+    decideGate,
+    openGateDialog,
+    openRecoveryDialog,
+  } = input;
+  return {
+    handleApproveTeamGate:
+      selectedRun && waitingNode
+        ? () => {
+            void runNodeMutation(waitingNode.nodeId, () =>
+              decideGate({
+                runId: selectedRun.run.id,
+                nodeId: waitingNode.nodeId,
+                action: "approve",
+              }),
+            );
+          }
+        : undefined,
+    handleRetryTeamGate:
+      selectedRun && waitingNode?.status === "failed"
+        ? () => {
+            void runNodeMutation(waitingNode.nodeId, () =>
+              decideGate({
+                runId: selectedRun.run.id,
+                nodeId: waitingNode.nodeId,
+                action: "rerun",
+                reason: null,
+              }),
+            );
+          }
+        : undefined,
+    handleRerunTeamNote:
+      selectedRun && waitingNode
+        ? () =>
+            openGateDialog({
+              detail: selectedRun,
+              kind: "rerun",
+              targetNode: waitingNode,
+              reviewMode: false,
+            })
+        : undefined,
+    handleSkipFailedTeamGate:
+      selectedRun && waitingNode?.status === "failed"
+        ? () =>
+            openRecoveryDialog({
+              kind: "skip_failed",
+              detail: selectedRun,
+              targetNode: waitingNode,
+            })
+        : undefined,
+    handleCancelWorkflow:
+      selectedRun &&
+      (selectedRun.run.status === "failed" ||
+        selectedRun.run.status === "waiting_approval")
+        ? () =>
+            openRecoveryDialog({
+              kind: "cancel_run",
+              detail: selectedRun,
+              targetNode: waitingNode,
+            })
+        : undefined,
+    handleRerunTeamUpstream:
+      selectedRun && waitingNode
+        ? () =>
+            openGateDialog({
+              detail: selectedRun,
+              kind: "reject_to",
+              targetNode: waitingNode,
+              reviewMode: false,
+            })
+        : undefined,
+    handleRerunReviewWorkflow:
+      selectedRun && reviewAnchorNode
+        ? () =>
+            openGateDialog({
+              detail: selectedRun,
+              kind: "reject_to",
+              targetNode: reviewAnchorNode,
+              reviewMode: true,
+            })
+        : undefined,
+  };
+}
+
 function mapMemberTabStatus(
   status: WorkflowRunNodeStatus | undefined,
 ): SessionWorkspaceMemberTabStatus {

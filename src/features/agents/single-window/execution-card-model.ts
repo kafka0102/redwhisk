@@ -86,7 +86,10 @@ function resolveStatusTone(
   if (category === "completed") {
     return "done";
   }
-  if (executionMeta?.activeNodeStatus === "waiting_approval") {
+  if (
+    executionMeta?.activeNodeStatus === "waiting_approval" ||
+    executionMeta?.activeNodeStatus === "failed"
+  ) {
     return "confirm";
   }
   if (category === "confirm") {

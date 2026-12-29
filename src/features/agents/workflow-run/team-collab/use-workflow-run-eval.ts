@@ -26,9 +26,7 @@ import { useI18n } from "../../../../shared/i18n/i18n";
 export function isTerminalWorkflowRunStatus(
   status: WorkflowRunStatus,
 ): boolean {
-  return (
-    status === "completed" || status === "failed" || status === "cancelled"
-  );
+  return status === "completed" || status === "cancelled";
 }
 
 export interface ApplyRecommendationParams {

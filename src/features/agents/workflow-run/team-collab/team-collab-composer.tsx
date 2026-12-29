@@ -67,7 +67,11 @@ const DISABLED_REASON_I18N_KEY: Record<
   tui_mode: "agentsFeature.workflowRun.composerReasonTuiMode",
   provider_unsupported:
     "agentsFeature.workflowRun.composerReasonProviderUnsupported",
-  run_not_running: "agentsFeature.workflowRun.composerReasonRunNotRunning",
+  run_failed_parked: "agentsFeature.workflowRun.composerReasonRunFailedParked",
+  run_waiting_approval:
+    "agentsFeature.workflowRun.composerReasonRunWaitingApproval",
+  run_completed_review:
+    "agentsFeature.workflowRun.composerReasonRunCompletedReview",
   run_terminal: "agentsFeature.workflowRun.composerReasonRunTerminal",
   no_running_node: "agentsFeature.workflowRun.composerReasonNoRunningNode",
   non_steerable_node:

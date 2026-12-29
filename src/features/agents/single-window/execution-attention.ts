@@ -127,7 +127,10 @@ export function isExecutionSessionActivelyRunning(
   ) {
     return true;
   }
-  if (activeNodeStatus === "waiting_approval") {
+  if (
+    activeNodeStatus === "waiting_approval" ||
+    activeNodeStatus === "failed"
+  ) {
     return false;
   }
   return isAgentTurnActivelyRunning(session);
@@ -152,7 +155,8 @@ function classifyExecutionBucket(
   }
   if (
     category === "confirm" ||
-    executionMeta?.activeNodeStatus === "waiting_approval"
+    executionMeta?.activeNodeStatus === "waiting_approval" ||
+    executionMeta?.activeNodeStatus === "failed"
   ) {
     return { bucket: "review", isConfirm: true };
   }

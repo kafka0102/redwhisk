@@ -855,9 +855,16 @@ describe("TeamCollabMemberCard", () => {
       </I18nProvider>,
     );
     expect(container.querySelector(".tf-avatar__dot--gate")).not.toBeNull();
-    expect(screen.getByRole("button", { name: "批准继续" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "退回上游…" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "补充重跑…" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "重试此节点" })).toBeDisabled();
+    expect(
+      screen.getByRole("button", { name: "退回阶段重跑…" }),
+    ).toBeDisabled();
+    expect(
+      screen.getByRole("button", { name: "带补充说明重跑…" }),
+    ).toBeDisabled();
+    expect(
+      screen.getByRole("button", { name: "跳过失败并继续" }),
+    ).toBeDisabled();
     await user.click(screen.getByRole("button", { name: "在 Tab 打开会话 →" }));
     expect(onOpenMemberTab).toHaveBeenCalledWith(505, failNode);
 

@@ -367,7 +367,7 @@ describe("SingleWindowSessionsPane member tab wiring", () => {
     expect(
       screen.queryByRole("menuitem", { name: /当前 Tab 切换/ }),
     ).toBeNull();
-    await user.click(screen.getByRole("menuitem", { name: "退回上游…" }));
+    await user.click(screen.getByRole("menuitem", { name: "退回阶段重跑…" }));
     expect(onRerunTeamUpstream).toHaveBeenCalledWith(100);
 
     await user.click(screen.getByRole("button", { name: "select-member:501" }));

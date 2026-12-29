@@ -17,6 +17,18 @@ export type SessionTopbarMenuItem =
       label: string;
     }
   | {
+      kind: "rerun-team-note";
+      label: string;
+    }
+  | {
+      kind: "skip-failed-gate";
+      label: string;
+    }
+  | {
+      kind: "cancel-workflow";
+      label: string;
+    }
+  | {
       kind: "rerun-review-workflow";
       label: string;
     }
@@ -62,7 +74,11 @@ export interface BuildSessionTopbarMenuItemsInput {
   switchModeLabel: string | null;
   executionKind?: ExecutionKind;
   hasWaitingApprovalGate?: boolean;
+  hasFailedGate?: boolean;
   canRerunUpstream?: boolean;
+  canRerunTeamNote?: boolean;
+  canSkipFailedGate?: boolean;
+  canCancelWorkflow?: boolean;
   canRerunReviewWorkflow?: boolean;
   hasViewIssue?: boolean;
   canPromoteToWorkflow?: boolean;
@@ -74,6 +90,9 @@ export interface BuildSessionTopbarMenuItemsInput {
     promoteToWorkflow?: string;
     viewIssue?: string;
     rerunUpstream?: string;
+    rerunTeamNote?: string;
+    skipFailedGate?: string;
+    cancelWorkflow?: string;
     rerunReviewWorkflow?: string;
   };
 }
@@ -108,7 +127,11 @@ export function buildSessionTopbarMenuItems({
   switchModeLabel,
   executionKind,
   hasWaitingApprovalGate = false,
+  hasFailedGate = false,
   canRerunUpstream = true,
+  canRerunTeamNote = false,
+  canSkipFailedGate = false,
+  canCancelWorkflow = false,
   canRerunReviewWorkflow = false,
   hasViewIssue = false,
   canPromoteToWorkflow = false,
@@ -124,19 +147,48 @@ export function buildSessionTopbarMenuItems({
       : "升级为小队工作流");
   const viewIssueLabel = labels.viewIssue ?? "查看 Issue 详情";
   const rerunUpstreamLabel = labels.rerunUpstream ?? "退回上游…";
+  const rerunTeamNoteLabel = labels.rerunTeamNote ?? "带补充说明重跑…";
+  const skipFailedGateLabel = labels.skipFailedGate ?? "跳过失败并继续…";
+  const cancelWorkflowLabel = labels.cancelWorkflow ?? "取消工作流…";
   const rerunReviewWorkflowLabel =
     labels.rerunReviewWorkflow ?? "退回节点重跑…";
+
+  const pushTeamGateItems = (target: SessionTopbarMenuItem[]) => {
+    if (executionKind !== "team") {
+      return;
+    }
+    if (hasFailedGate) {
+      if (canRerunTeamNote) {
+        target.push({ kind: "rerun-team-note", label: rerunTeamNoteLabel });
+      }
+      if (canRerunUpstream) {
+        target.push({ kind: "rerun-upstream", label: rerunUpstreamLabel });
+      }
+      if (canSkipFailedGate) {
+        target.push({ kind: "skip-failed-gate", label: skipFailedGateLabel });
+      }
+      if (canCancelWorkflow) {
+        target.push({ kind: "cancel-workflow", label: cancelWorkflowLabel });
+      }
+      return;
+    }
+    if (hasWaitingApprovalGate) {
+      if (canRerunUpstream) {
+        target.push({ kind: "rerun-upstream", label: rerunUpstreamLabel });
+      }
+      if (canRerunTeamNote) {
+        target.push({ kind: "rerun-team-note", label: rerunTeamNoteLabel });
+      }
+      if (canCancelWorkflow) {
+        target.push({ kind: "cancel-workflow", label: cancelWorkflowLabel });
+      }
+    }
+  };
 
   if (!isStandaloneSession) {
     if (transitionPhase === "running" || transitionPhase === "review") {
       const items: SessionTopbarMenuItem[] = [];
-      if (
-        executionKind === "team" &&
-        hasWaitingApprovalGate &&
-        canRerunUpstream
-      ) {
-        items.push({ kind: "rerun-upstream", label: rerunUpstreamLabel });
-      }
+      pushTeamGateItems(items);
       if (transitionPhase === "review" && canRerunReviewWorkflow) {
         items.push({
           kind: "rerun-review-workflow",
@@ -183,13 +235,7 @@ export function buildSessionTopbarMenuItems({
     }
 
     const items: SessionTopbarMenuItem[] = [];
-    if (
-      executionKind === "team" &&
-      hasWaitingApprovalGate &&
-      canRerunUpstream
-    ) {
-      items.push({ kind: "rerun-upstream", label: rerunUpstreamLabel });
-    }
+    pushTeamGateItems(items);
     if (shouldPromote) {
       items.push({ kind: "promote-to-workflow", label: promoteLabel });
     }
@@ -224,4 +270,109 @@ export function buildSessionTopbarMenuItems({
   items.push({ kind: "separator", id: "sep-delete" });
   items.push({ kind: "delete", label: labels.deleteSession });
   return prependActiveMemberTabToggle(items, activeMemberTabSwitchLabel);
+}
+
+export interface SessionTopbarSplitControlConfig {
+  label: string;
+  showToggle: boolean;
+  onMainClick: () => void;
+}
+
+export interface ResolveSessionTopbarSplitConfigInput {
+  isStandaloneSession: boolean;
+  isCompletedStandalone: boolean;
+  transitionPhase: "running" | "review" | "completed" | null;
+  executionKind?: ExecutionKind;
+  hasFailedGate?: boolean;
+  hasWaitingApprovalGate?: boolean;
+  canRenderTransitionButton: boolean;
+  canRenderTransitionMenu: boolean;
+  transitionButtonLabel: string | null;
+  retryFailedLabel: string;
+  approveGateLabel: string;
+  markDoneLabel: string;
+  closeMenu: () => void;
+  onRetryTeamGate?: () => void;
+  onApproveTeamGate?: () => void;
+  onTransitionMainAction: (action: SessionIssueTransitionAction) => void;
+  onCompleteStandaloneSession?: () => void;
+}
+
+/** 解析顶栏主操作 split 按钮文案与点击动作（失败门禁重试 > 待确认批准 > 流转 > 独立会话完成）。 */
+export function resolveSessionTopbarSplitConfig(
+  input: ResolveSessionTopbarSplitConfigInput,
+): SessionTopbarSplitControlConfig | null {
+  const {
+    isStandaloneSession,
+    isCompletedStandalone,
+    transitionPhase,
+    executionKind,
+    hasFailedGate = false,
+    hasWaitingApprovalGate = false,
+    canRenderTransitionButton,
+    canRenderTransitionMenu,
+    transitionButtonLabel,
+    retryFailedLabel,
+    approveGateLabel,
+    markDoneLabel,
+    closeMenu,
+    onRetryTeamGate,
+    onApproveTeamGate,
+    onTransitionMainAction,
+    onCompleteStandaloneSession,
+  } = input;
+
+  const isLinkedActive =
+    !isStandaloneSession && transitionPhase !== "completed";
+  const isTeamFailedMain =
+    isLinkedActive && executionKind === "team" && hasFailedGate;
+  const isTeamApprovalMain =
+    isLinkedActive &&
+    executionKind === "team" &&
+    !hasFailedGate &&
+    hasWaitingApprovalGate;
+  const isTeamGateMain = isTeamFailedMain || isTeamApprovalMain;
+  const linkedMainLabel = isTeamFailedMain
+    ? retryFailedLabel
+    : isTeamApprovalMain
+      ? approveGateLabel
+      : transitionButtonLabel;
+  const showLinkedSplit =
+    isLinkedActive &&
+    linkedMainLabel !== null &&
+    (isTeamGateMain || canRenderTransitionButton);
+
+  if (showLinkedSplit && linkedMainLabel !== null) {
+    return {
+      label: linkedMainLabel,
+      showToggle: canRenderTransitionMenu,
+      onMainClick: () => {
+        closeMenu();
+        if (isTeamFailedMain) {
+          onRetryTeamGate?.();
+          return;
+        }
+        if (isTeamApprovalMain) {
+          onApproveTeamGate?.();
+          return;
+        }
+        onTransitionMainAction(
+          transitionPhase === "running" ? "review" : "done",
+        );
+      },
+    };
+  }
+
+  if (isStandaloneSession && !isCompletedStandalone) {
+    return {
+      label: markDoneLabel,
+      showToggle: true,
+      onMainClick: () => {
+        closeMenu();
+        onCompleteStandaloneSession?.();
+      },
+    };
+  }
+
+  return null;
 }

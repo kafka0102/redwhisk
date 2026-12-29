@@ -72,7 +72,7 @@ const wrap = (p: Partial<WorkflowGateDialogsProps> = {}) => {
 };
 
 const btn = (name: string) => screen.getByRole("button", { name });
-const combo = () => screen.getByRole("combobox", { name: "目标上游节点" });
+const combo = () => screen.getByRole("combobox", { name: "目标阶段" });
 const hasText = (s: string) => expect(screen.getByText(s)).toBeInTheDocument();
 
 describe("WorkflowGateDialogs", () => {
@@ -112,9 +112,11 @@ describe("WorkflowGateDialogs", () => {
     expect(dialog.closest(".activity-keep-alive-host")).toBeNull();
     expect(window.getComputedStyle(dialog).display).not.toBe("none");
     expect(document.querySelector("select")).toBeNull();
-    hasText("当前节点：代码实现。补充原因后将重新派发执行。");
+    hasText(
+      "当前节点：代码实现。可填写补充说明或修改要求（可选），留空将直接重新派发执行。",
+    );
 
-    const textarea = screen.getByLabelText("补充重跑原因");
+    const textarea = screen.getByLabelText("补充重跑原因（可选）");
     await waitFor(() => expect(document.activeElement).toBe(textarea));
 
     fireEvent.click(btn("取消"));
@@ -122,7 +124,7 @@ describe("WorkflowGateDialogs", () => {
     await waitFor(() => expect(document.activeElement).toBe(trigger));
   });
 
-  it("rerun 校验必填原因、支持越过 skipped/approval 回溯前序，且前序无可执行节点时禁用", async () => {
+  it("rerun 原因选填（空值提交 null）、支持越过 skipped/approval 回溯前序，且前序无可执行节点时禁用", async () => {
     const nodes = makeNodes();
     const onConfirmRerun = vi
       .fn()
@@ -137,19 +139,18 @@ describe("WorkflowGateDialogs", () => {
     hasText("当前审批节点：人工终审。将回溯重跑前序节点 代码实现。");
     const confirmBtn = btn("确认重跑");
     fireEvent.click(confirmBtn);
-    expect(onConfirmRerun).not.toHaveBeenCalled();
-    hasText("请填写原因后再提交。");
+    await waitFor(() =>
+      expect(onConfirmRerun).toHaveBeenCalledWith(nodes[3], null),
+    );
+    expect(onOpenChange).not.toHaveBeenCalledWith(false);
 
-    fireEvent.change(screen.getByLabelText("补充重跑原因"), {
+    fireEvent.change(screen.getByLabelText("补充重跑原因（可选）"), {
       target: { value: "  请补充集成测试  " },
     });
-    expect(screen.queryByText("请填写原因后再提交。")).toBeNull();
     fireEvent.click(confirmBtn);
     await waitFor(() =>
       expect(onConfirmRerun).toHaveBeenCalledWith(nodes[3], "请补充集成测试"),
     );
-    expect(onOpenChange).not.toHaveBeenCalledWith(false);
-    fireEvent.click(confirmBtn);
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
 
     const skipAndApproval = [
@@ -178,7 +179,9 @@ describe("WorkflowGateDialogs", () => {
       onConfirmRerun,
       onOpenChange,
     });
-    hasText("当前节点：终审。补充原因后将重新派发执行。");
+    hasText(
+      "当前节点：终审。可填写补充说明或修改要求（可选），留空将直接重新派发执行。",
+    );
     hasText("第 1 个审批节点之前没有可重跑的执行节点。");
     hasText("后端驳回原因");
     expect(btn("确认重跑")).toBeDisabled();
@@ -203,14 +206,17 @@ describe("WorkflowGateDialogs", () => {
       }),
     );
     expect(
-      screen.getByRole("heading", { name: "退回上游节点" }),
+      screen.getByRole("heading", { name: "退回阶段重跑" }),
     ).toBeInTheDocument();
     expect(combo()).toHaveTextContent("#3 代码实现 (智能体)");
 
-    await openShadcnSelect(user, screen, "目标上游节点");
-    for (const excluded of [/跳过预检/, /人工终审/, /发布脚本/]) {
+    await openShadcnSelect(user, screen, "目标阶段");
+    for (const excluded of [/跳过预检/, /发布脚本/]) {
       expect(screen.queryByRole("option", { name: excluded })).toBeNull();
     }
+    expect(
+      screen.getByRole("option", { name: "#4 人工终审 (人工审批)" }),
+    ).toBeInTheDocument();
     await user.click(
       await screen.findByRole("option", { name: "#2 需求澄清 (交互协作)" }),
     );
@@ -238,7 +244,7 @@ describe("WorkflowGateDialogs", () => {
     await selectShadcnOption(
       user,
       screen,
-      "目标上游节点",
+      "目标阶段",
       "#5 发布脚本 (脚本校验)",
     );
     fireEvent.change(screen.getByLabelText("退回说明（可选）"), {
@@ -293,7 +299,7 @@ describe("WorkflowGateDialogs", () => {
     });
     expect(btn("取消")).toBeDisabled();
     expect(btn("确认重跑")).toBeDisabled();
-    expect(screen.getByLabelText("补充重跑原因")).toBeDisabled();
+    expect(screen.getByLabelText("补充重跑原因（可选）")).toBeDisabled();
     fireEvent.submit(screen.getByRole("dialog").querySelector("form")!);
 
     re({

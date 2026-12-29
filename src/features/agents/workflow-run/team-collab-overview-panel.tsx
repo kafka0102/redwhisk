@@ -56,8 +56,11 @@ export interface TeamCollabOverviewPanelProps {
   onOpenMemberTab?: (sessionId: number, node: WorkflowRunNodeRecord) => void;
   onCompleteInteractiveNode?: (node: WorkflowRunNodeRecord) => void;
   onApproveGate?: (node: WorkflowRunNodeRecord) => void;
+  onRetryNode?: (node: WorkflowRunNodeRecord) => void;
+  onSkipFailedGate?: (node: WorkflowRunNodeRecord) => void;
   onRerunNode?: (node: WorkflowRunNodeRecord) => void;
   onRejectToUpstream?: (node: WorkflowRunNodeRecord) => void;
+  onReturnToStage?: (node: WorkflowRunNodeRecord, reviewMode: boolean) => void;
   onOpenFilePath?: (filePath: string, sourceSessionId?: number | null) => void;
   onOpenDiffPath?: (filePath: string, sourceSessionId?: number | null) => void;
   onOpenChangesDrawer?: () => void;
@@ -90,8 +93,11 @@ export function TeamCollabOverviewPanel(
     onOpenMemberTab,
     onCompleteInteractiveNode,
     onApproveGate,
+    onRetryNode,
+    onSkipFailedGate,
     onRerunNode,
     onRejectToUpstream,
+    onReturnToStage,
     onOpenFilePath,
     onOpenDiffPath,
     onOpenChangesDrawer,
@@ -197,6 +203,8 @@ export function TeamCollabOverviewPanel(
       ? liveActivityByNodeId[runningKey].isTurnRunning
       : undefined;
 
+  const issueStatus =
+    sessions.find((s) => s.issueId === detail.run.issueId)?.issueStatus ?? null;
   const composerState = useMemo(
     () =>
       resolveTeamCollabComposerState({
@@ -204,11 +212,9 @@ export function TeamCollabOverviewPanel(
         feed,
         sessions,
         activeTurnBusy,
-        issueStatus:
-          sessions.find((s) => s.issueId === detail.run.issueId)?.issueStatus ??
-          null,
+        issueStatus,
       }),
-    [activeTurnBusy, detail, feed, sessions],
+    [activeTurnBusy, detail, feed, issueStatus, sessions],
   );
   const activeSessionEffort =
     runningKey !== null &&
@@ -324,8 +330,13 @@ export function TeamCollabOverviewPanel(
       />
       <TeamCollabHeader
         detail={detail}
+        issueStatus={issueStatus}
         pendingNodeId={pendingNodeId}
         onCompleteInteractiveNode={onCompleteInteractiveNode}
+        onReturnToStage={
+          onReturnToStage ??
+          (onRejectToUpstream ? (node) => onRejectToUpstream(node) : undefined)
+        }
       />
       {stickyTarget ? (
         <TeamCollabStickyStatus
@@ -400,6 +411,8 @@ export function TeamCollabOverviewPanel(
                   }
                   traceState={traceBySlotId[item.id]}
                   onApproveGate={onApproveGate}
+                  onRetryNode={onRetryNode}
+                  onSkipFailedGate={onSkipFailedGate}
                   onApproveRevision={handleApproveRevision}
                   onLiveActivityChange={handleLiveActivityChange}
                   onOpenChangesDrawer={onOpenChangesDrawer}

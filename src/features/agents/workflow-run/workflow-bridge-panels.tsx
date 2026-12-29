@@ -29,6 +29,8 @@ export function TeamCollabPanelBridge({
   teamSessionsStore,
   onNoticeError,
   onApproveGate,
+  onRetryNode,
+  onSkipFailedGate,
   onCompleteInteractiveNode,
   onOpenChangesDrawer,
   onOpenDiffPath,
@@ -38,6 +40,7 @@ export function TeamCollabPanelBridge({
   onOpenMemberTab,
   onOpenRetroDeepDiveSession,
   onRejectToUpstream,
+  onReturnToStage,
   onRerunNode,
 }: {
   Panel: ComponentType<TeamCollabOverviewPanelProps>;
@@ -48,6 +51,8 @@ export function TeamCollabPanelBridge({
   teamSessionsStore: TeamSessionsStore;
   onNoticeError: (message: string) => void;
   onApproveGate: (node: WorkflowRunNodeRecord) => void;
+  onRetryNode: (node: WorkflowRunNodeRecord) => void;
+  onSkipFailedGate: (node: WorkflowRunNodeRecord) => void;
   onCompleteInteractiveNode: (node: WorkflowRunNodeRecord) => void;
   onOpenChangesDrawer?: TeamCollabWorkspaceActions["onOpenChangesDrawer"];
   onOpenDiffPath?: TeamCollabWorkspaceActions["onOpenDiffPath"];
@@ -57,6 +62,7 @@ export function TeamCollabPanelBridge({
   onOpenMemberTab: (memberId: number) => void;
   onOpenRetroDeepDiveSession: (sessionId: number) => void;
   onRejectToUpstream: (node: WorkflowRunNodeRecord) => void;
+  onReturnToStage: (node: WorkflowRunNodeRecord, reviewMode: boolean) => void;
   onRerunNode: (node: WorkflowRunNodeRecord) => void;
 }) {
   const sessions = useSyncExternalStore(
@@ -74,6 +80,8 @@ export function TeamCollabPanelBridge({
         pendingNodeId={pendingNodeId}
         sessions={sessions}
         onApproveGate={onApproveGate}
+        onRetryNode={onRetryNode}
+        onSkipFailedGate={onSkipFailedGate}
         onCompleteInteractiveNode={onCompleteInteractiveNode}
         onNoticeError={onNoticeError}
         onOpenChangesDrawer={onOpenChangesDrawer}
@@ -83,6 +91,7 @@ export function TeamCollabPanelBridge({
         onOpenRetroDeepDiveSession={onOpenRetroDeepDiveSession}
         onRefreshRun={onRefreshRun}
         onRejectToUpstream={onRejectToUpstream}
+        onReturnToStage={onReturnToStage}
         onRerunNode={onRerunNode}
         onSessionSubagentsChange={onSessionSubagentsChange}
       />

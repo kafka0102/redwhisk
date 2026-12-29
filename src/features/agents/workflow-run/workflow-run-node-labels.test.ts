@@ -212,6 +212,7 @@ describe("buildRejectSelectItems", () => {
     ];
     expect(buildRejectSelectItems(nodes, nodes[2], false, zhT)).toEqual([
       { value: "n0", label: "#1 澄清 (交互协作)" },
+      { value: "n2", label: "#3 审批 (人工审批)" },
     ]);
     expect(buildRejectSelectItems(nodes, nodes[2], true, zhT)).toEqual([
       { value: "n0", label: "#1 澄清 (交互协作)" },

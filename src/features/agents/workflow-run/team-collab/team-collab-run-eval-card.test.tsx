@@ -577,7 +577,7 @@ describe("TeamCollabOverviewPanel — RunEval 终态集成", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("终态 Run 加载失败后支持重试恢复，采纳失败展示行内告警并可重试成功，failed/cancelled 也加载", async () => {
+  it("终态 Run 加载失败后支持重试恢复，采纳失败展示行内告警并可重试成功；failed 不加载，cancelled 正常加载", async () => {
     const user = userEvent.setup();
     getTelemetryAndEvalMock.mockRejectedValueOnce(
       new Error("eval load failed"),
@@ -593,6 +593,14 @@ describe("TeamCollabOverviewPanel — RunEval 终态集成", () => {
 
     const { rerender } = wrapI18n(
       <TeamCollabOverviewPanel detail={makeRunDetail("failed")} />,
+    );
+    expect(getTelemetryAndEvalMock).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("run-eval-total-score")).toBeNull();
+
+    rerender(
+      <I18nProvider fixedLocale="zh">
+        <TeamCollabOverviewPanel detail={makeRunDetail("completed")} />
+      </I18nProvider>,
     );
 
     const loadAlert = await screen.findByRole("alert");

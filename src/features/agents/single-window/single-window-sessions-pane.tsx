@@ -85,6 +85,10 @@ export interface SingleWindowSessionsPaneProps {
   activeMemberTabSwitchLabel?: string | null;
   onPromoteToWorkflow?: (sessionId: number) => void;
   onApproveTeamGate?: (sessionId: number) => void;
+  onRetryTeamGate?: (sessionId: number) => void;
+  onRerunTeamNote?: (sessionId: number) => void;
+  onSkipFailedTeamGate?: (sessionId: number) => void;
+  onCancelWorkflow?: (sessionId: number) => void;
   onRerunTeamUpstream?: (sessionId: number) => void;
   canRerunReviewWorkflow?: boolean;
   onRerunReviewWorkflow?: (sessionId: number) => void;
@@ -345,6 +349,10 @@ export const SingleWindowSessionsPane = memo(function SingleWindowSessionsPane(
     onOpenIssue,
     onPromoteToWorkflow: props.onPromoteToWorkflow,
     onApproveTeamGate: props.onApproveTeamGate,
+    onRetryTeamGate: props.onRetryTeamGate,
+    onRerunTeamNote: props.onRerunTeamNote,
+    onSkipFailedTeamGate: props.onSkipFailedTeamGate,
+    onCancelWorkflow: props.onCancelWorkflow,
     onRerunTeamUpstream: props.onRerunTeamUpstream,
     onRerunReviewWorkflow: props.onRerunReviewWorkflow,
     activeMemberId: memberSwitchMeta.activeMemberId,
@@ -406,6 +414,10 @@ export const SingleWindowSessionsPane = memo(function SingleWindowSessionsPane(
     onOpenIssue: handleOpenIssueForSelectedSession,
     onPromoteToWorkflow: props.onPromoteToWorkflow,
     onApproveTeamGate: props.onApproveTeamGate,
+    onRetryTeamGate: props.onRetryTeamGate,
+    onRerunTeamNote: props.onRerunTeamNote,
+    onSkipFailedTeamGate: props.onSkipFailedTeamGate,
+    onCancelWorkflow: props.onCancelWorkflow,
     onRerunTeamUpstream: props.onRerunTeamUpstream,
     canRerunReviewWorkflow: props.canRerunReviewWorkflow,
     onRerunReviewWorkflow: props.onRerunReviewWorkflow,

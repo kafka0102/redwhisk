@@ -257,7 +257,11 @@ export function resolveTeamCollabComposerState(
       directive,
     );
   }
-  if (detail.run.status === "completed") {
+  if (
+    detail.run.status === "failed" ||
+    detail.run.status === "waiting_approval" ||
+    detail.run.status === "completed"
+  ) {
     if (directive.routeAllToLeader && directive.leaderMember != null) {
       return {
         mode: "directive_leader",
@@ -271,15 +275,21 @@ export function resolveTeamCollabComposerState(
         reason: "directive_leader_ready",
       };
     }
+    const parkedReason =
+      detail.run.status === "failed"
+        ? "run_failed_parked"
+        : detail.run.status === "waiting_approval"
+          ? "run_waiting_approval"
+          : "run_completed_review";
     return buildDisabledComposerState(
-      "run_not_running",
+      parkedReason,
       "disabled_status",
       directive,
     );
   }
   if (detail.run.status !== "running") {
     return buildDisabledComposerState(
-      "run_not_running",
+      "run_terminal",
       "disabled_status",
       directive,
     );

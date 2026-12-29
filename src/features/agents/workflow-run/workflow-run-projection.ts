@@ -302,9 +302,12 @@ export function computeWorkflowRunsProjection(
       teamName: detail.run.teamNameSnapshot,
       activeMemberAgentType:
         activeNode?.agentTypeSnapshot ?? resolveFallbackAgentType(detail),
-      activeNodeStatus: isWaiting
-        ? "waiting_approval"
-        : (activeNode?.status ?? detail.run.status),
+      activeNodeStatus:
+        permWait || detail.run.status === "waiting_approval"
+          ? "waiting_approval"
+          : detail.run.status === "failed"
+            ? "failed"
+            : (activeNode?.status ?? detail.run.status),
     };
     const canReuseMembers =
       previous != null &&

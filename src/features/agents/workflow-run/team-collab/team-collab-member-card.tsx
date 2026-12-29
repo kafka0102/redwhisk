@@ -33,6 +33,8 @@ export interface TeamCollabMemberCardProps {
   onRetryFoldTrace?: (slot: TeamCollabMemberSlotItem) => void;
   onOpenMemberTab?: (sessionId: number, node: WorkflowRunNodeRecord) => void;
   onApproveGate?: (node: WorkflowRunNodeRecord) => void;
+  onRetryNode?: (node: WorkflowRunNodeRecord) => void;
+  onSkipFailedGate?: (node: WorkflowRunNodeRecord) => void;
   onRerunNode?: (node: WorkflowRunNodeRecord) => void;
   onRejectToUpstream?: (node: WorkflowRunNodeRecord) => void;
   onOpenFilePath?: (filePath: string, sourceSessionId?: number | null) => void;
@@ -65,6 +67,8 @@ export const TeamCollabMemberCard = memo(function TeamCollabMemberCard({
   onRetryFoldTrace,
   onOpenMemberTab,
   onApproveGate,
+  onRetryNode,
+  onSkipFailedGate,
   onRerunNode,
   onRejectToUpstream,
   onOpenFilePath,
@@ -253,6 +257,8 @@ export const TeamCollabMemberCard = memo(function TeamCollabMemberCard({
         timeText={timeText}
         validSessionId={validSessionId}
         onApproveGate={onApproveGate}
+        onRetryNode={onRetryNode}
+        onSkipFailedGate={onSkipFailedGate}
         onOpenChangesDrawer={onOpenChangesDrawer}
         onOpenDiffPath={onOpenDiffPath}
         onOpenFilePath={onOpenFilePath}

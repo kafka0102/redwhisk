@@ -824,7 +824,10 @@ describe("resolveTeamCollabComposerState", () => {
         feed: [],
         sessions: [],
       }),
-    ).toMatchObject({ mode: "disabled_status", reason: "run_not_running" });
+    ).toMatchObject({
+      mode: "disabled_status",
+      reason: "run_completed_review",
+    });
 
     const noRunningDetail = makeDetail([makeNode({ status: "pending" })]);
     expect(

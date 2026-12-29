@@ -368,9 +368,9 @@ describe("TeamCollabComposer", () => {
           targetNodeId: null,
           targetSessionId: null,
           targetMemberName: null,
-          reason: "run_not_running",
+          reason: "run_failed_parked",
         }),
-        expected: /暂停或已结束/,
+        expected: /重试此节点/,
       },
       {
         state: makeComposerState({
@@ -797,7 +797,7 @@ describe("TeamCollabComposer", () => {
               },
             ],
             targetSessionId: 501,
-            reason: "run_not_running",
+            reason: "run_failed_parked",
           })}
         />
       </I18nProvider>,

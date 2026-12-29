@@ -367,7 +367,7 @@ describe("resolveTeamCollabComposerState — 验收期状态与 Leader 路由", 
     }
   });
 
-  it("completed + review（无 Leader）保持 run_not_running 但开放 canSendDirective 且 pickerMember 回退至首个有 Profile 的成员", () => {
+  it("completed + review（无 Leader）返回 run_completed_review 并开放 canSendDirective 且 pickerMember 回退至首个有 Profile 的成员", () => {
     const state = resolveTeamCollabComposerState({
       detail: makeDetail([makeNode()], { status: "completed" }, false),
       feed: [],
@@ -381,7 +381,7 @@ describe("resolveTeamCollabComposerState — 验收期状态与 Leader 路由", 
       canSendDirective: true,
       routeAllToLeader: false,
       leaderMember: null,
-      reason: "run_not_running",
+      reason: "run_completed_review",
       pickerMember: {
         ...LEADER_MEMBER,
         isLeader: false,
@@ -487,7 +487,7 @@ describe("resolveTeamCollabComposerState — 验收期状态与 Leader 路由", 
       leaderMember: null,
       routeAllToLeader: false,
       pickerMember: null,
-      reason: "run_not_running",
+      reason: "run_completed_review",
     });
 
     // Leader agentProfile 为空时 targetAgentType 回退 null

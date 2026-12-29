@@ -36,6 +36,8 @@ export interface TeamCollabConclusionCardProps {
   sessionFileLinks?: SessionFileLinks;
   onOpenMemberTab?: (sessionId: number, node: WorkflowRunNodeRecord) => void;
   onApproveGate?: (node: WorkflowRunNodeRecord) => void;
+  onRetryNode?: (node: WorkflowRunNodeRecord) => void;
+  onSkipFailedGate?: (node: WorkflowRunNodeRecord) => void;
   onRerunNode?: (node: WorkflowRunNodeRecord) => void;
   onRejectToUpstream?: (node: WorkflowRunNodeRecord) => void;
   onOpenFilePath?: (filePath: string, sourceSessionId?: number | null) => void;
@@ -73,6 +75,8 @@ export function TeamCollabConclusionCard({
   sessionFileLinks,
   onOpenMemberTab,
   onApproveGate,
+  onRetryNode,
+  onSkipFailedGate,
   onRerunNode,
   onRejectToUpstream,
   onOpenFilePath,
@@ -247,33 +251,76 @@ export function TeamCollabConclusionCard({
 
           {canDecideGate ? (
             <div className="wf-node-card__actions">
-              <Button
-                disabled={isPending}
-                size="sm"
-                type="button"
-                variant="default"
-                onClick={() => onApproveGate?.(slot.node)}
-              >
-                {t("agentsFeature.workflowRun.approveGate")}
-              </Button>
-              <Button
-                disabled={isPending}
-                size="sm"
-                type="button"
-                variant="outline"
-                onClick={() => onRejectToUpstream?.(slot.node)}
-              >
-                {t("agentsFeature.workflowRun.rejectUpstreamGate")}
-              </Button>
-              <Button
-                disabled={isPending}
-                size="sm"
-                type="button"
-                variant="secondary"
-                onClick={() => onRerunNode?.(slot.node)}
-              >
-                {t("agentsFeature.workflowRun.rerunGate")}
-              </Button>
+              {isFailed ? (
+                <>
+                  <Button
+                    disabled={isPending}
+                    size="sm"
+                    type="button"
+                    variant="default"
+                    onClick={() => onRetryNode?.(slot.node)}
+                  >
+                    {t("agentsFeature.workflowRun.retryFailedNode")}
+                  </Button>
+                  <Button
+                    disabled={isPending}
+                    size="sm"
+                    type="button"
+                    variant="outline"
+                    onClick={() => onRejectToUpstream?.(slot.node)}
+                  >
+                    {t("agentsFeature.workflowRun.rejectToStageGate")}
+                  </Button>
+                  <Button
+                    disabled={isPending}
+                    size="sm"
+                    type="button"
+                    variant="secondary"
+                    onClick={() => onRerunNode?.(slot.node)}
+                  >
+                    {t("agentsFeature.workflowRun.rerunWithNoteGate")}
+                  </Button>
+                  <Button
+                    disabled={isPending}
+                    size="sm"
+                    type="button"
+                    variant="destructive"
+                    onClick={() => onSkipFailedGate?.(slot.node)}
+                  >
+                    {t("agentsFeature.workflowRun.skipFailedContinueGate")}
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <Button
+                    disabled={isPending}
+                    size="sm"
+                    type="button"
+                    variant="default"
+                    onClick={() => onApproveGate?.(slot.node)}
+                  >
+                    {t("agentsFeature.workflowRun.approveGate")}
+                  </Button>
+                  <Button
+                    disabled={isPending}
+                    size="sm"
+                    type="button"
+                    variant="outline"
+                    onClick={() => onRejectToUpstream?.(slot.node)}
+                  >
+                    {t("agentsFeature.workflowRun.rejectUpstreamGate")}
+                  </Button>
+                  <Button
+                    disabled={isPending}
+                    size="sm"
+                    type="button"
+                    variant="secondary"
+                    onClick={() => onRerunNode?.(slot.node)}
+                  >
+                    {t("agentsFeature.workflowRun.rerunGate")}
+                  </Button>
+                </>
+              )}
               {validSessionId !== null ? (
                 <Button
                   size="sm"

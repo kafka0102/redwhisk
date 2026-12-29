@@ -250,6 +250,10 @@ interface BuildPanePropsInput {
   onOpenIssue?: (issueId: number) => void;
   onPromoteToWorkflow?: (sessionId: number) => void;
   onApproveTeamGate?: (sessionId: number) => void;
+  onRetryTeamGate?: (sessionId: number) => void;
+  onRerunTeamNote?: (sessionId: number) => void;
+  onSkipFailedTeamGate?: (sessionId: number) => void;
+  onCancelWorkflow?: (sessionId: number) => void;
   onRerunTeamUpstream?: (sessionId: number) => void;
   canRerunReviewWorkflow?: boolean;
   onRerunReviewWorkflow?: (sessionId: number) => void;
@@ -277,6 +281,7 @@ export function buildAgentsSessionPaneProps(a: BuildPanePropsInput): PaneProps {
     teamName: a.executionMeta?.teamName,
     hasWaitingApprovalGate:
       a.executionMeta?.activeNodeStatus === "waiting_approval",
+    hasFailedGate: a.executionMeta?.activeNodeStatus === "failed",
     canRerunReviewWorkflow: a.canRerunReviewWorkflow,
     activeMemberTabSwitchLabel: a.activeMemberTabSwitchLabel,
     teamCollabContent,
@@ -312,6 +317,10 @@ export function buildAgentsSessionPaneProps(a: BuildPanePropsInput): PaneProps {
     onOpenIssue: a.onOpenIssue,
     onPromoteToWorkflow: wrap(a.onPromoteToWorkflow),
     onApproveTeamGate: wrap(a.onApproveTeamGate),
+    onRetryTeamGate: wrap(a.onRetryTeamGate),
+    onRerunTeamNote: wrap(a.onRerunTeamNote),
+    onSkipFailedTeamGate: wrap(a.onSkipFailedTeamGate),
+    onCancelWorkflow: wrap(a.onCancelWorkflow),
     onRerunTeamUpstream: wrap(a.onRerunTeamUpstream),
     onRerunReviewWorkflow: wrap(a.onRerunReviewWorkflow),
     onCloseTransitionMenu: () => a.setIsTransitionMenuOpen(false),

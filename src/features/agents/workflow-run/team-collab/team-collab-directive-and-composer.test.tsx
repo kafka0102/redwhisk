@@ -272,7 +272,7 @@ function makeDirectiveComposerState(
     targetMemberName: null,
     targetAgentType: null,
     targetDisplayMode: null,
-    reason: "run_not_running",
+    reason: "run_waiting_approval",
     ...overrides,
   };
 }
@@ -302,7 +302,7 @@ beforeEach(() => {
 });
 
 describe("resolveTeamCollabComposerState — @成员 Directive 解耦", () => {
-  it("waiting_approval / failed / no_running_node / non_steerable_node 保持 steer 禁用原因同时开放 canSendDirective", () => {
+  it("waiting_approval / failed（启用 Leader 返回 directive_leader；无 Leader 返回对应停泊引导）/ no_running_node / non_steerable_node 开放 canSendDirective", () => {
     const waitingState = resolveTeamCollabComposerState({
       detail: makeDetail([makeNode({ status: "waiting_approval" })], {
         status: "waiting_approval",
@@ -311,9 +311,9 @@ describe("resolveTeamCollabComposerState — @成员 Directive 解耦", () => {
       sessions: [],
     });
     expect(waitingState).toMatchObject({
-      mode: "disabled_status",
-      disabled: true,
-      reason: "run_not_running",
+      mode: "directive_leader",
+      disabled: false,
+      reason: "directive_leader_ready",
       canSendDirective: true,
     });
     expect(waitingState.directiveMembers).toHaveLength(2);
@@ -321,16 +321,37 @@ describe("resolveTeamCollabComposerState — @成员 Directive 解耦", () => {
       waitingState.directiveMembers?.find((m) => m.id === 101)?.isLeader,
     ).toBe(true);
 
-    const failedState = resolveTeamCollabComposerState({
-      detail: makeDetail([makeNode({ status: "failed" })], {
-        status: "failed",
-      }),
-      feed: [],
-      sessions: [],
+    const failedDetail = makeDetail([makeNode({ status: "failed" })], {
+      status: "failed",
     });
-    expect(failedState).toMatchObject({
+    expect(
+      resolveTeamCollabComposerState({
+        detail: failedDetail,
+        feed: [],
+        sessions: [],
+      }),
+    ).toMatchObject({
+      mode: "directive_leader",
+      disabled: false,
+      reason: "directive_leader_ready",
+      canSendDirective: true,
+    });
+
+    const noLeaderFailed = makeDetail([makeNode({ status: "failed" })], {
+      status: "failed",
+    });
+    noLeaderFailed.run.snapshot.execution.team.enableLeader = false;
+    noLeaderFailed.run.snapshot.execution.team.leaderMemberId = null;
+    expect(
+      resolveTeamCollabComposerState({
+        detail: noLeaderFailed,
+        feed: [],
+        sessions: [],
+      }),
+    ).toMatchObject({
       mode: "disabled_status",
-      reason: "run_not_running",
+      disabled: true,
+      reason: "run_failed_parked",
       canSendDirective: true,
     });
 
@@ -528,7 +549,7 @@ describe("TeamCollabComposer — @成员补全与路由分发", () => {
 
     const textarea = screen.getByRole("textbox", { name: "消息输入" });
     expect(textarea).toBeEnabled();
-    expect(screen.getByRole("status")).toHaveTextContent(/暂停或已结束/);
+    expect(screen.getByRole("status")).toHaveTextContent(/等待人工确认/);
 
     await user.type(textarea, "普通文本没有艾特");
     const sendBtn = screen.getByRole("button", { name: "发送消息" });

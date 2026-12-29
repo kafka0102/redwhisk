@@ -44,7 +44,7 @@ export interface WorkflowGateDialogsProps {
   onOpenChange: (open: boolean) => void;
   onConfirmRerun: (
     node: WorkflowRunNodeRecord,
-    reason: string,
+    reason: string | null,
   ) => Promise<void> | void;
   onConfirmRejectTo: (
     node: WorkflowRunNodeRecord,
@@ -90,7 +90,6 @@ function GateDialogForm(p: BodyProps): ReactElement {
       : (selectItems[0]?.value ?? null);
 
   const [reasonDraft, setReasonDraft] = useState("");
-  const [validationError, setValidationError] = useState<string | null>(null);
   const [selectedTargetId, setSelectedTargetId] = useState<string | null>(
     defaultTargetId,
   );
@@ -108,24 +107,14 @@ function GateDialogForm(p: BodyProps): ReactElement {
     event.preventDefault();
     if (isSubmitting) return;
     const trimmed = reasonDraft.trim();
-    if (isRerun) {
-      if (rerunAncestor === null) return;
-      if (trimmed.length === 0) {
-        setValidationError(t("agentsFeature.workflowRun.reasonRequiredError"));
-        textareaRef.current?.focus();
-        return;
-      }
-    }
+    const optionalReason = trimmed.length > 0 ? trimmed : null;
+    if (isRerun && rerunAncestor === null) return;
     const targetId = isRerun ? "" : selectedTargetId;
     if (targetId === null) return;
     try {
       await (isRerun
-        ? onConfirmRerun(targetNode, trimmed)
-        : onConfirmRejectTo(
-            targetNode,
-            targetId,
-            trimmed.length > 0 ? trimmed : null,
-          ));
+        ? onConfirmRerun(targetNode, optionalReason)
+        : onConfirmRejectTo(targetNode, targetId, optionalReason));
       onClose();
     } catch {
       // 错误信息由调用方通过 errorMessage 透传，保留弹窗以便修改或重试。
@@ -222,7 +211,6 @@ function GateDialogForm(p: BodyProps): ReactElement {
         </Label>
         <Textarea
           ref={textareaRef}
-          aria-invalid={Boolean(validationError)}
           disabled={isSubmitting}
           id="workflow-gate-reason-input"
           placeholder={modeText(
@@ -233,10 +221,8 @@ function GateDialogForm(p: BodyProps): ReactElement {
           value={reasonDraft}
           onChange={(event) => {
             setReasonDraft(event.target.value);
-            if (validationError) setValidationError(null);
           }}
         />
-        {alert(validationError)}
       </div>
       {alert(errorMessage)}
       <DialogFooter>

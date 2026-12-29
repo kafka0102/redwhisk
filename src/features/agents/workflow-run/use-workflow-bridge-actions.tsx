@@ -16,6 +16,7 @@ import type {
 import type { PromoteTargetIssueOption } from "./promote-to-workflow-dialog";
 import { useWorkflowBridgeDialogs } from "./use-workflow-bridge-dialogs";
 import {
+  buildTeamTopbarGateHandlers,
   createMemberTabsProjector,
   createSessionByIdStore,
   createTeamSessionsStore,
@@ -66,7 +67,7 @@ export function useWorkflowBridgeActions({
 }: UseWorkflowBridgeActionsOptions) {
   const { t } = useI18n();
   const [pendingNodeId, setPendingNodeId] = useState<string | null>(null);
-  const { openGateDialog, openPromoteDialog, dialogsNode } =
+  const { openGateDialog, openRecoveryDialog, openPromoteDialog, dialogsNode } =
     useWorkflowBridgeDialogs({
       loadLocalIssues,
       onSelectSessionId,
@@ -172,6 +173,33 @@ export function useWorkflowBridgeActions({
     );
   }, []);
 
+  const handleRetryNode = useCallback((node: WorkflowRunNodeRecord) => {
+    const { selectedRun: currentRun, runNodeMutation: mutate } =
+      latestRef.current;
+    if (!currentRun) return;
+    void mutate(node.nodeId, () =>
+      decideWorkflowGate({
+        runId: currentRun.run.id,
+        nodeId: node.nodeId,
+        action: "rerun",
+        reason: null,
+      }),
+    );
+  }, []);
+
+  const handleSkipFailedGate = useCallback(
+    (node: WorkflowRunNodeRecord) => {
+      const currentRun = latestRef.current.selectedRun;
+      if (!currentRun) return;
+      openRecoveryDialog({
+        kind: "skip_failed",
+        detail: currentRun,
+        targetNode: node,
+      });
+    },
+    [openRecoveryDialog],
+  );
+
   const handleCompleteInteractiveNode = useCallback(
     (node: WorkflowRunNodeRecord) => {
       const { selectedRun: currentRun, runNodeMutation: mutate } =
@@ -213,6 +241,20 @@ export function useWorkflowBridgeActions({
         kind: "reject_to",
         targetNode: node,
         reviewMode: false,
+      });
+    },
+    [openGateDialog],
+  );
+
+  const handleReturnToStage = useCallback(
+    (node: WorkflowRunNodeRecord, reviewMode: boolean) => {
+      const currentRun = latestRef.current.selectedRun;
+      if (!currentRun) return;
+      openGateDialog({
+        detail: currentRun,
+        kind: "reject_to",
+        targetNode: node,
+        reviewMode,
       });
     },
     [openGateDialog],
@@ -272,6 +314,8 @@ export function useWorkflowBridgeActions({
               pendingNodeId={pendingNodeId}
               teamSessionsStore={teamSessionsStore}
               onApproveGate={handleApproveGate}
+              onRetryNode={handleRetryNode}
+              onSkipFailedGate={handleSkipFailedGate}
               onCompleteInteractiveNode={handleCompleteInteractiveNode}
               onNoticeError={onNoticeError}
               onOpenChangesDrawer={actions.onOpenChangesDrawer}
@@ -281,6 +325,7 @@ export function useWorkflowBridgeActions({
               onOpenRetroDeepDiveSession={handleOpenRetroDeepDiveSession}
               onRefreshRun={handleRefreshRun}
               onRejectToUpstream={handleRejectToUpstream}
+              onReturnToStage={handleReturnToStage}
               onRerunNode={handleRerunNode}
               onSessionSubagentsChange={actions.onSessionSubagentsChange}
             />
@@ -288,11 +333,14 @@ export function useWorkflowBridgeActions({
         : undefined,
     [
       handleApproveGate,
+      handleRetryNode,
+      handleSkipFailedGate,
       handleCompleteInteractiveNode,
       handleOpenMemberTabFromPanel,
       handleOpenRetroDeepDiveSession,
       handleRefreshRun,
       handleRejectToUpstream,
+      handleReturnToStage,
       handleRerunNode,
       isSelectedWaitingConfirmation,
       onNoticeError,
@@ -303,50 +351,25 @@ export function useWorkflowBridgeActions({
     ],
   );
 
-  const handleApproveTeamGate = useMemo(
+  const topbarGateHandlers = useMemo(
     () =>
-      selectedRun && waitingNode
-        ? () => {
-            void runNodeMutation(waitingNode.nodeId, () =>
-              decideWorkflowGate({
-                runId: selectedRun.run.id,
-                nodeId: waitingNode.nodeId,
-                action: "approve",
-              }),
-            );
-          }
-        : undefined,
-    [runNodeMutation, selectedRun, waitingNode],
-  );
-
-  const handleRerunTeamUpstream = useMemo(
-    () =>
-      selectedRun && waitingNode
-        ? () => {
-            openGateDialog({
-              detail: selectedRun,
-              kind: "reject_to",
-              targetNode: waitingNode,
-              reviewMode: false,
-            });
-          }
-        : undefined,
-    [openGateDialog, selectedRun, waitingNode],
-  );
-
-  const handleRerunReviewWorkflow = useMemo(
-    () =>
-      selectedRun && reviewAnchorNode
-        ? () => {
-            openGateDialog({
-              detail: selectedRun,
-              kind: "reject_to",
-              targetNode: reviewAnchorNode,
-              reviewMode: true,
-            });
-          }
-        : undefined,
-    [openGateDialog, reviewAnchorNode, selectedRun],
+      buildTeamTopbarGateHandlers({
+        selectedRun,
+        waitingNode,
+        reviewAnchorNode,
+        runNodeMutation,
+        decideGate: decideWorkflowGate,
+        openGateDialog,
+        openRecoveryDialog,
+      }),
+    [
+      openGateDialog,
+      openRecoveryDialog,
+      reviewAnchorNode,
+      runNodeMutation,
+      selectedRun,
+      waitingNode,
+    ],
   );
 
   const handlePromoteToWorkflow = useCallback(
@@ -403,9 +426,7 @@ export function useWorkflowBridgeActions({
     renderTeamCollabContent,
     renderMemberTabContent,
     memberTabsBySessionId,
-    handleApproveTeamGate,
-    handleRerunTeamUpstream,
-    handleRerunReviewWorkflow,
+    ...topbarGateHandlers,
     handlePromoteToWorkflow,
     dialogsNode,
   };

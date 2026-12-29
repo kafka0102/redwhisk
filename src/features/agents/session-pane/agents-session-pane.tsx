@@ -46,6 +46,7 @@ interface AgentsSessionPaneProps {
   executionKind?: ExecutionKind;
   teamName?: string | null;
   hasWaitingApprovalGate?: boolean;
+  hasFailedGate?: boolean;
   canRerunReviewWorkflow?: boolean;
   canPromoteToWorkflow?: boolean;
   activeMemberTabSwitchLabel?: string | null;
@@ -94,6 +95,10 @@ interface AgentsSessionPaneProps {
   onOpenIssue?: (issueId: number) => void;
   onPromoteToWorkflow?: () => void;
   onApproveTeamGate?: () => void;
+  onRetryTeamGate?: () => void;
+  onRerunTeamNote?: () => void;
+  onSkipFailedTeamGate?: () => void;
+  onCancelWorkflow?: () => void;
   onRerunTeamUpstream?: () => void;
   onRerunReviewWorkflow?: () => void;
   onToggleActiveMemberTabDisplayMode?: () => void;
@@ -121,6 +126,7 @@ export const AgentsSessionPane = memo(function AgentsSessionPane({
   executionKind,
   teamName = null,
   hasWaitingApprovalGate = false,
+  hasFailedGate = false,
   canRerunReviewWorkflow = false,
   canPromoteToWorkflow,
   activeMemberTabSwitchLabel = null,
@@ -156,6 +162,10 @@ export const AgentsSessionPane = memo(function AgentsSessionPane({
   onOpenIssue,
   onPromoteToWorkflow,
   onApproveTeamGate,
+  onRetryTeamGate,
+  onRerunTeamNote,
+  onSkipFailedTeamGate,
+  onCancelWorkflow,
   onRerunTeamUpstream,
   onRerunReviewWorkflow,
   onToggleActiveMemberTabDisplayMode,
@@ -245,6 +255,7 @@ export const AgentsSessionPane = memo(function AgentsSessionPane({
       executionKind={resolvedExecutionKind}
       hasViewIssue={linkedIssue !== null}
       hasWaitingApprovalGate={hasWaitingApprovalGate}
+      hasFailedGate={hasFailedGate}
       isCompletedStandalone={isCompletedStandaloneSession(selectedSession)}
       isCompletingStandalone={isCompletingStandalone}
       isDeletingSession={isDeletingSession}
@@ -263,6 +274,10 @@ export const AgentsSessionPane = memo(function AgentsSessionPane({
       transitionPhase={transitionPhase}
       variant={isSingleRow ? "single-row" : "toolbar"}
       onApproveTeamGate={onApproveTeamGate}
+      onRetryTeamGate={onRetryTeamGate}
+      onRerunTeamNote={onRerunTeamNote}
+      onSkipFailedTeamGate={onSkipFailedTeamGate}
+      onCancelWorkflow={onCancelWorkflow}
       onCloseTransitionMenu={onCloseTransitionMenu}
       onCompleteStandaloneSession={onCompleteStandaloneSession}
       onDeleteLinkedIssue={onDeleteLinkedIssue}

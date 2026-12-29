@@ -251,7 +251,7 @@ describe("SingleWindowWorkbenchApp 工作流总接线", () => {
     guardedIpcs.forEach((fn) => expect(fn).not.toHaveBeenCalled());
 
     await user.click(btn("打开状态选项"));
-    await user.click(screen.getByRole("menuitem", { name: "退回上游…" }));
+    await user.click(screen.getByRole("menuitem", { name: "退回阶段重跑…" }));
     expect(await screen.findByRole("dialog")).toBeInTheDocument();
     await user.click(btn("取消"));
 
@@ -288,9 +288,9 @@ describe("SingleWindowWorkbenchApp 工作流总接线", () => {
     await user.click(openBtns[openBtns.length - 1]);
     expect(await screen.findByText("成员会话尚未就绪或已移除。")).toBeVisible();
     await user.click(btn(/关闭.*#502/));
-    await user.click(btn("补充重跑…"));
+    await user.click(btn("带补充说明重跑…"));
     await user.type(
-      await screen.findByLabelText("补充重跑原因"),
+      await screen.findByLabelText("补充重跑原因（可选）"),
       "修复编译失败",
     );
     await user.click(btn("确认重跑"));
@@ -376,7 +376,7 @@ describe("SingleWindowWorkbenchApp 工作流总接线", () => {
     await user.click(await screen.findByText("待评审单"));
     await user.click(btn("打开状态选项"));
     await user.click(screen.getByRole("menuitem", { name: "退回节点重跑…" }));
-    await openShadcnSelect(user, screen, "目标上游节点");
+    await openShadcnSelect(user, screen, "目标阶段");
     await user.click(await screen.findByRole("option", { name: /代码实现/ }));
     await user.type(screen.getByLabelText("退回说明（可选）"), "回归失败重跑");
     await user.click(btn("确认退回"));

@@ -159,7 +159,7 @@ export function buildRejectSelectItems(
     .filter((n) =>
       reviewMode
         ? n.status !== "skipped"
-        : n.nodeOrder < targetNode.nodeOrder && n.status !== "skipped",
+        : n.nodeOrder <= targetNode.nodeOrder && n.status !== "skipped",
     )
     .sort((a, b) => a.nodeOrder - b.nodeOrder)
     .map((c) => ({

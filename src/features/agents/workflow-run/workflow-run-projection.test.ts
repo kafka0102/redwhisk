@@ -373,7 +373,7 @@ describe("workflow-run-projection", () => {
       true,
       "waiting_approval",
     );
-    check(2, "failed", "failed", 201, 202, [], true, "waiting_approval");
+    check(2, "failed", "failed", 201, 202, [], true, "failed");
     check(3, "running", "running", 301, 302, [302], true, "waiting_approval");
     check(4, "running", "running", 401, 402, [], false, "running");
     check(5, "completed", "succeeded", 501, null, [501], false, "succeeded");

@@ -5,7 +5,7 @@ import {
   useState,
   type ReactElement,
 } from "react";
-import { ChevronDown, Ellipsis, PanelRight } from "lucide-react";
+import { PanelRight } from "lucide-react";
 
 import { ConfirmContent } from "@/components/ui/confirm-dialog";
 import { Dialog } from "@/components/ui/dialog";
@@ -17,10 +17,12 @@ import type { AgentSessionStatus } from "../agent-session-commands";
 import type { ExecutionKind } from "../single-window/execution-card-model";
 import {
   buildSessionTopbarMenuItems,
+  resolveSessionTopbarSplitConfig,
   type SessionIssueTransitionAction,
   type SessionTopbarMenuItem,
   type SessionTransitionMenuOption,
 } from "./session-topbar-menu-model";
+import { SessionTopbarTeamGateButton } from "./session-topbar-team-gate-button";
 import { useSessionDisplayModeSwitch } from "./use-session-display-mode-switch";
 
 export {
@@ -55,6 +57,7 @@ export interface SessionTopbarActionsProps {
   variant?: "toolbar" | "single-row";
   executionKind?: ExecutionKind;
   hasWaitingApprovalGate?: boolean;
+  hasFailedGate?: boolean;
   canRerunReviewWorkflow?: boolean;
   hasViewIssue?: boolean;
   canPromoteToWorkflow?: boolean;
@@ -72,6 +75,10 @@ export interface SessionTopbarActionsProps {
   onOpenIssue?: () => void;
   onPromoteToWorkflow?: () => void;
   onApproveTeamGate?: () => void;
+  onRetryTeamGate?: () => void;
+  onRerunTeamNote?: () => void;
+  onSkipFailedTeamGate?: () => void;
+  onCancelWorkflow?: () => void;
   onRerunTeamUpstream?: () => void;
   onRerunReviewWorkflow?: () => void;
   onToggleActiveMemberTabDisplayMode?: () => void;
@@ -100,6 +107,7 @@ export function SessionTopbarActions({
   variant = "toolbar",
   executionKind,
   hasWaitingApprovalGate = false,
+  hasFailedGate,
   canRerunReviewWorkflow = false,
   hasViewIssue = false,
   canPromoteToWorkflow,
@@ -117,6 +125,10 @@ export function SessionTopbarActions({
   onOpenIssue,
   onPromoteToWorkflow,
   onApproveTeamGate,
+  onRetryTeamGate,
+  onRerunTeamNote,
+  onSkipFailedTeamGate,
+  onCancelWorkflow,
   onRerunTeamUpstream,
   onRerunReviewWorkflow,
   onToggleActiveMemberTabDisplayMode,
@@ -222,7 +234,11 @@ export function SessionTopbarActions({
     switchModeLabel,
     executionKind,
     hasWaitingApprovalGate,
+    hasFailedGate,
     canRerunUpstream: Boolean(onRerunTeamUpstream),
+    canRerunTeamNote: Boolean(onRerunTeamNote),
+    canSkipFailedGate: Boolean(onSkipFailedTeamGate),
+    canCancelWorkflow: Boolean(onCancelWorkflow),
     canRerunReviewWorkflow: Boolean(
       canRerunReviewWorkflow && onRerunReviewWorkflow,
     ),
@@ -238,7 +254,10 @@ export function SessionTopbarActions({
           ? t("agentsFeature.promoteChatToWorkflow")
           : t("agentsFeature.promoteAgentToWorkflow"),
       viewIssue: t("agentsFeature.viewIssueDetail"),
-      rerunUpstream: t("agentsFeature.rerunTeamUpstream"),
+      rerunUpstream: t("agentsFeature.workflowRun.rejectToStageGate"),
+      rerunTeamNote: t("agentsFeature.rerunTeamNote"),
+      skipFailedGate: t("agentsFeature.skipFailedTeamGate"),
+      cancelWorkflow: t("agentsFeature.cancelWorkflowMenu"),
       rerunReviewWorkflow: t(
         "agentsFeature.workflowRun.rerunReviewWorkflowMenu",
       ),
@@ -261,6 +280,15 @@ export function SessionTopbarActions({
         return;
       case "rerun-upstream":
         onRerunTeamUpstream?.();
+        return;
+      case "rerun-team-note":
+        onRerunTeamNote?.();
+        return;
+      case "skip-failed-gate":
+        onSkipFailedTeamGate?.();
+        return;
+      case "cancel-workflow":
+        onCancelWorkflow?.();
         return;
       case "rerun-review-workflow":
         onRerunReviewWorkflow?.();
@@ -307,7 +335,10 @@ export function SessionTopbarActions({
         }
         const isRenameDisabled =
           item.kind === "rename-standalone" && isRenamingSessionTitle;
-        const isDanger = item.kind === "delete";
+        const isDanger =
+          item.kind === "delete" ||
+          item.kind === "skip-failed-gate" ||
+          item.kind === "cancel-workflow";
         const key =
           item.kind === "transition"
             ? `${item.kind}:${item.action}`
@@ -332,45 +363,25 @@ export function SessionTopbarActions({
     </div>
   ) : null;
 
-  const isLinkedActive =
-    !isStandaloneSession && transitionPhase !== "completed";
-  const isTeamGateApprovalMain =
-    isLinkedActive && executionKind === "team" && hasWaitingApprovalGate;
-  const linkedMainLabel = isTeamGateApprovalMain
-    ? t("agentsFeature.approveTeamGate")
-    : transitionButtonLabel;
-  const showLinkedSplitButton =
-    isLinkedActive &&
-    linkedMainLabel !== null &&
-    (isTeamGateApprovalMain || canRenderTransitionButton);
-  const showStandaloneSplitButton =
-    isStandaloneSession && !isCompletedStandalone;
-  const splitMainConfig =
-    showLinkedSplitButton && linkedMainLabel !== null
-      ? {
-          label: linkedMainLabel,
-          showToggle: canRenderTransitionMenu,
-          onMainClick: () => {
-            closeMenu();
-            if (isTeamGateApprovalMain) {
-              onApproveTeamGate?.();
-              return;
-            }
-            onTransitionMainAction(
-              transitionPhase === "running" ? "review" : "done",
-            );
-          },
-        }
-      : showStandaloneSplitButton
-        ? {
-            label: messages.agentsFeature.markDone,
-            showToggle: true,
-            onMainClick: () => {
-              closeMenu();
-              onCompleteStandaloneSession?.();
-            },
-          }
-        : null;
+  const splitMainConfig = resolveSessionTopbarSplitConfig({
+    isStandaloneSession,
+    isCompletedStandalone,
+    transitionPhase,
+    executionKind,
+    hasFailedGate,
+    hasWaitingApprovalGate,
+    canRenderTransitionButton,
+    canRenderTransitionMenu,
+    transitionButtonLabel,
+    retryFailedLabel: t("agentsFeature.retryTeamGate"),
+    approveGateLabel: t("agentsFeature.approveTeamGate"),
+    markDoneLabel: messages.agentsFeature.markDone,
+    closeMenu,
+    onRetryTeamGate,
+    onApproveTeamGate,
+    onTransitionMainAction,
+    onCompleteStandaloneSession,
+  });
   const showOverflowMenuButton =
     (isStandaloneSession && isCompletedStandalone) ||
     (!isStandaloneSession && transitionPhase === "completed");
@@ -383,59 +394,20 @@ export function SessionTopbarActions({
           : "agents-session-toolbar__actions"
       }
     >
-      {splitMainConfig ? (
-        <div className="agents-session-toolbar__split-action">
-          <button
-            className="agents-session-toolbar__action agents-session-toolbar__action--split-main"
-            disabled={isActionBusy}
-            type="button"
-            onClick={splitMainConfig.onMainClick}
-          >
-            {splitMainConfig.label}
-          </button>
-          {splitMainConfig.showToggle ? (
-            <div
-              ref={menuContainerRef}
-              className="agents-session-toolbar__split-menu"
-            >
-              <button
-                aria-expanded={isMenuOpen}
-                aria-haspopup="menu"
-                aria-label={messages.agentsFeature.openStatusOptions}
-                className="agents-session-toolbar__action agents-session-toolbar__action--split-toggle"
-                disabled={isActionBusy}
-                type="button"
-                onClick={toggleMenu}
-              >
-                <ChevronDown aria-hidden="true" size={14} strokeWidth={1.9} />
-              </button>
-              {menuDropdownNode}
-            </div>
-          ) : null}
-        </div>
-      ) : null}
-
-      {showOverflowMenuButton ? (
-        <div
-          ref={menuContainerRef}
-          className="agents-session-toolbar__split-menu"
-        >
-          <button
-            aria-expanded={isMenuOpen}
-            aria-haspopup="menu"
-            aria-label={messages.agentsFeature.openSessionActions}
-            className="agents-session-toolbar__icon-action"
-            disabled={
-              isActionBusy || (isStandaloneSession && isRenamingSessionTitle)
-            }
-            type="button"
-            onClick={toggleMenu}
-          >
-            <Ellipsis aria-hidden="true" size={16} strokeWidth={1.9} />
-          </button>
-          {menuDropdownNode}
-        </div>
-      ) : null}
+      <SessionTopbarTeamGateButton
+        isActionBusy={isActionBusy}
+        isMenuOpen={isMenuOpen}
+        isOverflowDisabled={
+          isActionBusy || (isStandaloneSession && isRenamingSessionTitle)
+        }
+        menuContainerRef={menuContainerRef}
+        menuDropdownNode={menuDropdownNode}
+        sessionActionsLabel={messages.agentsFeature.openSessionActions}
+        showOverflowMenuButton={showOverflowMenuButton}
+        splitMainConfig={splitMainConfig}
+        statusOptionsLabel={messages.agentsFeature.openStatusOptions}
+        onToggleMenu={toggleMenu}
+      />
 
       {canRenderSidePanelToggle ? (
         <button

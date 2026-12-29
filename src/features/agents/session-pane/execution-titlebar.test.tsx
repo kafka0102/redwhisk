@@ -380,7 +380,7 @@ describe("ExecutionTitlebar", () => {
     expect(onToggleActiveMemberTabDisplayMode).toHaveBeenCalledTimes(1);
 
     await user.click(screen.getByRole("button", { name: "打开状态选项" }));
-    await user.click(screen.getByRole("menuitem", { name: "退回上游…" }));
+    await user.click(screen.getByRole("menuitem", { name: "退回阶段重跑…" }));
     expect(onRerunTeamUpstream).toHaveBeenCalledTimes(1);
 
     await user.click(screen.getByRole("button", { name: "打开状态选项" }));
@@ -407,7 +407,7 @@ describe("ExecutionTitlebar", () => {
     );
     await user.click(screen.getByRole("button", { name: "打开状态选项" }));
     expect(
-      screen.queryByRole("menuitem", { name: "退回上游…" }),
+      screen.queryByRole("menuitem", { name: "退回阶段重跑…" }),
     ).not.toBeInTheDocument();
     expect(
       screen.queryByRole("menuitem", { name: "查看 Issue 详情" }),
@@ -667,7 +667,7 @@ describe("ExecutionTitlebar", () => {
     expect(onApproveTeamGate).toHaveBeenCalledTimes(1);
 
     await user.click(screen.getByRole("button", { name: "打开状态选项" }));
-    await user.click(screen.getByRole("menuitem", { name: "退回上游…" }));
+    await user.click(screen.getByRole("menuitem", { name: "退回阶段重跑…" }));
     expect(onRerunTeamUpstream).toHaveBeenCalledTimes(1);
 
     await user.click(screen.getByRole("button", { name: "打开状态选项" }));

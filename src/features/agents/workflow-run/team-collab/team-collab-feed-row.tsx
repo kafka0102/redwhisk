@@ -36,6 +36,8 @@ export interface TeamCollabFeedRowProps {
   revisionMembers?: readonly WorkflowSnapshotMember[];
   onOpenMemberTab?: (sessionId: number, node: WorkflowRunNodeRecord) => void;
   onApproveGate?: (node: WorkflowRunNodeRecord) => void;
+  onRetryNode?: (node: WorkflowRunNodeRecord) => void;
+  onSkipFailedGate?: (node: WorkflowRunNodeRecord) => void;
   onRerunNode?: (node: WorkflowRunNodeRecord) => void;
   onRejectToUpstream?: (node: WorkflowRunNodeRecord) => void;
   onOpenFilePath?: (filePath: string, sourceSessionId?: number | null) => void;
@@ -107,6 +109,8 @@ export const TeamCollabFeedRow = memo(function TeamCollabFeedRow({
   revisionMembers,
   onOpenMemberTab,
   onApproveGate,
+  onRetryNode,
+  onSkipFailedGate,
   onRerunNode,
   onRejectToUpstream,
   onOpenFilePath,
@@ -191,6 +195,8 @@ export const TeamCollabFeedRow = memo(function TeamCollabFeedRow({
       slot={item}
       traceState={traceState}
       onApproveGate={onApproveGate}
+      onRetryNode={onRetryNode}
+      onSkipFailedGate={onSkipFailedGate}
       onLiveActivityChange={onLiveActivityChange}
       onOpenChangesDrawer={onOpenChangesDrawer}
       onOpenDiffPath={onOpenDiffPath}

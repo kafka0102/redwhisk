@@ -395,6 +395,8 @@ describe("TeamCollabOverviewPanel", () => {
       { status: "completed", revision: 1 },
     );
 
+    const onRetry = vi.fn();
+    const onSkipFailed = vi.fn();
     const { container, rerender } = renderOv(
       {
         detail,
@@ -402,6 +404,8 @@ describe("TeamCollabOverviewPanel", () => {
         onOpenMemberTab: onOpenTab,
         onCompleteInteractiveNode: onComplete,
         onApproveGate: onApprove,
+        onRetryNode: onRetry,
+        onSkipFailedGate: onSkipFailed,
         onRerunNode: onRerun,
         onRejectToUpstream: onReject,
         onOpenFilePath: onOpenFile,
@@ -429,23 +433,29 @@ describe("TeamCollabOverviewPanel", () => {
       within(waitCard).getByRole("button", { name: "Approve & continue" }),
     ).toBeDisabled();
     expect(
-      within(failCard).getByRole("button", { name: "Approve & continue" }),
+      within(failCard).getByRole("button", { name: "Retry this node" }),
     ).toBeEnabled();
 
     await user.click(
-      within(failCard).getByRole("button", { name: "Approve & continue" }),
+      within(failCard).getByRole("button", { name: "Retry this node" }),
     );
-    expect(onApprove).toHaveBeenCalledWith(detail.nodes[3]);
+    expect(onRetry).toHaveBeenCalledWith(detail.nodes[3]);
 
     await user.click(
-      within(failCard).getByRole("button", { name: "Rerun with reason…" }),
+      within(failCard).getByRole("button", { name: "Rerun with note…" }),
     );
     expect(onRerun).toHaveBeenCalledWith(detail.nodes[3]);
 
     await user.click(
-      within(failCard).getByRole("button", { name: "Return upstream…" }),
+      within(failCard).getByRole("button", { name: "Return to stage…" }),
     );
     expect(onReject).toHaveBeenCalledWith(detail.nodes[3]);
+
+    await user.click(
+      within(failCard).getByRole("button", { name: "Skip failure & continue" }),
+    );
+    expect(onSkipFailed).toHaveBeenCalledWith(detail.nodes[3]);
+    expect(onApprove).not.toHaveBeenCalled();
 
     await user.click(
       screen.getByRole("button", { name: "Open file src/a.ts" }),

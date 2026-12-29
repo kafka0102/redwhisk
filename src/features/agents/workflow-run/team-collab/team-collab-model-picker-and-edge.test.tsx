@@ -415,7 +415,7 @@ describe("resolveTeamCollabComposerState — 互异值碰撞与终态反例", ()
       issueStatus: "completed",
     });
     expect(waitingState.canSendDirective).toBe(true);
-    expect(waitingState.reason).toBe("run_not_running");
+    expect(waitingState.reason).toBe("directive_leader_ready");
   });
 });
 
@@ -917,7 +917,7 @@ describe("TeamCollabComposer — UI 显隐隔离与 directive_leader 禁用附�
             disabled: true,
             routeAllToLeader: false,
             leaderMember: null,
-            reason: "run_not_running",
+            reason: "run_waiting_approval",
           }}
         />
       </I18nProvider>,
