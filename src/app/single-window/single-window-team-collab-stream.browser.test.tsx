@@ -214,6 +214,7 @@ const STATIC_INVOKE = {
   list_agent_modes: { currentModeId: null, availableModes: [] },
   list_agent_slash_commands: { commands: [], availability: "ready" },
   list_agent_skills: { skills: [], globalStatus: "ready", projectStatus: "ready", lastError: null },
+  get_skill_usage_ranking: { scene: "session_composer", recentUsage: [], teamRoleSkills: [] },
   get_last_used_agent_launch: { agentProfileId: 1, modelId: "gpt-5.4" },
   get_project_git_branches: { currentBranch: "main", localBranches: ["main", "feat/team-collab-stream"] },
   get_project_worktree_changes: { files: [{ filePath: "src/features/agents/workflow-run/team-collab-overview-panel.tsx", oldPath: null, fileName: "team-collab-overview-panel.tsx", kind: "modified", status: "M", additions: 10, deletions: 2, isBinary: false, contentHash: "h1", metadataSignature: "m1" }], signature: "sig-1", branchSync: null },

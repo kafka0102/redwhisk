@@ -2,6 +2,7 @@ import type {
   WorkflowProgressEvent,
   WorkflowRunUpdatedEvent,
 } from "../../../shared/commands/workflow-run-commands";
+import { parseDirectiveRoundFromWorkflowNodeId } from "../../../shared/commands/workflow-run-node-id";
 import type { AgentSessionNotificationIntent } from "./agent-session-notification-rules";
 import { DEFAULT_SESSION_STATUS_NOTIFICATION_DURATION_MS } from "./session-monitor-rules";
 
@@ -35,7 +36,7 @@ export interface WorkflowInteractiveTurnCompletedInput {
   nodeName: string;
 }
 
-const DIRECTIVE_NODE_ID_RE = /^run:(\d+):directive:(\d+):round:(\d+)$/;
+export { parseDirectiveRoundFromWorkflowNodeId };
 
 function resolveProjectName(context: WorkflowRunNotificationContext): string {
   return context.projectName.trim() || context.copy.fallbackProjectName;
@@ -69,19 +70,6 @@ function readTrimmedString(
 
 export function getWorkflowRunNotificationToastId(runId: number): string {
   return `workflow-run:${runId}`;
-}
-
-/**
- * 从 directive 子会话 `workflowRunNodeId`（`run:<runId>:directive:<memberId>:round:<round>`）中解析 round。
- */
-export function parseDirectiveRoundFromWorkflowNodeId(
-  workflowRunNodeId: string | null,
-): number | null {
-  if (!workflowRunNodeId) {
-    return null;
-  }
-  const match = DIRECTIVE_NODE_ID_RE.exec(workflowRunNodeId);
-  return match ? Number.parseInt(match[3], 10) : null;
 }
 
 /**

@@ -5,6 +5,10 @@ import type {
   WorkflowRunNodeStatus,
   WorkflowRunStatus,
 } from "../../../shared/commands/workflow-run-commands";
+import {
+  formatWorkflowNodeRunTag,
+  parseWorkflowRunId,
+} from "../../../shared/commands/workflow-run-node-id";
 import { isTerminalIssueStatus } from "../../../shared/issues/issue-stages";
 import type {
   AgentSessionListItem,
@@ -41,26 +45,12 @@ export interface WorkflowRunsProjectionResult {
   ) => ResolvedWorkflowDisplaySession;
 }
 
-const RUN_NODE_PREFIX_RE = /^run:(\d+):/;
+export { parseWorkflowRunId };
 
 export function isSyntheticWorkflowSessionId(
   sessionId: number | null | undefined,
 ): boolean {
   return sessionId != null && sessionId <= 0;
-}
-
-/** 从工作流节点的 `workflowRunNodeId`（`run:<id>:...`）中解析所属 Run ID。 */
-export function parseWorkflowRunId(
-  workflowRunNodeId: string | null,
-): number | null {
-  return parseRunId(workflowRunNodeId);
-}
-
-function parseRunId(workflowRunNodeId: string | null): number | null {
-  const match = workflowRunNodeId
-    ? RUN_NODE_PREFIX_RE.exec(workflowRunNodeId)
-    : null;
-  return match ? Number.parseInt(match[1], 10) : null;
 }
 
 function getRunRank(status: WorkflowRunStatus): number {
@@ -178,7 +168,7 @@ function buildSyntheticSession(
     issuePeer ?? sessions.find((s) => s.projectId === run.projectId);
   const done = run.status === "completed" || run.status === "cancelled";
   const nodeKey = activeNode
-    ? `run:${run.id}:node:${activeNode.nodeId}:attempt:${activeNode.attempt}`
+    ? formatWorkflowNodeRunTag(run.id, activeNode.nodeId, activeNode.attempt)
     : `run:${run.id}`;
   return {
     ...SYNTHETIC_DEFAULTS,
@@ -264,7 +254,7 @@ export function computeWorkflowRunsProjection(
   for (const s of sessions) {
     if (s.sessionKind !== "workflow_node" && s.sessionKind !== "subagent")
       continue;
-    const rid = parseRunId(s.workflowRunNodeId);
+    const rid = parseWorkflowRunId(s.workflowRunNodeId);
     if (rid != null) ownedByRun.get(rid)?.add(s.sessionId);
   }
 

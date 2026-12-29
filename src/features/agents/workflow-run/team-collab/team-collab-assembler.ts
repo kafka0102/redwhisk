@@ -6,6 +6,7 @@ import type {
   WorkflowRunNodeRecord,
   WorkflowSteerDeliveryMode,
 } from "../../../../shared/commands/workflow-run-commands";
+import { formatWorkflowNodeRunTag } from "../../../../shared/commands/workflow-run-node-id";
 import type { AgentSessionListItem } from "../../agent-session-commands";
 import { isTemplateDisabledReason } from "../workflow-run-node-labels";
 import {
@@ -165,9 +166,9 @@ function buildMemberSlot(
 ): AssembledMemberSlot {
   const isLatest = attempt === node.attempt;
   const meta = resolveMemberMeta(node, memberMap);
-  const runNodeKey = `run:${detail.run.id}:node:${node.nodeId}:attempt:${attempt}`;
+  const key = formatWorkflowNodeRunTag(detail.run.id, node.nodeId, attempt);
   const matchedSession =
-    sessionByRunNodeId.get(runNodeKey) ??
+    sessionByRunNodeId.get(key) ??
     (isLatest && node.sessionId != null
       ? sessionById.get(node.sessionId)
       : undefined);
