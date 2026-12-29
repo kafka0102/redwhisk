@@ -924,7 +924,10 @@ describe("ExecutionRightRail & ExecutionRightDock", () => {
     expect(
       document.querySelector(".exec-right-drawer__title")?.textContent,
     ).toBe("小队成员");
-    expect(screen.getByText("当前无运行中成员")).toBeInTheDocument();
+    expect(document.querySelectorAll(".drawer-sec-title")).toHaveLength(0);
+    expect(
+      document.querySelector(".session-subagent-panel__empty")?.textContent,
+    ).toBe("暂无小队成员");
 
     rerender(
       <I18nProvider initialLocale="zh">

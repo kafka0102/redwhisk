@@ -1,5 +1,5 @@
 import { Clock } from "lucide-react";
-import type { ReactElement } from "react";
+import { Fragment, type ReactElement } from "react";
 
 import { useI18n } from "../../../shared/i18n/i18n";
 
@@ -73,6 +73,16 @@ export function SessionTeamMembersPanel({
 }: SessionTeamMembersPanelProps): ReactElement {
   const { t } = useI18n();
 
+  if (teamMembers.length === 0) {
+    return (
+      <div className="session-subagent-panel">
+        <div className="session-subagent-panel__empty">
+          {t("agentsFeature.drawerMembersEmpty")}
+        </div>
+      </div>
+    );
+  }
+
   const activeMembers = teamMembers.filter(
     (member) =>
       member.status === "running" || member.status === "waiting_approval",
@@ -90,6 +100,29 @@ export function SessionTeamMembersPanel({
       member.status !== "failed" &&
       member.status !== "succeeded",
   );
+
+  const groups = [
+    {
+      key: "running",
+      titleKey: "agentsFeature.drawerGroupRunning",
+      members: activeMembers,
+    },
+    {
+      key: "failed",
+      titleKey: "agentsFeature.drawerGroupFailed",
+      members: failedMembers,
+    },
+    {
+      key: "completed",
+      titleKey: "agentsFeature.drawerGroupCompleted",
+      members: completedMembers,
+    },
+    {
+      key: "pendingOrSkipped",
+      titleKey: "agentsFeature.drawerGroupPendingOrSkipped",
+      members: pendingOrSkippedMembers,
+    },
+  ].filter((group) => group.members.length > 0);
 
   const renderMemberCard = (member: TeamMemberCardItem) => {
     const isClickable = member.sessionId != null;
@@ -152,61 +185,16 @@ export function SessionTeamMembersPanel({
 
   return (
     <div className="session-subagent-panel">
-      <div className="drawer-sec-title">
-        {t("agentsFeature.drawerGroupRunning", {
-          count: activeMembers.length,
-        })}
-      </div>
-      {activeMembers.length === 0 ? (
-        <div className="session-subagent-panel__group-empty">
-          {t("agentsFeature.drawerMembersRunningEmpty")}
-        </div>
-      ) : (
-        <div className="session-subagent-panel__list">
-          {activeMembers.map(renderMemberCard)}
-        </div>
-      )}
-
-      {failedMembers.length > 0 ? (
-        <>
+      {groups.map((group) => (
+        <Fragment key={group.key}>
           <div className="drawer-sec-title">
-            {t("agentsFeature.drawerGroupFailed", {
-              count: failedMembers.length,
-            })}
+            {t(group.titleKey, { count: group.members.length })}
           </div>
           <div className="session-subagent-panel__list">
-            {failedMembers.map(renderMemberCard)}
+            {group.members.map(renderMemberCard)}
           </div>
-        </>
-      ) : null}
-
-      <div className="drawer-sec-title">
-        {t("agentsFeature.drawerGroupCompleted", {
-          count: completedMembers.length,
-        })}
-      </div>
-      {completedMembers.length === 0 ? (
-        <div className="session-subagent-panel__group-empty">
-          {t("agentsFeature.drawerMembersCompletedEmpty")}
-        </div>
-      ) : (
-        <div className="session-subagent-panel__list">
-          {completedMembers.map(renderMemberCard)}
-        </div>
-      )}
-
-      {pendingOrSkippedMembers.length > 0 ? (
-        <>
-          <div className="drawer-sec-title">
-            {t("agentsFeature.drawerGroupPendingOrSkipped", {
-              count: pendingOrSkippedMembers.length,
-            })}
-          </div>
-          <div className="session-subagent-panel__list">
-            {pendingOrSkippedMembers.map(renderMemberCard)}
-          </div>
-        </>
-      ) : null}
+        </Fragment>
+      ))}
     </div>
   );
 }

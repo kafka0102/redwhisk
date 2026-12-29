@@ -1357,12 +1357,6 @@
   line-height: 1.35;
 }
 
-.session-subagent-panel__group-empty {
-  color: var(--color-text-subtle);
-  font-size: 12px;
-  line-height: 1.4;
-}
-
 .session-subagent-panel__meta-row {
   display: flex;
   align-items: center;

@@ -583,7 +583,7 @@ describe("SessionSubagentPanel", () => {
     expect(screen.getByText("No running subagents")).toBeInTheDocument();
   });
 
-  it("renders teamMembers in three layers, shows startedAt/duration, highlights activeMemberSessionId, and disables cards without sessionId", () => {
+  it("renders teamMembers across all four groups in fixed order, highlights activeMemberSessionId, and disables cards without sessionId", () => {
     const onOpenMemberTab = vi.fn();
     const members: TeamMemberCardItem[] = [
       {
@@ -627,18 +627,31 @@ describe("SessionSubagentPanel", () => {
         status: "stale",
         sessionId: null,
       },
+      {
+        nodeId: "n-fail",
+        name: "脚本检查",
+        status: "failed",
+        sessionId: 504,
+      },
     ];
 
-    renderSubagentPanel({
+    const { container } = renderSubagentPanel({
       subagents: [],
       teamMembers: members,
       activeMemberSessionId: 501,
       onOpenMemberTab,
     });
 
-    expect(screen.getByText("正在运行 (2)")).toBeInTheDocument();
-    expect(screen.getByText("已完成 (1)")).toBeInTheDocument();
-    expect(screen.getByText("未开始 / 已跳过 (3)")).toBeInTheDocument();
+    expect(
+      Array.from(container.querySelectorAll(".drawer-sec-title"), (el) =>
+        el.textContent?.trim(),
+      ),
+    ).toEqual([
+      "正在运行 (2)",
+      "待处理 / 失败 (1)",
+      "已完成 (1)",
+      "未开始 / 已跳过 (3)",
+    ]);
     expect(screen.getByText("开始 14:10")).toBeInTheDocument();
     expect(screen.getByText("2m 15s")).toBeInTheDocument();
     expect(screen.getByText("45s")).toBeInTheDocument();
@@ -668,21 +681,36 @@ describe("SessionSubagentPanel", () => {
     expect(onOpenMemberTab).toHaveBeenCalledTimes(1);
   });
 
-  it("handles empty active/completed teamMembers groups and omits pending section when none exist", () => {
-    renderSubagentPanel({
+  it("renders panel-level empty state without group headers when teamMembers is empty in zh and en", () => {
+    const zhView = renderSubagentPanel({
       subagents: [],
       teamMembers: [],
+      locale: "zh",
     });
 
-    expect(screen.getByText("正在运行 (0)")).toBeInTheDocument();
-    expect(screen.getByText("当前无运行中成员")).toBeInTheDocument();
-    expect(screen.getByText("已完成 (0)")).toBeInTheDocument();
-    expect(screen.getByText("暂无已完成成员")).toBeInTheDocument();
-    expect(screen.queryByText(/待处理 \/ 失败/)).toBeNull();
-    expect(screen.queryByText(/未开始 \/ 已跳过/)).toBeNull();
+    expect(zhView.container.querySelectorAll(".drawer-sec-title")).toHaveLength(
+      0,
+    );
+    expect(
+      zhView.container.querySelector(".session-subagent-panel__empty"),
+    ).toHaveTextContent("暂无小队成员");
+    zhView.unmount();
+
+    const enView = renderSubagentPanel({
+      subagents: [],
+      teamMembers: [],
+      locale: "en",
+    });
+
+    expect(enView.container.querySelectorAll(".drawer-sec-title")).toHaveLength(
+      0,
+    );
+    expect(
+      enView.container.querySelector(".session-subagent-panel__empty"),
+    ).toHaveTextContent("No team members yet");
   });
 
-  it("renders failed teamMembers in 待处理 / 失败 group with confirm status dot", () => {
+  it("renders failed teamMembers in 待处理 / 失败 group only with confirm status dot", () => {
     const failedMember: TeamMemberCardItem = {
       nodeId: "n-fail",
       name: "脚本检查",
@@ -691,16 +719,81 @@ describe("SessionSubagentPanel", () => {
       summary: "测试失败退出码 1",
     };
 
-    renderSubagentPanel({
+    const { container } = renderSubagentPanel({
       subagents: [],
       teamMembers: [failedMember],
     });
 
-    expect(screen.getByText("待处理 / 失败 (1)")).toBeInTheDocument();
+    expect(
+      Array.from(container.querySelectorAll(".drawer-sec-title"), (el) =>
+        el.textContent?.trim(),
+      ),
+    ).toEqual(["待处理 / 失败 (1)"]);
+    expect(screen.queryByText(/正在运行/)).toBeNull();
+    expect(screen.queryByText(/已完成/)).toBeNull();
+    expect(screen.queryByText(/未开始 \/ 已跳过/)).toBeNull();
     expect(screen.getByText("失败")).toBeInTheDocument();
     const card = screen.getByRole("button", { name: /脚本检查/ });
     expect(card.querySelector(".exec-dot--confirm")).not.toBeNull();
   });
+
+  it.each([
+    {
+      label: "only running",
+      members: [
+        { nodeId: "n-1", name: "架构师", status: "running", sessionId: 601 },
+      ] satisfies TeamMemberCardItem[],
+      expectedTitles: ["正在运行 (1)"],
+      hiddenPatterns: [/待处理 \/ 失败/, /已完成/, /未开始 \/ 已跳过/],
+    },
+    {
+      label: "only succeeded",
+      members: [
+        { nodeId: "n-1", name: "调研员", status: "succeeded", sessionId: 602 },
+        { nodeId: "n-2", name: "审校员", status: "succeeded", sessionId: 603 },
+      ] satisfies TeamMemberCardItem[],
+      expectedTitles: ["已完成 (2)"],
+      hiddenPatterns: [/正在运行/, /待处理 \/ 失败/, /未开始 \/ 已跳过/],
+    },
+    {
+      label: "only pending/skipped/stale",
+      members: [
+        { nodeId: "n-1", name: "待办", status: "pending", sessionId: null },
+        { nodeId: "n-2", name: "跳过", status: "skipped", sessionId: null },
+        { nodeId: "n-3", name: "过期", status: "stale", sessionId: null },
+      ] satisfies TeamMemberCardItem[],
+      expectedTitles: ["未开始 / 已跳过 (3)"],
+      hiddenPatterns: [/正在运行/, /待处理 \/ 失败/, /已完成/],
+    },
+    {
+      label: "initial execution with running and pending members",
+      members: [
+        { nodeId: "n-1", name: "执行中", status: "running", sessionId: 604 },
+        { nodeId: "n-2", name: "等待一", status: "pending", sessionId: null },
+        { nodeId: "n-3", name: "等待二", status: "pending", sessionId: null },
+        { nodeId: "n-4", name: "等待三", status: "pending", sessionId: null },
+      ] satisfies TeamMemberCardItem[],
+      expectedTitles: ["正在运行 (1)", "未开始 / 已跳过 (3)"],
+      hiddenPatterns: [/待处理 \/ 失败/, /已完成/],
+    },
+  ])(
+    "hides empty team member groups when $label",
+    ({ members, expectedTitles, hiddenPatterns }) => {
+      const { container } = renderSubagentPanel({
+        subagents: [],
+        teamMembers: members,
+      });
+
+      expect(
+        Array.from(container.querySelectorAll(".drawer-sec-title"), (el) =>
+          el.textContent?.trim(),
+        ),
+      ).toEqual(expectedTitles);
+      for (const pattern of hiddenPatterns) {
+        expect(screen.queryByText(pattern)).toBeNull();
+      }
+    },
+  );
 
   it("defaults activeMemberSessionId to null so no team member card is highlighted when omitted", () => {
     const members: TeamMemberCardItem[] = [
