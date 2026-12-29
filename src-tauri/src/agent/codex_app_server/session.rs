@@ -585,6 +585,7 @@ fn map_model_entries(entries: Vec<super::client::CodexModelEntry>) -> Vec<AgentM
             is_default: entry.is_default,
             default_reasoning_effort: entry.default_reasoning_effort,
             supported_reasoning_efforts: entry.supported_reasoning_efforts,
+            supports_reasoning_effort: None,
             cost_tier: None,
         })
         .collect()
@@ -2517,6 +2518,7 @@ done
                     "high".into(),
                     "xhigh".into(),
                 ],
+                supports_reasoning_effort: None,
                 cost_tier: None,
             }]
         );

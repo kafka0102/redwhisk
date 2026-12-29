@@ -32,9 +32,19 @@ fn resolve_models_applies_supported_configured_effort_and_ignores_unsupported_va
     .expect("write");
 
     let models = resolve_models(Some(temp.path()), None);
-    assert!(models
-        .iter()
-        .all(|m| m.default_reasoning_effort.as_deref() == Some("high")));
+    for model in &models {
+        if matches!(
+            model.model_id.as_str(),
+            "gemini-pro-orchestrator-neon" | "gemini-pro-orchestrator"
+        ) {
+            assert_eq!(model.default_reasoning_effort, None);
+            assert!(model.supported_reasoning_efforts.is_empty());
+            assert_eq!(model.supports_reasoning_effort, Some(false));
+        } else {
+            assert_eq!(model.default_reasoning_effort.as_deref(), Some("high"));
+            assert_eq!(model.supports_reasoning_effort, Some(true));
+        }
+    }
 
     // 不支持的 effort 值不得污染目录中的 default_reasoning_effort
     fs::write(
@@ -51,25 +61,39 @@ fn resolve_models_applies_supported_configured_effort_and_ignores_unsupported_va
 }
 
 #[test]
-fn apply_configured_default_effort_sets_value_when_supported_list_is_empty() {
-    let mut models = vec![AgentModel {
-        model_id: "bare-model".into(),
-        wire_model: None,
-        display_name: None,
-        is_default: Some(true),
-        default_reasoning_effort: None,
-        supported_reasoning_efforts: Vec::new(),
-        cost_tier: None,
-    }];
+fn apply_configured_default_effort_skips_models_without_effort_support() {
+    let mut models = vec![
+        AgentModel {
+            model_id: "bare-model".into(),
+            wire_model: None,
+            display_name: None,
+            is_default: Some(true),
+            default_reasoning_effort: None,
+            supported_reasoning_efforts: Vec::new(),
+            supports_reasoning_effort: None,
+            cost_tier: None,
+        },
+        AgentModel {
+            model_id: "explicit-disabled".into(),
+            wire_model: None,
+            display_name: None,
+            is_default: Some(false),
+            default_reasoning_effort: None,
+            supported_reasoning_efforts: vec!["low".into(), "high".into()],
+            supports_reasoning_effort: Some(false),
+            cost_tier: None,
+        },
+    ];
 
     apply_configured_default_effort(&mut models, Some("high"));
-    assert_eq!(models[0].default_reasoning_effort.as_deref(), Some("high"));
+    assert_eq!(models[0].default_reasoning_effort, None);
+    assert_eq!(models[1].default_reasoning_effort, None);
 
     apply_configured_default_effort(&mut models, Some("   "));
-    assert_eq!(models[0].default_reasoning_effort.as_deref(), Some("high"));
+    assert_eq!(models[0].default_reasoning_effort, None);
 
     apply_configured_default_effort(&mut models, None);
-    assert_eq!(models[0].default_reasoning_effort.as_deref(), Some("high"));
+    assert_eq!(models[0].default_reasoning_effort, None);
 }
 
 #[test]

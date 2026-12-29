@@ -361,9 +361,14 @@ impl AgentSessionHandle for AntigravitySessionHandle {
     fn set_model(&self, model_id: String) -> Result<(), AgentSessionError> {
         let transport = self.current_transport().map_err(AgentSessionError::from)?;
         let session_id = self.active_session_id()?;
-        let model_id = update_session_model(&transport, &self.state, &session_id, &model_id)?;
+        let (model_id, effort_update) =
+            update_session_model(&transport, &self.state, &session_id, &model_id)?;
         self.emitter
             .emit_event(AgentStreamEvent::ModelChanged { model_id });
+        if let Some(effort) = effort_update {
+            self.emitter
+                .emit_event(AgentStreamEvent::EffortChanged { effort });
+        }
         Ok(())
     }
 

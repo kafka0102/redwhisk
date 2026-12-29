@@ -166,6 +166,7 @@ fn resolve_remembered_model_id_follows_explicit_default_first_and_empty_priority
             is_default: Some(false),
             default_reasoning_effort: None,
             supported_reasoning_efforts: Vec::new(),
+            supports_reasoning_effort: None,
             cost_tier: None,
         },
         AgentModel {
@@ -175,6 +176,7 @@ fn resolve_remembered_model_id_follows_explicit_default_first_and_empty_priority
             is_default: None,
             default_reasoning_effort: None,
             supported_reasoning_efforts: Vec::new(),
+            supports_reasoning_effort: None,
             cost_tier: None,
         },
     ];

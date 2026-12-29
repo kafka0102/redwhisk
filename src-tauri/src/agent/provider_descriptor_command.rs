@@ -401,6 +401,7 @@ pub(super) fn claude_models_from_home(home_dir: &Path) -> Vec<AgentModel> {
             is_default: Some(true),
             default_reasoning_effort: None,
             supported_reasoning_efforts: Vec::new(),
+            supports_reasoning_effort: None,
             cost_tier: None,
         }];
     }
@@ -424,6 +425,7 @@ pub(super) fn claude_models_from_home(home_dir: &Path) -> Vec<AgentModel> {
                 is_default: Some(is_default),
                 default_reasoning_effort: None,
                 supported_reasoning_efforts: Vec::new(),
+                supports_reasoning_effort: None,
                 cost_tier: None,
             }
         })

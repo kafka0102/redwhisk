@@ -19,68 +19,80 @@ const EXTENDED_REASONING_EFFORTS: [&str; 4] = ["low", "medium", "high", "xhigh"]
 const INSERTED_MODEL_DEFAULT_EFFORT: &str = "medium";
 
 /// 内置模型回退目录：`(model_id, display_name, default_reasoning_effort, supported_efforts)`。
-const BUILTIN_ANTIGRAVITY_MODELS: [(&str, &str, &str, &[&str]); 10] = [
+const BUILTIN_ANTIGRAVITY_MODELS: [(&str, &str, Option<&str>, &[&str]); 10] = [
     (
         "gemini-4-neon",
         "Gemini 4 Neon",
-        "high",
+        Some("high"),
         &EXTENDED_REASONING_EFFORTS,
     ),
     (
         "gemini-4-carbon",
         "Gemini 4 Carbon",
-        "high",
+        Some("high"),
         &STANDARD_REASONING_EFFORTS,
     ),
     (
         "gemini-helium",
         "Gemini Helium",
-        "high",
+        Some("high"),
         &EXTENDED_REASONING_EFFORTS,
     ),
     (
         "gemini-4-argon",
         "Gemini 4 Argon",
-        "medium",
+        Some("medium"),
         &STANDARD_REASONING_EFFORTS,
     ),
     (
         "gemini-4-hydrogen",
         "Gemini 4 Hydrogen",
-        "medium",
+        Some("medium"),
         &EXTENDED_REASONING_EFFORTS,
     ),
     (
         "gemini-3.8-flash",
         "Gemini 3.8 Flash",
-        "medium",
+        Some("medium"),
         &STANDARD_REASONING_EFFORTS,
     ),
     (
         "claude-opus-5-5",
         "Claude Opus 5.5",
-        "high",
+        Some("high"),
         &STANDARD_REASONING_EFFORTS,
     ),
     (
         "claude-sonnet-5-5",
         "Claude Sonnet 5.5",
-        "medium",
+        Some("medium"),
         &STANDARD_REASONING_EFFORTS,
     ),
     (
         "gemini-pro-orchestrator-neon",
         "Orchestrator (Neon)",
-        "high",
-        &STANDARD_REASONING_EFFORTS,
+        None,
+        &[],
     ),
     (
         "gemini-pro-orchestrator",
         "Orchestrator (Carbon)",
-        "high",
-        &STANDARD_REASONING_EFFORTS,
+        None,
+        &[],
     ),
 ];
+
+/// 查询内置模型是否明确支持思考等级；未知模型返回 `None`。
+pub(crate) fn builtin_model_supports_effort(model_id: &str) -> Option<bool> {
+    let trimmed = model_id.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    BUILTIN_ANTIGRAVITY_MODELS
+        .iter()
+        .find(|(id, _, _, _)| id.eq_ignore_ascii_case(trimmed))
+        .map(|(_, _, _, supported)| !supported.is_empty())
+}
 
 /// 按模型 ID 反查 Antigravity 内置显示名（忽略大小写）。
 pub fn display_name_for_model_id(model_id: &str) -> Option<&'static str> {
@@ -168,9 +180,12 @@ pub(crate) fn apply_configured_default_effort(
         return;
     };
     for model in models {
-        if model.supported_reasoning_efforts.is_empty() {
-            model.default_reasoning_effort = Some(configured.to_string());
-        } else if let Some(matched) = model
+        if model.supports_reasoning_effort == Some(false)
+            || model.supported_reasoning_efforts.is_empty()
+        {
+            continue;
+        }
+        if let Some(matched) = model
             .supported_reasoning_efforts
             .iter()
             .find(|effort| effort.eq_ignore_ascii_case(configured))
@@ -237,17 +252,22 @@ fn builtin_models() -> Vec<AgentModel> {
     BUILTIN_ANTIGRAVITY_MODELS
         .iter()
         .map(
-            |(model_id, display_name, default_effort, supported_efforts)| AgentModel {
-                model_id: (*model_id).into(),
-                wire_model: None,
-                display_name: Some((*display_name).into()),
-                is_default: None,
-                default_reasoning_effort: Some((*default_effort).into()),
-                supported_reasoning_efforts: supported_efforts
+            |(model_id, display_name, default_effort, supported_efforts)| {
+                let supported_reasoning_efforts: Vec<String> = supported_efforts
                     .iter()
                     .map(|effort| (*effort).to_string())
-                    .collect(),
-                cost_tier: None,
+                    .collect();
+                let supports_reasoning_effort = Some(!supported_reasoning_efforts.is_empty());
+                AgentModel {
+                    model_id: (*model_id).into(),
+                    wire_model: None,
+                    display_name: Some((*display_name).into()),
+                    is_default: None,
+                    default_reasoning_effort: default_effort.map(str::to_string),
+                    supported_reasoning_efforts,
+                    supports_reasoning_effort,
+                    cost_tier: None,
+                }
             },
         )
         .collect()
@@ -272,6 +292,19 @@ pub(crate) fn mark_selected(models: &mut Vec<AgentModel>, selected_model_id: Opt
         did_match |= is_selected;
     }
     if !did_match {
+        let (default_reasoning_effort, supported_reasoning_efforts, supports_reasoning_effort) =
+            if builtin_model_supports_effort(selected_model_id) == Some(false) {
+                (None, Vec::new(), Some(false))
+            } else {
+                (
+                    Some(INSERTED_MODEL_DEFAULT_EFFORT.into()),
+                    STANDARD_REASONING_EFFORTS
+                        .into_iter()
+                        .map(str::to_string)
+                        .collect(),
+                    Some(true),
+                )
+            };
         models.insert(
             0,
             AgentModel {
@@ -281,11 +314,9 @@ pub(crate) fn mark_selected(models: &mut Vec<AgentModel>, selected_model_id: Opt
                     .map(str::to_string)
                     .or_else(|| Some(selected_model_id.to_string())),
                 is_default: Some(true),
-                default_reasoning_effort: Some(INSERTED_MODEL_DEFAULT_EFFORT.into()),
-                supported_reasoning_efforts: STANDARD_REASONING_EFFORTS
-                    .into_iter()
-                    .map(str::to_string)
-                    .collect(),
+                default_reasoning_effort,
+                supported_reasoning_efforts,
+                supports_reasoning_effort,
                 cost_tier: None,
             },
         );
@@ -293,189 +324,8 @@ pub(crate) fn mark_selected(models: &mut Vec<AgentModel>, selected_model_id: Opt
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn parse_settings_reads_model_and_effort() {
-        let parsed = parse_settings(r#"{"model": "claude-sonnet-5-5", "effort": "high"}"#)
-            .expect("valid settings");
-        assert_eq!(parsed.model.as_deref(), Some("claude-sonnet-5-5"));
-        assert_eq!(parsed.effort.as_deref(), Some("high"));
-    }
-
-    #[test]
-    fn parse_settings_maps_display_names_to_model_ids() {
-        let model = |raw: &str| {
-            parse_settings(&format!(r#"{{"model": "{raw}"}}"#))
-                .expect("valid")
-                .model
-                .expect("model")
-        };
-        assert_eq!(model("Orchestrator (Neon)"), "gemini-pro-orchestrator-neon");
-        assert_eq!(model("Orchestrator (Carbon)"), "gemini-pro-orchestrator");
-        assert_eq!(model("Claude Sonnet 5.5 (Medium)"), "claude-sonnet-5-5");
-        assert_eq!(model("Gemini 4 Neon"), "gemini-4-neon");
-        assert_eq!(model("claude-sonnet-5-5"), "claude-sonnet-5-5");
-        assert_eq!(model("my-custom-model"), "my-custom-model");
-        // 后缀不是强度词、或括号未闭合时不得剥离。
-        assert_eq!(model("Gemini 4 Neon (Beta)"), "Gemini 4 Neon (Beta)");
-        assert_eq!(model("Gemini 4 Neon (high"), "Gemini 4 Neon (high");
-    }
-
-    #[test]
-    fn parse_settings_trims_and_ignores_blank_values() {
-        let parsed =
-            parse_settings(r#"{"model": "  gemini-4-argon  ", "effort": "   "}"#).expect("valid");
-        assert_eq!(parsed.model.as_deref(), Some("gemini-4-argon"));
-        assert!(parsed.effort.is_none());
-    }
-
-    #[test]
-    fn parse_settings_returns_none_on_malformed_json_or_non_object() {
-        assert!(parse_settings("{broken json").is_none());
-        assert!(parse_settings("[]").is_none());
-    }
-
-    #[test]
-    fn read_settings_from_home_returns_none_when_missing_or_corrupt() {
-        let temp = tempfile::tempdir().expect("temp");
-        assert!(read_settings_from_home(temp.path()).is_none());
-
-        let dir = temp.path().join(".gemini/antigravity-cli");
-        fs::create_dir_all(&dir).expect("dir");
-        fs::write(dir.join("settings.json"), "{not-valid-json").expect("write");
-        assert!(read_settings_from_home(temp.path()).is_none());
-    }
-
-    #[test]
-    fn resolve_models_falls_back_to_builtin_catalog_when_settings_missing_or_corrupt() {
-        let temp = tempfile::tempdir().expect("temp");
-        let models = resolve_models(Some(temp.path()), None);
-        let ids: Vec<&str> = models.iter().map(|m| m.model_id.as_str()).collect();
-        assert!(ids.contains(&"gemini-4-neon"));
-        assert!(ids.contains(&"gemini-4-carbon"));
-        assert!(ids.contains(&"gemini-4-argon"));
-        assert!(ids.contains(&"gemini-4-hydrogen"));
-        assert!(ids.contains(&"gemini-3.8-flash"));
-        assert!(ids.contains(&"claude-opus-5-5"));
-        assert!(ids.contains(&"claude-sonnet-5-5"));
-        assert!(models
-            .iter()
-            .all(|m| !m.supported_reasoning_efforts.is_empty()));
-        assert_eq!(models[0].model_id, "gemini-4-neon");
-        assert_eq!(models[0].is_default, Some(true));
-        assert_eq!(
-            models.iter().filter(|m| m.is_default == Some(true)).count(),
-            1
-        );
-
-        let dir = temp.path().join(".gemini/antigravity-cli");
-        fs::create_dir_all(&dir).expect("dir");
-        fs::write(dir.join("settings.json"), "{corrupt").expect("write");
-        let after_corrupt = resolve_models(Some(temp.path()), None);
-        assert_eq!(after_corrupt, models);
-    }
-
-    #[test]
-    fn resolve_models_marks_configured_default_and_preserves_custom_model() {
-        let temp = tempfile::tempdir().expect("temp");
-        let dir = temp.path().join(".gemini/antigravity-cli");
-        fs::create_dir_all(&dir).expect("dir");
-        fs::write(
-            dir.join("settings.json"),
-            r#"{"model": "claude-opus-5-5", "effort": "medium"}"#,
-        )
-        .expect("write");
-
-        let models = resolve_models(Some(temp.path()), None);
-        let default_model = models
-            .iter()
-            .find(|m| m.is_default == Some(true))
-            .expect("default");
-        assert_eq!(default_model.model_id, "claude-opus-5-5");
-        assert_eq!(
-            models.iter().filter(|m| m.is_default == Some(true)).count(),
-            1
-        );
-
-        let custom = resolve_models(Some(temp.path()), Some("custom-antigravity-preview"));
-        assert_eq!(custom[0].model_id, "custom-antigravity-preview");
-        assert_eq!(custom[0].is_default, Some(true));
-        assert_eq!(
-            custom.iter().filter(|m| m.is_default == Some(true)).count(),
-            1
-        );
-    }
-
-    #[test]
-    fn resolve_models_includes_orchestrator_display_names_at_tail_keeping_neon_first() {
-        let models = resolve_models(None, None);
-        assert_eq!(models[0].model_id, "gemini-4-neon");
-        let neon = models
-            .iter()
-            .find(|m| m.model_id == "gemini-pro-orchestrator-neon")
-            .expect("must include gemini-pro-orchestrator-neon");
-        assert_eq!(neon.display_name.as_deref(), Some("Orchestrator (Neon)"));
-        let carbon = models
-            .iter()
-            .find(|m| m.model_id == "gemini-pro-orchestrator")
-            .expect("must include gemini-pro-orchestrator");
-        assert_eq!(
-            carbon.display_name.as_deref(),
-            Some("Orchestrator (Carbon)")
-        );
-    }
-
-    #[test]
-    fn resolve_models_maps_orchestrator_settings_display_name_to_builtin_entry() {
-        let temp = tempfile::tempdir().expect("temp");
-        let dir = temp.path().join(".gemini/antigravity-cli");
-        fs::create_dir_all(&dir).expect("dir");
-        fs::write(
-            dir.join("settings.json"),
-            r#"{"model": "Orchestrator (Neon)"}"#,
-        )
-        .expect("write");
-
-        let models = resolve_models(Some(temp.path()), None);
-        let default_model = models
-            .iter()
-            .find(|m| m.is_default == Some(true))
-            .expect("default");
-        assert_eq!(default_model.model_id, "gemini-pro-orchestrator-neon");
-        assert_eq!(
-            default_model.display_name.as_deref(),
-            Some("Orchestrator (Neon)")
-        );
-        assert_eq!(
-            models
-                .iter()
-                .filter(|m| m.model_id == "gemini-pro-orchestrator-neon")
-                .count(),
-            1
-        );
-    }
-
-    #[test]
-    fn resolve_models_inserts_custom_model_first_with_id_as_display_name() {
-        let custom = resolve_models(None, Some("custom-model-xyz"));
-        assert_eq!(custom[0].model_id, "custom-model-xyz");
-        assert_eq!(custom[0].display_name.as_deref(), Some("custom-model-xyz"));
-        assert_eq!(custom[0].is_default, Some(true));
-    }
-
-    #[test]
-    fn resolve_models_uses_display_name_for_case_mismatched_builtin_id() {
-        let models = resolve_models(None, Some("GEMINI-PRO-ORCHESTRATOR-NEON"));
-        assert_eq!(models[0].model_id, "GEMINI-PRO-ORCHESTRATOR-NEON");
-        assert_eq!(
-            models[0].display_name.as_deref(),
-            Some("Orchestrator (Neon)")
-        );
-        assert_eq!(models[0].is_default, Some(true));
-    }
-}
+#[path = "antigravity_config_tests.rs"]
+mod tests;
 
 #[cfg(test)]
 #[path = "antigravity_config_effort_tests.rs"]

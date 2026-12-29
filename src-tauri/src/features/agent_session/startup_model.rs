@@ -283,6 +283,7 @@ mod tests {
             is_default: Some(true),
             default_reasoning_effort: Some("high".to_string()),
             supported_reasoning_efforts: vec!["low".to_string(), "high".to_string()],
+            supports_reasoning_effort: None,
             cost_tier: None,
         };
         let handle = StubModelsHandle {
@@ -342,6 +343,7 @@ mod tests {
                 is_default: Some(true),
                 default_reasoning_effort: None,
                 supported_reasoning_efforts: vec![],
+                supports_reasoning_effort: None,
                 cost_tier: None,
             }]),
         };
@@ -360,6 +362,7 @@ mod tests {
             is_default: Some(true),
             default_reasoning_effort: None,
             supported_reasoning_efforts: vec![],
+            supports_reasoning_effort: None,
             cost_tier: None,
         };
         let handle = StubModelsHandle {

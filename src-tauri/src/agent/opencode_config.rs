@@ -121,6 +121,7 @@ where
                     is_default: Some(true),
                     default_reasoning_effort: None,
                     supported_reasoning_efforts: Vec::new(),
+                    supports_reasoning_effort: None,
                     cost_tier,
                 }]
             })
@@ -148,6 +149,7 @@ where
                 is_default: Some(is_default),
                 default_reasoning_effort: None,
                 supported_reasoning_efforts: Vec::new(),
+                supports_reasoning_effort: None,
                 cost_tier,
             }
         })

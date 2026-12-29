@@ -168,14 +168,12 @@ fn dynamic_set_model_effort_mode_validation_and_live_catalog_update() {
     let models_after_set = AgentSessionHandle::list_models(&handle).expect("models after set");
     assert_eq!(models_after_set.len(), 2);
     for model in &models_after_set {
-        assert_eq!(
-            model.is_default,
-            Some(model.model_id == "gemini-4-carbon"),
-            "{model:?}"
-        );
+        let is_current = model.model_id == "gemini-4-carbon";
+        assert_eq!(model.is_default, Some(is_current), "{model:?}");
+        let expected_effort = if is_current { "low" } else { "medium" };
         assert_eq!(
             model.default_reasoning_effort.as_deref(),
-            Some("low"),
+            Some(expected_effort),
             "{model:?}"
         );
     }

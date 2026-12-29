@@ -123,6 +123,7 @@ pub fn extract_available_models_from_session_new(result: &Value) -> Vec<AgentMod
             is_default: Some(is_default),
             default_reasoning_effort: None,
             supported_reasoning_efforts: Vec::new(),
+            supports_reasoning_effort: None,
             cost_tier: None,
         });
     }

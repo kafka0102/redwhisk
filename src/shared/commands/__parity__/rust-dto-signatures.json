@@ -61,6 +61,7 @@
         "isDefault": "optional",
         "modelId": "required",
         "supportedReasoningEfforts": "required",
+        "supportsReasoningEffort": "optional",
         "wireModel": "optional"
       }
     },

@@ -22,6 +22,7 @@
 pub mod argv;
 pub mod catalog;
 mod detached_continuation;
+mod effort_guard;
 pub mod event_mapper;
 mod idle_turn_reconcile;
 mod pending_question;
@@ -148,3 +149,6 @@ mod transcript_usage_terminal_tests;
 
 #[cfg(test)]
 mod session_hibernation_tests;
+
+#[cfg(test)]
+mod effort_guard_tests;

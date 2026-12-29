@@ -463,6 +463,9 @@ pub struct AgentModel {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub default_reasoning_effort: Option<String>,
     pub supported_reasoning_efforts: Vec<String>,
+    /// Explicit per-model reasoning-effort capability; `None` preserves provider fallback semantics.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub supports_reasoning_effort: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cost_tier: Option<ModelCostTier>,
 }

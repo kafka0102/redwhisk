@@ -130,6 +130,7 @@ fn agent_model_serializes_efforts() {
             "high".into(),
             "xhigh".into(),
         ],
+        supports_reasoning_effort: None,
         cost_tier: None,
     };
 
@@ -139,6 +140,7 @@ fn agent_model_serializes_efforts() {
         value["supportedReasoningEfforts"],
         json!(["low", "medium", "high", "xhigh"])
     );
+    assert!(value.get("supportsReasoningEffort").is_none());
     assert!(value.get("costTier").is_none());
 }
 
@@ -151,10 +153,12 @@ fn agent_model_serializes_cost_tier_when_present() {
         is_default: Some(false),
         default_reasoning_effort: None,
         supported_reasoning_efforts: vec![],
+        supports_reasoning_effort: Some(false),
         cost_tier: Some(ModelCostTier::Free),
     };
 
     let value = serde_json::to_value(&model).unwrap();
+    assert_eq!(value["supportsReasoningEffort"], false);
     assert_eq!(value["costTier"], "free");
 }
 

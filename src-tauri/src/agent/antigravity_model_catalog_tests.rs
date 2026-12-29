@@ -186,7 +186,10 @@ only-low-high-high\tOnly Low High (High)
 #[test]
 fn settings_matching_keeps_helium_visible_deduplicates_variants_and_tracks_updates() {
     let dir = tempdir().unwrap();
-    write_settings(dir.path(), r#"{"model": "Orchestrator (Neon)"}"#);
+    write_settings(
+        dir.path(),
+        r#"{"model": "Orchestrator (Neon)", "effort": "high"}"#,
+    );
     let cache = AntigravityModelCache::default();
     let calls = AtomicUsize::new(0);
 
@@ -201,11 +204,22 @@ fn settings_matching_keeps_helium_visible_deduplicates_variants_and_tracks_updat
         .find(|m| m.model_id == "gemini-helium")
         .expect("helium must be listed even when not default");
     assert_eq!(helium.is_default, Some(false));
+    assert_eq!(helium.supports_reasoning_effort, Some(true));
     let default = models
         .iter()
         .find(|m| m.is_default == Some(true))
         .expect("default model");
     assert_eq!(default.model_id, "gemini-pro-orchestrator-neon");
+    assert_eq!(default.supports_reasoning_effort, Some(false));
+    assert!(default.supported_reasoning_efforts.is_empty());
+    assert_eq!(default.default_reasoning_effort, None);
+    let orch_carbon = models
+        .iter()
+        .find(|m| m.model_id == "gemini-pro-orchestrator")
+        .expect("orchestrator carbon");
+    assert_eq!(orch_carbon.supports_reasoning_effort, Some(false));
+    assert!(orch_carbon.supported_reasoning_efforts.is_empty());
+    assert_eq!(orch_carbon.default_reasoning_effort, None);
 
     // 切换 settings.json 到显示名 / variant id /effort 时，复用缓存即时生效且无重复条目。
     write_settings(

@@ -5,9 +5,17 @@ use std::collections::HashSet;
 
 use serde_json::Value;
 
+use crate::agent::antigravity_config;
+use crate::agent::antigravity_streaming::effort_guard::merge_models_preserving_efforts;
 use crate::types::agent_session_stream::{AgentMode, AgentModel};
 
 const SUPPORTED_MODES: [&str; 5] = ["default", "accept-edits", "auto", "plan", "full-access"];
+
+struct ParsedSessionCatalog {
+    catalog: AntigravityCatalog,
+    has_config_options: bool,
+    has_thought_level_options: bool,
+}
 
 /// 从 ACP 握手或配置更新载荷解析出的模型、推理强度与协作模式快照。
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -17,6 +25,7 @@ pub struct AntigravityCatalog {
     pub current_model_id: Option<String>,
     pub current_effort: Option<String>,
     pub supported_efforts: Vec<String>,
+    pub(super) thought_level_known: bool,
     pub current_mode_id: Option<String>,
 }
 
@@ -26,25 +35,31 @@ impl AntigravityCatalog {
     /// 有任何字段发生变化时返回 `true`；缺字段或非法类型安全忽略。
     pub fn apply_update(&mut self, update: &Value) -> bool {
         let before = self.clone();
-        let parsed = parse_session_catalog(update);
+        let parsed = parse_session_catalog_internal(update);
 
-        if let Some(model_id) = parsed.current_model_id {
+        if let Some(model_id) = parsed.catalog.current_model_id {
             self.current_model_id = Some(model_id);
         }
-        if let Some(effort) = parsed.current_effort {
-            self.current_effort = Some(effort);
+        if parsed.has_config_options {
+            self.thought_level_known = true;
+            if !parsed.catalog.supported_efforts.is_empty() {
+                self.supported_efforts = parsed.catalog.supported_efforts;
+                self.current_effort = parsed.catalog.current_effort;
+            } else if !parsed.has_thought_level_options && parsed.catalog.current_effort.is_some() {
+                self.current_effort = parsed.catalog.current_effort;
+            } else {
+                self.supported_efforts.clear();
+                self.current_effort = None;
+            }
         }
-        if !parsed.supported_efforts.is_empty() {
-            self.supported_efforts = parsed.supported_efforts;
-        }
-        if let Some(mode_id) = parsed.current_mode_id {
+        if let Some(mode_id) = parsed.catalog.current_mode_id {
             self.current_mode_id = Some(mode_id);
         }
-        if !parsed.models.is_empty() {
-            self.models = parsed.models;
+        if !parsed.catalog.models.is_empty() {
+            self.models = merge_models_preserving_efforts(&self.models, parsed.catalog.models);
         }
-        if !parsed.modes.is_empty() {
-            self.modes = parsed.modes;
+        if !parsed.catalog.modes.is_empty() {
+            self.modes = parsed.catalog.modes;
         }
         if let Some(mode_id) = non_empty_str(update.get("currentModeId")) {
             self.current_mode_id = Some(mode_id);
@@ -96,15 +111,35 @@ impl AntigravityCatalog {
             .clone()
             .or_else(|| self.supported_efforts.first().cloned());
         for (index, model) in self.models.iter_mut().enumerate() {
-            model.is_default = Some(match current_model {
+            let is_current = match current_model {
                 Some(selected) => model.model_id == selected,
                 None => index == 0,
-            });
-            if !self.supported_efforts.is_empty() {
-                model.supported_reasoning_efforts = self.supported_efforts.clone();
-            }
-            if default_effort.is_some() {
-                model.default_reasoning_effort = default_effort.clone();
+            };
+            model.is_default = Some(is_current);
+            if is_current {
+                if self.thought_level_known {
+                    if self.supported_efforts.is_empty() {
+                        model.supported_reasoning_efforts.clear();
+                        model.default_reasoning_effort = None;
+                        model.supports_reasoning_effort = Some(false);
+                    } else {
+                        model.supported_reasoning_efforts = self.supported_efforts.clone();
+                        model.default_reasoning_effort = default_effort.clone();
+                        model.supports_reasoning_effort = Some(true);
+                    }
+                } else if model.supported_reasoning_efforts.is_empty() {
+                    if model.supports_reasoning_effort.is_none() {
+                        model.supports_reasoning_effort =
+                            antigravity_config::builtin_model_supports_effort(&model.model_id);
+                    }
+                } else {
+                    model.supports_reasoning_effort = Some(true);
+                }
+            } else if model.supported_reasoning_efforts.is_empty()
+                && model.supports_reasoning_effort.is_none()
+            {
+                model.supports_reasoning_effort =
+                    antigravity_config::builtin_model_supports_effort(&model.model_id);
             }
         }
     }
@@ -128,6 +163,10 @@ pub fn default_antigravity_modes() -> Vec<AgentMode> {
 
 /// 从 `session/new` / `session/load` / `config_option_update` 载荷提取完整目录快照。
 pub fn parse_session_catalog(payload: &Value) -> AntigravityCatalog {
+    parse_session_catalog_internal(payload).catalog
+}
+
+fn parse_session_catalog_internal(payload: &Value) -> ParsedSessionCatalog {
     let target = payload.get("update").unwrap_or(payload);
     let mut current_model_id = None;
     let mut current_effort = None;
@@ -135,8 +174,11 @@ pub fn parse_session_catalog(payload: &Value) -> AntigravityCatalog {
     let mut model_entries = Vec::new();
     let mut supported_efforts = Vec::new();
     let mut mode_entries = Vec::new();
+    let mut has_config_options = false;
+    let mut has_thought_level_options = false;
 
     if let Some(config_options) = target.get("configOptions").and_then(Value::as_array) {
+        has_config_options = true;
         for option in config_options {
             let id = non_empty_str(option.get("id")).unwrap_or_default();
             let category = non_empty_str(option.get("category")).unwrap_or_default();
@@ -149,6 +191,9 @@ pub fn parse_session_catalog(payload: &Value) -> AntigravityCatalog {
                     collect_select_options(option.get("options"), &mut model_entries);
                 }
                 "thought_level" | "reasoning_effort" => {
+                    if option.get("options").and_then(Value::as_array).is_some() {
+                        has_thought_level_options = true;
+                    }
                     if current_effort.is_none() {
                         current_effort = non_empty_str(option.get("currentValue"));
                     }
@@ -188,21 +233,28 @@ pub fn parse_session_catalog(payload: &Value) -> AntigravityCatalog {
         }
     }
 
+    let thought_level_known = has_config_options;
     let models = build_models(
         model_entries,
         current_model_id.as_deref(),
         current_effort.as_deref(),
         &supported_efforts,
+        thought_level_known,
     );
     let modes = build_modes(mode_entries);
 
-    AntigravityCatalog {
-        models,
-        modes,
-        current_model_id,
-        current_effort,
-        supported_efforts,
-        current_mode_id,
+    ParsedSessionCatalog {
+        catalog: AntigravityCatalog {
+            models,
+            modes,
+            current_model_id,
+            current_effort,
+            supported_efforts,
+            thought_level_known,
+            current_mode_id,
+        },
+        has_config_options,
+        has_thought_level_options,
     }
 }
 
@@ -324,6 +376,7 @@ fn build_models(
     current_model_id: Option<&str>,
     current_effort: Option<&str>,
     global_efforts: &[String],
+    thought_level_known: bool,
 ) -> Vec<AgentModel> {
     let mut seen = HashSet::new();
     let mut models = Vec::new();
@@ -331,27 +384,46 @@ fn build_models(
         if !seen.insert(entry.id.clone()) {
             continue;
         }
-        let supported = if !entry.supported_efforts.is_empty() {
-            entry.supported_efforts
-        } else {
-            global_efforts.to_vec()
-        };
-        let default_effort = entry
-            .default_effort
-            .or_else(|| current_effort.map(str::to_string))
-            .or_else(|| supported.first().cloned());
-        let is_default = match current_model_id {
+        let is_current = match current_model_id {
             Some(selected) => entry.id == selected,
             None => models.is_empty(),
         };
+        let (supported, default_effort, supports_reasoning_effort) =
+            if !entry.supported_efforts.is_empty() {
+                let default = entry
+                    .default_effort
+                    .or_else(|| {
+                        if is_current {
+                            current_effort.map(str::to_string)
+                        } else {
+                            None
+                        }
+                    })
+                    .or_else(|| entry.supported_efforts.first().cloned());
+                (entry.supported_efforts, default, Some(true))
+            } else if is_current && thought_level_known {
+                if global_efforts.is_empty() {
+                    (Vec::new(), None, Some(false))
+                } else {
+                    let default = entry
+                        .default_effort
+                        .or_else(|| current_effort.map(str::to_string))
+                        .or_else(|| global_efforts.first().cloned());
+                    (global_efforts.to_vec(), default, Some(true))
+                }
+            } else {
+                let supports = antigravity_config::builtin_model_supports_effort(&entry.id);
+                (Vec::new(), entry.default_effort, supports)
+            };
         let display_name = entry.name.or_else(|| Some(entry.id.clone()));
         models.push(AgentModel {
             model_id: entry.id,
             wire_model: None,
             display_name,
-            is_default: Some(is_default),
+            is_default: Some(is_current),
             default_reasoning_effort: default_effort,
             supported_reasoning_efforts: supported,
+            supports_reasoning_effort,
             cost_tier: None,
         });
     }

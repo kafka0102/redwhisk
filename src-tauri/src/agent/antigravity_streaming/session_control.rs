@@ -8,6 +8,10 @@ use crate::agent::acp_commands::{resolve_early_commands_event, EarlyAcpCommandsC
 use crate::agent::antigravity_streaming::catalog::{
     is_supported_antigravity_mode, parse_session_catalog, AntigravityCatalog,
 };
+use crate::agent::antigravity_streaming::effort_guard::{
+    apply_unsupported_effort_fallback, is_unsupported_thinking_level_error,
+    should_skip_startup_effort,
+};
 use crate::agent::antigravity_streaming::event_mapper::METHOD_SESSION_UPDATE;
 use crate::agent::antigravity_streaming::session::AntigravitySessionConfig;
 use crate::agent::antigravity_streaming::session_runtime::SessionState;
@@ -160,19 +164,35 @@ pub(super) fn sync_startup_config(
     }
 
     if let Some(effort) = trimmed_non_empty(config.effort.as_deref()) {
-        let response = transport.request(
-            SESSION_SET_CONFIG_OPTION_METHOD,
-            json!({
-                "sessionId": session_id,
-                "configId": CONFIG_ID_THOUGHT_LEVEL,
-                "value": effort,
-            }),
-        )?;
-        catalog.apply_update(&response);
-        catalog.set_current_effort(Some(effort.clone()));
-        events.push(AgentStreamEvent::EffortChanged {
-            effort: Some(effort),
-        });
+        if should_skip_startup_effort(catalog, &effort) {
+            events.push(AgentStreamEvent::EffortChanged {
+                effort: catalog.current_effort.clone(),
+            });
+        } else {
+            match transport.request(
+                SESSION_SET_CONFIG_OPTION_METHOD,
+                json!({
+                    "sessionId": session_id,
+                    "configId": CONFIG_ID_THOUGHT_LEVEL,
+                    "value": effort,
+                }),
+            ) {
+                Ok(response) => {
+                    catalog.apply_update(&response);
+                    catalog.set_current_effort(Some(effort.clone()));
+                    events.push(AgentStreamEvent::EffortChanged {
+                        effort: Some(effort),
+                    });
+                }
+                Err(err) if is_unsupported_thinking_level_error(&err) => {
+                    apply_unsupported_effort_fallback(catalog);
+                    events.push(AgentStreamEvent::EffortChanged {
+                        effort: catalog.current_effort.clone(),
+                    });
+                }
+                Err(err) => return Err(err),
+            }
+        }
     } else if catalog.current_effort.is_some() {
         events.push(AgentStreamEvent::EffortChanged {
             effort: catalog.current_effort.clone(),
@@ -377,7 +397,7 @@ pub(super) fn update_session_model(
     state: &Arc<Mutex<SessionState>>,
     session_id: &str,
     model_id: &str,
-) -> Result<String, AgentSessionError> {
+) -> Result<(String, Option<Option<String>>), AgentSessionError> {
     let model_id = trimmed_non_empty(Some(model_id))
         .ok_or_else(|| AgentSessionError::Protocol("model id cannot be empty".into()))?;
     let response = transport
@@ -393,9 +413,12 @@ pub(super) fn update_session_model(
     let mut guard = state
         .lock()
         .map_err(|_| AgentSessionError::Protocol("session lock poisoned".into()))?;
+    let prev_effort = guard.catalog.current_effort.clone();
     guard.catalog.apply_update(&response);
     guard.catalog.set_current_model(model_id.clone());
-    Ok(model_id)
+    let next_effort = guard.catalog.current_effort.clone();
+    let effort_update = (next_effort != prev_effort).then_some(next_effort);
+    Ok((model_id, effort_update))
 }
 
 pub(super) fn update_session_effort(

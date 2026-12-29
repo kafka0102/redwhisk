@@ -183,6 +183,7 @@ fn catalog_entry_model(entry: &Value) -> Option<(i64, AgentModel)> {
             is_default: None,
             default_reasoning_effort: non_empty_string(entry.get("default_reasoning_level")),
             supported_reasoning_efforts: reasoning_efforts(entry.get("supported_reasoning_levels")),
+            supports_reasoning_effort: None,
             cost_tier: None,
         },
     ))
@@ -218,6 +219,7 @@ fn builtin_models() -> Vec<AgentModel> {
                     .iter()
                     .map(|effort| (*effort).to_string())
                     .collect(),
+                supports_reasoning_effort: None,
                 cost_tier: None,
             },
         )
@@ -260,6 +262,7 @@ fn mark_selected(models: &mut Vec<AgentModel>, selected_model_id: Option<&str>) 
                     .into_iter()
                     .map(str::to_string)
                     .collect(),
+                supports_reasoning_effort: None,
                 cost_tier: None,
             },
         );
@@ -362,6 +365,7 @@ mod tests {
             is_default: Some(true),
             default_reasoning_effort: None,
             supported_reasoning_efforts: Vec::new(),
+            supports_reasoning_effort: None,
             cost_tier: None,
         }];
         apply_configured_default_effort(&mut models, Some("high"));

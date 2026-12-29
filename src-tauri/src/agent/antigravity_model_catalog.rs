@@ -294,14 +294,22 @@ fn materialize_models_with_settings(
         .map(|raw| resolve_selected_id_against_parsed(raw, parsed));
     let mut models: Vec<AgentModel> = parsed
         .iter()
-        .map(|entry| AgentModel {
-            model_id: entry.model_id.clone(),
-            wire_model: None,
-            display_name: entry.display_name.clone(),
-            is_default: None,
-            default_reasoning_effort: entry.default_reasoning_effort.clone(),
-            supported_reasoning_efforts: entry.supported_reasoning_efforts.clone(),
-            cost_tier: None,
+        .map(|entry| {
+            let has_efforts = !entry.supported_reasoning_efforts.is_empty();
+            AgentModel {
+                model_id: entry.model_id.clone(),
+                wire_model: None,
+                display_name: entry.display_name.clone(),
+                is_default: None,
+                default_reasoning_effort: if has_efforts {
+                    entry.default_reasoning_effort.clone()
+                } else {
+                    None
+                },
+                supported_reasoning_efforts: entry.supported_reasoning_efforts.clone(),
+                supports_reasoning_effort: Some(has_efforts),
+                cost_tier: None,
+            }
         })
         .collect();
     antigravity_config::mark_selected(&mut models, selected.as_deref());

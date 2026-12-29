@@ -419,6 +419,7 @@ fn list_agent_sessions_projects_null_startup_model_display_name_without_spawning
         is_default: Some(true),
         default_reasoning_effort: None,
         supported_reasoning_efforts: Vec::new(),
+        supports_reasoning_effort: None,
         cost_tier: None,
     }])) as Arc<dyn AgentSessionHandle>;
     registry.register(1, 1, Arc::clone(&live_handle));

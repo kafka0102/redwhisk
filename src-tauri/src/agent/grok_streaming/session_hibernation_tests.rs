@@ -64,6 +64,7 @@ fn grok_reports_resident_and_isolates_busy_conditions_and_snapshot_fallback() {
             is_default: Some(false),
             default_reasoning_effort: None,
             supported_reasoning_efforts: Vec::new(),
+            supports_reasoning_effort: None,
             cost_tier: None,
         },
         AgentModel {
@@ -73,6 +74,7 @@ fn grok_reports_resident_and_isolates_busy_conditions_and_snapshot_fallback() {
             is_default: Some(true),
             default_reasoning_effort: None,
             supported_reasoning_efforts: Vec::new(),
+            supports_reasoning_effort: None,
             cost_tier: None,
         },
     ];

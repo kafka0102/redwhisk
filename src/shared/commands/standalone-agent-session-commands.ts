@@ -44,6 +44,7 @@ export interface AgentModel {
   isDefault?: boolean;
   defaultReasoningEffort?: string;
   supportedReasoningEfforts: string[];
+  supportsReasoningEffort?: boolean;
   costTier?: ModelCostTier;
 }
 
