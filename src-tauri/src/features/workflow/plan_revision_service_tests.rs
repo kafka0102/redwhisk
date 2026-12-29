@@ -1,5 +1,6 @@
 use rusqlite::params;
 
+use super::engine::runtime_events::RecordedWorkflowEvent;
 use super::engine::runtime_test_fixtures::{make_node, setup_env_with_nodes, TestRuntimeEnv};
 use crate::db::workflow_run_repository::WorkflowRunRepository;
 use crate::types::workflow::{WorkflowNodeConfig, WorkflowNodeType};
@@ -7,7 +8,8 @@ use crate::types::workflow_directive::{
     DecideWorkflowPlanRevisionInput, PlanRevisionOperation, PlanRevisionStatus,
 };
 use crate::types::workflow_run::{
-    WorkflowRunEventType, WorkflowRunNodeStatus, WorkflowRunStatus, WorkflowWorkspaceMode,
+    WorkflowRunEventType, WorkflowRunListFilter, WorkflowRunNodeStatus, WorkflowRunStatus,
+    WorkflowWorkspaceMode,
 };
 
 pub(super) fn setup_plan_env(
@@ -233,4 +235,167 @@ fn decide_plan_revision_rejects_cleanly_and_approves_all_four_operations_updatin
     assert!(events
         .iter()
         .any(|e| e.event_type == WorkflowRunEventType::PlanRevisionApplied));
+}
+
+#[test]
+fn workflow_run_detail_omits_zero_pending_plan_revision_count_and_handles_empty_list() {
+    let (env, _m1, _m2) =
+        setup_plan_env(|m| vec![make_node("n1", "Gate", WorkflowNodeType::Approval, Some(m))]);
+    let run = env
+        .start_default_run(WorkflowWorkspaceMode::CurrentBranch)
+        .run;
+    let repo = WorkflowRunRepository::new(&env.conn);
+
+    let detail = repo.get_run_detail(run.id).unwrap().unwrap();
+    assert_eq!(detail.pending_plan_revision_count, 0);
+    let detail_json = serde_json::to_value(&detail).unwrap();
+    assert!(!detail_json
+        .as_object()
+        .unwrap()
+        .contains_key("pendingPlanRevisionCount"));
+
+    let listed = repo
+        .list_run_details(&WorkflowRunListFilter {
+            project_id: Some(run.project_id),
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].pending_plan_revision_count, 0);
+    let listed_json = serde_json::to_value(&listed[0]).unwrap();
+    assert!(!listed_json
+        .as_object()
+        .unwrap()
+        .contains_key("pendingPlanRevisionCount"));
+
+    let empty = repo
+        .list_run_details(&WorkflowRunListFilter {
+            project_id: Some(run.project_id + 9999),
+            ..Default::default()
+        })
+        .unwrap();
+    assert!(empty.is_empty());
+}
+
+#[test]
+fn propose_plan_revision_emits_run_updated_and_tracks_pending_count_across_lifecycle() {
+    let (env, m1, m2) = setup_plan_env(|m| {
+        vec![
+            make_node("n1", "Gate", WorkflowNodeType::Approval, Some(m)),
+            make_node("n2", "SkipMe", WorkflowNodeType::Agent, Some(m)),
+            make_node("n3", "RebindMe", WorkflowNodeType::Interactive, Some(m)),
+        ]
+    });
+    let run = env
+        .start_default_run(WorkflowWorkspaceMode::CurrentBranch)
+        .run;
+    let repo = WorkflowRunRepository::new(&env.conn);
+    let filter = WorkflowRunListFilter {
+        project_id: Some(run.project_id),
+        ..Default::default()
+    };
+
+    let _ = env.runtime.take_recorded_events();
+    let rev1 = env
+        .svc()
+        .propose_plan_revision(
+            run.id,
+            Some(m1),
+            "Skip n2".to_string(),
+            vec![PlanRevisionOperation::SkipNode {
+                node_id: "n2".to_string(),
+                skip_reason: Some("Skip 2".to_string()),
+            }],
+        )
+        .expect("propose rev1");
+    let recorded_after_rev1 = env.runtime.take_recorded_events();
+    assert!(recorded_after_rev1.iter().any(|event| matches!(
+        event,
+        RecordedWorkflowEvent::RunUpdated(ev)
+            if ev.run_id == run.id && ev.issue_id == run.issue_id && ev.project_id == run.project_id
+    )));
+
+    let after_rev1_detail = repo.get_run_detail(run.id).unwrap().unwrap();
+    let after_rev1_list = repo.list_run_details(&filter).unwrap();
+    assert_eq!(after_rev1_detail.pending_plan_revision_count, 1);
+    assert_eq!(after_rev1_list[0].pending_plan_revision_count, 1);
+    assert_eq!(
+        serde_json::to_value(&after_rev1_detail)
+            .unwrap()
+            .get("pendingPlanRevisionCount"),
+        Some(&serde_json::json!(1))
+    );
+    assert_eq!(
+        serde_json::to_value(&after_rev1_list[0])
+            .unwrap()
+            .get("pendingPlanRevisionCount"),
+        Some(&serde_json::json!(1))
+    );
+
+    let rev2 = env
+        .svc()
+        .propose_plan_revision(
+            run.id,
+            Some(m1),
+            "Rebind n3".to_string(),
+            vec![PlanRevisionOperation::RebindMember {
+                node_id: "n3".to_string(),
+                team_member_id: m2,
+            }],
+        )
+        .expect("propose rev2");
+    let recorded_after_rev2 = env.runtime.take_recorded_events();
+    assert!(recorded_after_rev2.iter().any(|event| matches!(
+        event,
+        RecordedWorkflowEvent::RunUpdated(ev) if ev.run_id == run.id
+    )));
+
+    let after_rev2_detail = repo.get_run_detail(run.id).unwrap().unwrap();
+    let after_rev2_list = repo.list_run_details(&filter).unwrap();
+    assert_eq!(after_rev2_detail.pending_plan_revision_count, 2);
+    assert_eq!(after_rev2_list[0].pending_plan_revision_count, 2);
+    assert_eq!(
+        serde_json::to_value(&after_rev2_detail)
+            .unwrap()
+            .get("pendingPlanRevisionCount"),
+        Some(&serde_json::json!(2))
+    );
+
+    let reject_resp = env
+        .svc()
+        .decide_workflow_plan_revision(DecideWorkflowPlanRevisionInput {
+            revision_id: rev1.id,
+            approve: false,
+            reason: Some("Reject rev1".to_string()),
+        })
+        .expect("reject rev1");
+    assert_eq!(reject_resp.run.pending_plan_revision_count, 1);
+    let after_reject_detail = repo.get_run_detail(run.id).unwrap().unwrap();
+    let after_reject_list = repo.list_run_details(&filter).unwrap();
+    assert_eq!(after_reject_detail.pending_plan_revision_count, 1);
+    assert_eq!(after_reject_list[0].pending_plan_revision_count, 1);
+
+    let approve_resp = env
+        .svc()
+        .decide_workflow_plan_revision(DecideWorkflowPlanRevisionInput {
+            revision_id: rev2.id,
+            approve: true,
+            reason: Some("Approve rev2".to_string()),
+        })
+        .expect("approve rev2");
+    assert_eq!(approve_resp.run.pending_plan_revision_count, 0);
+    let after_approve_detail = repo.get_run_detail(run.id).unwrap().unwrap();
+    let after_approve_list = repo.list_run_details(&filter).unwrap();
+    assert_eq!(after_approve_detail.pending_plan_revision_count, 0);
+    assert_eq!(after_approve_list[0].pending_plan_revision_count, 0);
+    assert!(!serde_json::to_value(&after_approve_detail)
+        .unwrap()
+        .as_object()
+        .unwrap()
+        .contains_key("pendingPlanRevisionCount"));
+    assert!(!serde_json::to_value(&after_approve_list[0])
+        .unwrap()
+        .as_object()
+        .unwrap()
+        .contains_key("pendingPlanRevisionCount"));
 }

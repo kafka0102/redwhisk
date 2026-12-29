@@ -98,6 +98,29 @@ pub(super) fn load_nodes_for_runs(
     Ok(grouped)
 }
 
+pub(super) fn load_pending_plan_revision_counts_for_runs(
+    connection: &Connection,
+    run_ids: &[i64],
+) -> rusqlite::Result<HashMap<i64, i64>> {
+    let mut counts: HashMap<i64, i64> = HashMap::new();
+    if run_ids.is_empty() {
+        return Ok(counts);
+    }
+    let placeholders = vec!["?"; run_ids.len()].join(", ");
+    let sql = format!(
+        "SELECT run_id, COUNT(*) FROM workflow_plan_revisions WHERE run_id IN ({placeholders}) AND status = 'pending_approval' GROUP BY run_id"
+    );
+    let mut stmt = connection.prepare(&sql)?;
+    let rows = stmt.query_map(params_from_iter(run_ids.iter().copied()), |row| {
+        Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?))
+    })?;
+    for row in rows {
+        let (run_id, count) = row?;
+        counts.insert(run_id, count);
+    }
+    Ok(counts)
+}
+
 pub fn format_initial_issue_prompt(
     issue_number: i64,
     issue_title: &str,

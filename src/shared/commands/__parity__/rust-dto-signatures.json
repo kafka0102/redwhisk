@@ -3532,6 +3532,7 @@
       "fields": {
         "initialPrompt": "optional",
         "nodes": "required",
+        "pendingPlanRevisionCount": "optional",
         "run": "required"
       }
     },
