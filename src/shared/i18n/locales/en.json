@@ -3077,7 +3077,10 @@
       "removeNodeConfirmBody": "Remove node \"{{nodeName}}\" from \"{{workflowName}}\"?",
       "removeNodeRejectRefsHint": "The following downstream nodes reject to this node and will have their reject target cleared:",
       "removeNodeConfirm": "Confirm Remove",
-      "openAggregateRetro": "Cross-Run Retro"
+      "openAggregateRetro": "Cross-Run Retro",
+      "wizard": {
+        "skillInstallNoRecord": "Skill install did not return a valid record."
+      }
     },
     "labels": {
       "colLabel": "Label",

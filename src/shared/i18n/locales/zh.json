@@ -3077,7 +3077,10 @@
       "removeNodeConfirmBody": "确定要从「{{workflowName}}」移除节点「{{nodeName}}」吗？",
       "removeNodeRejectRefsHint": "以下下游节点的不通过打回目标指向该节点，删除后将清空其打回设置：",
       "removeNodeConfirm": "确认移除",
-      "openAggregateRetro": "跨 Run Retro 复盘"
+      "openAggregateRetro": "跨 Run Retro 复盘",
+      "wizard": {
+        "skillInstallNoRecord": "技能安装未返回有效记录。"
+      }
     },
     "labels": {
       "colLabel": "标签",

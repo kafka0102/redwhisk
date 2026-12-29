@@ -217,6 +217,21 @@ export function listWorkflowTemplates(): Promise<WorkflowTemplateListResponse> {
   return invokeCommand<WorkflowTemplateListResponse>("list_workflow_templates");
 }
 
+export function listWorkflowTemplateSuites(): Promise<WorkflowTemplateSuiteListResponse> {
+  return invokeCommand<WorkflowTemplateSuiteListResponse>(
+    "list_workflow_template_suites",
+  );
+}
+
+export function createWorkflowFromWizard(
+  input: CreateWorkflowFromWizardInput,
+): Promise<CreateWorkflowFromWizardResult> {
+  return invokeCommand<CreateWorkflowFromWizardResult>(
+    "create_workflow_from_wizard",
+    { input },
+  );
+}
+
 export function listWorkflowDefinitions(): Promise<WorkflowDefinitionListResponse> {
   return invokeCommand<WorkflowDefinitionListResponse>(
     "list_workflow_definitions",
