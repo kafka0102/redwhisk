@@ -242,7 +242,7 @@ export function StudioTeamsList({
                                     className={
                                       isUnboundAgent
                                         ? "inline-flex items-center gap-1 rounded-[var(--radius-control)] border border-[var(--color-warning)] bg-[var(--color-warning-muted)] px-1.5 py-0.5 text-[11px] text-[var(--color-warning)]"
-                                        : "inline-flex items-center gap-1 rounded-[var(--radius-control)] border border-border bg-[var(--color-surface-panel)] px-1.5 py-0.5 text-[11px] text-foreground"
+                                        : "studio-member-chip inline-flex items-center gap-1 rounded-[var(--radius-control)] border border-border px-1.5 py-0.5 text-[11px] text-foreground"
                                     }
                                   >
                                     <span
