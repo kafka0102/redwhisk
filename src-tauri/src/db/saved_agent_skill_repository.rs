@@ -1,6 +1,7 @@
 use rusqlite::{params, params_from_iter, types::Value, Connection, OptionalExtension};
 use serde_json;
 
+use crate::types::agent_profile::AgentType;
 use crate::types::agent_skill::AgentSkillScope;
 use crate::types::saved_agent_skill::{SavedAgentSkillPath, SkillSourceKind};
 
@@ -355,12 +356,40 @@ fn serialize_skill_paths(skill_paths: &[SavedAgentSkillPath]) -> rusqlite::Resul
         .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))
 }
 
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawSavedAgentSkillPath {
+    agent_type: String,
+    path: String,
+}
+
+fn parse_skill_paths_json(
+    raw_json: &str,
+) -> Result<Vec<SavedAgentSkillPath>, Box<dyn std::error::Error + Send + Sync>> {
+    let entries: Vec<RawSavedAgentSkillPath> = serde_json::from_str(raw_json)?;
+    entries
+        .into_iter()
+        .map(|entry| {
+            let normalized = if entry.agent_type == "claude_code" {
+                "claude"
+            } else {
+                entry.agent_type.as_str()
+            };
+            let agent_type = AgentType::from_db_str(normalized)
+                .ok_or_else(|| format!("invalid skill agent_type: {}", entry.agent_type))?;
+            Ok(SavedAgentSkillPath {
+                agent_type,
+                path: entry.path,
+            })
+        })
+        .collect()
+}
+
 fn saved_agent_skill_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SavedAgentSkillRow> {
     let skill_paths_json: String = row.get(4)?;
-    let skill_paths: Vec<SavedAgentSkillPath> =
-        serde_json::from_str(&skill_paths_json).map_err(|e| {
-            rusqlite::Error::FromSqlConversionFailure(4, rusqlite::types::Type::Text, Box::new(e))
-        })?;
+    let skill_paths = parse_skill_paths_json(&skill_paths_json).map_err(|e| {
+        rusqlite::Error::FromSqlConversionFailure(4, rusqlite::types::Type::Text, e)
+    })?;
     let source_kind_raw: String = row.get(6)?;
     let source_kind = SkillSourceKind::from_db_str(&source_kind_raw).ok_or_else(|| {
         rusqlite::Error::FromSqlConversionFailure(

@@ -67,6 +67,71 @@ export interface WorkflowTemplateListResponse {
   templates: WorkflowTemplateDescriptor[];
 }
 
+export interface WorkflowTemplateSkillMeta {
+  name: string;
+  summary: string;
+  gitUrl: string;
+}
+
+export interface WorkflowTemplateSuiteNode {
+  id: string;
+  name: string;
+  nodeType: WorkflowNodeType;
+  optional: boolean;
+  rejectToNodeId: string | null;
+  maxReworks: number;
+  reportMode: WorkflowReportMode;
+  instruction: string;
+  command: string;
+  timeoutSec: number;
+  recommendedAgentType: AgentType | null;
+  requiredSkillName: string | null;
+}
+
+export interface WorkflowTemplateSuiteWorkflow {
+  key: string;
+  name: string;
+  defaultWorkflowName: string;
+  description: string;
+  nodes: WorkflowTemplateSuiteNode[];
+}
+
+export interface WorkflowTemplateSuiteDescriptor {
+  key: string;
+  name: string;
+  tag: string;
+  description: string;
+  defaultTeamName: string;
+  repoBaseUrl: string;
+  skills: WorkflowTemplateSkillMeta[];
+  workflows: WorkflowTemplateSuiteWorkflow[];
+}
+
+export interface WorkflowTemplateSuiteListResponse {
+  suites: WorkflowTemplateSuiteDescriptor[];
+}
+
+export interface WizardNodeAssignmentInput {
+  nodeId: string;
+  agentProfileId?: number | null;
+  requiredSkillIds?: number[];
+  instruction?: string | null;
+  command?: string | null;
+}
+
+export interface CreateWorkflowFromWizardInput {
+  suiteKey: string;
+  workflowTypeKey: string;
+  workflowName: string;
+  teamName: string;
+  nodes: WizardNodeAssignmentInput[];
+}
+
+export interface CreateWorkflowFromWizardResult {
+  workflow: WorkflowDefinitionRecord;
+  team: AgentTeamRecord;
+}
+
 export interface WorkflowDefinitionListResponse {
   workflows: WorkflowDefinitionRecord[];
 }

@@ -6,8 +6,10 @@ pub mod gate_mcp;
 pub mod run_commands;
 pub mod service;
 pub mod telemetry;
+pub mod template_suites;
 pub mod templates;
 mod validation;
+pub mod wizard_service;
 
 #[cfg(test)]
 mod child_issue_barrier_tests;
@@ -45,3 +47,7 @@ mod t10_e2e_http_mock;
 mod t10_full_loop_e2e_tests;
 #[cfg(test)]
 mod validation_tests;
+#[cfg(test)]
+mod wizard_service_tests;
+#[cfg(test)]
+mod wizard_validation_tests;

@@ -9,6 +9,9 @@ use super::service::{
     list_workflow_definitions_in_data_dir, list_workflow_templates_response,
     save_workflow_definition_in_data_dir, set_default_workflow_definition_in_data_dir,
 };
+use super::wizard_service::{
+    create_workflow_from_wizard_in_data_dir, list_workflow_template_suites_response,
+};
 use crate::app_state::AppState;
 use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
 use crate::types::workflow::{
@@ -18,10 +21,34 @@ use crate::types::workflow::{
     SetDefaultWorkflowDefinitionInput, WorkflowDefinitionListResponse, WorkflowDefinitionRecord,
     WorkflowDeleteImpact, WorkflowExecutionSnapshot, WorkflowTemplateListResponse,
 };
+use crate::types::workflow_wizard::{
+    CreateWorkflowFromWizardInput, CreateWorkflowFromWizardResult,
+    WorkflowTemplateSuiteListResponse,
+};
 
 #[tauri::command]
 pub fn list_workflow_templates() -> Result<WorkflowTemplateListResponse, CommandError> {
     list_workflow_templates_response()
+}
+
+#[tauri::command]
+// allow-sync-tauri-command: pure in-memory static JSON lookup matching list_workflow_templates
+pub fn list_workflow_template_suites() -> Result<WorkflowTemplateSuiteListResponse, CommandError> {
+    list_workflow_template_suites_response()
+}
+
+#[tauri::command]
+pub async fn create_workflow_from_wizard(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    input: CreateWorkflowFromWizardInput,
+) -> Result<CreateWorkflowFromWizardResult, CommandError> {
+    let data_dir = prepare_workflow_data_dir(&app, &state)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        create_workflow_from_wizard_in_data_dir(data_dir, input)
+    })
+    .await
+    .map_err(|error| join_error("Failed to create workflow from wizard.", error))?
 }
 
 #[tauri::command]
