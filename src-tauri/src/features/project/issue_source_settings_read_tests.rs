@@ -1,3 +1,5 @@
+use crate::types::project_issue_source::IssueSyncScope;
+
 use super::*;
 
 #[test]
@@ -11,6 +13,7 @@ fn get_project_issue_source_settings_is_unknown_without_cli() {
         .expect("get settings");
 
     assert_eq!(settings.issue_source_mode, IssueSourceMode::Local);
+    assert_eq!(settings.issue_sync_scope, IssueSyncScope::AllOpen);
     assert_eq!(settings.connection.auth_status, ForgeAuthStatus::Unknown);
     assert_eq!(settings.connection.provider, None);
     let connection =

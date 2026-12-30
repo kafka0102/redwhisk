@@ -139,7 +139,7 @@ fn column_defaults() -> ProjectIssueSourceSettings {
         project_id: 0,
         issue_source_mode: IssueSourceMode::Local,
         issue_display_mode: IssueDisplayMode::Board,
-        issue_sync_scope: IssueSyncScope::AssignedToMe,
+        issue_sync_scope: IssueSyncScope::AllOpen,
         issue_sync_label: None,
         issue_sync_enabled: true,
         issue_sync_interval_seconds: 90,

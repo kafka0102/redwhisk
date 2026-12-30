@@ -560,14 +560,15 @@ fn execute_migration(connection: &Connection, migration: &Migration) -> rusqlite
     {
         return Ok(());
     }
-    if migration.version != ALLOW_CLAUDE_AGENT_PROFILES_MIGRATION_VERSION
-        && migration.version != AGENT_DISPLAY_MODE_ENABLED_AND_OPENCODE_GROK_MIGRATION_VERSION
-        && migration.version != AGENT_PROFILES_DEEPSEEK_MIGRATION_VERSION
-        && migration.version
-            != super::migration_list_tail::AGENT_PROFILES_ANTIGRAVITY_MIGRATION_VERSION
-        && migration.version
-            != super::migration_list_tail::ISSUES_SEVEN_STAGE_STATUS_MIGRATION_VERSION
-    {
+    if !matches!(
+        migration.version,
+        ALLOW_CLAUDE_AGENT_PROFILES_MIGRATION_VERSION
+            | AGENT_DISPLAY_MODE_ENABLED_AND_OPENCODE_GROK_MIGRATION_VERSION
+            | AGENT_PROFILES_DEEPSEEK_MIGRATION_VERSION
+            | super::migration_list_tail::AGENT_PROFILES_ANTIGRAVITY_MIGRATION_VERSION
+            | super::migration_list_tail::ISSUES_SEVEN_STAGE_STATUS_MIGRATION_VERSION
+            | super::migration_list_tail::DEFAULT_ISSUE_SYNC_SCOPE_ALL_OPEN_MIGRATION_VERSION
+    ) {
         return connection.execute_batch(migration.sql);
     }
 

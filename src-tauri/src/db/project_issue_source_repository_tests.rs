@@ -48,6 +48,7 @@ fn migrated_project_defaults_to_local_issue_source_mode() {
     MigrationRunner::runner_skipping(&[
         ISSUE_SOURCE_SETTINGS_MIGRATION,
         "0079_unified_issue_links_sources_and_outbox",
+        "0090_default_issue_sync_scope_all_open",
     ])
     .run(&connection)
     .expect("migrations before issue source settings");
@@ -101,7 +102,7 @@ fn migrated_project_defaults_to_local_issue_source_mode() {
         )
         .expect("migrated project settings");
     assert_eq!(settings.0, "local");
-    assert_eq!(settings.1, "assigned_to_me");
+    assert_eq!(settings.1, "all_open");
     assert_eq!(settings.2, None);
     assert_eq!(settings.3, 1);
     assert_eq!(settings.4, 90);
@@ -169,7 +170,7 @@ fn migrated_project_defaults_to_local_issue_source_mode() {
         fresh,
         (
             "local".to_string(),
-            "assigned_to_me".to_string(),
+            "all_open".to_string(),
             1,
             90,
             1,

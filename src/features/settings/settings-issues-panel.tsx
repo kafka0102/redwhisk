@@ -55,7 +55,7 @@ export function IssuesSettingsPanel({
 }: IssuesSettingsPanelProps): ReactElement {
   const { messages, t } = useI18n();
   const [mode, setMode] = useState<IssueSourceMode>("local");
-  const [scope, setScope] = useState<IssueSyncScope>("assigned_to_me");
+  const [scope, setScope] = useState<IssueSyncScope>("all_open");
   const [label, setLabel] = useState("");
   const [syncEnabled, setSyncEnabled] = useState(true);
   const [intervalSeconds, setIntervalSeconds] = useState(90);

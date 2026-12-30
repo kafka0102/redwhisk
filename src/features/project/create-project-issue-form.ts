@@ -22,7 +22,7 @@ export interface CreateProjectIssueForm {
 export function newIssueForm(): CreateProjectIssueForm {
   return {
     mode: "local",
-    scope: "assigned_to_me",
+    scope: "all_open",
     label: "",
     syncEnabled: true,
     intervalSeconds: 90,

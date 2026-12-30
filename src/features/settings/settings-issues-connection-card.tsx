@@ -22,8 +22,8 @@ import {
 } from "./issue-source-commands";
 
 const SCOPE_OPTIONS: IssueSyncScope[] = [
-  "assigned_to_me",
   "all_open",
+  "assigned_to_me",
   "label",
   "all",
 ];

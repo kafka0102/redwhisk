@@ -84,7 +84,7 @@ function createdPayload(
     prTarget: "issue_base",
     prDraft: false,
     issueSourceMode: "local",
-    issueSyncScope: "assigned_to_me",
+    issueSyncScope: "all_open",
     issueSyncEnabled: true,
     issueSyncIntervalSeconds: 90,
     issueWritebackCloseOnComplete: true,
@@ -252,7 +252,7 @@ describe("CreateProjectDialog", () => {
     await user.click(screen.getByRole("radio", { name: "仅远程" }));
     expect(
       screen.getByRole("combobox", { name: "拉取范围" }),
-    ).toHaveTextContent("分配给我");
+    ).toHaveTextContent("全部未关闭");
     expect(
       screen.getByRole("checkbox", { name: "页面可见时自动同步" }),
     ).toBeChecked();
@@ -489,7 +489,7 @@ describe("CreateProjectDialog", () => {
           removed: true,
           name: "Old",
           issueSourceMode: "mixed",
-          issueSyncScope: "all_open",
+          issueSyncScope: "assigned_to_me",
           issueSyncLabel: null,
           issueSyncEnabled: false,
           issueSyncIntervalSeconds: 300,
@@ -509,7 +509,7 @@ describe("CreateProjectDialog", () => {
     expect(screen.getByRole("radio", { name: "混合" })).toBeChecked();
     expect(
       screen.getByRole("combobox", { name: "拉取范围" }),
-    ).toHaveTextContent("全部未关闭");
+    ).toHaveTextContent("分配给我");
     expect(
       screen.getByRole("checkbox", { name: "页面可见时自动同步" }),
     ).not.toBeChecked();
@@ -523,7 +523,7 @@ describe("CreateProjectDialog", () => {
     expect(onCreate).toHaveBeenCalledWith(
       createdPayload({
         issueSourceMode: "mixed",
-        issueSyncScope: "all_open",
+        issueSyncScope: "assigned_to_me",
         issueSyncEnabled: false,
         issueSyncIntervalSeconds: 300,
         issueWritebackCloseOnComplete: false,

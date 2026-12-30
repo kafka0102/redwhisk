@@ -100,6 +100,10 @@ pub(super) const SCALE_PERF_INDEXES_AND_SOFT_DELETE_GC_MIGRATION_SQL: &str =
 const SKILL_USAGE_STATS_MIGRATION_VERSION: &str = "0089_skill_usage_stats";
 const SKILL_USAGE_STATS_MIGRATION_SQL: &str =
     include_str!("../../migrations/0089_skill_usage_stats.sql");
+pub(super) const DEFAULT_ISSUE_SYNC_SCOPE_ALL_OPEN_MIGRATION_VERSION: &str =
+    "0090_default_issue_sync_scope_all_open";
+const DEFAULT_ISSUE_SYNC_SCOPE_ALL_OPEN_MIGRATION_SQL: &str =
+    include_str!("../../migrations/0090_default_issue_sync_scope_all_open.sql");
 
 pub(super) fn should_skip_tail_migration(
     connection: &rusqlite::Connection,
@@ -176,6 +180,16 @@ pub(super) fn should_skip_tail_migration(
             || !table_has_column(connection, "issue_external_refs", "issue_id")?
             || !table_has_column(connection, "issue_external_refs", "remote_state")?
             || !table_has_column(connection, "issue_external_refs", "sync_status")?)
+    {
+        return Ok(true);
+    }
+    if version == DEFAULT_ISSUE_SYNC_SCOPE_ALL_OPEN_MIGRATION_VERSION
+        && (!table_has_column(connection, "projects", "issue_source_mode")?
+            || !table_has_column(connection, "projects", "issue_sync_scope")?
+            || !table_has_column(connection, "projects", "last_issue_synced_at")?
+            || !table_has_column(connection, "project_issue_sources", "project_id")?
+            || !table_has_column(connection, "project_issue_sources", "tracker_kind")?
+            || !table_has_column(connection, "project_issue_sources", "sync_scope")?)
     {
         return Ok(true);
     }
@@ -307,6 +321,10 @@ pub(super) fn migrations() -> Vec<Migration> {
         Migration {
             version: SKILL_USAGE_STATS_MIGRATION_VERSION,
             sql: SKILL_USAGE_STATS_MIGRATION_SQL,
+        },
+        Migration {
+            version: DEFAULT_ISSUE_SYNC_SCOPE_ALL_OPEN_MIGRATION_VERSION,
+            sql: DEFAULT_ISSUE_SYNC_SCOPE_ALL_OPEN_MIGRATION_SQL,
         },
     ]
 }
@@ -463,6 +481,10 @@ mod migration_0088_tests;
 #[cfg(test)]
 #[path = "migration_0089_tests.rs"]
 mod migration_0089_tests;
+
+#[cfg(test)]
+#[path = "migration_0090_tests.rs"]
+mod migration_0090_tests;
 
 #[cfg(test)]
 #[path = "migration_tail_guards_consistency_tests.rs"]

@@ -380,3 +380,44 @@ fn probing_a_connection_before_create_does_not_write_a_project_or_connection() {
         0
     );
 }
+
+#[test]
+fn creating_remote_project_without_scope_defaults_to_all_open() {
+    let data_dir = TempDir::new().expect("data dir");
+    let repos = TempDir::new().expect("repos");
+    let repo_path = git_repo_with_origin(&repos, "app", "https://github.com/acme/app.git");
+    let created = ProjectService::create_project_in_data_dir(
+        data_dir.path(),
+        input(
+            repo_path,
+            CreateProjectIssueSourceInput {
+                issue_source_mode: Some(IssueSourceMode::Remote),
+                issue_sync_scope: None,
+                ..CreateProjectIssueSourceInput::default()
+            },
+        ),
+    )
+    .expect("create remote project");
+
+    let settings = get_project_issue_source_settings_in_data_dir(data_dir.path(), created.id)
+        .expect("settings");
+    assert_eq!(settings.issue_sync_scope, IssueSyncScope::AllOpen);
+
+    let connection = open_database(data_dir.path());
+    let project_scope: String = connection
+        .query_row(
+            "SELECT issue_sync_scope FROM projects WHERE id = ?1",
+            [created.id],
+            |row| row.get(0),
+        )
+        .expect("project scope");
+    let source_scope: String = connection
+        .query_row(
+            "SELECT sync_scope FROM project_issue_sources WHERE project_id = ?1 AND tracker_kind = 'github'",
+            [created.id],
+            |row| row.get(0),
+        )
+        .expect("source scope");
+    assert_eq!(project_scope, "all_open");
+    assert_eq!(source_scope, "all_open");
+}
