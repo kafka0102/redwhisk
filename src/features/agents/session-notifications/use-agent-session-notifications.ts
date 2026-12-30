@@ -18,6 +18,7 @@ import {
 } from "../agent-control-events";
 import { parseWorkflowRunId } from "../workflow-run/workflow-run-projection";
 import {
+  createTuiSessionNotificationCopy,
   createWorkflowRunNotificationCopy,
   DEFAULT_DELIVERY_GUARD,
   deliverNotification,
@@ -36,6 +37,10 @@ import {
   agentSessionNotificationTransport,
   type AgentSessionNotificationTransport,
 } from "./agent-session-notification-transport";
+import {
+  collectTuiSessionNotificationIntents,
+  type TuiSessionNotificationSnapshot,
+} from "./tui-session-notification-rules";
 import {
   createWorkflowDirectiveCompletedIntent,
   createWorkflowInteractiveTurnCompletedIntent,
@@ -108,6 +113,11 @@ export function useAgentSessionNotifications({
   const lastWorkflowStatusByRunIdRef = useRef<Map<number, WorkflowRunStatus>>(
     new Map(),
   );
+  const hasInitializedWorkflowRunsRef = useRef(false);
+  const hasInitializedTuiSessionsRef = useRef(false);
+  const tuiSessionSnapshotsRef = useRef<
+    Map<number, TuiSessionNotificationSnapshot>
+  >(new Map());
   const seenWorkflowRunIdsRef = useRef<Set<number>>(new Set());
   const workflowDeliverySeqByRunIdRef = useRef<Map<number, number>>(new Map());
   const activeWorkflowRunIdsRef = useRef<Set<number>>(new Set());
@@ -154,7 +164,7 @@ export function useAgentSessionNotifications({
       runId,
     );
     if (notificationReminderRef.current) {
-      playNotificationSound();
+      void playNotificationSound(intent.level);
     }
     void deliverNotification(intent, transport, {
       shouldDeliver: () =>
@@ -177,6 +187,8 @@ export function useAgentSessionNotifications({
       return;
     }
     const trackingState = getWorkflowTrackingState();
+    const isInitialBaseline = !hasInitializedWorkflowRunsRef.current;
+    hasInitializedWorkflowRunsRef.current = true;
     const activeRunIds = new Set<number>();
     const nextInteractiveBySessionId = new Map<
       number,
@@ -205,7 +217,7 @@ export function useAgentSessionNotifications({
         }
         continue;
       }
-      if (!alreadySeen) {
+      if (isInitialBaseline && !alreadySeen) {
         touchLruEntry(lastWorkflowStatusByRunIdRef.current, run.id, run.status);
       }
     }
@@ -293,13 +305,10 @@ export function useAgentSessionNotifications({
       if (!recordNotifiedKey(notifiedKeysRef.current, intent.key)) {
         return;
       }
-      // 每轮 turn 完成播放一次提示音：声音针对 session，不受窗口聚焦门控，
+      // 有效通知意图按 level 播放提示音：声音针对 session，不受窗口聚焦门控，
       // 即使用户盯着窗口也能听到；偏好关闭时静默。
-      if (
-        envelope.event.type === "turn_completed" &&
-        notificationReminderRef.current
-      ) {
-        playNotificationSound();
+      if (notificationReminderRef.current) {
+        void playNotificationSound(intent.level);
       }
       void deliverNotification(intent, transport, DEFAULT_DELIVERY_GUARD);
     },
@@ -371,7 +380,7 @@ export function useAgentSessionNotifications({
         event.runId,
       );
       if (notificationReminderRef.current) {
-        playNotificationSound();
+        void playNotificationSound(intent.level);
       }
       void deliverNotification(intent, transport, {
         shouldDeliver: () =>
@@ -409,6 +418,9 @@ export function useAgentSessionNotifications({
         (session.status === "closed" || session.status === "crashed") &&
         !isSuppressedWorkflowClose
       ) {
+        if (session.status === "crashed" && notificationReminderRef.current) {
+          void playNotificationSound("urgent");
+        }
         const projectName =
           projectsByIdRef.current.get(session.projectId) ?? session.projectName;
         void deliverSessionStatusNotification({
@@ -419,6 +431,26 @@ export function useAgentSessionNotifications({
           transport,
         });
       }
+    }
+
+    const tuiResult = collectTuiSessionNotificationIntents({
+      copy: createTuiSessionNotificationCopy(tRef.current),
+      hasInitialized: hasInitializedTuiSessionsRef.current,
+      previousSnapshots: tuiSessionSnapshotsRef.current,
+      resolveProjectName: (session) =>
+        projectsByIdRef.current.get(session.projectId) ?? session.projectName,
+      sessions,
+    });
+    hasInitializedTuiSessionsRef.current = true;
+    tuiSessionSnapshotsRef.current = tuiResult.nextSnapshots;
+    for (const intent of tuiResult.intents) {
+      if (!recordNotifiedKey(notifiedKeysRef.current, intent.key)) {
+        continue;
+      }
+      if (notificationReminderRef.current) {
+        void playNotificationSound(intent.level);
+      }
+      void deliverNotification(intent, transport, DEFAULT_DELIVERY_GUARD);
     }
 
     sessionStatusByIdRef.current = nextStatusById;

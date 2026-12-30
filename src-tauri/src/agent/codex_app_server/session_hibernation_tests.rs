@@ -70,12 +70,14 @@ fn codex_reports_resident_and_isolates_every_busy_condition_and_snapshot() {
     assert!(iface.is_idle_for_hibernation());
 
     let (tx, _rx) = mpsc::channel();
+    assert_eq!(iface.pending_permission_count(), 0);
     handle
         .state
         .lock()
         .expect("state")
         .pending_permissions
         .insert("perm-1".into(), PendingPermission { sender: tx });
+    assert_eq!(iface.pending_permission_count(), 1);
     assert!(!iface.is_idle_for_hibernation());
     handle
         .state
@@ -83,6 +85,7 @@ fn codex_reports_resident_and_isolates_every_busy_condition_and_snapshot() {
         .expect("state")
         .pending_permissions
         .clear();
+    assert_eq!(iface.pending_permission_count(), 0);
     assert!(iface.is_idle_for_hibernation());
 
     handle

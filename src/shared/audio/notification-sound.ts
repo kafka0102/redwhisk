@@ -1,18 +1,21 @@
-// 用 Web Audio API 合成两音上行短促提示音（880Hz -> 1175Hz）。
-// 纯前端、无音频资源；AudioContext 不可用或播放失败时静默，不阻断调用方。
-// 复用模块级单例 AudioContext 并在空闲后 suspend()，避免每次提示音新建/关闭
-// 实例在 WebKit 中持续泄漏 RemoteAudioDestinationProxy render thread。
+// 通知提示音播放模块：
+// - 300ms 轻防抖：同级/降级合并，urgent 可穿透 normal 冷却；
+// - 优先调用 Rust 原生音频命令（macOS NSSound / AudioServicesPlaySystemSound）；
+// - 原生返回 played: false 或抛错时回退至 Web Audio 合成两音上行提示音；
+// - Web Audio 复用模块级单例 AudioContext，若处于 suspended 先 await resume() 再排程，
+//   且不再使用 740ms 激进 suspend() 定时器避免截断或挂起音频渲染线程。
+
+import {
+  type NotificationSoundUrgency,
+  playNativeNotificationSound,
+} from "../commands/notification-sound-commands";
 
 const NOTIFICATION_GAIN = 0.5;
-const FIRST_TONE_FREQUENCY = 880;
-const SECOND_TONE_FREQUENCY = 1175;
+const NORMAL_FREQUENCIES: readonly [number, number] = [880, 1175];
+const URGENT_FREQUENCIES: readonly [number, number] = [988, 1319];
 const TONE_DURATION_MS = 120;
 const RAMP_MS = 10;
-// 两音串行播放的总时长；空闲挂起必须在此之后再执行，避免截断提示音。
-const NOTIFICATION_TOTAL_DURATION_MS = TONE_DURATION_MS * 2;
-const IDLE_SUSPEND_GRACE_MS = 500;
-const IDLE_SUSPEND_DELAY_MS =
-  NOTIFICATION_TOTAL_DURATION_MS + IDLE_SUSPEND_GRACE_MS;
+const COOLDOWN_WINDOW_MS = 300;
 
 type AudioContextConstructor = new () => AudioContext;
 
@@ -22,13 +25,24 @@ interface CachedAudioContext {
 }
 
 let cachedAudioContext: CachedAudioContext | null = null;
-let idleSuspendTimer: number | null = null;
+let lastPlayAtMs: number | null = null;
+let lastPlayUrgency: NotificationSoundUrgency | null = null;
 
-function clearIdleSuspendTimer(): void {
-  if (idleSuspendTimer !== null) {
-    window.clearTimeout(idleSuspendTimer);
-    idleSuspendTimer = null;
+function shouldSkipForCooldown(
+  urgency: NotificationSoundUrgency,
+  nowMs: number,
+): boolean {
+  if (lastPlayAtMs === null) {
+    return false;
   }
+  const elapsedMs = nowMs - lastPlayAtMs;
+  if (elapsedMs >= COOLDOWN_WINDOW_MS) {
+    return false;
+  }
+  if (urgency === "urgent" && lastPlayUrgency !== "urgent") {
+    return false;
+  }
+  return true;
 }
 
 function acquireAudioContext(
@@ -53,30 +67,59 @@ function acquireAudioContext(
 }
 
 export function resetNotificationAudioContextForTest(): void {
-  clearIdleSuspendTimer();
   cachedAudioContext = null;
 }
 
-export function playNotificationSound(): void {
+export function resetNotificationSoundCooldownForTest(): void {
+  lastPlayAtMs = null;
+  lastPlayUrgency = null;
+}
+
+export async function playNotificationSound(
+  urgency: NotificationSoundUrgency = "normal",
+): Promise<void> {
+  const nowMs = Date.now();
+  if (shouldSkipForCooldown(urgency, nowMs)) {
+    return;
+  }
+  lastPlayAtMs = nowMs;
+  lastPlayUrgency = urgency;
+
+  try {
+    const result = await playNativeNotificationSound(urgency);
+    if (result.played) {
+      return;
+    }
+  } catch {
+    // 原生音频调用失败时静默回退至 Web Audio。
+  }
+
+  await playWebAudioFallback(urgency);
+}
+
+async function playWebAudioFallback(
+  urgency: NotificationSoundUrgency,
+): Promise<void> {
   const AudioContextCtor = getAudioContextConstructor();
   if (!AudioContextCtor) {
     return;
   }
-
-  clearIdleSuspendTimer();
 
   const audioContext = acquireAudioContext(AudioContextCtor);
   if (!audioContext) {
     return;
   }
 
-  // 部分 webview 需用户手势或空闲 suspend 后 resume；resume 失败仍尝试调度。
-  if (typeof audioContext.resume === "function") {
-    void audioContext.resume().catch(() => {});
+  // 部分 webview 需用户手势或后台挂起后先 await resume() 完成再排程；resume 失败仍尝试调度。
+  if (
+    audioContext.state === "suspended" &&
+    typeof audioContext.resume === "function"
+  ) {
+    await audioContext.resume().catch(() => {});
   }
 
   try {
-    scheduleTwoToneBeep(audioContext);
+    scheduleTwoToneBeep(audioContext, urgency);
   } catch {
     // 节点连接或调度异常静默，并丢弃损坏实例确保下次调用自动重建。
     if (cachedAudioContext?.context === audioContext) {
@@ -85,33 +128,21 @@ export function playNotificationSound(): void {
     if (typeof audioContext.close === "function") {
       void audioContext.close().catch(() => {});
     }
-    return;
   }
-
-  // 延迟 suspend 释放音频渲染资源；连续播放时由下一次调用取消旧定时器。
-  idleSuspendTimer = window.setTimeout(() => {
-    idleSuspendTimer = null;
-    if (
-      audioContext.state !== "closed" &&
-      typeof audioContext.suspend === "function"
-    ) {
-      void audioContext.suspend().catch(() => {});
-    }
-  }, IDLE_SUSPEND_DELAY_MS);
 }
 
-function scheduleTwoToneBeep(audioContext: AudioContext): void {
+function scheduleTwoToneBeep(
+  audioContext: AudioContext,
+  urgency: NotificationSoundUrgency,
+): void {
   const toneDurationSeconds = TONE_DURATION_MS / 1000;
   const startTime = audioContext.currentTime;
+  const [firstFrequency, secondFrequency] =
+    urgency === "urgent" ? URGENT_FREQUENCIES : NORMAL_FREQUENCIES;
+  scheduleTone(audioContext, firstFrequency, startTime, toneDurationSeconds);
   scheduleTone(
     audioContext,
-    FIRST_TONE_FREQUENCY,
-    startTime,
-    toneDurationSeconds,
-  );
-  scheduleTone(
-    audioContext,
-    SECOND_TONE_FREQUENCY,
+    secondFrequency,
     startTime + toneDurationSeconds,
     toneDurationSeconds,
   );

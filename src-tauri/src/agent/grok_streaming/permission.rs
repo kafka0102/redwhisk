@@ -46,6 +46,13 @@ impl PermissionLedger {
             .unwrap_or(false)
     }
 
+    pub(super) fn len(&self) -> usize {
+        self.pending
+            .lock()
+            .map(|pending| pending.len())
+            .unwrap_or(0)
+    }
+
     #[cfg(test)]
     pub(super) fn insert_pending_for_test(&self, request_id: String, sender: mpsc::Sender<Value>) {
         self.pending.lock().expect("pending").insert(

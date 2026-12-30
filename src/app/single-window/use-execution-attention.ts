@@ -44,6 +44,12 @@ import {
   subscribeAppWindowFocus,
 } from "../../shared/window/use-app-window-focus";
 import {
+  mergePendingPermissionSessionIds as mergePendingIds,
+  pruneResolvedSuppressedSessionIds as pruneSuppressed,
+  updatePermissionSessionSets,
+  type PermissionSessionSets,
+} from "../../features/agents/single-window/attention-snapshot";
+import {
   areNumberSetsEqual,
   syncClearedRequestedAttentionIds,
 } from "./execution-attention-helpers";
@@ -131,8 +137,18 @@ export function useExecutionAttention({
   hiddenSessionIds,
   onClearRequestedAttention,
 }: UseExecutionAttentionArgs): UseExecutionAttentionResult {
-  const [pendingPermissionSessionIds, setPendingPermissionSessionIds] =
-    useState<Set<number>>(() => new Set());
+  const [permState, setPermState] = useState<PermissionSessionSets>(() => ({
+    pending: new Set(),
+    suppressed: new Set(),
+  }));
+  const [lastPrunedSessions, setLastPrunedSessions] = useState(sessions);
+  if (permState.suppressed.size > 0 && lastPrunedSessions !== sessions) {
+    setLastPrunedSessions(sessions);
+    const suppressed = new Set(permState.suppressed);
+    if (pruneSuppressed(suppressed, sessions)) {
+      setPermState({ pending: permState.pending, suppressed });
+    }
+  }
   const [unreadState, setUnreadState] = useState<UnreadAttentionState>(() => ({
     shimmerSessionIds: new Set(),
     softConfirmSessionIds: new Set(),
@@ -222,6 +238,20 @@ export function useExecutionAttention({
     [clearRequestedAttentionIfNeeded],
   );
 
+  const updateShimmer = (add: boolean, id: number) => {
+    const cur = unreadStateRef.current;
+    if (cur.shimmerSessionIds.has(id) === add) return;
+    const shimmerSessionIds = new Set(cur.shimmerSessionIds);
+    if (add) shimmerSessionIds.add(id);
+    else shimmerSessionIds.delete(id);
+    const next = {
+      shimmerSessionIds,
+      softConfirmSessionIds: cur.softConfirmSessionIds,
+    };
+    unreadStateRef.current = next;
+    setUnreadState(next);
+  };
+
   useTauriEvent<AgentSessionControlEventEnvelope>(
     AGENT_SESSION_CONTROL_EVENT,
     (envelope) => {
@@ -231,31 +261,14 @@ export function useExecutionAttention({
           pendingRequestIdsBySessionRef.current.get(sessionId) ?? new Set();
         existing.add(event.request.id);
         pendingRequestIdsBySessionRef.current.set(sessionId, existing);
-
-        setPendingPermissionSessionIds((current) => {
-          if (current.has(sessionId)) {
-            return current;
-          }
-          const next = new Set(current);
-          next.add(sessionId);
-          return next;
-        });
-
+        setPermState((cur) =>
+          updatePermissionSessionSets(cur, true, sessionId),
+        );
         if (
           focusedSessionIdRef.current !== sessionId &&
           !hiddenSessionIdsRef.current?.has(sessionId)
         ) {
-          const currentUnread = unreadStateRef.current;
-          if (!currentUnread.shimmerSessionIds.has(sessionId)) {
-            const nextShimmer = new Set(currentUnread.shimmerSessionIds);
-            nextShimmer.add(sessionId);
-            const nextState: UnreadAttentionState = {
-              shimmerSessionIds: nextShimmer,
-              softConfirmSessionIds: currentUnread.softConfirmSessionIds,
-            };
-            unreadStateRef.current = nextState;
-            setUnreadState(nextState);
-          }
+          updateShimmer(true, sessionId);
         }
         return;
       }
@@ -270,29 +283,17 @@ export function useExecutionAttention({
             return;
           }
         }
-
-        setPendingPermissionSessionIds((current) => {
-          if (!current.has(sessionId)) {
-            return current;
-          }
-          const next = new Set(current);
-          next.delete(sessionId);
-          return next;
-        });
-
-        const currentUnread = unreadStateRef.current;
-        if (currentUnread.shimmerSessionIds.has(sessionId)) {
-          const nextShimmer = new Set(currentUnread.shimmerSessionIds);
-          nextShimmer.delete(sessionId);
-          const nextState: UnreadAttentionState = {
-            shimmerSessionIds: nextShimmer,
-            softConfirmSessionIds: currentUnread.softConfirmSessionIds,
-          };
-          unreadStateRef.current = nextState;
-          setUnreadState(nextState);
-        }
+        setPermState((cur) =>
+          updatePermissionSessionSets(cur, false, sessionId),
+        );
+        updateShimmer(false, sessionId);
       }
     },
+  );
+
+  const effectivePendingIds = useMemo(
+    () => mergePendingIds(permState.pending, sessions, permState.suppressed),
+    [permState, sessions],
   );
 
   const reconcileAttention = useCallback(
@@ -309,7 +310,7 @@ export function useExecutionAttention({
         previousSnapshot: previousSnapshotRef.current,
         currentUnreadSessionIds: currentUnread.shimmerSessionIds,
         currentUnreadSoftConfirmSessionIds: currentUnread.softConfirmSessionIds,
-        pendingPermissionSessionIds,
+        pendingPermissionSessionIds: effectivePendingIds,
         externalWaitingConfirmSessionIds,
         externalSoftConfirmTriggerSessionIds,
         hiddenSessionIds,
@@ -360,7 +361,7 @@ export function useExecutionAttention({
       externalWaitingConfirmSessionIds,
       focusedSessionId,
       hiddenSessionIds,
-      pendingPermissionSessionIds,
+      effectivePendingIds,
       sessions,
       visibleSessions,
     ],
@@ -387,13 +388,13 @@ export function useExecutionAttention({
 
   const attentionContext = useMemo<ExecutionAttentionContext>(
     () => ({
-      pendingPermissionSessionIds,
+      pendingPermissionSessionIds: effectivePendingIds,
       externalWaitingConfirmSessionIds,
       unreadSoftConfirmSessionIds: unreadState.softConfirmSessionIds,
     }),
     [
       externalWaitingConfirmSessionIds,
-      pendingPermissionSessionIds,
+      effectivePendingIds,
       unreadState.softConfirmSessionIds,
     ],
   );
@@ -474,7 +475,7 @@ export function useExecutionAttention({
   );
 
   return {
-    pendingPermissionSessionIds,
+    pendingPermissionSessionIds: effectivePendingIds,
     unreadAttentionSessionIds: unreadState.shimmerSessionIds,
     attentionContext,
     attentionBadgeCount,

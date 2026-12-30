@@ -479,3 +479,15 @@ for raw in sys.stdin:
         "provider_factory must forward config_home so antigravity discovers subagents"
     );
 }
+
+#[test]
+fn prepare_managed_start_request_sets_env_for_all_types() {
+    use AgentType::*;
+    for t in [Codex, Claude, OpenCode, Grok, DeepSeek, Antigravity] {
+        let mut r = base_request(t);
+        r.spawn_overrides
+            .upsert_env("REDWHISK_MANAGED_SESSION", "0");
+        let env = prepare_managed_start_request(r).spawn_overrides.extra_env;
+        assert_eq!(env, vec![("REDWHISK_MANAGED_SESSION".into(), "1".into())]);
+    }
+}

@@ -386,6 +386,10 @@ impl AgentSessionHandle for GrokSessionHandle {
             last_known_cwd: None,
         }
     }
+
+    fn pending_permission_count(&self) -> usize {
+        self.permissions.len()
+    }
 }
 
 impl From<GrokStreamingError> for AgentSessionError {

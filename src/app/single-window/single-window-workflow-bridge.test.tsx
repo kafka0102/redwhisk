@@ -351,6 +351,12 @@ describe("SingleWindowWorkbenchApp 工作流总接线", () => {
     await waitFor(() => expect(listRunsMock).toHaveBeenCalled());
     await act(async () => {
       bus.open?.(-32);
+    });
+    expect(
+      await screen.findByText("未找到会话 #-32，可能已被删除。"),
+    ).toBeVisible();
+    await user.click(btn("确定"));
+    await act(async () => {
       bus.open?.(91);
     });
     expect(

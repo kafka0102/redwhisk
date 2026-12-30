@@ -165,3 +165,89 @@ fn register_same_arc_returns_none_without_replacing_handle() {
         .get(7)
         .is_some_and(|current| Arc::ptr_eq(&current, &handle)));
 }
+
+#[test]
+fn pending_permission_count_and_has_any_query_handles_without_holding_lock() {
+    use crate::agent::session_handle::AgentSessionError;
+    use crate::types::agent_session::{AgentMessageAttachment, AgentPermissionDecision};
+    use crate::types::agent_session_stream::{AgentMode, AgentModel, AgentTimelineItem};
+
+    struct PendingCountHandle {
+        count: usize,
+        registry: AgentSessionRegistry,
+        saw_unlocked: AtomicBool,
+        probe_id: i64,
+    }
+
+    impl AgentSessionHandle for PendingCountHandle {
+        fn send_message(
+            &self,
+            _text: String,
+            _attachments: Vec<AgentMessageAttachment>,
+        ) -> Result<(), AgentSessionError> {
+            Ok(())
+        }
+        fn cancel_turn(&self) -> Result<(), AgentSessionError> {
+            Ok(())
+        }
+        fn respond_permission(
+            &self,
+            _request_id: &str,
+            _decision: AgentPermissionDecision,
+        ) -> Result<(), AgentSessionError> {
+            Ok(())
+        }
+        fn set_model(&self, _model_id: String) -> Result<(), AgentSessionError> {
+            Ok(())
+        }
+        fn set_effort(&self, _effort: Option<String>) -> Result<(), AgentSessionError> {
+            Ok(())
+        }
+        fn set_mode(&self, _mode_id: &str) -> Result<(), AgentSessionError> {
+            Ok(())
+        }
+        fn list_models(&self) -> Result<Vec<AgentModel>, AgentSessionError> {
+            Ok(Vec::new())
+        }
+        fn list_modes(&self) -> Vec<AgentMode> {
+            Vec::new()
+        }
+        fn read_timeline(&self) -> Result<Vec<AgentTimelineItem>, AgentSessionError> {
+            Ok(Vec::new())
+        }
+        fn shutdown(&self) {}
+        fn thread_id(&self) -> Option<String> {
+            None
+        }
+        fn pending_permission_count(&self) -> usize {
+            if self.registry.get(self.probe_id).is_some() {
+                self.saw_unlocked.store(true, Ordering::Release);
+            }
+            self.count
+        }
+    }
+
+    let registry = AgentSessionRegistry::new();
+    let default_handle: Arc<dyn AgentSessionHandle> = Arc::new(RecordingStubHandle::new());
+    assert_eq!(default_handle.pending_permission_count(), 0);
+    assert_eq!(registry.pending_permission_count(999), 0);
+    assert!(!registry.has_any_pending_permissions());
+
+    registry.register(1, 5, default_handle);
+    assert_eq!(registry.pending_permission_count(5), 0);
+    assert!(!registry.has_any_pending_permissions());
+
+    let probe = Arc::new(PendingCountHandle {
+        count: 3,
+        registry: registry.clone(),
+        saw_unlocked: AtomicBool::new(false),
+        probe_id: 7,
+    });
+    registry.register(1, 7, Arc::clone(&probe) as Arc<dyn AgentSessionHandle>);
+    assert_eq!(registry.pending_permission_count(7), 3);
+    assert!(probe.saw_unlocked.load(Ordering::Acquire));
+
+    probe.saw_unlocked.store(false, Ordering::Release);
+    assert!(registry.has_any_pending_permissions());
+    assert!(probe.saw_unlocked.load(Ordering::Acquire));
+}

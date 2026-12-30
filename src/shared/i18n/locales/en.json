@@ -106,7 +106,17 @@
     "sessionUpdatedTitle": "{{projectName}} session updated",
     "turnCompletedBody": "{{projectName}} has finished the latest turn.",
     "turnCompletedBodyWithIssue": "{{projectName}} · #{{issueNumber}} has finished the latest turn.",
-    "turnFailedFallbackBody": "The latest agent turn failed."
+    "turnFailedFallbackBody": "The latest agent turn failed.",
+    "tuiAttentionRequested": {
+      "title": "{{projectName}} needs your input",
+      "body": "{{projectName}} terminal session is waiting for your confirmation or input.",
+      "bodyWithIssue": "{{projectName}} · #{{issueNumber}} terminal session is waiting for your confirmation or input."
+    },
+    "tuiTurnCompleted": {
+      "title": "{{projectName}} session updated",
+      "body": "{{projectName}} terminal session has finished the latest turn.",
+      "bodyWithIssue": "{{projectName}} · #{{issueNumber}} terminal session has finished the latest turn."
+    }
   },
   "settings": {
     "cancel": "Cancel",
@@ -1955,6 +1965,7 @@
     },
     "AGENT_SESSION_PERSISTENCE_FAILED": {
       "antigravityConfigReadFailed": "Failed to read Antigravity config.",
+      "attentionHubLockPoisoned": "Attention hub lock is poisoned.",
       "attachmentCopyFailed": "Failed to copy attachment.",
       "attachmentDataDirUnavailable": "Failed to save attachment: data directory is unavailable.",
       "attachmentDirCreateFailed": "Failed to create attachment directory.",
@@ -2003,6 +2014,9 @@
       "turnSteerRejected": "Could not append the message to the current Turn."
     },
     "AGENT_SESSION_VALIDATION_FAILED": {
+      "attentionBadgeCountMismatch": "Attention badge count does not match item count.",
+      "attentionScopeProjectRequired": "Project scope requires a valid project ID.",
+      "attentionScopeProjectUnexpected": "All scope must not include a project ID.",
       "cannotDeleteProjectRoot": "Cannot delete the project main checkout.",
       "codeWorkspaceNotFound": "Code workspace not found.",
       "commitHashInvalid": "Commit hash format is invalid.",
@@ -2343,7 +2357,8 @@
       "clipboardWriteFailed": "Could not write to the clipboard.",
       "mainWindowReloadFailed": "Could not reload the main window.",
       "mainWindowRecreateFailed": "Could not reset the main window.",
-      "frontendErrorMessageEmpty": "Frontend error message cannot be empty."
+      "frontendErrorMessageEmpty": "Frontend error message cannot be empty.",
+      "notificationSoundPlayFailed": "Could not play the notification sound."
     }
   },
   "changesBranchMenu": {

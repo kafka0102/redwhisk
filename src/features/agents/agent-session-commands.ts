@@ -92,6 +92,7 @@ export interface AgentSessionListItem {
   status: AgentSessionStatus;
   attention: AgentSessionAttention;
   isTurnRunning: boolean;
+  pendingPermissionCount?: number | null;
   workspaceMode: WorkspaceMode;
   workingDir: string;
   workspacePath: string | null;

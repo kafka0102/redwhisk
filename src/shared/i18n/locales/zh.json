@@ -106,7 +106,17 @@
     "sessionUpdatedTitle": "{{projectName}} 会话已更新",
     "turnCompletedBody": "{{projectName}} 已完成最新一轮输出。",
     "turnCompletedBodyWithIssue": "{{projectName}} · #{{issueNumber}} 已完成最新一轮输出。",
-    "turnFailedFallbackBody": "智能体最新一轮执行失败。"
+    "turnFailedFallbackBody": "智能体最新一轮执行失败。",
+    "tuiAttentionRequested": {
+      "title": "{{projectName}} 需要你的输入",
+      "body": "{{projectName}} 终端会话正在等待你的确认或输入。",
+      "bodyWithIssue": "{{projectName}} · #{{issueNumber}} 终端会话正在等待你的确认或输入。"
+    },
+    "tuiTurnCompleted": {
+      "title": "{{projectName}} 会话已更新",
+      "body": "{{projectName}} 终端会话已完成最新一轮输出。",
+      "bodyWithIssue": "{{projectName}} · #{{issueNumber}} 终端会话已完成最新一轮输出。"
+    }
   },
   "settings": {
     "cancel": "取消",
@@ -1955,6 +1965,7 @@
     },
     "AGENT_SESSION_PERSISTENCE_FAILED": {
       "antigravityConfigReadFailed": "读取 Antigravity 配置失败。",
+      "attentionHubLockPoisoned": "提醒中心状态锁已损坏。",
       "attachmentCopyFailed": "附件复制失败。",
       "attachmentDataDirUnavailable": "附件保存失败：数据目录不可用。",
       "attachmentDirCreateFailed": "附件目录创建失败。",
@@ -2003,6 +2014,9 @@
       "turnSteerRejected": "没能把消息插入当前 Turn。"
     },
     "AGENT_SESSION_VALIDATION_FAILED": {
+      "attentionBadgeCountMismatch": "提醒角标数量与条目数量不一致。",
+      "attentionScopeProjectRequired": "项目作用域必须提供有效的项目 ID。",
+      "attentionScopeProjectUnexpected": "全局作用域不能指定项目 ID。",
       "cannotDeleteProjectRoot": "不能删除项目主工作区。",
       "codeWorkspaceNotFound": "代码工作区不存在。",
       "commitHashInvalid": "提交哈希格式无效。",
@@ -2343,7 +2357,8 @@
       "clipboardWriteFailed": "写入剪贴板失败。",
       "mainWindowReloadFailed": "重新加载主窗口失败。",
       "mainWindowRecreateFailed": "重置主窗口失败。",
-      "frontendErrorMessageEmpty": "前端错误信息不能为空。"
+      "frontendErrorMessageEmpty": "前端错误信息不能为空。",
+      "notificationSoundPlayFailed": "播放通知提示音失败。"
     }
   },
   "changesBranchMenu": {

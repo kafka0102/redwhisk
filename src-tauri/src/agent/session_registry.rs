@@ -250,6 +250,31 @@ impl AgentSessionRegistry {
         project_ids
     }
 
+    /// Returns the pending permission count for a live session handle without holding registry locks.
+    pub fn pending_permission_count(&self, session_id: i64) -> usize {
+        self.get(session_id)
+            .map(|handle| handle.pending_permission_count())
+            .unwrap_or(0)
+    }
+
+    /// Returns whether any live session handle currently has pending permissions without holding registry locks.
+    pub fn has_any_pending_permissions(&self) -> bool {
+        let handles: Vec<Arc<dyn AgentSessionHandle>> = self
+            .store
+            .sessions
+            .lock()
+            .map(|sessions| {
+                sessions
+                    .values()
+                    .map(|entry| Arc::clone(&entry.handle))
+                    .collect()
+            })
+            .unwrap_or_default();
+        handles
+            .into_iter()
+            .any(|handle| handle.pending_permission_count() > 0)
+    }
+
     /// 判断指定会话是否仍由本注册表管理（覆盖 `sessions | starting | hibernated`）。
     pub fn contains(&self, session_id: i64) -> bool {
         let Ok(sessions) = self.store.sessions.lock() else {

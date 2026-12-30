@@ -1,6 +1,7 @@
 pub mod agent;
 pub mod agent_skill;
 pub mod app_menu;
+pub mod app_nap_guard;
 pub mod app_state;
 pub mod commands;
 pub mod db;
@@ -9,6 +10,7 @@ pub mod git;
 pub mod local_data_path;
 pub mod local_data_service;
 pub mod logging;
+pub mod notification_sound;
 pub mod secret_store;
 pub mod types;
 pub mod webview_recovery;
@@ -162,6 +164,7 @@ pub fn run() {
             commands::core_commands::write_clipboard_text,
             commands::core_commands::reload_main_window,
             commands::core_commands::report_frontend_error,
+            notification_sound::play_notification_sound,
             features::project::commands::create_project,
             features::project::commands::list_projects,
             features::project::commands::remove_project_from_list,
@@ -264,6 +267,8 @@ pub fn run() {
             features::agent_session::standalone_complete_commands::detect_standalone_agent_commit_completion,
             features::agent_session::commands::get_project_git_branches,
             features::agent_session::commands::set_agent_session_attention,
+            features::agent_session::attention_commands::sync_attention_snapshot,
+            features::agent_session::attention_commands::get_attention_snapshot,
             features::agent_session::commands::inject_agent_session_prompt,
             features::agent_session::commands::resume_agent_session,
             features::agent_session::original_session_commands::get_original_session_availability,

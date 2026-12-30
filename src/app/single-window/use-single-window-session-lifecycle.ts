@@ -18,10 +18,6 @@ import {
 } from "../../features/agents/agent-session-events";
 import { createSessionListRefreshScheduler } from "../../features/agents/session-list-refresh-scheduler";
 import {
-  OPEN_AGENT_SESSION_EVENT,
-  type OpenAgentSessionEventPayload,
-} from "../../features/agents/session-notifications/session-monitor-commands";
-import {
   clearAllTerminalsForSession,
   clearShellTerminalsForSession,
 } from "../../features/agents/session-workspace/session-terminal-panels-store";
@@ -258,18 +254,6 @@ export function useSingleWindowSessionLifecycle({
       t,
     ],
   );
-
-  useEffect(() => {
-    const unsubscribe = subscribeTauriEvent<OpenAgentSessionEventPayload>(
-      OPEN_AGENT_SESSION_EVENT,
-      (payload) => {
-        void openSessionById(payload.sessionId);
-      },
-    );
-    return () => {
-      unsubscribe();
-    };
-  }, [openSessionById]);
 
   return { openSessionById };
 }

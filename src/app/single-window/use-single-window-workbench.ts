@@ -278,6 +278,10 @@ export function useSingleWindowWorkbench(
     [clearIssueNavigationState, reconcileSessionScope, touchProjectMru],
   );
 
+  const clearDraftSession = useCallback(() => {
+    setDraftSession(null);
+  }, []);
+
   const handleSelectSession = useCallback(
     (session: AgentSessionListItem) => {
       setDraftSession(null);
@@ -444,6 +448,7 @@ export function useSingleWindowWorkbench(
     handleSelectWorkspaceProject,
     handleBackToWorkspaceProjectList,
     handleStartDraft,
+    clearDraftSession,
     handleSelectSession,
     handleDraftSessionCreated,
     handleDraftSubmitError,

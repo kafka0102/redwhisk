@@ -2973,6 +2973,10 @@ pub(crate) fn spawn_agent_process(
     if let Some(prompt) = initial_prompt {
         command.arg(prompt);
     }
+    command.env(
+        crate::agent::provider_spawn::REDWHISK_MANAGED_SESSION_ENV,
+        crate::agent::provider_spawn::REDWHISK_MANAGED_SESSION_VALUE,
+    );
     crate::agent::provider_spawn::strip_leaked_multica_env(&mut command);
     command.spawn().map_err(agent_session_start_error)
 }
