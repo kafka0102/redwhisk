@@ -17,6 +17,7 @@ pub mod agent_slash_command;
 pub mod agent_team;
 pub mod app_theme;
 pub mod app_update;
+pub mod attention;
 pub mod change_request;
 pub mod child_issue;
 pub mod code_language;

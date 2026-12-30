@@ -7,7 +7,9 @@ use crate::agent::pty_session_manager::PtySessionManager;
 use crate::agent::session_registry::AgentSessionRegistry;
 use crate::agent_skill::index::AgentSkillIndex;
 use crate::app_nap_guard::AppNapGuard;
-use crate::features::agent_session::{SessionHibernationWorkerHandle, TuiHookSocketIdentity};
+use crate::features::agent_session::{
+    attention_hub::AttentionHub, SessionHibernationWorkerHandle, TuiHookSocketIdentity,
+};
 use crate::features::code_language::CodeLanguageHostRegistry;
 use crate::features::issue::OutboxWorkerHandle;
 use crate::features::project::repo_icon::ProjectIconCache;
@@ -45,6 +47,8 @@ pub struct AppState {
     pub webview_recovery: MainWindowRecoveryState,
     /// 按需持有系统级防 App Nap 活动句柄。
     pub app_nap_guard: AppNapGuard,
+    /// Single source of truth for attention snapshot synced across windows.
+    pub attention_hub: AttentionHub,
 }
 
 impl AppState {
@@ -78,6 +82,7 @@ impl AppState {
             tui_hook_socket_identity: Mutex::new(None),
             webview_recovery: MainWindowRecoveryState::new(),
             app_nap_guard: AppNapGuard::new(),
+            attention_hub: AttentionHub::new(),
         }
     }
 
@@ -124,6 +129,7 @@ impl AppState {
         let terminated = self.terminate_all_project_runtimes_with_counts();
         self.project_terminals.clear_all();
         self.app_nap_guard.release();
+        self.attention_hub.reset();
         terminated
     }
 

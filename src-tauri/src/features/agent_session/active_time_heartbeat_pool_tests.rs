@@ -279,6 +279,7 @@ fn seed_app_nap_base_rows(conn: &rusqlite::Connection) {
 #[test]
 fn has_active_app_nap_workload_detects_only_active_running_turn_session() {
     use super::has_active_app_nap_workload;
+    use crate::agent::session_registry::AgentSessionRegistry;
     use crate::db::connection::open_initialized;
     use crate::features::workflow::engine::runtime_manager::WorkflowRuntimeManager;
 
@@ -289,8 +290,13 @@ fn has_active_app_nap_workload_detects_only_active_running_turn_session() {
     let db = open_initialized(&DatabaseConfig::new(dir.path())).expect("open db");
     seed_app_nap_base_rows(&db.connection);
     let runtime = WorkflowRuntimeManager::new();
+    let registry = AgentSessionRegistry::new();
 
-    assert!(!has_active_app_nap_workload(&db.connection, &runtime));
+    assert!(!has_active_app_nap_workload(
+        &db.connection,
+        &runtime,
+        &registry
+    ));
 
     db.connection
         .execute(
@@ -305,7 +311,11 @@ fn has_active_app_nap_workload_detects_only_active_running_turn_session() {
             [],
         )
         .expect("insert inactive sessions");
-    assert!(!has_active_app_nap_workload(&db.connection, &runtime));
+    assert!(!has_active_app_nap_workload(
+        &db.connection,
+        &runtime,
+        &registry
+    ));
 
     db.connection
         .execute(
@@ -318,12 +328,17 @@ fn has_active_app_nap_workload_detects_only_active_running_turn_session() {
             [],
         )
         .expect("insert active session");
-    assert!(has_active_app_nap_workload(&db.connection, &runtime));
+    assert!(has_active_app_nap_workload(
+        &db.connection,
+        &runtime,
+        &registry
+    ));
 }
 
 #[test]
 fn has_active_app_nap_workload_detects_running_workflow_run_only() {
     use super::has_active_app_nap_workload;
+    use crate::agent::session_registry::AgentSessionRegistry;
     use crate::db::connection::open_initialized;
     use crate::features::workflow::engine::runtime_manager::WorkflowRuntimeManager;
 
@@ -341,6 +356,7 @@ fn has_active_app_nap_workload_detects_running_workflow_run_only() {
         )
         .expect("issue");
     let runtime = WorkflowRuntimeManager::new();
+    let registry = AgentSessionRegistry::new();
 
     db.connection
         .execute(
@@ -351,7 +367,11 @@ fn has_active_app_nap_workload_detects_running_workflow_run_only() {
             [],
         )
         .expect("completed run");
-    assert!(!has_active_app_nap_workload(&db.connection, &runtime));
+    assert!(!has_active_app_nap_workload(
+        &db.connection,
+        &runtime,
+        &registry
+    ));
 
     db.connection
         .execute(
@@ -359,12 +379,17 @@ fn has_active_app_nap_workload_detects_running_workflow_run_only() {
             [],
         )
         .expect("running run");
-    assert!(has_active_app_nap_workload(&db.connection, &runtime));
+    assert!(has_active_app_nap_workload(
+        &db.connection,
+        &runtime,
+        &registry
+    ));
 }
 
 #[test]
 fn has_active_app_nap_workload_detects_active_workflow_script_only() {
     use super::has_active_app_nap_workload;
+    use crate::agent::session_registry::AgentSessionRegistry;
     use crate::db::connection::open_initialized;
     use crate::features::workflow::engine::runtime_manager::WorkflowRuntimeManager;
 
@@ -374,31 +399,47 @@ fn has_active_app_nap_workload_detects_active_workflow_script_only() {
         .expect("initialize");
     let db = open_initialized(&DatabaseConfig::new(dir.path())).expect("open db");
     let runtime = WorkflowRuntimeManager::new();
-    assert!(!has_active_app_nap_workload(&db.connection, &runtime));
+    let registry = AgentSessionRegistry::new();
+    assert!(!has_active_app_nap_workload(
+        &db.connection,
+        &runtime,
+        &registry
+    ));
 
     let token = runtime.register_script_cancel(99, "node-script");
-    assert!(has_active_app_nap_workload(&db.connection, &runtime));
+    assert!(has_active_app_nap_workload(
+        &db.connection,
+        &runtime,
+        &registry
+    ));
 
     runtime.unregister_script_cancel(99, "node-script", &token);
-    assert!(!has_active_app_nap_workload(&db.connection, &runtime));
+    assert!(!has_active_app_nap_workload(
+        &db.connection,
+        &runtime,
+        &registry
+    ));
 }
 
 #[test]
 fn has_active_app_nap_workload_returns_false_when_agent_sessions_query_fails() {
     use super::has_active_app_nap_workload;
+    use crate::agent::session_registry::AgentSessionRegistry;
     use crate::features::workflow::engine::runtime_manager::WorkflowRuntimeManager;
 
     let conn = rusqlite::Connection::open_in_memory().expect("in-memory db");
     conn.execute("CREATE TABLE workflow_runs (status TEXT NOT NULL)", [])
         .expect("create workflow_runs");
     let runtime = WorkflowRuntimeManager::new();
+    let registry = AgentSessionRegistry::new();
 
-    assert!(!has_active_app_nap_workload(&conn, &runtime));
+    assert!(!has_active_app_nap_workload(&conn, &runtime, &registry));
 }
 
 #[test]
 fn has_active_app_nap_workload_returns_false_when_workflow_runs_query_fails() {
     use super::has_active_app_nap_workload;
+    use crate::agent::session_registry::AgentSessionRegistry;
     use crate::features::workflow::engine::runtime_manager::WorkflowRuntimeManager;
 
     let conn = rusqlite::Connection::open_in_memory().expect("in-memory db");
@@ -408,6 +449,7 @@ fn has_active_app_nap_workload_returns_false_when_workflow_runs_query_fails() {
     )
     .expect("create agent_sessions");
     let runtime = WorkflowRuntimeManager::new();
+    let registry = AgentSessionRegistry::new();
 
-    assert!(!has_active_app_nap_workload(&conn, &runtime));
+    assert!(!has_active_app_nap_workload(&conn, &runtime, &registry));
 }

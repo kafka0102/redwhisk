@@ -383,6 +383,13 @@ impl AgentSessionHandle for DeepSeekSessionHandle {
             last_known_cwd: None,
         }
     }
+
+    fn pending_permission_count(&self) -> usize {
+        self.state
+            .lock()
+            .map(|state| state.pending_permissions.len())
+            .unwrap_or(0)
+    }
 }
 
 impl From<DeepSeekStreamingError> for AgentSessionError {

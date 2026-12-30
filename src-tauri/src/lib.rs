@@ -265,6 +265,8 @@ pub fn run() {
             features::agent_session::standalone_complete_commands::detect_standalone_agent_commit_completion,
             features::agent_session::commands::get_project_git_branches,
             features::agent_session::commands::set_agent_session_attention,
+            features::agent_session::attention_commands::sync_attention_snapshot,
+            features::agent_session::attention_commands::get_attention_snapshot,
             features::agent_session::commands::inject_agent_session_prompt,
             features::agent_session::commands::resume_agent_session,
             features::agent_session::original_session_commands::get_original_session_availability,

@@ -144,3 +144,149 @@ fn list_agent_sessions_legacy_endpoint_passthrough_projects_multi_session_fields
     assert_eq!(by_id(3).parent_session_id, None);
     assert_eq!(by_id(3).workflow_run_node_id, None);
 }
+
+#[test]
+fn project_agent_session_list_item_projects_pending_permission_count_by_running_and_registry() {
+    use std::sync::Arc;
+
+    use super::issue_sessions::{project_agent_session_list_item, ListItemProjectionContext};
+    use crate::agent::session_handle::{AgentSessionError, AgentSessionHandle};
+    use crate::agent::session_registry::AgentSessionRegistry;
+    use crate::db::agent_session_repository::AgentSessionListRow;
+    use crate::types::agent_profile::AgentType;
+    use crate::types::agent_session::{
+        AgentMessageAttachment, AgentPermissionDecision, AgentSessionAttention, AgentSessionStatus,
+        WorkspaceMode, WorktreeOwner,
+    };
+    use crate::types::agent_session_stream::{AgentMode, AgentModel, AgentTimelineItem};
+
+    struct FixedPendingHandle(usize);
+
+    impl AgentSessionHandle for FixedPendingHandle {
+        fn send_message(
+            &self,
+            _text: String,
+            _attachments: Vec<AgentMessageAttachment>,
+        ) -> Result<(), AgentSessionError> {
+            Ok(())
+        }
+        fn cancel_turn(&self) -> Result<(), AgentSessionError> {
+            Ok(())
+        }
+        fn respond_permission(
+            &self,
+            _request_id: &str,
+            _decision: AgentPermissionDecision,
+        ) -> Result<(), AgentSessionError> {
+            Ok(())
+        }
+        fn set_model(&self, _model_id: String) -> Result<(), AgentSessionError> {
+            Ok(())
+        }
+        fn set_effort(&self, _effort: Option<String>) -> Result<(), AgentSessionError> {
+            Ok(())
+        }
+        fn set_mode(&self, _mode_id: &str) -> Result<(), AgentSessionError> {
+            Ok(())
+        }
+        fn list_models(&self) -> Result<Vec<AgentModel>, AgentSessionError> {
+            Ok(Vec::new())
+        }
+        fn list_modes(&self) -> Vec<AgentMode> {
+            Vec::new()
+        }
+        fn read_timeline(&self) -> Result<Vec<AgentTimelineItem>, AgentSessionError> {
+            Ok(Vec::new())
+        }
+        fn shutdown(&self) {}
+        fn thread_id(&self) -> Option<String> {
+            None
+        }
+        fn pending_permission_count(&self) -> usize {
+            self.0
+        }
+    }
+
+    let row = |session_id: i64, status: AgentSessionStatus| AgentSessionListRow {
+        session_id,
+        number: session_id,
+        project_id: 1,
+        issue_id: None,
+        issue_number: None,
+        issue_title: None,
+        issue_status: None,
+        issue_source: None,
+        issue_external_provider: None,
+        agent_profile_id: 101,
+        agent_profile_name: "Codex".into(),
+        title: None,
+        agent_type: AgentType::Codex,
+        display_mode: "json".into(),
+        status,
+        attention: AgentSessionAttention::None,
+        is_turn_running: false,
+        list_inserted_at: 1,
+        turn_started_at: None,
+        turn_ended_at: None,
+        workspace_mode: WorkspaceMode::CurrentBranch,
+        working_dir: "/tmp".into(),
+        workspace_path: None,
+        origin_branch: None,
+        target_branch: None,
+        workspace_branch: None,
+        worktree_owner: WorktreeOwner::Redwhisk,
+        log_path: "/tmp/s.jsonl".into(),
+        runtime_log_path: None,
+        latest_output: None,
+        workflow_skill_name: None,
+        last_active_at: 1,
+        started_at: 1,
+        closed_at: None,
+        processing_ms: 0,
+        last_output_at: None,
+        startup_model: None,
+        startup_model_display_name: None,
+        token_input: None,
+        token_output: None,
+        token_cache: None,
+        provider_session_id: None,
+        session_kind: AgentSessionKind::Standalone,
+        parent_session_id: None,
+        workflow_run_node_id: None,
+    };
+
+    let registry = AgentSessionRegistry::new();
+    registry.register(1, 10, Arc::new(FixedPendingHandle(2)));
+    registry.register(1, 11, Arc::new(FixedPendingHandle(5)));
+
+    let with_registry = ListItemProjectionContext {
+        project_name: "RedWhisk",
+        effective_data_dir: None,
+        can_complete_clean_for_project: false,
+        can_complete_agent_commit_for_project: false,
+        now_ms: 100,
+        skip_completed_fs_checks: true,
+        skip_latest_output_disk_read: true,
+        agent_registry: Some(&registry),
+    };
+    let without_registry = ListItemProjectionContext {
+        agent_registry: None,
+        ..with_registry
+    };
+
+    assert_eq!(
+        project_agent_session_list_item(row(10, AgentSessionStatus::Running), &with_registry)
+            .pending_permission_count,
+        Some(2)
+    );
+    assert_eq!(
+        project_agent_session_list_item(row(11, AgentSessionStatus::Closed), &with_registry)
+            .pending_permission_count,
+        Some(0)
+    );
+    assert_eq!(
+        project_agent_session_list_item(row(10, AgentSessionStatus::Running), &without_registry)
+            .pending_permission_count,
+        Some(0)
+    );
+}

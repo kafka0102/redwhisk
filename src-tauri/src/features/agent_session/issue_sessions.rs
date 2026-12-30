@@ -100,6 +100,13 @@ pub(super) fn project_agent_session_list_item(
         is_turn_running: is_session_running
             && row.is_turn_running
             && turn_still_running_by_grace(row.turn_ended_at, ctx.now_ms),
+        pending_permission_count: Some(if is_session_running {
+            ctx.agent_registry
+                .map(|registry| registry.pending_permission_count(row.session_id))
+                .unwrap_or(0)
+        } else {
+            0
+        }),
         workspace_mode: row.workspace_mode,
         working_dir: row.working_dir,
         workspace_path: row.workspace_path,

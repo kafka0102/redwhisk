@@ -163,6 +163,7 @@
         "originBranch": "required",
         "originalSessionUnavailableReason": "required",
         "parentSessionId": "required",
+        "pendingPermissionCount": "optional",
         "processingMs": "required",
         "projectId": "required",
         "projectName": "required",
@@ -352,6 +353,30 @@
         "evalId": "required",
         "instructionText": "optional",
         "recommendationId": "required"
+      }
+    },
+    "AttentionItem": {
+      "fields": {
+        "isSyntheticWorkflow": "required",
+        "kind": "required",
+        "projectId": "required",
+        "projectName": "required",
+        "sessionId": "required",
+        "summary": "required",
+        "title": "required",
+        "updatedAt": "required",
+        "urgency": "required"
+      }
+    },
+    "AttentionSnapshot": {
+      "fields": {
+        "badgeCount": "required",
+        "globalBadgeCount": "required",
+        "globalItems": "required",
+        "items": "required",
+        "revision": "required",
+        "scopeKind": "required",
+        "scopeProjectId": "required"
       }
     },
     "BranchSyncStatus": {
@@ -3134,6 +3159,16 @@
         "sessionId": "required"
       }
     },
+    "SyncAttentionSnapshotInput": {
+      "fields": {
+        "badgeCount": "required",
+        "globalBadgeCount": "required",
+        "globalItems": "required",
+        "items": "required",
+        "scopeKind": "required",
+        "scopeProjectId": "required"
+      }
+    },
     "TeamMemberDeleteImpact": {
       "fields": {
         "isLeader": "required",
@@ -4133,6 +4168,32 @@
         "grok",
         "deepseek",
         "antigravity"
+      ]
+    },
+    "AttentionItemKind": {
+      "rename": "snake_case",
+      "variants": [
+        "permission_requested",
+        "workflow_waiting_approval",
+        "workflow_failed",
+        "turn_completed",
+        "attention_requested",
+        "review_idle",
+        "workflow_completed"
+      ]
+    },
+    "AttentionScopeKind": {
+      "rename": "snake_case",
+      "variants": [
+        "all",
+        "project"
+      ]
+    },
+    "AttentionUrgency": {
+      "rename": "snake_case",
+      "variants": [
+        "urgent",
+        "normal"
       ]
     },
     "ChangeRequestSyncOutcome": {

@@ -71,6 +71,7 @@ fn deepseek_reports_resident_and_isolates_busy_conditions_and_snapshot() {
 
     // 2. pending_permissions
     let (tx, _rx) = mpsc::channel();
+    assert_eq!(iface.pending_permission_count(), 0);
     handle
         .state
         .lock()
@@ -83,6 +84,7 @@ fn deepseek_reports_resident_and_isolates_busy_conditions_and_snapshot() {
                 options: Vec::new(),
             },
         );
+    assert_eq!(iface.pending_permission_count(), 1);
     assert!(!iface.is_idle_for_hibernation());
     handle
         .state
@@ -90,6 +92,7 @@ fn deepseek_reports_resident_and_isolates_busy_conditions_and_snapshot() {
         .expect("state")
         .pending_permissions
         .clear();
+    assert_eq!(iface.pending_permission_count(), 0);
     assert!(iface.is_idle_for_hibernation());
 
     assert_eq!(

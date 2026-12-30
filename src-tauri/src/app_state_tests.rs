@@ -395,3 +395,71 @@ fn cleanup_on_window_destroyed_releases_app_nap_guard_only_for_real_main_close()
     assert!(!state.app_nap_guard.is_active());
     assert_eq!(backend.ends.load(Ordering::SeqCst), 1);
 }
+
+#[test]
+fn cleanup_on_window_destroyed_resets_attention_hub_only_for_real_main_close() {
+    use crate::types::attention::{
+        AttentionItem, AttentionItemKind, AttentionScopeKind, AttentionSnapshot, AttentionUrgency,
+        SyncAttentionSnapshotInput,
+    };
+
+    let state = empty_state();
+    let item = AttentionItem {
+        session_id: 42,
+        project_id: 1,
+        project_name: "RedWhisk".into(),
+        title: "Approval needed".into(),
+        kind: AttentionItemKind::PermissionRequested,
+        urgency: AttentionUrgency::Urgent,
+        summary: "Waiting".into(),
+        updated_at: 100,
+        is_synthetic_workflow: false,
+    };
+    let (synced, changed) = state
+        .attention_hub
+        .validate_and_sync(SyncAttentionSnapshotInput {
+            scope_kind: AttentionScopeKind::Project,
+            scope_project_id: Some(1),
+            badge_count: 1,
+            items: vec![item.clone()],
+            global_badge_count: 1,
+            global_items: vec![item],
+        })
+        .expect("sync attention hub");
+    assert!(changed);
+    assert_eq!(synced.revision, 1);
+
+    assert!(state
+        .cleanup_runtimes_on_window_destroyed("session-monitor")
+        .is_empty());
+    assert_eq!(
+        state
+            .attention_hub
+            .get_snapshot()
+            .expect("snapshot")
+            .revision,
+        1
+    );
+
+    assert!(state.webview_recovery.begin_main_window_recreate());
+    assert!(state
+        .cleanup_runtimes_on_window_destroyed("main")
+        .is_empty());
+    assert_eq!(
+        state
+            .attention_hub
+            .get_snapshot()
+            .expect("snapshot")
+            .revision,
+        1
+    );
+
+    state.webview_recovery.finish_main_window_recreate();
+    assert!(state
+        .cleanup_runtimes_on_window_destroyed("main")
+        .is_empty());
+    assert_eq!(
+        state.attention_hub.get_snapshot().expect("snapshot"),
+        AttentionSnapshot::default()
+    );
+}

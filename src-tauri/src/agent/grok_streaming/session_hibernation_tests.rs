@@ -37,11 +37,14 @@ fn grok_reports_resident_and_isolates_busy_conditions_and_snapshot_fallback() {
 
     // 2. permissions non-empty
     let (tx, _rx) = mpsc::channel();
+    assert_eq!(iface.pending_permission_count(), 0);
     handle
         .permissions
         .insert_pending_for_test("perm-1".into(), tx);
+    assert_eq!(iface.pending_permission_count(), 1);
     assert!(!iface.is_idle_for_hibernation());
     handle.permissions.clear_pending_for_test();
+    assert_eq!(iface.pending_permission_count(), 0);
     assert!(iface.is_idle_for_hibernation());
 
     // Snapshot fallback to config.model when no available model is marked default

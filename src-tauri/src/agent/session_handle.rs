@@ -191,4 +191,9 @@ pub trait AgentSessionHandle: Send + Sync {
     fn hibernation_snapshot(&self) -> HibernatedRuntimeSnapshot {
         HibernatedRuntimeSnapshot::default()
     }
+
+    /// Current number of pending permission requests held by this session handle.
+    fn pending_permission_count(&self) -> usize {
+        0
+    }
 }

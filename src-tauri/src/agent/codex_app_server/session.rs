@@ -737,6 +737,9 @@ impl AgentSessionHandle for CodexSessionHandle {
     fn hibernation_snapshot(&self) -> crate::agent::session_handle::HibernatedRuntimeSnapshot {
         super::session_hibernation::hibernation_snapshot(&self.state)
     }
+    fn pending_permission_count(&self) -> usize {
+        super::session_hibernation::pending_permission_count(&self.state)
+    }
 }
 
 impl CodexMode {

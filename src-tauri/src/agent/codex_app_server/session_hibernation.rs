@@ -13,6 +13,13 @@ pub(super) fn is_idle_for_hibernation(state: &Mutex<SessionState>) -> bool {
     })
 }
 
+pub(super) fn pending_permission_count(state: &Mutex<SessionState>) -> usize {
+    state
+        .lock()
+        .map(|guard| guard.pending_permissions.len())
+        .unwrap_or(0)
+}
+
 pub(super) fn hibernation_snapshot(state: &Mutex<SessionState>) -> HibernatedRuntimeSnapshot {
     state
         .lock()

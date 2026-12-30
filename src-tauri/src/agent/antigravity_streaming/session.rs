@@ -444,6 +444,12 @@ impl AgentSessionHandle for AntigravitySessionHandle {
     fn hibernation_snapshot(&self) -> crate::agent::session_handle::HibernatedRuntimeSnapshot {
         super::session_emitter::hibernation_snapshot(&self.state)
     }
+    fn pending_permission_count(&self) -> usize {
+        self.state
+            .lock()
+            .map(|state| state.pending_permissions.len())
+            .unwrap_or(0)
+    }
 }
 
 #[cfg(test)]

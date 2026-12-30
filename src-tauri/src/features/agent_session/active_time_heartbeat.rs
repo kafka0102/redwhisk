@@ -21,6 +21,7 @@ use super::tui_hook_dispatch::rebind_tui_hook_listener_if_unlinked;
 use super::tui_hook_turn::expire_recorded_silent_tui_hook_turns;
 use super::tui_session_metrics_sync::TuiSessionMetricsSync;
 use crate::agent::agent_event_broadcaster::AGENT_SESSION_LIST_CHANGED_EVENT;
+use crate::agent::session_registry::AgentSessionRegistry;
 use crate::app_nap_guard::AppNapGuard;
 use crate::app_state::AppState;
 use crate::db::agent_session_cross_project_query::list_active_project_sessions_with_status;
@@ -33,8 +34,9 @@ use crate::types::agent_session::AgentSessionStatus;
 pub(crate) fn has_active_app_nap_workload(
     connection: &rusqlite::Connection,
     workflow_runtime: &WorkflowRuntimeManager,
+    agent_sessions: &AgentSessionRegistry,
 ) -> bool {
-    if workflow_runtime.has_active_scripts() {
+    if workflow_runtime.has_active_scripts() || agent_sessions.has_any_pending_permissions() {
         return true;
     }
     let has_running_turn = connection
@@ -135,7 +137,7 @@ fn run_active_time_heartbeat(app_handle: AppHandle) {
         let state = app_handle.try_state::<AppState>();
         let app_nap = state
             .as_ref()
-            .map(|s| (&s.workflow_runtime, &s.app_nap_guard));
+            .map(|s| (&s.workflow_runtime, &s.agent_sessions, &s.app_nap_guard));
         run_active_time_heartbeat_tick_with_app_nap(
             &mut context,
             active_ms,
@@ -168,12 +170,15 @@ fn run_active_time_heartbeat_tick_with_app_nap(
     context: &mut HeartbeatTickContext<'_>,
     active_ms: i64,
     wall_clock_ms: i64,
-    app_nap: Option<(&WorkflowRuntimeManager, &AppNapGuard)>,
+    app_nap: Option<(&WorkflowRuntimeManager, &AgentSessionRegistry, &AppNapGuard)>,
     mut emit_changed: impl FnMut(i64, i64, &'static str),
 ) {
     if !is_data_dir_initialized(context.data_dir) {
-        if let Some((workflow_runtime, app_nap_guard)) = app_nap {
-            app_nap_guard.set_active(workflow_runtime.has_active_scripts());
+        if let Some((workflow_runtime, agent_sessions, app_nap_guard)) = app_nap {
+            app_nap_guard.set_active(
+                workflow_runtime.has_active_scripts()
+                    || agent_sessions.has_any_pending_permissions(),
+            );
         }
         return;
     }
@@ -229,8 +234,9 @@ fn run_active_time_heartbeat_tick_with_app_nap(
         wall_clock_ms,
         &mut emit_changed,
     );
-    if let Some((workflow_runtime, app_nap_guard)) = app_nap {
-        let active = has_active_app_nap_workload(&database.connection, workflow_runtime);
+    if let Some((workflow_runtime, agent_sessions, app_nap_guard)) = app_nap {
+        let active =
+            has_active_app_nap_workload(&database.connection, workflow_runtime, agent_sessions);
         app_nap_guard.set_active(active);
     }
 }
@@ -286,3 +292,7 @@ fn current_sample() -> ActiveTimeSample {
 #[cfg(test)]
 #[path = "active_time_heartbeat_pool_tests.rs"]
 mod pool_tests;
+
+#[cfg(test)]
+#[path = "active_time_heartbeat_pending_permission_tests.rs"]
+mod pending_permission_tests;

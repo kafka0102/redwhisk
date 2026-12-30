@@ -110,6 +110,7 @@ fn antigravity_reports_resident_and_isolates_every_busy_condition_and_snapshot()
 
     // 3. pending_permissions
     let (tx, _rx) = mpsc::channel();
+    assert_eq!(iface.pending_permission_count(), 0);
     handle
         .state
         .lock()
@@ -122,6 +123,7 @@ fn antigravity_reports_resident_and_isolates_every_busy_condition_and_snapshot()
                 options: Vec::new(),
             },
         );
+    assert_eq!(iface.pending_permission_count(), 1);
     assert!(!iface.is_idle_for_hibernation());
     handle
         .state
@@ -129,6 +131,7 @@ fn antigravity_reports_resident_and_isolates_every_busy_condition_and_snapshot()
         .expect("state")
         .pending_permissions
         .clear();
+    assert_eq!(iface.pending_permission_count(), 0);
     assert!(iface.is_idle_for_hibernation());
 
     // 4. subagents.active_count()

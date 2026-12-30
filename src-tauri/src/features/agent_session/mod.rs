@@ -9,6 +9,8 @@ mod antigravity_tui_archive;
 mod archive_rollback_guard;
 pub mod async_archive;
 mod attachment_storage;
+pub mod attention_commands;
+pub mod attention_hub;
 pub(crate) mod cancel_turn;
 mod claude_tui_archive;
 mod claude_tui_session_id;
@@ -206,6 +208,8 @@ mod async_archive_gc_tests;
 mod async_archive_race_rollback_tests;
 #[cfg(test)]
 mod async_archive_tests;
+#[cfg(test)]
+mod attention_hub_tests;
 #[cfg(test)]
 mod claude_tui_archive_tests;
 #[cfg(test)]

@@ -180,6 +180,8 @@ pub struct AgentSessionListItem {
     pub status: AgentSessionStatus,
     pub attention: AgentSessionAttention,
     pub is_turn_running: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending_permission_count: Option<usize>,
     pub workspace_mode: WorkspaceMode,
     pub working_dir: String,
     pub workspace_path: Option<String>,
