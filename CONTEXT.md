@@ -9,7 +9,7 @@ RedWhisk 是以本地 SQLite 作为业务状态事实源的桌面工作台，用
 > 用 `rg -n "^\*\*<术语名称>" CONTEXT.md` 局部读取定义与 `_Avoid_` 边界，避免整篇通读。
 
 - **Issue 实体、编号与来源/远端镜像**：`Issue 项目内编号`、`Issue 时间轴`、`Issue 评论`、`用户档案`、`Issue 动作`、`状态进入时间`、`Issue 七阶段生命周期`、`全局看板阶段裁剪`、`动作渲染注册表`、`Issue 来源模式`、`远程 Issue`、`同步删除宿主 Issue`、`宿主附件`、`Issue 外部身份`、`Issue 关联`、`Tracker 端口`、`同步发件箱（Outbox）`、`进展卡`、`远端状态`、`Issue 新建来源`、`项目标签`、`多关联标签`、`宿主标签`、`Issue 完成写回`、`远端不可用`、`项目 Forge 连接`
-- **Issue 完成流程与 Worktree**：`完成流程`、`完成后是否确认合并方式`、`同类项目`、`完成流程 dirty 三选 · 不提交（Skip）`、`Worktree 所有权`、`Worktree 引用计数`、`Issue Worktree 名`、`Session Worktree 名`、`Worktree 初始化命令`、`Worktree 包含清单（.worktreeinclude）`、`Issue 启动准备进度`、`完成流程进度`、`实际执行路径`、`Worktree 漂移`、`Worktree 对账`
+- **Issue 完成流程与 Worktree**：`完成流程`、`完成后是否确认合并方式`、`同类项目`、`完成流程 dirty 三选 · 不提交（Skip）`、`Worktree 所有权`、`Worktree 引用计数`、`Issue Worktree 名`、`Session Worktree 名`、`Worktree 初始化命令`、`Worktree 包含清单（.worktreeinclude）`、`Issue 启动准备进度`、`完成流程进度`、`删除流程进度`、`实际执行路径`、`Worktree 漂移`、`Worktree 对账`
 - **变更请求（PR/MR）**：`变更请求`、`宿主合并方式`、`变更请求合并成立`、`源分支删除`、`变更请求合并写回`
 - **代码工作区与变更 Activity**：`代码工作区`、`可视文件预览`、`代码文件可编辑态`、`TS/JS 语言智能`、`文件 Tab 未保存圆点`、`变更 Activity`、`变更刷新`、`安全推送`、`同步更改`、`工作区远端操作进度`、`创建分支`、`合并分支`、`分支签出`、`提交上下文菜单`、`工作区路径上下文菜单`、`打开变更源文件`、`工作区路径重命名`、`工作区路径剪贴板`、`在浏览器中打开`、`Session Markdown 渲染预览`、`工作区路径就地新建`、`工作区路径删除`、`提交全部更改视图`、`提交变更摘要视图`、`工作区内容搜索`、`代码搜索侧栏`、`文件后缀统计`
 - **Agent 会话、消息流与运行时**：`Agent 分配`、`Issue 交付摘要`、`Session 输入草稿`、`Agent 输入指令与 Skill 补全`、`Turn`、`会话日志行`、`时间轴项`、`可折叠时间轴项`、`常驻正文`、`快照替换`、`打开回放`、`折叠项热区`、`展开中的折叠项`、`折叠项占位`、`折叠项回读位置`、`子智能体`、`主智能体`、`输出来源`、`执行时长`、`活跃时长`、`Turn 插入`、`排队追问`、`DeepSeek Harness`、`Agent Profile 页面可见性`、`Antigravity`、`内置智能体自动播种`、`Agent 展示形式`、`Agent Session`、`独立 Agent Session`、`历史独立 Session`、`Session 标题来源`、`Session 展示形式快照`、`展示形式切换`、`Issue Session 归档`、`会话日志容量预算与归档压缩`、`Agent TUI 会话视图`、`完成回看`、`打开原始会话`、`消息流选择端点`、`消息流返回位置`、`TUI 终端返回位置`、`Provider 会话标识`、`Agent Session 续接`、`空闲子进程透明休眠`、`Agent 启用状态`、`智能体显示顺序`、`模型目录`、`内置模型回退列表`、`启动期模型选择`、`运行参数模型`、`Session Token 消耗`
@@ -89,6 +89,10 @@ _Avoid_: 假进度、目录树创建
 **完成流程进度**：
 Issue 与独立 Agent Session 完成流程的多步真实进度展示（复用 `StepProgressDialog`（`src/components/ui/step-progress-dialog.tsx`）的标题、`当前 / 总数` 计数与纵向圆点列表）；由后端在单次阻塞命令完成路由探测后经实时进度事件下发本轮真实步骤清单并单调推进，不列「已跳过」占位行。无需合并代码时在「检测工作区状态」旁以副信息标明「无需合并」（Worktree 无新增提交仅保留清理 Worktree 与按需丢弃改动/关闭远端/归档；当前分支或保留外部 Worktree 直接进入按需关闭远端与归档）；纯本地单步完成（无 Session 且无需关闭远端）与无 Worktree 的独立 Session 单步归档回退为单行 `LoadingDialog`（`src/components/ui/loading-dialog.tsx`）。后端命令执行期严格阻塞不可关闭，唯独进入等待 Agent 自动提交（`waiting_auto_commit`）阶段开放右上角关闭按钮以收起遮罩查看会话进展；遇任何人工决策框或阻塞/失败态立即收起进度弹窗让位，严禁双层遮罩叠加。
 _Avoid_: 假进度、固定全量骨架标「已跳过」、非自动提交阶段允许手动关闭、与人工决策或报错弹窗双层叠加、无意义单步操作强行包装成多步
+
+**删除流程进度**：
+独立 Agent Session 与 Issue（含 Session 页关联 Issue/小队 Session 与 Issues 页删除 Issue）删除期间的多步真实进度展示（复用共享 `DeleteProgressDialog`（`src/shared/issues/delete-progress-dialog.tsx`）与 `StepProgressDialog`（`src/components/ui/step-progress-dialog.tsx`））。确认删除后、首条 `delete-progress` 事件到达前先以不可关闭的单行 `LoadingDialog`（`src/components/ui/loading-dialog.tsx`）兜底，收到事件后按 `(scope, projectId, issueId?, sessionId?)` 严格过滤并切换到不可关闭的 `StepProgressDialog` 单调推进真实步骤（`deleting_remote_host` 附远端 `"#<number>"`、`cleaning_worktree` 附分支名 `detail`），不列「已跳过」占位行；前置校验失败零事件直接报错。失败收尾须在弹出错误提示框（`showCommandErrorAlert`）前立即清除进度目标并收起弹窗，严禁双层遮罩叠加；Issues 页切项目（`loadIssues`）立即清空残留删除进度状态且不串项目事件。后台静默孤儿回滚不在该弹窗范围内。
+_Avoid_: 假进度、确认删除后无任何进度遮罩仅按钮变灰、与错误弹窗或完成进度双层叠加、切项目后残留旧删除状态、未激活删除目标时响应孤儿事件
 
 **实际执行路径**：
 Issue 完成时认定的 session 真实工作目录；用于未提交改动检测、Worktree 漂移判定与完成弹框预填。路径来源优先级由完成编排决定，不由 git 层决定。

@@ -44,6 +44,7 @@ import {
   useIssueCompletionFlow,
 } from "./use-issue-completion-flow";
 import { useIssuesCompletionDialogState } from "./use-issues-completion-dialog-state";
+import { useIssueDeleteProgressState } from "./use-issue-delete-progress-state";
 import { useIssueDialogLifecycle } from "./use-issue-dialog-lifecycle";
 import { type RunDialogIssue, useIssueRunDialog } from "./use-issue-run-dialog";
 import type { IssueBoardPane } from "./issue-board-header";
@@ -152,8 +153,10 @@ export function IssuesActivity({
   const [isReadOnlyEditRequested, setIsReadOnlyEditRequested] = useState(
     initialPageState.isReadOnlyEditRequested,
   );
-  // 删除 Issue / 切换状态期间显示阻塞式 LoadingDialog，避免用户误以为提交无响应。
-  const [isDeletingIssue, setIsDeletingIssue] = useState(false);
+  // 删除 Issue 走分步进度弹窗，切换状态期间显示阻塞式 LoadingDialog。
+  const deleteProgress = useIssueDeleteProgressState(
+    messages.issues.deletingIssue,
+  );
   const [isAdvancingStatus, setIsAdvancingStatus] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [attachmentPreview, setAttachmentPreview] =
@@ -431,7 +434,7 @@ export function IssuesActivity({
     setDialogErrorMessage,
     setTitleError,
     hideCompletionLoadingDialog,
-    setIsDeletingIssue,
+    clearDeletingIssue: deleteProgress.clearDeletingIssue,
     setIsAdvancingStatus,
     setIssues,
     setLaneLoadState,
@@ -551,7 +554,7 @@ export function IssuesActivity({
     setTitleError,
     setIsSaving,
     setIsAdvancingStatus,
-    setIsDeletingIssue,
+    setDeletingIssueTarget: deleteProgress.setDeletingIssueTarget,
     setIssues,
     setLaneTotals,
     setSelectedIssueId,
@@ -747,9 +750,8 @@ export function IssuesActivity({
 
       <IssuesActivityRunSlot
         attachmentPreview={attachmentPreview}
-        deletingIssueMessage={messages.issues.deletingIssue}
+        deleteProgressDialogProps={deleteProgress.deleteProgressDialogProps}
         isAdvancingStatus={isAdvancingStatus}
-        isDeletingIssue={isDeletingIssue}
         isStartingSession={isStartingSession}
         projectDefaultWorkflowId={resolvedProjectDefaultWorkflowId}
         projectId={projectId}

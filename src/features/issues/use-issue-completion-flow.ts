@@ -51,6 +51,7 @@ import type { useAlertDialog } from "@/components/ui/use-alert-dialog";
 import type { useConfirmDialog } from "@/components/ui/use-confirm-dialog";
 import { toast } from "../../shared/toast";
 import { clearIssuePageStateCache } from "./issues-activity-cache";
+import type { IssueDeleteTarget } from "./use-issue-delete-progress-state";
 
 // 保持公共 API：错误类与 dirty workspace 类型经本模块透传，主文件与 dialog-lifecycle 无需改动 import。
 export { CompletionCancelledError, type DirtyWorkspaceDialogState };
@@ -74,7 +75,7 @@ interface UseIssueCompletionFlowOptions {
   setTitleError: Dispatch<SetStateAction<string | null>>;
   setIsSaving: Dispatch<SetStateAction<boolean>>;
   setIsAdvancingStatus: Dispatch<SetStateAction<boolean>>;
-  setIsDeletingIssue: Dispatch<SetStateAction<boolean>>;
+  setDeletingIssueTarget: (target: IssueDeleteTarget | null) => void;
   setIssues: Dispatch<SetStateAction<IssueBoardRecord[]>>;
   setLaneTotals: Dispatch<SetStateAction<LaneTotalsMap>>;
   setSelectedIssueId: (id: number | null) => void;
@@ -116,7 +117,7 @@ export function useIssueCompletionFlow({
   setTitleError,
   setIsSaving,
   setIsAdvancingStatus,
-  setIsDeletingIssue,
+  setDeletingIssueTarget,
   setIssues,
   setLaneTotals,
   setSelectedIssueId,
@@ -440,10 +441,9 @@ export function useIssueCompletionFlow({
     setDialogErrorMessage(null);
     setTitleError(null);
     setIsSaving(true);
-    setIsDeletingIssue(true);
+    setDeletingIssueTarget({ projectId, issueId: selectedIssue.id });
     const requestProjectId = projectId;
     const issueToDelete = selectedIssue;
-
     try {
       await deleteIssue({
         projectId: requestProjectId,
@@ -469,6 +469,7 @@ export function useIssueCompletionFlow({
       toast.success(messages.toast.deleteSuccess);
       finishClosingDetail(requestProjectId, remainingIssues[0] ?? null);
     } catch (error) {
+      setDeletingIssueTarget(null);
       if (activeProjectIdRef.current === requestProjectId) {
         if (isEditablePageOpen) {
           setDialogErrorMessage(getCommandErrorMessage(error, t));
@@ -480,7 +481,7 @@ export function useIssueCompletionFlow({
       if (activeProjectIdRef.current === requestProjectId) {
         setIsSaving(false);
       }
-      setIsDeletingIssue(false);
+      setDeletingIssueTarget(null);
     }
   }
 

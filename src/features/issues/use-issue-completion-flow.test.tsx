@@ -64,7 +64,7 @@ function renderCompletionFlow(
         setTitleError: vi.fn(),
         setIsSaving,
         setIsAdvancingStatus,
-        setIsDeletingIssue: vi.fn(),
+        setDeletingIssueTarget: vi.fn(),
         setIssues: vi.fn(),
         setLaneTotals: vi.fn(),
         setSelectedIssueId: vi.fn(),

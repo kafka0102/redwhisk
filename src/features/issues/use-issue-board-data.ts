@@ -73,7 +73,7 @@ interface UseIssueBoardDataOptions {
   setDialogErrorMessage: Dispatch<SetStateAction<string | null>>;
   setTitleError: Dispatch<SetStateAction<string | null>>;
   hideCompletionLoadingDialog: () => void;
-  setIsDeletingIssue: Dispatch<SetStateAction<boolean>>;
+  clearDeletingIssue: () => void;
   setIsAdvancingStatus: Dispatch<SetStateAction<boolean>>;
   setIssues: Dispatch<SetStateAction<IssueBoardRecord[]>>;
   setLaneLoadState: Dispatch<SetStateAction<LaneLoadStateMap>>;
@@ -113,7 +113,7 @@ export function useIssueBoardData({
   setDialogErrorMessage,
   setTitleError,
   hideCompletionLoadingDialog,
-  setIsDeletingIssue,
+  clearDeletingIssue,
   setIsAdvancingStatus,
   setIssues,
   setLaneLoadState,
@@ -156,7 +156,7 @@ export function useIssueBoardData({
       setDialogErrorMessage(null);
       setTitleError(null);
       hideCompletionLoadingDialog();
-      setIsDeletingIssue(false);
+      clearDeletingIssue();
       setIsAdvancingStatus(false);
       if (
         applyOpenRequest ||
@@ -243,7 +243,7 @@ export function useIssueBoardData({
     setErrorMessage,
     setForm,
     setIsAdvancingStatus,
-    setIsDeletingIssue,
+    clearDeletingIssue,
     setIsLoading,
     setIsReadOnlyEditRequested,
     setIsSaving,

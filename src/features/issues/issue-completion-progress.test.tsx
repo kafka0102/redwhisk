@@ -188,7 +188,7 @@ function Host({
     setTitleError: vi.fn(),
     setIsSaving,
     setIsAdvancingStatus,
-    setIsDeletingIssue: vi.fn(),
+    setDeletingIssueTarget: vi.fn(),
     setIssues,
     setLaneTotals: vi.fn(() => INITIAL_LANE_TOTALS),
     setSelectedIssueId: vi.fn(),
@@ -220,9 +220,13 @@ function Host({
       </button>
       <IssuesActivityRunSlot
         attachmentPreview={null}
-        deletingIssueMessage={messages.issues.deletingIssue}
+        deleteProgressDialogProps={{
+          open: false,
+          steps: [],
+          activeStepIndex: 0,
+          fallbackMessage: messages.issues.deletingIssue,
+        }}
         isAdvancingStatus={isAdvancingStatus}
-        isDeletingIssue={false}
         isStartingSession={false}
         projectDefaultWorkflowId={null}
         projectId={issue.projectId}

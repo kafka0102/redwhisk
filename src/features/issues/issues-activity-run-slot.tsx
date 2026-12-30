@@ -2,6 +2,10 @@ import type { JSX } from "react";
 
 import { LoadingDialog } from "@/components/ui/loading-dialog";
 import { StepProgressDialog } from "@/components/ui/step-progress-dialog";
+import {
+  DeleteProgressDialog,
+  type DeleteProgressDialogProps,
+} from "../../shared/issues/delete-progress-dialog";
 import type { StartAgentSessionResult } from "./issue-commands";
 import type { AttachmentPreviewState } from "./issue-activity-types";
 import { IssueAttachmentPreviewDialog } from "./issue-form/issue-attachment-preview-dialog";
@@ -17,8 +21,7 @@ interface IssuesActivityRunSlotProps {
   runDialogIssue: RunDialogIssue | null;
   isStartingSession: boolean;
   sessionStartProgress: IssueSessionStartProgressState;
-  isDeletingIssue: boolean;
-  deletingIssueMessage: string;
+  deleteProgressDialogProps: DeleteProgressDialogProps;
   isAdvancingStatus: boolean;
   updatingStatusMessage: string;
   attachmentPreview: AttachmentPreviewState | null;
@@ -36,8 +39,7 @@ export function IssuesActivityRunSlot({
   runDialogIssue,
   isStartingSession,
   sessionStartProgress,
-  isDeletingIssue,
-  deletingIssueMessage,
+  deleteProgressDialogProps,
   isAdvancingStatus,
   updatingStatusMessage,
   attachmentPreview,
@@ -70,13 +72,7 @@ export function IssuesActivityRunSlot({
           activeStepIndex={sessionStartProgress.activeIndex}
         />
       ) : null}
-      {isDeletingIssue ? (
-        <LoadingDialog
-          open
-          dismissible={false}
-          message={deletingIssueMessage}
-        />
-      ) : null}
+      <DeleteProgressDialog {...deleteProgressDialogProps} />
       {isAdvancingStatus ? (
         <LoadingDialog
           open
