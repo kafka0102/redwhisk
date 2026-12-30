@@ -23,7 +23,7 @@ use crate::agent::acp_session_flush::AcpSessionEmitter;
 #[cfg(test)]
 use probe::{detect_optional_summary_columns, is_safe_session_id};
 use probe::{
-    has_immediate_running_generic_step, is_plain_final_planner_response, read_tail_lines,
+    has_active_background_task_wait, is_plain_final_planner_response, read_tail_lines,
     resolve_transcript_with_sig, tasks_dir_signature, TasksDirSignature,
 };
 pub(super) use probe::{
@@ -32,7 +32,7 @@ pub(super) use probe::{
 
 pub(super) const DEFAULT_STALLED_BG_IDLE_QUIET_WINDOW_MS: u64 = 15_000;
 pub(super) const STALLED_BG_IDLE_TICKS_TO_SETTLE: u8 = 2;
-const TRANSCRIPT_TAIL_CONTEXT_LINES: usize = 16;
+const TRANSCRIPT_TAIL_CONTEXT_LINES: usize = 24;
 
 #[derive(Debug, Default, Clone)]
 struct TranscriptTerminalCache {
@@ -174,7 +174,7 @@ fn is_transcript_tail_plain_done(path: &Path) -> bool {
     serde_json::from_str::<Value>(last.trim())
         .ok()
         .is_some_and(|value| is_plain_final_planner_response(&value))
-        && !has_immediate_running_generic_step(preceding)
+        && !has_active_background_task_wait(preceding)
 }
 
 fn check_transcript_plain_done_cached(
