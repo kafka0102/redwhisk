@@ -8,6 +8,9 @@ use std::time::{Duration, UNIX_EPOCH};
 use rusqlite::types::ValueRef;
 use rusqlite::{Connection, OpenFlags};
 
+#[path = "summaries_db_running_query.rs"]
+pub(crate) mod running_query;
+
 pub(crate) const CONVERSATION_SUMMARIES_DB: &str = "conversation_summaries.db";
 const SQLITE_BUSY_TIMEOUT_MS: u64 = 200;
 
@@ -352,3 +355,7 @@ impl<T: Clone + PartialEq> SummariesDbCache<T> {
 #[cfg(test)]
 #[path = "summaries_db_cache_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "summaries_db_running_query_tests.rs"]
+mod running_query_tests;

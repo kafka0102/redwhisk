@@ -8,7 +8,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::Value;
 
 use crate::agent::antigravity_streaming::summaries_db_cache::{
-    evaluate_summary_is_running, value_ref_to_bool, value_ref_to_trimmed_string, FileSignature,
+    running_query, value_ref_to_bool, value_ref_to_trimmed_string, FileSignature,
 };
 use crate::agent::antigravity_streaming::transcript_tail;
 
@@ -23,41 +23,6 @@ const ROOT_STATUS_LEGACY_QUERY: &str = "\
 SELECT status, not_fully_idle, killed
 FROM conversation_summaries
 WHERE conversation_id = ?1";
-
-const SPAWNED_DESCENDANTS_RUNNING_QUERY: &str = "\
-WITH RECURSIVE spawned(
-    conversation_id,
-    depth,
-    status,
-    not_fully_idle,
-    killed
-) AS (
-    SELECT
-        cs.conversation_id,
-        1 AS depth,
-        cs.status,
-        cs.not_fully_idle,
-        cs.killed
-    FROM conversation_summaries cs
-    WHERE cs.spawner_conversation_id = ?1
-      AND cs.conversation_id != ?1
-    UNION ALL
-    SELECT
-        cs.conversation_id,
-        s.depth + 1,
-        cs.status,
-        cs.not_fully_idle,
-        cs.killed
-    FROM conversation_summaries cs
-    INNER JOIN spawned s
-        ON cs.parent_conversation_id = s.conversation_id
-        OR cs.spawner_conversation_id = s.conversation_id
-    WHERE s.depth < ?2
-      AND cs.conversation_id != ?1
-      AND cs.conversation_id != s.conversation_id
-)
-SELECT status, not_fully_idle, killed
-FROM spawned";
 
 /// 根会话在 `conversation_summaries.db` 中的精细状态快照。
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -166,27 +131,7 @@ pub(in crate::agent::antigravity_streaming) fn has_running_spawned_descendant_on
     if !has_spawner_col {
         return false;
     }
-    let Ok(mut stmt) = conn.prepare(SPAWNED_DESCENDANTS_RUNNING_QUERY) else {
-        return false;
-    };
-    let Ok(rows) = stmt.query_map(params![root_id, MAX_SPAWNED_DEPTH], |row| {
-        Ok((
-            value_ref_to_trimmed_string(row.get_ref(0)?),
-            value_ref_to_bool(row.get_ref(1)?),
-            value_ref_to_bool(row.get_ref(2)?),
-        ))
-    }) else {
-        return false;
-    };
-    for entry in rows {
-        let Ok((status, not_fully_idle, killed)) = entry else {
-            continue;
-        };
-        if evaluate_summary_is_running(status.as_deref(), not_fully_idle, killed) {
-            return true;
-        }
-    }
-    false
+    running_query::has_running_spawned_descendant(conn, root_id, MAX_SPAWNED_DEPTH)
 }
 
 /// `brain/<root>/.system_generated/tasks` 目录的只读元数据签名，用于检测后台任务日志是否仍在写入。

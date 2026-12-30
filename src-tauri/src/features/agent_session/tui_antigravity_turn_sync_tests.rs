@@ -274,3 +274,95 @@ fn sync_ignores_missing_tree_non_antigravity_and_json_sessions() {
     assert_eq!(read_turn(&db, 804).is_turn_running, 1);
     assert_eq!(read_turn(&db, 805).is_turn_running, 1);
 }
+
+#[test]
+fn tree_run_state_handles_exempt_index_depth_cap_and_cycles() {
+    use super::tui_antigravity_turn_sync::{conversation_tree_run_state, TreeRunState};
+
+    let dir = tempfile::tempdir().expect("temp");
+    let db_path = dir.path().join("conversation_summaries.db");
+    let conn = Connection::open(&db_path).expect("open summaries db");
+    conn.execute_batch(
+        "CREATE TABLE conversation_summaries (
+            conversation_id TEXT PRIMARY KEY,
+            parent_conversation_id TEXT NOT NULL DEFAULT '',
+            last_modified_time DATETIME NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT '',
+            not_fully_idle INTEGER NOT NULL DEFAULT 0,
+            killed INTEGER NOT NULL DEFAULT 0,
+            non_top_level NUMERIC NOT NULL DEFAULT 0,
+            pinned NUMERIC NOT NULL DEFAULT 0,
+            coordinator NUMERIC NOT NULL DEFAULT 0,
+            has_waiting_steps NUMERIC NOT NULL DEFAULT 0
+        );
+        CREATE INDEX idx_conversation_summaries_exempt_recency
+            ON conversation_summaries (last_modified_time DESC, conversation_id ASC, non_top_level)
+            WHERE (pinned = 1 OR coordinator = 1 OR (has_waiting_steps = 1 OR (killed = 0 AND (not_fully_idle = 1 OR status IN ('CASCADE_RUN_STATUS_RUNNING', 'CASCADE_RUN_STATUS_BUSY', 'CASCADE_RUN_STATUS_CANCELING')))));",
+    )
+    .expect("create indexed table");
+
+    conn.execute_batch("BEGIN").expect("begin seed");
+    upsert_summary(&conn, "root-idx", "", "CASCADE_RUN_STATUS_IDLE", 0, 0);
+    for i in 0..3_000 {
+        upsert_summary(
+            &conn,
+            &format!("noise-{i}"),
+            "",
+            "CASCADE_RUN_STATUS_IDLE",
+            0,
+            0,
+        );
+    }
+    for depth in 1..=17 {
+        let parent = if depth == 1 {
+            "root-idx".to_string()
+        } else {
+            format!("d-{}", depth - 1)
+        };
+        upsert_summary(
+            &conn,
+            &format!("d-{depth}"),
+            &parent,
+            "CASCADE_RUN_STATUS_IDLE",
+            0,
+            0,
+        );
+    }
+    conn.execute_batch("COMMIT").expect("commit seed");
+
+    assert_eq!(conversation_tree_run_state(&db_path, "missing"), None);
+    assert_eq!(
+        conversation_tree_run_state(&db_path, "root-idx"),
+        Some(TreeRunState::Idle)
+    );
+
+    // Depth 17 running is outside max depth 16 and must not flip root.
+    upsert_summary(&conn, "d-17", "d-16", "CASCADE_RUN_STATUS_RUNNING", 1, 0);
+    assert_eq!(
+        conversation_tree_run_state(&db_path, "root-idx"),
+        Some(TreeRunState::Idle)
+    );
+
+    // Depth 16 running is within max depth 16.
+    upsert_summary(&conn, "d-16", "d-15", "CASCADE_RUN_STATUS_RUNNING", 1, 0);
+    assert_eq!(
+        conversation_tree_run_state(&db_path, "root-idx"),
+        Some(TreeRunState::DescendantsRunning)
+    );
+
+    // Killed descendant is ignored; running root yields RootOnly.
+    upsert_summary(&conn, "d-16", "d-15", "CASCADE_RUN_STATUS_RUNNING", 1, 1);
+    upsert_summary(&conn, "root-idx", "", "CASCADE_RUN_STATUS_RUNNING", 0, 0);
+    assert_eq!(
+        conversation_tree_run_state(&db_path, "root-idx"),
+        Some(TreeRunState::RootOnly)
+    );
+
+    // Cycle among idle nodes terminates cleanly and keeps RootOnly.
+    upsert_summary(&conn, "cyc-a", "cyc-b", "CASCADE_RUN_STATUS_RUNNING", 1, 0);
+    upsert_summary(&conn, "cyc-b", "cyc-a", "CASCADE_RUN_STATUS_IDLE", 0, 0);
+    assert_eq!(
+        conversation_tree_run_state(&db_path, "root-idx"),
+        Some(TreeRunState::RootOnly)
+    );
+}

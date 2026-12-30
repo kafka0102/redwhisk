@@ -25,61 +25,49 @@ const ANTIGRAVITY_CLI_DIR: &str = "antigravity-cli";
 pub(super) const SUBAGENT_CREATED_MARKER: &str = "Created the following subagent:";
 const MAX_DESCENDANT_DEPTH: i64 = 16;
 
-const DESCENDANTS_QUERY: &str = "\
-WITH RECURSIVE descendants(
-    conversation_id,
-    parent_conversation_id,
-    depth,
-    title,
-    agent_name,
-    status,
-    not_fully_idle,
-    killed,
-    last_modified_time
-) AS (
-    SELECT
-        cs.conversation_id,
-        cs.parent_conversation_id,
-        1 AS depth,
-        cs.title,
-        cs.agent_name,
-        cs.status,
-        cs.not_fully_idle,
-        cs.killed,
-        COALESCE(cs.last_modified_time, '') AS last_modified_time
-    FROM conversation_summaries cs
-    WHERE cs.parent_conversation_id = ?1
-      AND cs.conversation_id != ?1
-    UNION ALL
-    SELECT
-        cs.conversation_id,
-        cs.parent_conversation_id,
-        d.depth + 1,
-        cs.title,
-        cs.agent_name,
-        cs.status,
-        cs.not_fully_idle,
-        cs.killed,
-        COALESCE(cs.last_modified_time, '') AS last_modified_time
-    FROM conversation_summaries cs
-    INNER JOIN descendants d
-        ON cs.parent_conversation_id = d.conversation_id
-    WHERE d.depth < ?2
-      AND cs.conversation_id != ?1
-      AND cs.conversation_id != d.conversation_id
-)
+const DIRECT_CHILDREN_QUERY: &str = "\
 SELECT
     conversation_id,
     parent_conversation_id,
-    depth,
     title,
     agent_name,
     status,
     not_fully_idle,
     killed,
-    last_modified_time
-FROM descendants
-ORDER BY depth ASC, last_modified_time ASC, conversation_id ASC";
+    COALESCE(last_modified_time, '') AS last_modified_time
+FROM conversation_summaries
+WHERE parent_conversation_id = ?1
+  AND conversation_id != ?1";
+
+const SINGLE_PARENT_CHILDREN_QUERY: &str = "\
+SELECT
+    conversation_id,
+    parent_conversation_id,
+    title,
+    agent_name,
+    status,
+    not_fully_idle,
+    killed,
+    COALESCE(last_modified_time, '') AS last_modified_time
+FROM conversation_summaries
+WHERE parent_conversation_id = ?1
+  AND conversation_id != ?2
+  AND conversation_id != ?1";
+
+const ALL_CHILD_ROWS_QUERY: &str = "\
+SELECT
+    conversation_id,
+    parent_conversation_id,
+    title,
+    agent_name,
+    status,
+    not_fully_idle,
+    killed,
+    COALESCE(last_modified_time, '') AS last_modified_time
+FROM conversation_summaries
+WHERE parent_conversation_id IS NOT NULL
+  AND parent_conversation_id != ''
+  AND conversation_id != ?1";
 
 /// `conversation_summaries.db` 中发现的后代子智能体元数据。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -206,23 +194,98 @@ pub(super) fn query_cached_tree_snapshot_with_change(
     })
 }
 
-fn query_descendants_on_conn(conn: &Connection, root_id: &str) -> Option<Vec<DiscoveredSubagent>> {
-    let mut stmt = conn.prepare(DESCENDANTS_QUERY).ok()?;
+fn sort_descendant_level(level: &mut [DiscoveredSubagent]) {
+    level.sort_by(|a, b| {
+        a.last_modified_time
+            .cmp(&b.last_modified_time)
+            .then_with(|| a.conversation_id.cmp(&b.conversation_id))
+    });
+}
+
+fn push_deduped_level(
+    mut level: Vec<DiscoveredSubagent>,
+    seen: &mut HashSet<String>,
+    results: &mut Vec<DiscoveredSubagent>,
+) -> Vec<String> {
+    sort_descendant_level(&mut level);
+    let mut frontier = Vec::new();
+    for subagent in level {
+        if seen.insert(subagent.conversation_id.clone()) {
+            frontier.push(subagent.conversation_id.clone());
+            results.push(subagent);
+        }
+    }
+    frontier
+}
+
+fn collect_subagent_rows(
+    stmt: &mut rusqlite::Statement<'_>,
+    query_params: impl rusqlite::Params,
+    depth: i64,
+) -> Option<Vec<DiscoveredSubagent>> {
     let rows = stmt
-        .query_map(params![root_id, MAX_DESCENDANT_DEPTH], |row| {
-            Ok(raw_row_to_subagent(row))
-        })
+        .query_map(query_params, |row| Ok(raw_row_to_subagent(row, depth)))
         .ok()?;
+    let mut results = Vec::new();
+    for entry in rows {
+        if let Ok(Some(subagent)) = entry {
+            results.push(subagent);
+        }
+    }
+    Some(results)
+}
+
+fn query_descendants_on_conn(conn: &Connection, root_id: &str) -> Option<Vec<DiscoveredSubagent>> {
+    let mut direct_stmt = conn.prepare(DIRECT_CHILDREN_QUERY).ok()?;
+    let level1 = collect_subagent_rows(&mut direct_stmt, params![root_id], 1)?;
+    if level1.is_empty() {
+        return Some(Vec::new());
+    }
 
     let mut seen = HashSet::new();
     let mut results = Vec::new();
-    for entry in rows {
-        let Ok(Some(subagent)) = entry else {
-            continue;
-        };
-        if seen.insert(subagent.conversation_id.clone()) {
-            results.push(subagent);
+    let mut frontier = push_deduped_level(level1, &mut seen, &mut results);
+    if MAX_DESCENDANT_DEPTH <= 1 || frontier.is_empty() {
+        return Some(results);
+    }
+
+    // Fast path for the common single-child tree: avoid building SQLite's automatic index.
+    if frontier.len() == 1 {
+        let mut child_stmt = conn.prepare(SINGLE_PARENT_CHILDREN_QUERY).ok()?;
+        let level2 = collect_subagent_rows(&mut child_stmt, params![frontier[0], root_id], 2)?;
+        if level2.is_empty() {
+            return Some(results);
         }
+    }
+
+    let mut all_stmt = conn.prepare(ALL_CHILD_ROWS_QUERY).ok()?;
+    let all_rows = collect_subagent_rows(&mut all_stmt, params![root_id], 0)?;
+    let mut by_parent: HashMap<String, Vec<DiscoveredSubagent>> = HashMap::new();
+    for row in all_rows {
+        if row.conversation_id == row.parent_conversation_id {
+            continue;
+        }
+        by_parent
+            .entry(row.parent_conversation_id.clone())
+            .or_default()
+            .push(row);
+    }
+
+    for depth in 2..=MAX_DESCENDANT_DEPTH {
+        if frontier.is_empty() {
+            break;
+        }
+        let mut level = Vec::new();
+        for parent_id in &frontier {
+            if let Some(children) = by_parent.get(parent_id) {
+                for child in children {
+                    let mut next = child.clone();
+                    next.depth = depth;
+                    level.push(next);
+                }
+            }
+        }
+        frontier = push_deduped_level(level, &mut seen, &mut results);
     }
     Some(results)
 }
@@ -259,16 +322,15 @@ pub fn is_conversation_tree_running(cli_dir: &Path, root_session_id: &str) -> Op
     Some(has_running_spawned_descendant_on_conn(&conn, root_id))
 }
 
-fn raw_row_to_subagent(row: &rusqlite::Row<'_>) -> Option<DiscoveredSubagent> {
+fn raw_row_to_subagent(row: &rusqlite::Row<'_>, depth: i64) -> Option<DiscoveredSubagent> {
     let conversation_id = value_ref_to_trimmed_string(row.get_ref(0).ok()?)?;
     let parent_conversation_id = value_ref_to_trimmed_string(row.get_ref(1).ok()?)?;
-    let depth = row.get::<_, i64>(2).ok()?;
-    let title = value_ref_to_trimmed_string(row.get_ref(3).ok()?);
-    let agent_name = value_ref_to_trimmed_string(row.get_ref(4).ok()?);
-    let status = value_ref_to_trimmed_string(row.get_ref(5).ok()?);
-    let not_fully_idle = value_ref_to_bool(row.get_ref(6).ok()?);
-    let killed = value_ref_to_bool(row.get_ref(7).ok()?);
-    let last_modified_time = value_ref_to_string(row.get_ref(8).ok()?);
+    let title = value_ref_to_trimmed_string(row.get_ref(2).ok()?);
+    let agent_name = value_ref_to_trimmed_string(row.get_ref(3).ok()?);
+    let status = value_ref_to_trimmed_string(row.get_ref(4).ok()?);
+    let not_fully_idle = value_ref_to_bool(row.get_ref(5).ok()?);
+    let killed = value_ref_to_bool(row.get_ref(6).ok()?);
+    let last_modified_time = value_ref_to_string(row.get_ref(7).ok()?);
 
     let is_running = evaluate_summary_is_running(status.as_deref(), not_fully_idle, killed);
     Some(DiscoveredSubagent {

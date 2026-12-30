@@ -17,14 +17,19 @@ use super::tui_hook_turn::{
     forget_tui_hook_turn_clock, note_tui_hook_turn_started, tui_hook_turn_last_marked_at,
 };
 use crate::agent::antigravity_streaming::summaries_db_cache::{
-    evaluate_summary_is_running, value_ref_to_bool, value_ref_to_trimmed_string, FileSignature,
-    SummariesDbCache,
+    evaluate_summary_is_running, running_query, value_ref_to_bool, value_ref_to_trimmed_string,
+    FileSignature, SummariesDbCache,
 };
 use crate::db::agent_session_repository::AgentSessionRepository;
 
 const MAX_TREE_DEPTH: i64 = 16;
 const CONSECUTIVE_IDLE_TICKS_TO_CLEAR: u8 = 2;
 const RECENT_HOOK_RUNNING_GUARD_MS: i64 = 5_000;
+
+const ROOT_RUN_STATE_QUERY: &str = "\
+SELECT status, not_fully_idle, killed
+FROM conversation_summaries
+WHERE conversation_id = ?1";
 
 const CONVERSATION_TREE_STATUS_QUERY: &str = "\
 WITH RECURSIVE tree(
@@ -92,6 +97,45 @@ pub(super) fn conversation_tree_run_state(
 }
 
 fn query_conversation_tree_run_state(conn: &Connection, root_id: &str) -> Option<TreeRunState> {
+    if running_query::has_exempt_running_index(conn) {
+        let mut root_stmt = conn.prepare(ROOT_RUN_STATE_QUERY).ok()?;
+        let root_rows = root_stmt
+            .query_map(params![root_id], |row| {
+                Ok((
+                    value_ref_to_trimmed_string(row.get_ref(0)?),
+                    value_ref_to_bool(row.get_ref(1)?),
+                    value_ref_to_bool(row.get_ref(2)?),
+                ))
+            })
+            .ok()?;
+        let mut saw_root = false;
+        let mut root_running = false;
+        for entry in root_rows {
+            let Ok((status, not_fully_idle, killed)) = entry else {
+                continue;
+            };
+            saw_root = true;
+            if evaluate_summary_is_running(status.as_deref(), not_fully_idle, killed) {
+                root_running = true;
+            }
+        }
+        if !saw_root {
+            return None;
+        }
+        if let Some(desc_running) = running_query::has_running_parent_descendant_via_exempt_index(
+            conn,
+            root_id,
+            MAX_TREE_DEPTH,
+        ) {
+            return Some(if desc_running {
+                TreeRunState::DescendantsRunning
+            } else if root_running {
+                TreeRunState::RootOnly
+            } else {
+                TreeRunState::Idle
+            });
+        }
+    }
     let mut stmt = conn.prepare(CONVERSATION_TREE_STATUS_QUERY).ok()?;
     let rows = stmt
         .query_map(params![root_id, MAX_TREE_DEPTH], |row| {
