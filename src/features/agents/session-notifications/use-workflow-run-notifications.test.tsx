@@ -361,7 +361,7 @@ describe("useAgentSessionNotifications 工作流与 workflow_node 隔离", () =>
     expect(mockedPlayNotificationSound).not.toHaveBeenCalled();
     expect(transport.sendSystemNotification).not.toHaveBeenCalled();
 
-    // workflow_node permission_requested 保留紧急提醒
+    // workflow_node permission_requested 保留紧急提醒与 urgent 提示音
     await emitEvent(
       AGENT_SESSION_CONTROL_EVENT,
       controlEnvelope(501, 2, {
@@ -376,8 +376,10 @@ describe("useAgentSessionNotifications 工作流与 workflow_node 隔离", () =>
     );
     expect(transport.sendSystemNotification).toHaveBeenCalledTimes(1);
     expect(transport.requestAttention).toHaveBeenLastCalledWith("urgent");
+    expect(mockedPlayNotificationSound).toHaveBeenCalledTimes(1);
+    expect(mockedPlayNotificationSound).toHaveBeenLastCalledWith("urgent");
 
-    // workflow_node running -> closed 被抑制，普通会话 running -> closed 正常通知
+    // workflow_node running -> closed 被抑制，普通会话 running -> closed 正常通知且不响音
     await view.updateSessions([
       makeSessionItem(501, "closed", "workflow_node"),
       makeSessionItem(601, "closed", "single_execution"),
@@ -386,6 +388,7 @@ describe("useAgentSessionNotifications 工作流与 workflow_node 隔离", () =>
     expect(transport.sendSystemNotification).toHaveBeenLastCalledWith(
       expect.objectContaining({ key: "agent-session-status:601:closed" }),
     );
+    expect(mockedPlayNotificationSound).toHaveBeenCalledTimes(1);
 
     // 普通会话 turn_completed 正常响音并通知
     await emitEvent(
@@ -395,10 +398,11 @@ describe("useAgentSessionNotifications 工作流与 workflow_node 隔离", () =>
         turnId: "t2",
       }),
     );
-    expect(mockedPlayNotificationSound).toHaveBeenCalledTimes(1);
+    expect(mockedPlayNotificationSound).toHaveBeenCalledTimes(2);
+    expect(mockedPlayNotificationSound).toHaveBeenLastCalledWith("normal");
     expect(transport.sendSystemNotification).toHaveBeenCalledTimes(3);
 
-    // workflow_node running -> crashed 保留紧急提醒
+    // workflow_node running -> crashed 保留紧急提醒与 urgent 提示音
     const wfRunningAgain = makeSessionItem(502, "running", "workflow_node");
     await view.updateSessions([wfRunningAgain]);
     await view.updateSessions([
@@ -408,6 +412,8 @@ describe("useAgentSessionNotifications 工作流与 workflow_node 隔离", () =>
     expect(transport.sendSystemNotification).toHaveBeenLastCalledWith(
       expect.objectContaining({ key: "agent-session-status:502:crashed" }),
     );
+    expect(mockedPlayNotificationSound).toHaveBeenCalledTimes(3);
+    expect(mockedPlayNotificationSound).toHaveBeenLastCalledWith("urgent");
   });
 
   it("退回上游进入 running 或 cancelled 时立即 dismiss 对应工作流 toast", async () => {

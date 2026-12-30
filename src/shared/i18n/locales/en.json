@@ -106,7 +106,17 @@
     "sessionUpdatedTitle": "{{projectName}} session updated",
     "turnCompletedBody": "{{projectName}} has finished the latest turn.",
     "turnCompletedBodyWithIssue": "{{projectName}} · #{{issueNumber}} has finished the latest turn.",
-    "turnFailedFallbackBody": "The latest agent turn failed."
+    "turnFailedFallbackBody": "The latest agent turn failed.",
+    "tuiAttentionRequested": {
+      "title": "{{projectName}} needs your input",
+      "body": "{{projectName}} terminal session is waiting for your confirmation or input.",
+      "bodyWithIssue": "{{projectName}} · #{{issueNumber}} terminal session is waiting for your confirmation or input."
+    },
+    "tuiTurnCompleted": {
+      "title": "{{projectName}} session updated",
+      "body": "{{projectName}} terminal session has finished the latest turn.",
+      "bodyWithIssue": "{{projectName}} · #{{issueNumber}} terminal session has finished the latest turn."
+    }
   },
   "settings": {
     "cancel": "Cancel",

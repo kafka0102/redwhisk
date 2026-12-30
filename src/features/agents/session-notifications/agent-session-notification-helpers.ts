@@ -13,6 +13,7 @@ import type {
 import type { AgentSessionNotificationIntent } from "./agent-session-notification-rules";
 import type { AgentSessionNotificationTransport } from "./agent-session-notification-transport";
 import { createAgentSessionStatusNotificationIntent } from "./session-monitor-rules";
+import type { TuiSessionNotificationCopy } from "./tui-session-notification-rules";
 import type { WorkflowRunNotificationCopy } from "./workflow-run-notification-rules";
 
 export const MAX_NOTIFIED_KEYS = 500;
@@ -135,6 +136,31 @@ export function createWorkflowRunNotificationCopy(
     fallbackProjectName: t(
       "agentsFeature.workflowRun.notifyFallbackProjectName",
     ),
+  };
+}
+
+export function createTuiSessionNotificationCopy(
+  t: ReturnType<typeof useI18n>["t"],
+): TuiSessionNotificationCopy {
+  return {
+    attentionRequestedTitle: (projectName) =>
+      t("agentNotifications.tuiAttentionRequested.title", { projectName }),
+    attentionRequestedBody: (projectName, issueNumber) =>
+      issueNumber == null
+        ? t("agentNotifications.tuiAttentionRequested.body", { projectName })
+        : t("agentNotifications.tuiAttentionRequested.bodyWithIssue", {
+            projectName,
+            issueNumber,
+          }),
+    turnCompletedTitle: (projectName) =>
+      t("agentNotifications.tuiTurnCompleted.title", { projectName }),
+    turnCompletedBody: (projectName, issueNumber) =>
+      issueNumber == null
+        ? t("agentNotifications.tuiTurnCompleted.body", { projectName })
+        : t("agentNotifications.tuiTurnCompleted.bodyWithIssue", {
+            projectName,
+            issueNumber,
+          }),
   };
 }
 

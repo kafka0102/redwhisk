@@ -106,7 +106,17 @@
     "sessionUpdatedTitle": "{{projectName}} 会话已更新",
     "turnCompletedBody": "{{projectName}} 已完成最新一轮输出。",
     "turnCompletedBodyWithIssue": "{{projectName}} · #{{issueNumber}} 已完成最新一轮输出。",
-    "turnFailedFallbackBody": "智能体最新一轮执行失败。"
+    "turnFailedFallbackBody": "智能体最新一轮执行失败。",
+    "tuiAttentionRequested": {
+      "title": "{{projectName}} 需要你的输入",
+      "body": "{{projectName}} 终端会话正在等待你的确认或输入。",
+      "bodyWithIssue": "{{projectName}} · #{{issueNumber}} 终端会话正在等待你的确认或输入。"
+    },
+    "tuiTurnCompleted": {
+      "title": "{{projectName}} 会话已更新",
+      "body": "{{projectName}} 终端会话已完成最新一轮输出。",
+      "bodyWithIssue": "{{projectName}} · #{{issueNumber}} 终端会话已完成最新一轮输出。"
+    }
   },
   "settings": {
     "cancel": "取消",

@@ -733,7 +733,7 @@ describe("useAgentSessionNotifications", () => {
     expect(transport.showInAppNotification).not.toHaveBeenCalled();
   });
 
-  it("偏好开启时 turn_completed 播放提示音（不受窗口聚焦门控），非 turn_completed 不播放", async () => {
+  it("偏好开启时结构化通知事件按级别播放提示音（不受窗口聚焦门控）", async () => {
     window.localStorage.setItem(NOTIFICATION_REMINDER_STORAGE_KEY, "true");
     const transport = createTransport({ isWindowFocused: true });
 
@@ -750,6 +750,7 @@ describe("useAgentSessionNotifications", () => {
       },
     });
     expect(mockedPlayNotificationSound).toHaveBeenCalledTimes(1);
+    expect(mockedPlayNotificationSound).toHaveBeenLastCalledWith("normal");
 
     await emit({
       projectId: 1,
@@ -778,7 +779,11 @@ describe("useAgentSessionNotifications", () => {
       },
     });
 
-    expect(mockedPlayNotificationSound).toHaveBeenCalledTimes(1);
+    expect(mockedPlayNotificationSound.mock.calls).toEqual([
+      ["normal"],
+      ["urgent"],
+      ["urgent"],
+    ]);
   });
 
   it("偏好关闭时不播放提示音，且动态切换开关无需重建事件监听即可读到最新值", async () => {
