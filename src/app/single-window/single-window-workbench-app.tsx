@@ -16,12 +16,17 @@ import { Toaster } from "../../components/ui/sonner";
 import type { SingleWindowCompletionPromptsRenderProps } from "../../features/agents/single-window/single-window-sessions-pane";
 import { SingleWindowDraftView } from "../../features/agents/single-window/single-window-draft-view";
 import type { ExecutionDisplayMeta } from "../../features/agents/single-window/execution-card-model";
+import {
+  OPEN_AGENT_SESSION_EVENT,
+  type OpenAgentSessionEventPayload,
+} from "../../features/agents/session-notifications/session-monitor-commands";
 import { useAgentSessionNotifications } from "../../features/agents/session-notifications/use-agent-session-notifications";
 import { useSingleWindowWorkflowBridge } from "../../features/agents/workflow-run/use-single-window-workflow-bridge";
 import type { SourceFileOpenRequest } from "../../features/code/use-consume-source-file-open-request";
 import { IssueCompletionPrompts } from "../../features/issues/issue-completion/issue-completion-prompts";
 import { CreateProjectDialog } from "../../features/project/create-project-dialog";
 import { useI18n } from "../../shared/i18n/i18n";
+import { useTauriEvent } from "../../shared/tauri-event/use-tauri-event";
 import { PAGE_CENTER_TOASTER_ID } from "../../shared/toast";
 import { useAppWindowFocusRef } from "../../shared/window/use-app-window-focus";
 import { useWindowFullscreen } from "../../shared/window/use-window-fullscreen";
@@ -32,6 +37,7 @@ import { SingleWindowQuickJumpDialog } from "./single-window-quick-jump-dialog";
 import { SingleWindowSidebar } from "./single-window-sidebar";
 import { SingleWindowTerminalsHost } from "./single-window-terminals-host";
 import { SingleWindowWorkspaceProjectView } from "./single-window-workspace-project-view";
+import { useAttentionHubSync } from "./use-attention-hub-sync";
 import { useConfirmReturnScroll } from "./use-confirm-return-scroll";
 import { useSingleWindowQuickJumpShortcut } from "./use-single-window-quick-jump-shortcut";
 import { useSingleWindowSessionRename } from "./use-single-window-session-rename";
@@ -116,6 +122,7 @@ export function SingleWindowWorkbenchApp({
   const {
     handleRequestAddProject,
     handleSelectPrimaryView,
+    handleSelectProjectScope,
     jumpToProjectView,
   } = workbench;
   const onRequestAddProject = useCallback(() => {
@@ -124,6 +131,9 @@ export function SingleWindowWorkbenchApp({
   const activateSessionsView = useCallback(() => {
     handleSelectPrimaryView("sessions");
   }, [handleSelectPrimaryView]);
+  const resetProjectScopeToAll = useCallback(() => {
+    handleSelectProjectScope("all");
+  }, [handleSelectProjectScope]);
 
   const workflowBridge = useSingleWindowWorkflowBridge({
     projects: workbench.projects,
@@ -142,6 +152,8 @@ export function SingleWindowWorkbenchApp({
     onSelectRealSession: workbench.handleSelectSession,
     onOpenRealSessionById: workbench.openSessionById,
     onActivateSessionsView: activateSessionsView,
+    onClearDraftSession: workbench.clearDraftSession,
+    onResetProjectScopeToAll: resetProjectScopeToAll,
     onTouchProjectMru: workbench.touchProjectMru,
     refreshSessions: workbench.refreshSessions,
     loadLocalIssues: loadLocalIssuesForPromote,
@@ -195,6 +207,27 @@ export function SingleWindowWorkbenchApp({
     onSelectSession: workflowBridge.handleSelectSession,
     onOpenSessionById: workflowBridge.handleOpenSessionById,
     onSelectPrimaryView: workbench.handleSelectPrimaryView,
+  });
+
+  useTauriEvent<OpenAgentSessionEventPayload>(
+    OPEN_AGENT_SESSION_EVENT,
+    (payload) => {
+      void confirmReturnScroll.handleOpenSessionById(payload.sessionId);
+    },
+  );
+
+  useAttentionHubSync({
+    projects: workbench.projects,
+    sessions: workflowBridge.projectedSessions,
+    projectScope: workbench.projectScope,
+    attentionContext: workflowBridge.attentionContext,
+    executionMetaBySessionId: workflowBridge.executionMetaBySessionId,
+    runsByDisplaySessionId: workflowBridge.runsByDisplaySessionId,
+    externalWaitingConfirmSessionIds:
+      workflowBridge.externalWaitingConfirmSessionIds,
+    softUnreadSyntheticIds: workflowBridge.softUnreadSyntheticIds,
+    completedSoftTriggerSessionIds:
+      workflowBridge.completedSoftTriggerSessionIds,
   });
 
   const {

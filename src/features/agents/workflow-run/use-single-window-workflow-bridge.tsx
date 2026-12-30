@@ -7,6 +7,7 @@ import {
   useSyncExternalStore,
 } from "react";
 
+import { useI18n } from "../../../shared/i18n/i18n";
 import type { AgentSessionListItem } from "../agent-session-commands";
 import type { ExecutionAttentionContext } from "../single-window/execution-attention";
 import type { ExecutionDisplayMeta } from "../single-window/execution-card-model";
@@ -39,6 +40,8 @@ export interface UseSingleWindowWorkflowBridgeOptions {
   onSelectRealSession: (session: AgentSessionListItem) => void;
   onOpenRealSessionById: (sessionId: number) => Promise<void>;
   onActivateSessionsView: () => void;
+  onClearDraftSession?: () => void;
+  onResetProjectScopeToAll?: () => void;
   onTouchProjectMru: (projectId: number) => void;
   refreshSessions: () => Promise<AgentSessionListItem[]>;
   loadLocalIssues: (projectId: number) => Promise<PromoteTargetIssueOption[]>;
@@ -65,11 +68,18 @@ export function useSingleWindowWorkflowBridge({
   onSelectRealSession,
   onOpenRealSessionById,
   onActivateSessionsView,
+  onClearDraftSession,
+  onResetProjectScopeToAll,
   onTouchProjectMru,
   refreshSessions,
   loadLocalIssues,
   onNoticeError,
 }: UseSingleWindowWorkflowBridgeOptions) {
+  const { t } = useI18n();
+  const projectScopeRef = useRef(projectScope);
+  useLayoutEffect(() => {
+    projectScopeRef.current = projectScope;
+  }, [projectScope]);
   const hiddenProjectIds = useMemo(
     () => new Set(projects.filter((p) => p.hiddenInAll).map((p) => p.id)),
     [projects],
@@ -319,30 +329,72 @@ export function useSingleWindowWorkflowBridge({
     async (targetSessionId: number) => {
       const { displaySessionId, runId, memberSessionIdToOpen } =
         resolveDisplaySessionId(targetSessionId);
-      acknowledgeCompleted(displaySessionId);
       if (runId !== null && memberSessionIdToOpen !== null) {
         openMemberTab(runId, memberSessionIdToOpen);
         requestActivateMemberTab(displaySessionId, memberSessionIdToOpen);
       }
       if (isSyntheticWorkflowSessionId(displaySessionId)) {
+        let detail = runsByDisplaySessionIdRef.current[displaySessionId];
+        if (!detail) {
+          const refreshedRuns = await refreshRuns();
+          const matchedRun = refreshedRuns.find(
+            (item) => item.run.id === -displaySessionId,
+          );
+          if (matchedRun) {
+            if (matchedRun.run.anchorSessionId != null) {
+              setSyntheticSelectedId(null);
+              acknowledgeCompleted(matchedRun.run.anchorSessionId);
+              await onOpenRealSessionById(matchedRun.run.anchorSessionId);
+              return;
+            }
+            detail = matchedRun;
+          }
+        } else {
+          void refreshRuns();
+        }
+        if (!detail) {
+          onNoticeError(
+            t("singleWindow.openSessionNotFound", {
+              sessionId: displaySessionId,
+            }),
+          );
+          return;
+        }
+        onClearDraftSession?.();
+        if (
+          projectScopeRef.current !== "all" &&
+          projectScopeRef.current !== detail.run.projectId
+        ) {
+          projectScopeRef.current = "all";
+          onResetProjectScopeToAll?.();
+        }
         setSyntheticSelectedId(displaySessionId);
         setSelectedSessionId(null);
+        readSyntheticStore.markRead(displaySessionId);
+        acknowledgeCompleted(displaySessionId);
+        onTouchProjectMru(detail.run.projectId);
         onActivateSessionsView();
-        void refreshRuns();
         return;
       }
+      acknowledgeCompleted(displaySessionId);
       setSyntheticSelectedId(null);
       await onOpenRealSessionById(displaySessionId);
     },
     [
       acknowledgeCompleted,
       onActivateSessionsView,
+      onClearDraftSession,
+      onNoticeError,
       onOpenRealSessionById,
+      onResetProjectScopeToAll,
+      onTouchProjectMru,
       openMemberTab,
+      readSyntheticStore,
       refreshRuns,
       requestActivateMemberTab,
       resolveDisplaySessionId,
       setSelectedSessionId,
+      t,
     ],
   );
 
@@ -384,6 +436,7 @@ export function useSingleWindowWorkflowBridge({
     executionMetaBySessionId,
     externalWaitingConfirmSessionIds,
     completedSoftTriggerSessionIds,
+    softUnreadSyntheticIds,
     attentionContext: mergedAttentionContext,
     unreadAttentionSessionIds: mergedUnreadAttentionSessionIds,
     attentionBadgeCount: mergedAttentionBadgeCount,
