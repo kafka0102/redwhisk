@@ -2347,7 +2347,8 @@
       "clipboardWriteFailed": "写入剪贴板失败。",
       "mainWindowReloadFailed": "重新加载主窗口失败。",
       "mainWindowRecreateFailed": "重置主窗口失败。",
-      "frontendErrorMessageEmpty": "前端错误信息不能为空。"
+      "frontendErrorMessageEmpty": "前端错误信息不能为空。",
+      "notificationSoundPlayFailed": "播放通知提示音失败。"
     }
   },
   "changesBranchMenu": {

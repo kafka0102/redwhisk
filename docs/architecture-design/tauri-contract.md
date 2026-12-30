@@ -46,6 +46,7 @@
 | 应用主题     | `set_app_theme`（入参 `themePreference` + 已解析 `theme`；当前挂在 `project_terminal` 模块，语义属应用级，未来宜迁出）                                              | `shared/commands/app-commands.ts`                                   | `features/project_terminal/commands.rs`、`types/app_theme.rs`  |
 | 剪贴板       | `write_clipboard_text`                                                                                                                                             | `shared/commands/clipboard-commands.ts`                             | `commands/core_commands.rs`              |
 | 窗口恢复     | `reload_main_window`、`report_frontend_error`                                                                                                                      | `shared/commands/app-commands.ts`                                   | `commands/core_commands.rs`              |
+| 通知提示音   | `play_notification_sound`                                                                                                                                          | `src/shared/commands/notification-sound-commands.ts`                | `src-tauri/src/notification_sound.rs`、`src-tauri/src/types/notification_sound.rs` |
 
 新增 command 必须同时更新 Rust DTO、adapter、`generate_handler!`、前端 wrapper、类型和成功/失败路径测试；并同步更新本注册表对应行 + 错误码到前端 locale 的映射（见错误码边界表）。不要只在本表新增名称。
 
@@ -56,6 +57,8 @@
 > `write_clipboard_text` 写入系统剪贴板纯文本。macOS 上 `NSPasteboard` 的 `clearContents` / `writeObjects` 必须在主线程执行；命令在后台接到请求后切回主线程再写。失败返回 `UnknownCommandError`，reason `clipboardWriteFailed`，对应 `errors.UNKNOWN_COMMAND_ERROR.clipboardWriteFailed`。不要走 `plugin:clipboard-manager|write_text`：那个 async command 在 tokio worker 上写剪贴板，会在 `_NSPasteboardDeclareTypes` 里崩溃。Linux / Windows 仍在调用线程写入，避免 Linux 主线程剪贴板死锁。
 
 > `reload_main_window` 入参 `ReloadMainWindowInput { mode: "reload" | "recreate" }`，出参 `ReloadMainWindowResponse { action: "reload" | "recreate" }`。`mode = "reload"` 先重置 `"main"` 的 WebContent 崩溃熔断器并调用主窗口 `reload()`，失败或主窗口缺失时自动降级为重建；`mode = "recreate"` 在保护期（`AppState::webview_recovery`）内保存几何信息、销毁并由后台线程重建 `"main"`，期间 `cleanup_runtimes_on_window_destroyed` 与无退出码 `ExitRequested` 均被拦截，后台 Agent 会话、项目终端、工作流与代码语言宿主保持存活。失败返回 `UnknownCommandError`，reason `mainWindowReloadFailed` 或 `mainWindowRecreateFailed`，对应 `errors.UNKNOWN_COMMAND_ERROR` 同名键。`report_frontend_error` 入参 `ReportFrontendErrorInput { surface, message, stack, componentStack }`（`stack` 与 `componentStack` 为必填可空字符串，与 Rust `Option<String>` 对齐），校验 `message.trim()` 非空（为空返回 `UnknownCommandError`，reason `frontendErrorMessageEmpty`），按 UTF-8 字符边界截断长堆栈后经 `logging::error_kv` 双写至 `YYYY-MM.log` 与 `YYYY-MM.error.log`；`webview_recovery` 后端诊断日志附带 `windowLabel` 字段。
+
+> `play_notification_sound` 入参 `PlayNotificationSoundInput { urgency: "normal" | "urgent" }`，出参 `PlayNotificationSoundResponse { played: boolean, backend: "macos_ns_sound" | "macos_system_sound" | "unsupported" }`。macOS 经主线程 `NSSound` 异步播放 `"Glass"`（`normal`）/ `"Ping"`（`urgent`）并以 `thread_local!` 保活当前实例，失败回退 `AudioServicesPlaySystemSound(4096)`（返回 `macos_system_sound`）；主线程调度或通道失败返回 `UnknownCommandError`，reason `notificationSoundPlayFailed`，对应 `errors.UNKNOWN_COMMAND_ERROR.notificationSoundPlayFailed`。非 macOS 返回 `{ played: false, backend: "unsupported" }`。前端 `src/shared/audio/notification-sound.ts` 仅在原生返回 `played: false` 或抛错时回退 Web Audio。
 
 ### 项目与 Issue 来源
 

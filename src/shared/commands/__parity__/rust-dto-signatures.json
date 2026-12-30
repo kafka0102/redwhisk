@@ -1880,6 +1880,17 @@
         "unavailableReason": "required"
       }
     },
+    "PlayNotificationSoundInput": {
+      "fields": {
+        "urgency": "required"
+      }
+    },
+    "PlayNotificationSoundResponse": {
+      "fields": {
+        "backend": "required",
+        "played": "required"
+      }
+    },
     "PrepareAgentCommitCompletionInput": {
       "fields": {
         "issueId": "required",
@@ -4581,6 +4592,21 @@
       "variants": [
         "free",
         "paid"
+      ]
+    },
+    "NotificationSoundBackend": {
+      "rename": "snake_case",
+      "variants": [
+        "macos_ns_sound",
+        "macos_system_sound",
+        "unsupported"
+      ]
+    },
+    "NotificationSoundUrgency": {
+      "rename": "snake_case",
+      "variants": [
+        "normal",
+        "urgent"
       ]
     },
     "OriginalSessionUnavailableReason": {

@@ -10,6 +10,7 @@ pub mod git;
 pub mod local_data_path;
 pub mod local_data_service;
 pub mod logging;
+pub mod notification_sound;
 pub mod secret_store;
 pub mod types;
 pub mod webview_recovery;
@@ -163,6 +164,7 @@ pub fn run() {
             commands::core_commands::write_clipboard_text,
             commands::core_commands::reload_main_window,
             commands::core_commands::report_frontend_error,
+            notification_sound::play_notification_sound,
             features::project::commands::create_project,
             features::project::commands::list_projects,
             features::project::commands::remove_project_from_list,

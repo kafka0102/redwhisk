@@ -2347,7 +2347,8 @@
       "clipboardWriteFailed": "Could not write to the clipboard.",
       "mainWindowReloadFailed": "Could not reload the main window.",
       "mainWindowRecreateFailed": "Could not reset the main window.",
-      "frontendErrorMessageEmpty": "Frontend error message cannot be empty."
+      "frontendErrorMessageEmpty": "Frontend error message cannot be empty.",
+      "notificationSoundPlayFailed": "Could not play the notification sound."
     }
   },
   "changesBranchMenu": {
