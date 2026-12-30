@@ -14,6 +14,13 @@ use crate::agent::command_detector::{
     resolve_interactive_shell_path, run_command_lookup_with_path, CommandLookupResult,
 };
 
+pub const REDWHISK_MANAGED_SESSION_ENV: &str = "REDWHISK_MANAGED_SESSION";
+pub const REDWHISK_MANAGED_SESSION_VALUE: &str = "1";
+
+pub fn ensure_managed_session_env(overrides: &mut ProviderSpawnOverrides) {
+    overrides.upsert_env(REDWHISK_MANAGED_SESSION_ENV, REDWHISK_MANAGED_SESSION_VALUE);
+}
+
 /// Stdio MCP server definition injected into structured provider sessions.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StdioMcpServerSpec {
@@ -357,3 +364,7 @@ fn is_shell_runtime_variable(key: &OsStr) -> bool {
 #[cfg(test)]
 #[path = "provider_spawn_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "provider_spawn_managed_env_tests.rs"]
+mod managed_env_tests;

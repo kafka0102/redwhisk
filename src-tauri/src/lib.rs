@@ -1,6 +1,7 @@
 pub mod agent;
 pub mod agent_skill;
 pub mod app_menu;
+pub mod app_nap_guard;
 pub mod app_state;
 pub mod commands;
 pub mod db;

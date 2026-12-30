@@ -20,7 +20,7 @@ use crate::agent::deepseek_streaming::session::resume_session_id_from;
 use crate::agent::deepseek_streaming::{DeepSeekSessionConfig, DeepSeekSessionHandle};
 use crate::agent::grok_streaming::{GrokSessionConfig, GrokSessionHandle};
 use crate::agent::opencode_streaming::{OpenCodeSessionConfig, OpenCodeSessionHandle};
-use crate::agent::provider_spawn::ProviderSpawnOverrides;
+use crate::agent::provider_spawn::{ensure_managed_session_env, ProviderSpawnOverrides};
 use crate::agent::session_handle::{AgentSessionError, AgentSessionHandle};
 use crate::types::agent_profile::AgentType;
 
@@ -76,6 +76,13 @@ pub trait AgentSessionProviderFactory: Send + Sync {
         -> Result<StartedSession, AgentSessionError>;
 }
 
+pub fn prepare_managed_start_request(
+    mut request: AgentSessionStartRequest,
+) -> AgentSessionStartRequest {
+    ensure_managed_session_env(&mut request.spawn_overrides);
+    request
+}
+
 /// 生产默认 factory：内部分发 Codex / Claude，解析 mode_id 等私有细节。
 #[derive(Debug, Default, Clone, Copy)]
 pub struct DefaultAgentSessionProviderFactory;
@@ -85,6 +92,7 @@ impl AgentSessionProviderFactory for DefaultAgentSessionProviderFactory {
         &self,
         request: AgentSessionStartRequest,
     ) -> Result<StartedSession, AgentSessionError> {
+        let request = prepare_managed_start_request(request);
         let plan = plan_provider_start(&request)?;
         match plan {
             ProviderStartPlan::Codex { mode, backfill } => {

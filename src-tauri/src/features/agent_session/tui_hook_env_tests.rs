@@ -54,17 +54,26 @@ fn build_tui_spawn_env_injects_opencode_config_content_only_when_model_present()
     );
     assert_eq!(
         with_model,
-        vec![(
-            "OPENCODE_CONFIG_CONTENT".to_string(),
-            r#"{"model":"opencode/glm-5-free"}"#.to_string()
-        )]
+        vec![
+            (
+                "OPENCODE_CONFIG_CONTENT".to_string(),
+                r#"{"model":"opencode/glm-5-free"}"#.to_string()
+            ),
+            ("REDWHISK_MANAGED_SESSION".to_string(), "1".to_string()),
+        ]
     );
 
     let without_model = build_tui_spawn_env(&AgentType::OpenCode, 12, "opencode", None);
-    assert!(without_model.is_empty());
+    assert_eq!(
+        without_model,
+        vec![("REDWHISK_MANAGED_SESSION".to_string(), "1".to_string())]
+    );
 
     let blank_model = build_tui_spawn_env(&AgentType::OpenCode, 12, "opencode", Some("   "));
-    assert!(blank_model.is_empty());
+    assert_eq!(
+        blank_model,
+        vec![("REDWHISK_MANAGED_SESSION".to_string(), "1".to_string())]
+    );
 
     let resume_overrides = crate::agent::descriptor_for(&AgentType::OpenCode)
         .tui_launch_overrides("opencode -s ses_1", Some("opencode/glm-5-free"));
@@ -76,4 +85,26 @@ fn build_tui_spawn_env_injects_opencode_config_content_only_when_model_present()
     assert!(codex
         .iter()
         .any(|(k, v)| k == REDWHISK_SESSION_ID && v == "41"));
+    assert!(codex
+        .iter()
+        .any(|(k, v)| k == "REDWHISK_MANAGED_SESSION" && v == "1"));
+}
+
+#[test]
+fn build_tui_spawn_env_always_injects_managed_session_env_for_all_agent_types() {
+    for agent_type in [
+        AgentType::Codex,
+        AgentType::Claude,
+        AgentType::OpenCode,
+        AgentType::Grok,
+        AgentType::DeepSeek,
+        AgentType::Antigravity,
+    ] {
+        let env = build_tui_spawn_env(&agent_type, 7, "agent", None);
+        assert!(
+            env.iter()
+                .any(|(k, v)| k == "REDWHISK_MANAGED_SESSION" && v == "1"),
+            "missing REDWHISK_MANAGED_SESSION=1 for {agent_type:?}: {env:?}"
+        );
+    }
 }

@@ -344,3 +344,54 @@ fn cleanup_on_window_destroyed_preserves_runtimes_while_recreating_main_window()
     assert!(state.should_cleanup_runtimes_on_window_destroyed("main"));
     assert!(!state.should_prevent_exit_on_exit_requested(None));
 }
+
+#[test]
+fn cleanup_on_window_destroyed_releases_app_nap_guard_only_for_real_main_close() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use crate::app_nap_guard::{AppNapBackend, AppNapGuard};
+
+    struct CountingBackend {
+        begins: AtomicUsize,
+        ends: AtomicUsize,
+    }
+
+    impl AppNapBackend for CountingBackend {
+        fn begin_activity(&self, _reason: &str) -> Option<Box<dyn Send + 'static>> {
+            self.begins.fetch_add(1, Ordering::SeqCst);
+            Some(Box::new(()))
+        }
+
+        fn end_activity(&self, _token: Box<dyn Send + 'static>) {
+            self.ends.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    let backend = Arc::new(CountingBackend {
+        begins: AtomicUsize::new(0),
+        ends: AtomicUsize::new(0),
+    });
+    let mut state = empty_state();
+    state.app_nap_guard = AppNapGuard::with_backend(Arc::clone(&backend) as Arc<dyn AppNapBackend>);
+    assert!(state.app_nap_guard.set_active(true));
+
+    assert!(state
+        .cleanup_runtimes_on_window_destroyed("session-monitor")
+        .is_empty());
+    assert!(state.app_nap_guard.is_active());
+    assert_eq!(backend.ends.load(Ordering::SeqCst), 0);
+
+    assert!(state.webview_recovery.begin_main_window_recreate());
+    assert!(state
+        .cleanup_runtimes_on_window_destroyed("main")
+        .is_empty());
+    assert!(state.app_nap_guard.is_active());
+    assert_eq!(backend.ends.load(Ordering::SeqCst), 0);
+
+    state.webview_recovery.finish_main_window_recreate();
+    assert!(state
+        .cleanup_runtimes_on_window_destroyed("main")
+        .is_empty());
+    assert!(!state.app_nap_guard.is_active());
+    assert_eq!(backend.ends.load(Ordering::SeqCst), 1);
+}

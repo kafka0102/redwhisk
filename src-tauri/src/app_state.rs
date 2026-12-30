@@ -6,6 +6,7 @@ use crate::agent::agent_event_broadcaster::AgentEventBroadcaster;
 use crate::agent::pty_session_manager::PtySessionManager;
 use crate::agent::session_registry::AgentSessionRegistry;
 use crate::agent_skill::index::AgentSkillIndex;
+use crate::app_nap_guard::AppNapGuard;
 use crate::features::agent_session::{SessionHibernationWorkerHandle, TuiHookSocketIdentity};
 use crate::features::code_language::CodeLanguageHostRegistry;
 use crate::features::issue::OutboxWorkerHandle;
@@ -42,6 +43,8 @@ pub struct AppState {
     tui_hook_socket_identity: Mutex<Option<TuiHookSocketIdentity>>,
     /// 主窗口重建与 WebView 崩溃熔断状态。
     pub webview_recovery: MainWindowRecoveryState,
+    /// 按需持有系统级防 App Nap 活动句柄。
+    pub app_nap_guard: AppNapGuard,
 }
 
 impl AppState {
@@ -74,6 +77,7 @@ impl AppState {
             tui_hook_channel_available: AtomicBool::new(false),
             tui_hook_socket_identity: Mutex::new(None),
             webview_recovery: MainWindowRecoveryState::new(),
+            app_nap_guard: AppNapGuard::new(),
         }
     }
 
@@ -119,6 +123,7 @@ impl AppState {
         self.workflow_runtime.cancel_all_scripts();
         let terminated = self.terminate_all_project_runtimes_with_counts();
         self.project_terminals.clear_all();
+        self.app_nap_guard.release();
         terminated
     }
 

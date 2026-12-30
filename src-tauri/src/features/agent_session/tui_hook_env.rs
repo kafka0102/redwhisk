@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 
 use crate::agent::descriptor_for;
+use crate::agent::provider_spawn::{REDWHISK_MANAGED_SESSION_ENV, REDWHISK_MANAGED_SESSION_VALUE};
 use crate::types::agent_profile::AgentType;
 
 pub const REDWHISK_SESSION_ID: &str = "REDWHISK_SESSION_ID";
@@ -36,5 +37,9 @@ pub(super) fn build_tui_spawn_env(
     {
         env.insert(key, value);
     }
+    env.insert(
+        REDWHISK_MANAGED_SESSION_ENV.to_string(),
+        REDWHISK_MANAGED_SESSION_VALUE.to_string(),
+    );
     env.into_iter().collect()
 }

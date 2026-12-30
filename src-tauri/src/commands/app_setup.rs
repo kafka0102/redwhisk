@@ -113,9 +113,16 @@ pub(crate) fn configure_runtime_sinks(app_handle: &tauri::AppHandle, data_dir: &
             slash_commands.update(agent_type, project_id, commands.to_vec());
         });
     let activity_sessions = state.agent_sessions.clone();
+    let app_nap_guard = state.app_nap_guard.clone();
     state.agent_event_broadcaster.register_stream_event_hook(
-        move |_project_id, session_id, _event| {
+        move |_project_id, session_id, event| {
             activity_sessions.touch_activity(session_id);
+            if matches!(
+                event,
+                crate::types::agent_session_stream::AgentStreamEvent::TurnStarted { .. }
+            ) {
+                app_nap_guard.set_active(true);
+            }
         },
     );
 

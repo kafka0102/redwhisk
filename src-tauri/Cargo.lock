@@ -3249,6 +3249,8 @@ dependencies = [
  "hex",
  "keyring",
  "libc",
+ "objc2",
+ "objc2-foundation",
  "pinyin",
  "portable-pty",
  "regex",

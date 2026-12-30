@@ -87,6 +87,7 @@ pub async fn open_session_monitor_window(
     .resizable(false)
     .focused(false)
     .shadow(false)
+    .background_throttling(tauri::utils::config::BackgroundThrottlingPolicy::Disabled)
     .build()
     .map_err(|error| {
         session_monitor_error(&window_label, "会话监控窗口打开失败。", error.to_string())

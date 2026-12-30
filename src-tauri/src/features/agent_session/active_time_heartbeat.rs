@@ -10,7 +10,7 @@ use std::path::Path;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
 
 use super::active_time::{active_ms_between, ActiveTimeSample};
 use super::antigravity_session_id_capture::resolve_summaries_db_path;
@@ -21,11 +21,40 @@ use super::tui_hook_dispatch::rebind_tui_hook_listener_if_unlinked;
 use super::tui_hook_turn::expire_recorded_silent_tui_hook_turns;
 use super::tui_session_metrics_sync::TuiSessionMetricsSync;
 use crate::agent::agent_event_broadcaster::AGENT_SESSION_LIST_CHANGED_EVENT;
+use crate::app_nap_guard::AppNapGuard;
+use crate::app_state::AppState;
 use crate::db::agent_session_cross_project_query::list_active_project_sessions_with_status;
 use crate::db::agent_session_repository::AgentSessionRepository;
 use crate::db::connection::{is_data_dir_initialized, open_initialized, DatabaseConfig};
+use crate::features::workflow::engine::runtime_manager::WorkflowRuntimeManager;
 use crate::local_data_path::redwhisk_data_dir;
 use crate::types::agent_session::AgentSessionStatus;
+
+pub(crate) fn has_active_app_nap_workload(
+    connection: &rusqlite::Connection,
+    workflow_runtime: &WorkflowRuntimeManager,
+) -> bool {
+    if workflow_runtime.has_active_scripts() {
+        return true;
+    }
+    let has_running_turn = connection
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM agent_sessions WHERE del = 0 AND status = 'running' AND is_turn_running = 1)",
+            [],
+            |row| row.get::<_, bool>(0),
+        )
+        .unwrap_or(false);
+    if has_running_turn {
+        return true;
+    }
+    connection
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM workflow_runs WHERE status = 'running')",
+            [],
+            |row| row.get::<_, bool>(0),
+        )
+        .unwrap_or(false)
+}
 
 /// 心跳间隔：每 5 秒推进一次活跃时长。
 const ACTIVE_TIME_HEARTBEAT_INTERVAL: Duration = Duration::from_secs(5);
@@ -103,10 +132,15 @@ fn run_active_time_heartbeat(app_handle: AppHandle) {
         let active_ms = active_ms_between(previous, current);
         previous = current;
         let _ = rebind_tui_hook_listener_if_unlinked(&app_handle, &data_dir);
-        run_active_time_heartbeat_tick_in_data_dir(
+        let state = app_handle.try_state::<AppState>();
+        let app_nap = state
+            .as_ref()
+            .map(|s| (&s.workflow_runtime, &s.app_nap_guard));
+        run_active_time_heartbeat_tick_with_app_nap(
             &mut context,
             active_ms,
             current.wall_clock_ms,
+            app_nap,
             |project_id, session_id, reason| {
                 emit_agent_session_list_changed(&app_handle, project_id, session_id, reason);
             },
@@ -114,13 +148,33 @@ fn run_active_time_heartbeat(app_handle: AppHandle) {
     }
 }
 
+#[cfg(test)]
 fn run_active_time_heartbeat_tick_in_data_dir(
     context: &mut HeartbeatTickContext<'_>,
     active_ms: i64,
     wall_clock_ms: i64,
+    emit_changed: impl FnMut(i64, i64, &'static str),
+) {
+    run_active_time_heartbeat_tick_with_app_nap(
+        context,
+        active_ms,
+        wall_clock_ms,
+        None,
+        emit_changed,
+    );
+}
+
+fn run_active_time_heartbeat_tick_with_app_nap(
+    context: &mut HeartbeatTickContext<'_>,
+    active_ms: i64,
+    wall_clock_ms: i64,
+    app_nap: Option<(&WorkflowRuntimeManager, &AppNapGuard)>,
     mut emit_changed: impl FnMut(i64, i64, &'static str),
 ) {
     if !is_data_dir_initialized(context.data_dir) {
+        if let Some((workflow_runtime, app_nap_guard)) = app_nap {
+            app_nap_guard.set_active(workflow_runtime.has_active_scripts());
+        }
         return;
     }
     let Ok(database) = open_initialized(&DatabaseConfig::new(context.data_dir)) else {
@@ -175,6 +229,10 @@ fn run_active_time_heartbeat_tick_in_data_dir(
         wall_clock_ms,
         &mut emit_changed,
     );
+    if let Some((workflow_runtime, app_nap_guard)) = app_nap {
+        let active = has_active_app_nap_workload(&database.connection, workflow_runtime);
+        app_nap_guard.set_active(active);
+    }
 }
 
 fn reconcile_running_tui_attention_once(

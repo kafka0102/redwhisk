@@ -161,6 +161,13 @@ impl WorkflowRuntimeManager {
         }
     }
 
+    pub fn has_active_scripts(&self) -> bool {
+        self.active_scripts
+            .lock()
+            .map(|guard| !guard.is_empty())
+            .unwrap_or(false)
+    }
+
     pub fn shutdown_all(&self) {
         self.cancel_all_scripts();
         if let Ok(mut server) = self.socket_server.lock() {
