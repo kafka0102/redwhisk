@@ -169,6 +169,16 @@ impl ProjectTerminalRegistry {
         Ok(removed)
     }
 
+    pub(crate) fn has_temporary_sessions_for_agent_session(&self, agent_session_id: i64) -> bool {
+        let Ok(sessions) = self.sessions.lock() else {
+            return false;
+        };
+        sessions.values().any(|session| {
+            session.config_id == TEMPORARY_PROJECT_TERMINAL_CONFIG_ID
+                && session.agent_session_id == Some(agent_session_id)
+        })
+    }
+
     pub(super) fn remove_temporary_sessions_for_agent_session(
         &self,
         agent_session_id: i64,
@@ -317,6 +327,12 @@ impl ProjectTerminalRegistry {
         )
         .expect("insert test terminal session");
         sid
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_test_session_agent(&self, sid: i64, agent_session_id: Option<i64>) {
+        let mut sessions = self.sessions.lock().expect("lock");
+        sessions.get_mut(&sid).expect("s").agent_session_id = agent_session_id;
     }
 
     #[cfg(test)]

@@ -966,6 +966,17 @@
         "workspacePath": "required"
       }
     },
+    "DeleteProgressEvent": {
+      "fields": {
+        "detail": "optional",
+        "issueId": "optional",
+        "phase": "required",
+        "projectId": "required",
+        "scope": "required",
+        "sessionId": "optional",
+        "steps": "required"
+      }
+    },
     "DeleteProjectInput": {
       "fields": {
         "projectId": "required"
@@ -4298,6 +4309,23 @@
         "issue_flow",
         "issue_no_session",
         "standalone_session"
+      ]
+    },
+    "DeleteProgressPhase": {
+      "rename": "snake_case",
+      "variants": [
+        "deleting_remote_host",
+        "stopping_runtime",
+        "cleaning_worktree",
+        "deleting_record",
+        "cleaning_storage"
+      ]
+    },
+    "DeleteProgressScope": {
+      "rename": "snake_case",
+      "variants": [
+        "standalone_session",
+        "issue"
       ]
     },
     "DetectAgentCommitCompletionOutcome": {

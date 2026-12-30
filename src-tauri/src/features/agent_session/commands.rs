@@ -485,11 +485,16 @@ pub async fn delete_agent_session(
     tauri::async_runtime::spawn_blocking(move || {
         let database = open_initialized_agent_session_database(&data_dir)?;
         let service = build_agent_session_service(&database.connection);
-        let result = service.delete_standalone_session_with_all_runtimes(
+        let app_for_progress = app.clone();
+        let on_progress = move |event| {
+            crate::features::issue::emit_delete_progress(&app_for_progress, &event);
+        };
+        let result = service.delete_standalone_session_with_all_runtimes_and_progress(
             input,
             Some(&pty_sessions),
             Some(&agent_sessions),
             Some(&project_terminals),
+            Some(&on_progress),
         )?;
         emit_agent_session_list_changed(&app, project_id, Some(session_id), "session_deleted");
         if delete_worktree {

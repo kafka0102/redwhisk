@@ -8,6 +8,7 @@ pub mod comment_commands;
 pub mod completion;
 mod completion_comment;
 mod cross_project_board;
+mod delete_progress;
 pub(crate) mod delivery_sync;
 mod detail_read;
 pub(crate) mod github_issue_mirror;
@@ -85,6 +86,8 @@ mod cross_project_board_tests;
 
 #[cfg(test)]
 mod delete_cleanup_tests;
+#[cfg(test)]
+mod delete_progress_tests;
 
 #[cfg(test)]
 mod issue_activity_negative_tests;
@@ -180,6 +183,8 @@ pub(crate) use github_issue_mirror::{
 pub(crate) use completion::progress::{emit_completion_progress, CompletionProgressSink};
 pub(crate) use completion_comment::emit_issue_timeline_changed;
 pub use completion_comment::handle_turn_completed;
+pub use delete_progress::DELETE_PROGRESS_EVENT;
+pub(crate) use delete_progress::{emit_delete_progress, DeleteProgressSink, DeleteStepPlan};
 pub(crate) use delivery_sync::handle_turn_completed_for_outbox;
 pub use multica::{ensure_progress_card_header, MulticaClient, MulticaTrackerClient};
 #[cfg(test)]
