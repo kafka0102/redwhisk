@@ -203,10 +203,13 @@ impl GrokSessionHandle {
 
     /// 关闭会话：先关闭子进程并停止定时刷出残留尾帧，再注销广播游标。
     pub fn shutdown(&self) {
-        if let Ok(mut guard) = self.transport.lock() {
-            if let Some(transport) = guard.take() {
-                transport.shutdown();
-            }
+        let transport = self
+            .transport
+            .lock()
+            .ok()
+            .and_then(|mut guard| guard.take());
+        if let Some(transport) = transport {
+            transport.shutdown();
         }
         self.emitter.stop_and_flush();
         self.config
@@ -345,6 +348,11 @@ impl AgentSessionHandle for GrokSessionHandle {
             .unwrap_or_default()
     }
 
+    fn is_alive(&self) -> bool {
+        self.transport
+            .lock()
+            .is_ok_and(|g| g.as_ref().is_some_and(|t| !t.is_closed()))
+    }
     fn has_resident_process(&self) -> bool {
         true
     }

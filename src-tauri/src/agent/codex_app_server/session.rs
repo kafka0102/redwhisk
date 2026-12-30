@@ -728,6 +728,9 @@ impl AgentSessionHandle for CodexSessionHandle {
     fn available_slash_commands(&self) -> Vec<AgentSlashCommand> {
         crate::agent::slash_commands::codex_static_commands(true)
     }
+    fn is_alive(&self) -> bool {
+        !self.client.transport().is_closed()
+    }
     fn has_resident_process(&self) -> bool {
         true
     }

@@ -51,6 +51,7 @@ fn deepseek_reports_resident_and_isolates_busy_conditions_and_snapshot() {
     let iface: &dyn AgentSessionHandle = &handle;
 
     assert!(iface.has_resident_process());
+    assert!(iface.is_alive());
     assert!(iface.is_idle_for_hibernation());
 
     // 1. mapper.is_turn_active()
@@ -101,5 +102,66 @@ fn deepseek_reports_resident_and_isolates_busy_conditions_and_snapshot() {
             last_known_cwd: None,
         }
     );
+    handle
+        .transport
+        .lock()
+        .expect("transport")
+        .as_ref()
+        .expect("transport present")
+        .shutdown();
+    assert!(!iface.is_alive());
     handle.shutdown();
+    assert!(!iface.is_alive());
+}
+
+#[test]
+fn deepseek_shutdown_releases_transport_lock_before_process_wait() {
+    let temp = tempdir().expect("tempdir");
+    let script = temp.path().join("fake-dsh-ignore-term.sh");
+    let body = format!(
+        "{}\nsleep 0.5\n",
+        FAKE_DSH_SCRIPT.replacen(
+            "#!/usr/bin/env bash\n",
+            "#!/usr/bin/env bash\ntrap '' TERM\n",
+            1,
+        )
+    );
+    fs::write(&script, body).expect("write script");
+    let mut perms = fs::metadata(&script).expect("meta").permissions();
+    perms.set_mode(0o755);
+    fs::set_permissions(&script, perms).expect("chmod");
+    let handle = Arc::new(
+        DeepSeekSessionHandle::start(DeepSeekSessionConfig {
+            project_id: 1,
+            session_id: 3,
+            binary: script.to_string_lossy().into_owned(),
+            cwd: temp.path().to_string_lossy().into_owned(),
+            dangerous: false,
+            mode_id: Some("auto".into()),
+            resume_session_id: None,
+            broadcaster: AgentEventBroadcaster::new(),
+            spawn_overrides: ProviderSpawnOverrides::default(),
+            event_log: Arc::new(Mutex::new(Vec::new())),
+        })
+        .expect("start"),
+    );
+    let (done_tx, done_rx) = mpsc::channel();
+    let h_shutdown = Arc::clone(&handle);
+    let t = std::thread::spawn(move || {
+        h_shutdown.shutdown();
+        let _ = done_tx.send(());
+    });
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    loop {
+        if let Ok(guard) = handle.transport.try_lock() {
+            if guard.is_none() {
+                break;
+            }
+        }
+        assert!(std::time::Instant::now() < deadline);
+        std::thread::yield_now();
+    }
+    assert!(done_rx.try_recv().is_err());
+    t.join().expect("shutdown thread");
+    assert!(!handle.is_alive());
 }

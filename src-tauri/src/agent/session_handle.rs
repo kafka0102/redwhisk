@@ -177,6 +177,11 @@ pub trait AgentSessionHandle: Send + Sync {
         Vec::new()
     }
 
+    /// 句柄底层进程/传输通道是否仍存活（常驻型 Provider 覆写检查传输态）。
+    fn is_alive(&self) -> bool {
+        true
+    }
+
     /// 句柄是否持有长驻子进程（仅常驻型 Provider 覆写为 `true`）。
     fn has_resident_process(&self) -> bool {
         false

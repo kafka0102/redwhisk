@@ -3207,6 +3207,18 @@ mod hibernation_reaper_tests;
 mod hibernation_reaper_guard_tests;
 
 #[cfg(test)]
+#[path = "hibernation_wake_race_tests.rs"]
+mod hibernation_wake_race_tests;
+
+#[cfg(test)]
+#[path = "hibernation_dead_handle_tests.rs"]
+mod hibernation_dead_handle_tests;
+
+#[cfg(test)]
+#[path = "hibernation_starting_race_tests.rs"]
+mod hibernation_starting_race_tests;
+
+#[cfg(test)]
 mod tests {
     use super::{
         normalize_submitted_prompt, preferred_session_cwd, should_restore_redwhisk_worktree,

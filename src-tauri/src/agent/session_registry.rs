@@ -5,17 +5,22 @@
 //! 内部状态共享），按 `session_id` 取回 `Arc<dyn AgentSessionHandle>`。
 //!
 //! 锁序约定：任何需要持多把锁的操作均严格遵循 `sessions` → `starting` →
-//! `hibernated` → `pending_shutdowns` 单向加锁，且绝不在持锁期间调用任何
+//! `hibernated` → `pins` → `pending_shutdowns` 单向加锁，且绝不在持锁期间调用任何
 //! `handle.*()` 或外部回调。
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
+#[path = "session_registry_lease.rs"]
+mod lease;
+pub use lease::{SessionLease, SessionPinGuard};
+
 use super::session_handle::AgentSessionHandle;
 use super::session_hibernation::{
-    select_eviction_candidates, EvictionCandidate, HibernatedRuntimeSnapshot,
-    HibernatedSessionEntry, PendingShutdowns, SessionHibernationConfig,
+    log_hibernation_eviction, select_eviction_candidates, EvictionCandidate,
+    HibernatedRuntimeSnapshot, HibernatedSessionEntry, PendingShutdowns, SessionHibernationConfig,
+    SessionPins,
 };
 
 /// 结构化 agent 会话注册表。Clone 共享底层 `Arc` 状态。
@@ -30,6 +35,8 @@ struct AgentSessionStore {
     starting: Mutex<HashSet<i64>>,
     /// 纯内存透明休眠占位：保持 `contains()` 为 `true` 并保留运行时覆盖态快照。
     hibernated: Mutex<HashMap<i64, HibernatedSessionEntry>>,
+    /// 在途借用租约与唤醒期间防淘汰引用计数（锁序位于 `hibernated` 之后）。
+    pins: SessionPins,
     /// 锁外执行中的旧句柄 `shutdown()` 信号表（叶子锁，独立于 `hibernated`）。
     pending_shutdowns: PendingShutdowns,
     hibernation: SessionHibernationConfig,
@@ -56,6 +63,7 @@ impl Default for AgentSessionStore {
             sessions: Mutex::new(HashMap::new()),
             starting: Mutex::new(HashSet::new()),
             hibernated: Mutex::new(HashMap::new()),
+            pins: SessionPins::default(),
             pending_shutdowns: PendingShutdowns::default(),
             hibernation: SessionHibernationConfig::default(),
         }
@@ -73,6 +81,7 @@ impl AgentSessionRegistry {
                 sessions: Mutex::new(HashMap::new()),
                 starting: Mutex::new(HashSet::new()),
                 hibernated: Mutex::new(HashMap::new()),
+                pins: SessionPins::default(),
                 pending_shutdowns: PendingShutdowns::default(),
                 hibernation: config,
             }),
@@ -132,6 +141,60 @@ impl AgentSessionRegistry {
             sessions
                 .get(&session_id)
                 .map(|entry| Arc::clone(&entry.handle))
+        })
+    }
+
+    /// 锁定目标会话使其在守卫释放前不可被休眠回收器淘汰。
+    pub fn pin(&self, session_id: i64) -> SessionPinGuard {
+        self.store.pins.pin(session_id);
+        SessionPinGuard {
+            store: Arc::clone(&self.store),
+            session_id,
+        }
+    }
+
+    /// 单锁原子借出运行中句柄：刷新 `last_active_at` 并增加 pin 引用计数。
+    pub fn checkout(&self, session_id: i64) -> Option<SessionLease> {
+        let handle = self.store.sessions.lock().ok().and_then(|mut sessions| {
+            let entry = sessions.get_mut(&session_id)?;
+            entry.last_active_at = Instant::now();
+            self.store.pins.pin(session_id);
+            Some(Arc::clone(&entry.handle))
+        })?;
+        Some(SessionLease {
+            _pin: SessionPinGuard {
+                store: Arc::clone(&self.store),
+                session_id,
+            },
+            handle,
+        })
+    }
+
+    pub fn is_starting(&self, session_id: i64) -> bool {
+        self.store
+            .starting
+            .lock()
+            .is_ok_and(|starting| starting.contains(&session_id))
+    }
+
+    /// 仅当当前注册句柄与 `expected` 为同一实例时摘除并标记为 `starting`，供死句柄恢复。
+    pub fn take_dead_handle_for_recovery(
+        &self,
+        session_id: i64,
+        expected: &Arc<dyn AgentSessionHandle>,
+    ) -> Option<Arc<dyn AgentSessionHandle>> {
+        self.store.sessions.lock().ok().and_then(|mut sessions| {
+            let matches = sessions
+                .get(&session_id)
+                .is_some_and(|entry| Arc::ptr_eq(&entry.handle, expected));
+            if !matches {
+                return None;
+            }
+            let removed = sessions.remove(&session_id)?;
+            if let Ok(mut starting) = self.store.starting.lock() {
+                starting.insert(session_id);
+            }
+            Some(removed.handle)
         })
     }
 
@@ -307,6 +370,9 @@ impl AgentSessionRegistry {
                 continue;
             }
             resident_count += 1;
+            if self.store.pins.is_pinned(session_id) {
+                continue;
+            }
             let Some(provider_session_id) = can_resume(session_id)
                 .map(|id| id.trim().to_string())
                 .filter(|id| !id.is_empty())
@@ -335,8 +401,8 @@ impl AgentSessionRegistry {
         let selected =
             select_eviction_candidates(&eligible, resident_count, now, self.store.hibernation);
         let mut evicted = Vec::new();
-        for session_id in selected {
-            let Some(record) = records.remove(&session_id) else {
+        for item in selected {
+            let Some(record) = records.remove(&item.session_id) else {
                 continue;
             };
             if !record.handle.is_idle_for_hibernation() {
@@ -345,10 +411,12 @@ impl AgentSessionRegistry {
             let runtime_snapshot = record.handle.hibernation_snapshot();
             let done_guard = match (self.store.sessions.lock(), self.store.hibernated.lock()) {
                 (Ok(mut sessions), Ok(mut hibernated)) => {
-                    let unchanged = sessions.get(&record.session_id).is_some_and(|entry| {
-                        Arc::ptr_eq(&entry.handle, &record.handle)
-                            && entry.last_active_at == record.last_active_at
-                    });
+                    let pins = self.store.pins.lock_map();
+                    let unchanged = !pins.contains_key(&record.session_id)
+                        && sessions.get(&record.session_id).is_some_and(|entry| {
+                            Arc::ptr_eq(&entry.handle, &record.handle)
+                                && entry.last_active_at == record.last_active_at
+                        });
                     if unchanged {
                         sessions.remove(&record.session_id);
                         hibernated.insert(
@@ -369,6 +437,12 @@ impl AgentSessionRegistry {
             };
             if let Some(_done_guard) = done_guard {
                 record.handle.shutdown();
+                log_hibernation_eviction(
+                    record.session_id,
+                    record.project_id,
+                    item.reason,
+                    resident_count,
+                );
                 evicted.push(record.session_id);
             }
         }
@@ -378,88 +452,8 @@ impl AgentSessionRegistry {
 
 /// 测试支撑：供 registry 自身与 `app_state` 的单元测试复用的句柄替身。
 #[cfg(test)]
-pub(crate) mod test_support {
-    use std::sync::atomic::{AtomicUsize, Ordering};
-
-    use crate::agent::session_handle::{AgentSessionError, AgentSessionHandle};
-    use crate::types::agent_session::{AgentMessageAttachment, AgentPermissionDecision};
-    use crate::types::agent_session_stream::{AgentMode, AgentModel, AgentTimelineItem};
-
-    /// 只记录 `shutdown` 调用次数的句柄替身：其余方法为空实现。
-    pub(crate) struct RecordingStubHandle {
-        shutdown_count: AtomicUsize,
-        on_shutdown: std::sync::Mutex<Option<Box<dyn Fn() + Send>>>,
-    }
-
-    impl RecordingStubHandle {
-        pub(crate) fn new() -> Self {
-            Self {
-                shutdown_count: AtomicUsize::new(0),
-                on_shutdown: std::sync::Mutex::new(None),
-            }
-        }
-
-        pub(crate) fn with_on_shutdown(on_shutdown: impl Fn() + Send + 'static) -> Self {
-            Self {
-                shutdown_count: AtomicUsize::new(0),
-                on_shutdown: std::sync::Mutex::new(Some(Box::new(on_shutdown))),
-            }
-        }
-
-        pub(crate) fn shutdown_count(&self) -> usize {
-            self.shutdown_count.load(Ordering::Acquire)
-        }
-    }
-
-    impl AgentSessionHandle for RecordingStubHandle {
-        fn send_message(
-            &self,
-            _text: String,
-            _attachments: Vec<AgentMessageAttachment>,
-        ) -> Result<(), AgentSessionError> {
-            Ok(())
-        }
-        fn cancel_turn(&self) -> Result<(), AgentSessionError> {
-            Ok(())
-        }
-        fn respond_permission(
-            &self,
-            _request_id: &str,
-            _decision: AgentPermissionDecision,
-        ) -> Result<(), AgentSessionError> {
-            Ok(())
-        }
-        fn set_model(&self, _model_id: String) -> Result<(), AgentSessionError> {
-            Ok(())
-        }
-        fn set_effort(&self, _effort: Option<String>) -> Result<(), AgentSessionError> {
-            Ok(())
-        }
-        fn set_mode(&self, _mode_id: &str) -> Result<(), AgentSessionError> {
-            Ok(())
-        }
-        fn list_models(&self) -> Result<Vec<AgentModel>, AgentSessionError> {
-            Ok(Vec::new())
-        }
-        fn list_modes(&self) -> Vec<AgentMode> {
-            Vec::new()
-        }
-        fn read_timeline(&self) -> Result<Vec<AgentTimelineItem>, AgentSessionError> {
-            Ok(Vec::new())
-        }
-        fn shutdown(&self) {
-            self.shutdown_count.fetch_add(1, Ordering::AcqRel);
-            if let Ok(guard) = self.on_shutdown.lock() {
-                if let Some(callback) = guard.as_ref() {
-                    callback();
-                }
-            }
-        }
-        fn thread_id(&self) -> Option<String> {
-            None
-        }
-    }
-}
+#[path = "session_registry_test_support.rs"]
+pub(crate) mod test_support;
 
 #[cfg(test)]
 #[path = "session_registry_tests.rs"]
@@ -472,3 +466,7 @@ mod session_hibernation_tests;
 #[cfg(test)]
 #[path = "session_hibernation_recheck_tests.rs"]
 mod session_hibernation_recheck_tests;
+
+#[cfg(test)]
+#[path = "session_hibernation_lease_tests.rs"]
+mod session_hibernation_lease_tests;

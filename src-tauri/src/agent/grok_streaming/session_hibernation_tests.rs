@@ -17,6 +17,7 @@ fn grok_reports_resident_and_isolates_busy_conditions_and_snapshot_fallback() {
     let iface: &dyn AgentSessionHandle = &handle;
 
     assert!(iface.has_resident_process());
+    assert!(iface.is_alive());
     assert!(iface.is_idle_for_hibernation());
 
     // 1. mapper.is_turn_active()
@@ -87,5 +88,48 @@ fn grok_reports_resident_and_isolates_busy_conditions_and_snapshot_fallback() {
             last_known_cwd: None,
         }
     );
+    handle
+        .transport
+        .lock()
+        .expect("transport")
+        .as_ref()
+        .expect("transport present")
+        .shutdown();
+    assert!(!iface.is_alive());
     handle.shutdown();
+    assert!(!iface.is_alive());
+}
+
+#[test]
+fn grok_shutdown_releases_transport_lock_before_process_wait() {
+    let temp = tempdir().expect("tempdir");
+    let (script, _) = write_fake_grok(temp.path(), "grok-lock.log", false);
+    let content = std::fs::read_to_string(&script).expect("read script");
+    let mut lines = content.lines();
+    let shebang = lines.next().expect("shebang");
+    let rest: Vec<&str> = lines.collect();
+    let patched = format!("{shebang}\ntrap '' TERM\n{}\nsleep 0.5\n", rest.join("\n"));
+    std::fs::write(&script, patched).expect("patch trap");
+    let handle = std::sync::Arc::new(
+        GrokSessionHandle::start(grok_session_config(&script, temp.path(), None)).expect("start"),
+    );
+    let (done_tx, done_rx) = mpsc::channel();
+    let h_shutdown = std::sync::Arc::clone(&handle);
+    let t = std::thread::spawn(move || {
+        h_shutdown.shutdown();
+        let _ = done_tx.send(());
+    });
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    loop {
+        if let Ok(guard) = handle.transport.try_lock() {
+            if guard.is_none() {
+                break;
+            }
+        }
+        assert!(std::time::Instant::now() < deadline);
+        std::thread::yield_now();
+    }
+    assert!(done_rx.try_recv().is_err());
+    t.join().expect("shutdown thread");
+    assert!(!handle.is_alive());
 }

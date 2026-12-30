@@ -268,7 +268,7 @@ impl CodexTransport {
         child_process_reaper::shutdown_child_group(&self.child);
     }
 
-    fn is_closed(&self) -> bool {
+    pub(crate) fn is_closed(&self) -> bool {
         self.state
             .closed
             .lock()

@@ -9,7 +9,7 @@ use crate::agent::provider_factory::{
     AgentSessionProviderFactory, DefaultAgentSessionProviderFactory,
 };
 use crate::agent::session_handle::{AgentSessionHandle, HibernatedRuntimeSnapshot};
-use crate::agent::session_registry::AgentSessionRegistry;
+use crate::agent::session_registry::{AgentSessionRegistry, SessionLease};
 use crate::features::agent_session::commands::no_structured_session_error;
 use crate::features::agent_session::service::{
     agent_session_error_to_command_error, AgentSessionService,
@@ -50,7 +50,7 @@ pub(crate) fn ensure_structured_handle_or_wake(
     session_id: i64,
     agent_sessions: &AgentSessionRegistry,
     broadcaster: &AgentEventBroadcaster,
-) -> Result<Arc<dyn AgentSessionHandle>, CommandError> {
+) -> Result<SessionLease, CommandError> {
     ensure_structured_handle_or_wake_with_factory(
         service,
         data_dir,
@@ -70,23 +70,44 @@ pub(crate) fn ensure_structured_handle_or_wake_with_factory(
     agent_sessions: &AgentSessionRegistry,
     broadcaster: &AgentEventBroadcaster,
     factory: &dyn AgentSessionProviderFactory,
-) -> Result<Arc<dyn AgentSessionHandle>, CommandError> {
-    if let Some(handle) = agent_sessions.get(session_id) {
-        agent_sessions.touch_activity(session_id);
-        return Ok(handle);
-    }
-    if !agent_sessions.is_hibernated(session_id) {
+) -> Result<SessionLease, CommandError> {
+    if let Some(lease) = agent_sessions.checkout(session_id) {
+        if lease.handle().is_alive() {
+            return Ok(lease);
+        }
+        drop(lease);
+    } else if !agent_sessions.is_hibernated(session_id) && !agent_sessions.is_starting(session_id) {
         return Err(no_structured_session_error(session_id));
     }
 
     let wake_lock = session_wake_lock(session_id);
     let _wake_guard = wake_lock.lock().unwrap_or_else(|p| p.into_inner());
+    let _pin = agent_sessions.pin(session_id);
 
-    if let Some(handle) = agent_sessions.get(session_id) {
-        agent_sessions.touch_activity(session_id);
-        return Ok(handle);
-    }
-    let Some(saved_snapshot) = agent_sessions.hibernated_snapshot(session_id) else {
+    let (saved_snapshot, wake_reason) = if let Some(lease) = agent_sessions.checkout(session_id) {
+        if lease.handle().is_alive() {
+            return Ok(lease);
+        }
+        let snapshot = lease.handle().hibernation_snapshot();
+        let dead = std::sync::Arc::clone(lease.handle());
+        drop(lease);
+        match agent_sessions.take_dead_handle_for_recovery(session_id, &dead) {
+            Some(removed) => {
+                removed.shutdown();
+                (snapshot, "dead_handle")
+            }
+            None => {
+                if let Some(next) = agent_sessions.checkout(session_id) {
+                    if next.handle().is_alive() {
+                        return Ok(next);
+                    }
+                }
+                return Err(no_structured_session_error(session_id));
+            }
+        }
+    } else if let Some(snapshot) = agent_sessions.hibernated_snapshot(session_id) {
+        (snapshot, "hibernated")
+    } else {
         return Err(no_structured_session_error(session_id));
     };
 
@@ -94,6 +115,7 @@ pub(crate) fn ensure_structured_handle_or_wake_with_factory(
         Ok(record) => record,
         Err(error) => {
             let _ = agent_sessions.take_hibernated(session_id);
+            agent_sessions.unmark_starting(session_id);
             return Err(error);
         }
     };
@@ -112,17 +134,30 @@ pub(crate) fn ensure_structured_handle_or_wake_with_factory(
         None,
     ) {
         let _ = agent_sessions.take_hibernated(session_id);
+        agent_sessions.unmark_starting(session_id);
         let _ = service.mark_session_stopped_after_restart(&session);
         return Err(error);
     }
 
-    let Some(handle) = agent_sessions.get(session_id) else {
+    let sid = session_id.to_string();
+    let pid = project_id.to_string();
+    crate::logging::info_kv(
+        "transparent_wake",
+        "woke structured session",
+        &[
+            ("sessionId", &sid),
+            ("projectId", &pid),
+            ("reason", wake_reason),
+        ],
+    );
+
+    let Some(lease) = agent_sessions.checkout(session_id) else {
         let _ = agent_sessions.take_hibernated(session_id);
+        agent_sessions.unmark_starting(session_id);
         return Err(no_structured_session_error(session_id));
     };
-    agent_sessions.touch_activity(session_id);
-    restore_hibernated_snapshot(handle.as_ref(), &saved_snapshot);
-    Ok(handle)
+    restore_hibernated_snapshot(lease.handle().as_ref(), &saved_snapshot);
+    Ok(lease)
 }
 
 fn non_empty_trimmed(value: Option<&str>) -> Option<&str> {
@@ -154,7 +189,7 @@ pub(crate) fn wake_and_apply(
         &dyn AgentSessionHandle,
     ) -> Result<(), crate::agent::session_handle::AgentSessionError>,
 ) -> Result<(), CommandError> {
-    let handle = ensure_structured_handle_or_wake_with_factory(
+    let lease = ensure_structured_handle_or_wake_with_factory(
         target.service,
         target.data_dir,
         target.project_id,
@@ -163,7 +198,7 @@ pub(crate) fn wake_and_apply(
         target.broadcaster,
         target.factory,
     )?;
-    op(handle.as_ref()).map_err(agent_session_error_to_command_error)
+    op(lease.handle().as_ref()).map_err(agent_session_error_to_command_error)
 }
 
 pub(crate) fn wake_and_set_model(

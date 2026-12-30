@@ -2,6 +2,7 @@
 
 use std::cell::RefCell;
 use std::path::Path;
+#[cfg(test)]
 use std::sync::Arc;
 
 use rusqlite::Connection;
@@ -9,8 +10,7 @@ use rusqlite::Connection;
 use crate::agent::agent_event_broadcaster::AgentEventBroadcaster;
 #[cfg(test)]
 use crate::agent::provider_factory::AgentSessionProviderFactory;
-use crate::agent::session_handle::AgentSessionHandle;
-use crate::agent::session_registry::AgentSessionRegistry;
+use crate::agent::session_registry::{AgentSessionRegistry, SessionLease};
 use crate::types::errors::CommandError;
 
 thread_local! {
@@ -76,12 +76,13 @@ pub(super) fn resolve_commit_prompt_handle(
     project_id: i64,
     session_id: i64,
     agent_registry: &AgentSessionRegistry,
-) -> Result<Option<Arc<dyn AgentSessionHandle>>, CommandError> {
-    if let Some(live) = agent_registry.get(session_id) {
-        agent_registry.touch_activity(session_id);
-        return Ok(Some(live));
-    }
-    if !agent_registry.is_hibernated(session_id) {
+) -> Result<Option<SessionLease>, CommandError> {
+    if let Some(live) = agent_registry.checkout(session_id) {
+        if live.handle().is_alive() {
+            return Ok(Some(live));
+        }
+        drop(live);
+    } else if !agent_registry.is_hibernated(session_id) && !agent_registry.is_starting(session_id) {
         return Ok(None);
     }
     let broadcaster = current_completion_broadcaster().ok_or_else(|| {

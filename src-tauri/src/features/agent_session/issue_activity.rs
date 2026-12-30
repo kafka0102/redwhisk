@@ -78,8 +78,8 @@ impl AgentSessionService<'_> {
     ) -> Result<(bool, bool, bool), CommandError> {
         ensure_message_or_attachments(&input.message, &input.attachments)?;
         let session = self.find_project_session_record(input.project_id, input.session_id)?;
-        let handle = super::commands::require_structured_handle(agent_registry, input.session_id)?;
-        self.dispatch_agent_message(input, &session, handle, agent_skills)
+        let lease = super::commands::require_structured_handle(agent_registry, input.session_id)?;
+        self.dispatch_agent_message(input, &session, lease.handle().as_ref(), agent_skills)
     }
 
     pub(crate) fn send_agent_message_with_wake(
@@ -150,7 +150,7 @@ impl AgentSessionService<'_> {
     ) -> Result<(bool, bool, bool), CommandError> {
         ensure_message_or_attachments(&input.message, &input.attachments)?;
         let session = self.find_project_session_record(input.project_id, input.session_id)?;
-        let handle = super::transparent_wake::ensure_structured_handle_or_wake_with_factory(
+        let lease = super::transparent_wake::ensure_structured_handle_or_wake_with_factory(
             self,
             data_dir,
             input.project_id,
@@ -159,21 +159,21 @@ impl AgentSessionService<'_> {
             broadcaster,
             factory,
         )?;
-        self.dispatch_agent_message(input, &session, handle, agent_skills)
+        self.dispatch_agent_message(input, &session, lease.handle().as_ref(), agent_skills)
     }
 
     fn dispatch_agent_message(
         &self,
         input: SendAgentMessageInput,
         session: &AgentSessionRecord,
-        handle: std::sync::Arc<dyn AgentSessionHandle>,
+        handle: &dyn AgentSessionHandle,
         agent_skills: &AgentSkillIndex,
     ) -> Result<(bool, bool, bool), CommandError> {
         let _ = self.record_follow_up_turn_source(input.session_id);
         let dispatch_context = self.resolve_message_dispatch_context(
             input.project_id,
             session,
-            handle.as_ref(),
+            handle,
             &input.message,
             agent_skills,
         )?;
@@ -215,11 +215,8 @@ impl AgentSessionService<'_> {
     ) -> Result<(bool, bool), CommandError> {
         ensure_message_or_attachments(&input.message, &input.attachments)?;
         let session = self.find_project_session_record(input.project_id, input.session_id)?;
-        let handle = match agent_registry.get(input.session_id) {
-            Some(handle) => {
-                agent_registry.touch_activity(input.session_id);
-                handle
-            }
+        let lease = match agent_registry.checkout(input.session_id) {
+            Some(lease) => lease,
             None => {
                 if agent_registry.is_hibernated(input.session_id) {
                     return Err(agent_session_error_to_command_error(
@@ -234,12 +231,12 @@ impl AgentSessionService<'_> {
         let dispatch_context = self.resolve_message_dispatch_context(
             input.project_id,
             &session,
-            handle.as_ref(),
+            lease.handle().as_ref(),
             &input.message,
             agent_skills,
         )?;
         let resolved_skills = dispatch_context.resolved_skills.clone();
-        handle
+        lease
             .steer_turn_with_context(input.message, input.attachments, dispatch_context)
             .map_err(agent_session_error_to_command_error)?;
         let skill_usage_recorded = super::skill_usage::record_resolved_composer_skill_usage(

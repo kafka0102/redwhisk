@@ -434,6 +434,7 @@ fn sweep_hibernation_once_fails_closed_when_turn_in_progress_query_errors() {
     let registry = AgentSessionRegistry::with_hibernation_config(SessionHibernationConfig {
         idle_ttl: Duration::from_secs(1),
         max_resident_sessions: 10,
+        min_idle_before_overflow: Duration::ZERO,
         sweep_interval: Duration::from_secs(30),
     });
     registry.register(

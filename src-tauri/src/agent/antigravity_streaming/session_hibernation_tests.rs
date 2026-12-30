@@ -47,6 +47,7 @@ fn antigravity_reports_resident_and_isolates_every_busy_condition_and_snapshot()
     let iface: &dyn AgentSessionHandle = &handle;
 
     assert!(iface.has_resident_process());
+    assert!(iface.is_alive());
     assert!(iface.is_idle_for_hibernation());
 
     // 1. mapper.is_turn_active()
@@ -174,6 +175,14 @@ fn antigravity_reports_resident_and_isolates_every_busy_condition_and_snapshot()
             last_known_cwd: None,
         }
     );
+    handle
+        .transport
+        .lock()
+        .expect("transport")
+        .as_ref()
+        .expect("transport present")
+        .shutdown();
+    assert!(!iface.is_alive());
     handle.shutdown();
 }
 
@@ -214,7 +223,52 @@ fn blocks_hibernation_while_prompt_rpc_in_flight_even_after_synthetic_turn_close
     }
 
     handle.shutdown();
+    assert!(!iface.is_alive());
     assert!(!iface.is_idle_for_hibernation());
+}
+
+#[test]
+fn antigravity_shutdown_releases_transport_lock_before_process_wait() {
+    let temp = tempdir().expect("tempdir");
+    let script = write_script(
+        temp.path(),
+        "fake-ag-ignore-term.sh",
+        &format!(
+            "{}\nsleep 0.5\n",
+            FAKE_ACP_SCRIPT.replacen(
+                "#!/usr/bin/env bash\n",
+                "#!/usr/bin/env bash\ntrap '' TERM\n",
+                1
+            )
+        ),
+    );
+    let cfg = base_config(&script, temp.path(), Arc::new(Mutex::new(Vec::new())));
+    let handle = Arc::new(AntigravitySessionHandle::start(cfg).expect("start"));
+    let (done_tx, done_rx) = mpsc::channel();
+    let h_shutdown = Arc::clone(&handle);
+    let t = std::thread::spawn(move || {
+        h_shutdown.shutdown();
+        let _ = done_tx.send(());
+    });
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    loop {
+        if let Ok(guard) = handle.transport.try_lock() {
+            if guard.is_none() {
+                break;
+            }
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "transport lock must not be held during shutdown wait"
+        );
+        std::thread::yield_now();
+    }
+    assert!(
+        done_rx.try_recv().is_err(),
+        "shutdown should still be waiting on child exit"
+    );
+    t.join().expect("shutdown thread");
+    assert!(!handle.is_alive());
 }
 
 #[test]
@@ -259,5 +313,13 @@ fn blocks_hibernation_while_running_parent_tool_exists_without_active_turn() {
         );
     }
     assert!(iface.is_idle_for_hibernation());
+    handle
+        .transport
+        .lock()
+        .expect("transport")
+        .as_ref()
+        .expect("transport present")
+        .shutdown();
+    assert!(!iface.is_alive());
     handle.shutdown();
 }

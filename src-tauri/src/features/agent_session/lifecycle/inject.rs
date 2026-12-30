@@ -56,10 +56,27 @@ pub(crate) fn inject_prompt_with_wake(
             Ok(())
         }
         RuntimeTransport::StructuredJson => {
-            let handle = if let Some(handle) = ports.registry.get(session_id) {
-                ports.registry.touch_activity(session_id);
-                handle
-            } else if ports.registry.is_hibernated(session_id) {
+            let lease = if let Some(lease) = ports.registry.checkout(session_id) {
+                if lease.handle().is_alive() {
+                    lease
+                } else {
+                    drop(lease);
+                    let Some(wake) = wake else {
+                        return Err(not_running(session_id));
+                    };
+                    ensure_structured_handle_or_wake_with_factory(
+                        wake.service,
+                        wake.data_dir,
+                        wake.project_id,
+                        session_id,
+                        ports.registry,
+                        wake.broadcaster,
+                        wake.factory,
+                    )?
+                }
+            } else if ports.registry.is_hibernated(session_id)
+                || ports.registry.is_starting(session_id)
+            {
                 let Some(wake) = wake else {
                     return Err(not_running(session_id));
                 };
@@ -75,7 +92,7 @@ pub(crate) fn inject_prompt_with_wake(
             } else {
                 return Err(not_running(session_id));
             };
-            handle
+            lease
                 .send_message(prompt.to_string(), Vec::new())
                 .map_err(agent_session_error_to_command_error)?;
             Ok(())

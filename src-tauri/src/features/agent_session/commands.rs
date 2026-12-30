@@ -1,5 +1,4 @@
 use std::path::PathBuf;
-use std::sync::Arc;
 
 use serde::Serialize;
 use tauri::{Emitter, Manager, State};
@@ -10,7 +9,6 @@ use super::startup_model::{
 };
 use crate::agent::descriptor_for;
 use crate::agent::provider_descriptor::AgentProviderDescriptor;
-use crate::agent::session_handle::AgentSessionHandle;
 use crate::agent::session_registry::AgentSessionRegistry;
 use crate::app_state::AppState;
 use crate::features::agent_session::NativeSessionHomes;
@@ -264,12 +262,10 @@ pub(crate) fn no_structured_session_error(session_id: i64) -> CommandError {
 pub(crate) fn require_structured_handle(
     agent_sessions: &AgentSessionRegistry,
     session_id: i64,
-) -> Result<Arc<dyn AgentSessionHandle>, CommandError> {
-    let handle = agent_sessions
-        .get(session_id)
-        .ok_or_else(|| no_structured_session_error(session_id))?;
-    agent_sessions.touch_activity(session_id);
-    Ok(handle)
+) -> Result<crate::agent::session_registry::SessionLease, CommandError> {
+    agent_sessions
+        .checkout(session_id)
+        .ok_or_else(|| no_structured_session_error(session_id))
 }
 
 /// 在 `spawn_blocking` 闭包前调用：解析 data_dir 并完成幂等本地数据初始化。

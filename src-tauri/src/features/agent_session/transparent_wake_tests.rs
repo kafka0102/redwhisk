@@ -210,6 +210,7 @@ pub(super) fn wake_registry() -> AgentSessionRegistry {
     AgentSessionRegistry::with_hibernation_config(SessionHibernationConfig {
         idle_ttl: Duration::from_secs(1),
         max_resident_sessions: 4,
+        min_idle_before_overflow: Duration::ZERO,
         sweep_interval: Duration::from_secs(30),
     })
 }
@@ -283,7 +284,7 @@ fn singleflight_concurrent_wake_spawns_only_once() {
     let h1 = joins.remove(0).join().expect("t1");
     let h2 = joins.remove(0).join().expect("t2");
     assert_eq!(factory.calls.load(Ordering::Acquire), 1);
-    assert!(Arc::ptr_eq(&h1, &h2));
+    assert!(Arc::ptr_eq(h1.handle(), h2.handle()));
     assert!(!registry.is_hibernated(9101));
 }
 
@@ -322,6 +323,7 @@ fn live_handle_fast_path_touches_activity_without_spawning() {
     let registry = AgentSessionRegistry::with_hibernation_config(SessionHibernationConfig {
         idle_ttl: Duration::from_millis(50),
         max_resident_sessions: 4,
+        min_idle_before_overflow: Duration::ZERO,
         sweep_interval: Duration::from_secs(30),
     });
     let live = Arc::new(FakeWakeHandle::new(

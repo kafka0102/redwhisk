@@ -81,7 +81,7 @@ pub struct AntigravitySessionConfig {
 
 /// 长驻 `agy acp` 结构化会话句柄。
 pub struct AntigravitySessionHandle {
-    transport: Mutex<Option<AntigravityStreamingTransport>>,
+    pub(super) transport: Mutex<Option<AntigravityStreamingTransport>>,
     pub(super) state: Arc<Mutex<SessionState>>,
     emitter: AcpSessionEmitter<SessionState>,
     watcher: Arc<SubagentWatcher>,
@@ -227,10 +227,13 @@ impl AntigravitySessionHandle {
     pub fn shutdown(&self) {
         self.retry.notify_shutdown();
         self.watcher.stop();
-        if let Ok(mut guard) = self.transport.lock() {
-            if let Some(transport) = guard.take() {
-                transport.shutdown();
-            }
+        let transport = self
+            .transport
+            .lock()
+            .ok()
+            .and_then(|mut guard| guard.take());
+        if let Some(transport) = transport {
+            transport.shutdown();
         }
         self.watcher.stop_and_join();
         self.emitter.stop_and_flush_with(|state, now| {
@@ -434,6 +437,11 @@ impl AgentSessionHandle for AntigravitySessionHandle {
             .lock()
             .map(|state| state.mapper.available_slash_commands())
             .unwrap_or_default()
+    }
+    fn is_alive(&self) -> bool {
+        self.transport
+            .lock()
+            .is_ok_and(|guard| guard.as_ref().is_some_and(|t| !t.is_closed()))
     }
     fn has_resident_process(&self) -> bool {
         true

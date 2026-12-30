@@ -64,7 +64,7 @@ pub struct DeepSeekSessionConfig {
 
 /// 长驻 `dsh --profile acp` 会话。
 pub struct DeepSeekSessionHandle {
-    transport: Mutex<Option<DeepSeekStreamingTransport>>,
+    pub(super) transport: Mutex<Option<DeepSeekStreamingTransport>>,
     pub(super) state: Arc<Mutex<SessionState>>,
     emitter: AcpSessionEmitter<SessionState>,
     config: DeepSeekSessionConfig,
@@ -246,10 +246,13 @@ impl DeepSeekSessionHandle {
         if let Ok(mut state) = self.state.lock() {
             state.pending_permissions.clear();
         }
-        if let Ok(mut guard) = self.transport.lock() {
-            if let Some(transport) = guard.take() {
-                transport.shutdown();
-            }
+        let transport = self
+            .transport
+            .lock()
+            .ok()
+            .and_then(|mut guard| guard.take());
+        if let Some(transport) = transport {
+            transport.shutdown();
         }
         self.emitter.stop_and_flush();
         self.config
@@ -365,6 +368,11 @@ impl AgentSessionHandle for DeepSeekSessionHandle {
             .unwrap_or_default()
     }
 
+    fn is_alive(&self) -> bool {
+        self.transport
+            .lock()
+            .is_ok_and(|guard| guard.as_ref().is_some_and(|t| !t.is_closed()))
+    }
     fn has_resident_process(&self) -> bool {
         true
     }

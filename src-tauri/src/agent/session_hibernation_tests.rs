@@ -9,7 +9,8 @@ use crate::agent::opencode_streaming::session::{OpenCodeSessionConfig, OpenCodeS
 use crate::agent::provider_spawn::ProviderSpawnOverrides;
 use crate::agent::session_handle::AgentSessionError;
 use crate::agent::session_hibernation::{
-    DEFAULT_HIBERNATION_SWEEP_INTERVAL, DEFAULT_IDLE_HIBERNATION_TTL, DEFAULT_MAX_RESIDENT_SESSIONS,
+    DEFAULT_HIBERNATION_SWEEP_INTERVAL, DEFAULT_IDLE_HIBERNATION_TTL,
+    DEFAULT_MAX_RESIDENT_SESSIONS, DEFAULT_MIN_IDLE_BEFORE_OVERFLOW,
 };
 use crate::agent::session_registry::test_support::RecordingStubHandle;
 use crate::types::agent_session::{AgentMessageAttachment, AgentPermissionDecision};
@@ -141,6 +142,7 @@ pub(super) fn test_config(
     SessionHibernationConfig {
         idle_ttl,
         max_resident_sessions,
+        min_idle_before_overflow: Duration::ZERO,
         sweep_interval: Duration::from_secs(30),
     }
 }
@@ -159,18 +161,21 @@ pub(super) fn register_at(
 #[test]
 fn default_hibernation_constants_and_handle_defaults_match_spec() {
     assert_eq!(DEFAULT_IDLE_HIBERNATION_TTL, Duration::from_secs(15 * 60));
-    assert_eq!(DEFAULT_MAX_RESIDENT_SESSIONS, 4);
+    assert_eq!(DEFAULT_MAX_RESIDENT_SESSIONS, 6);
+    assert_eq!(DEFAULT_MIN_IDLE_BEFORE_OVERFLOW, Duration::from_secs(60));
     assert_eq!(DEFAULT_HIBERNATION_SWEEP_INTERVAL, Duration::from_secs(30));
     assert_eq!(
         SessionHibernationConfig::default(),
         SessionHibernationConfig {
             idle_ttl: DEFAULT_IDLE_HIBERNATION_TTL,
             max_resident_sessions: DEFAULT_MAX_RESIDENT_SESSIONS,
+            min_idle_before_overflow: DEFAULT_MIN_IDLE_BEFORE_OVERFLOW,
             sweep_interval: DEFAULT_HIBERNATION_SWEEP_INTERVAL,
         }
     );
 
     let stub = RecordingStubHandle::new();
+    assert!(stub.is_alive());
     assert!(!stub.has_resident_process());
     assert!(!stub.is_idle_for_hibernation());
     assert_eq!(

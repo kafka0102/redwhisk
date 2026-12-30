@@ -58,6 +58,7 @@ fn codex_reports_resident_and_isolates_every_busy_condition_and_snapshot() {
     let iface: &dyn AgentSessionHandle = &handle;
 
     assert!(iface.has_resident_process());
+    assert!(iface.is_alive());
     assert!(iface.is_idle_for_hibernation());
 
     {
@@ -110,4 +111,5 @@ fn codex_reports_resident_and_isolates_every_busy_condition_and_snapshot() {
         }
     );
     handle.shutdown();
+    assert!(!iface.is_alive());
 }

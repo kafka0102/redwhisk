@@ -51,6 +51,7 @@ fn sweep_hibernation_once_filters_db_conditions_strictly() {
     let registry = AgentSessionRegistry::with_hibernation_config(SessionHibernationConfig {
         idle_ttl: Duration::from_secs(1),
         max_resident_sessions: 10,
+        min_idle_before_overflow: Duration::ZERO,
         sweep_interval: Duration::from_secs(30),
     });
     for id in 9201..=9206 {
@@ -89,6 +90,7 @@ fn hibernation_worker_notifies_on_register_replacing_and_shuts_down_cleanly() {
     let registry = AgentSessionRegistry::with_hibernation_config(SessionHibernationConfig {
         idle_ttl: Duration::from_secs(600),
         max_resident_sessions: 1,
+        min_idle_before_overflow: Duration::from_secs(5),
         sweep_interval: Duration::from_secs(60),
     });
     let h1 = Arc::new(FakeWakeHandle::new(
@@ -121,6 +123,7 @@ fn hibernation_worker_notifies_on_register_replacing_and_shuts_down_cleanly() {
         std::thread::sleep(Duration::from_millis(10));
     }
     assert!(registry.is_hibernated(9301));
+    assert!(!registry.is_hibernated(9302));
     worker.shutdown();
     // Repeated shutdown must stay idempotent.
     worker.shutdown();
