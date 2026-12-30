@@ -10,8 +10,10 @@ use crate::db::connection::{open_initialized, DatabaseConfig, DATABASE_FILE_NAME
 use crate::db::worktree_refcount_repository::WorktreeRefcountRepository;
 use crate::features::project_terminal::{ProjectTerminalRegistry, ProjectTerminalService};
 use crate::types::agent_session::AgentSessionStatus;
+use crate::types::delete_progress::DeleteProgressPhase;
 use crate::types::issue::{DeleteIssueResult, IssueRecord};
 
+use super::delete_progress::{DeleteProgressSink, DeleteStepPlan};
 use super::time::current_epoch_millis_for_db;
 
 const AGENT_SESSION_LIST_CHANGED_EVENT: &str = "agent-session-list-changed";
@@ -235,35 +237,54 @@ pub(super) struct CleanupDeletedIssueRuntimeOutcome {
     pub(super) emit_session_list_changed: bool,
 }
 
-pub(super) fn cleanup_deleted_issue_runtime(
-    app: &tauri::AppHandle,
-    data_dir: &Path,
-    project_id: i64,
-    pty_sessions: &PtySessionManager,
-    agent_sessions: &AgentSessionRegistry,
-    project_terminals: &ProjectTerminalRegistry,
-    result: &DeleteIssueResult,
-) {
-    cleanup_deleted_issue_runtime_with_emitters(
-        data_dir,
-        project_id,
-        pty_sessions,
-        agent_sessions,
-        project_terminals,
-        result,
-        |event_data_dir, event_project_id| {
-            crate::features::agent_session::workspace_commands::emit_code_workspace_roots_updated(
-                app,
-                event_data_dir,
-                event_project_id,
-            );
-        },
-        |event_project_id, session_id, reason| {
-            emit_agent_session_list_changed_from_issue(app, event_project_id, session_id, reason);
-        },
-    );
+pub(super) fn has_cleanup_sessions(result: &DeleteIssueResult) -> bool {
+    result.linked_session_id.is_some() || !result.cleanup_session_ids.is_empty()
 }
 
+pub(super) fn has_existing_worktree_cleanup(result: &DeleteIssueResult) -> bool {
+    result
+        .worktree_cleanup
+        .as_ref()
+        .is_some_and(|cleanup| Path::new(&cleanup.workspace_path).exists())
+}
+
+pub(super) struct IssueRuntimeCleanupContext<'a> {
+    pub(super) data_dir: &'a Path,
+    pub(super) project_id: i64,
+    pub(super) pty_sessions: &'a PtySessionManager,
+    pub(super) agent_sessions: &'a AgentSessionRegistry,
+    pub(super) project_terminals: &'a ProjectTerminalRegistry,
+}
+
+pub(super) fn cleanup_deleted_issue_runtime_with_emitters_and_progress(
+    ctx: IssueRuntimeCleanupContext<'_>,
+    result: &DeleteIssueResult,
+    plan: Option<&DeleteStepPlan>,
+    progress: Option<&DeleteProgressSink<'_>>,
+    on_cleaning_storage: Option<impl FnOnce()>,
+    mut on_workspace_roots_updated: impl FnMut(&Path, i64),
+    mut on_session_list_changed: impl FnMut(i64, Option<i64>, &'static str),
+) -> CleanupDeletedIssueRuntimeOutcome {
+    let outcome = cleanup_deleted_issue_runtime_core_with_progress(
+        &ctx,
+        result,
+        plan,
+        progress,
+        on_cleaning_storage,
+    );
+
+    if outcome.worktree_cleaned {
+        on_workspace_roots_updated(ctx.data_dir, ctx.project_id);
+    }
+
+    if outcome.emit_session_list_changed {
+        on_session_list_changed(ctx.project_id, result.linked_session_id, "session_deleted");
+    }
+
+    outcome
+}
+
+#[cfg(test)]
 #[allow(clippy::too_many_arguments)]
 pub(super) fn cleanup_deleted_issue_runtime_with_emitters(
     data_dir: &Path,
@@ -294,6 +315,7 @@ pub(super) fn cleanup_deleted_issue_runtime_with_emitters(
     outcome
 }
 
+#[cfg(test)]
 pub(super) fn cleanup_deleted_issue_runtime_core(
     data_dir: &Path,
     pty_sessions: &PtySessionManager,
@@ -301,29 +323,59 @@ pub(super) fn cleanup_deleted_issue_runtime_core(
     project_terminals: &ProjectTerminalRegistry,
     result: &DeleteIssueResult,
 ) -> CleanupDeletedIssueRuntimeOutcome {
-    if let Some(session_id) = result.linked_session_id {
-        shutdown_runtime_session(pty_sessions, agent_sessions, project_terminals, session_id);
-    }
+    let ctx = IssueRuntimeCleanupContext {
+        data_dir,
+        project_id: 0,
+        pty_sessions,
+        agent_sessions,
+        project_terminals,
+    };
+    cleanup_deleted_issue_runtime_core_with_progress(&ctx, result, None, None, None::<fn()>)
+}
 
-    for &session_id in &result.cleanup_session_ids {
-        if result.linked_session_id != Some(session_id) {
-            shutdown_runtime_session(pty_sessions, agent_sessions, project_terminals, session_id);
+fn cleanup_deleted_issue_runtime_core_with_progress(
+    ctx: &IssueRuntimeCleanupContext<'_>,
+    result: &DeleteIssueResult,
+    plan: Option<&DeleteStepPlan>,
+    progress: Option<&DeleteProgressSink<'_>>,
+    on_cleaning_storage: Option<impl FnOnce()>,
+) -> CleanupDeletedIssueRuntimeOutcome {
+    let emit_session_list_changed = has_cleanup_sessions(result);
+    if emit_session_list_changed {
+        if let Some(plan) = plan {
+            plan.emit(progress, DeleteProgressPhase::StoppingRuntime, None);
         }
-    }
+        if let Some(session_id) = result.linked_session_id {
+            shutdown_runtime_session(
+                ctx.pty_sessions,
+                ctx.agent_sessions,
+                ctx.project_terminals,
+                session_id,
+            );
+        }
 
-    crate::features::agent_session::remove_session_log_file(
-        result.linked_session_log_path.as_deref(),
-    );
-    for extra_log_path in &result.cleanup_session_log_paths {
-        crate::features::agent_session::remove_session_log_file(Some(extra_log_path.as_str()));
-    }
-    for &session_id in &result.cleanup_session_ids {
-        crate::features::agent_session::remove_session_attachments_dir(data_dir, session_id);
+        for &session_id in &result.cleanup_session_ids {
+            if result.linked_session_id != Some(session_id) {
+                shutdown_runtime_session(
+                    ctx.pty_sessions,
+                    ctx.agent_sessions,
+                    ctx.project_terminals,
+                    session_id,
+                );
+            }
+        }
     }
 
     let mut worktree_cleaned = false;
     if let Some(cleanup) = result.worktree_cleanup.as_ref() {
         if Path::new(&cleanup.workspace_path).exists() {
+            if let Some(plan) = plan {
+                plan.emit(
+                    progress,
+                    DeleteProgressPhase::CleaningWorktree,
+                    Some(cleanup.workspace_branch.clone()),
+                );
+            }
             let _ = crate::git::worktree::cleanup_worktree(
                 &cleanup.repo_path,
                 &cleanup.workspace_path,
@@ -332,9 +384,9 @@ pub(super) fn cleanup_deleted_issue_runtime_core(
         }
         if !Path::new(&cleanup.workspace_path).exists() {
             worktree_cleaned = true;
-            if data_dir.join(DATABASE_FILE_NAME).exists() {
+            if ctx.data_dir.join(DATABASE_FILE_NAME).exists() {
                 if let (Ok(database), Ok(now_ms)) = (
-                    open_initialized(&DatabaseConfig::new(data_dir)),
+                    open_initialized(&DatabaseConfig::new(ctx.data_dir)),
                     current_epoch_millis_for_db(),
                 ) {
                     if let Ok(tx) = database.connection.unchecked_transaction() {
@@ -353,10 +405,25 @@ pub(super) fn cleanup_deleted_issue_runtime_core(
         }
     }
 
+    if let Some(plan) = plan {
+        plan.emit(progress, DeleteProgressPhase::CleaningStorage, None);
+    }
+    crate::features::agent_session::remove_session_log_file(
+        result.linked_session_log_path.as_deref(),
+    );
+    for extra_log_path in &result.cleanup_session_log_paths {
+        crate::features::agent_session::remove_session_log_file(Some(extra_log_path.as_str()));
+    }
+    for &session_id in &result.cleanup_session_ids {
+        crate::features::agent_session::remove_session_attachments_dir(ctx.data_dir, session_id);
+    }
+    if let Some(extra_storage_cleanup) = on_cleaning_storage {
+        extra_storage_cleanup();
+    }
+
     CleanupDeletedIssueRuntimeOutcome {
         worktree_cleaned,
-        emit_session_list_changed: result.linked_session_id.is_some()
-            || !result.cleanup_session_ids.is_empty(),
+        emit_session_list_changed,
     }
 }
 

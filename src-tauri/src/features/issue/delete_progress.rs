@@ -45,6 +45,34 @@ impl DeleteStepPlan {
         }
     }
 
+    pub(crate) fn issue(
+        project_id: i64,
+        issue_id: i64,
+        has_remote_host: bool,
+        has_sessions: bool,
+        has_worktree_cleanup: bool,
+    ) -> Self {
+        let mut steps = Vec::with_capacity(5);
+        if has_remote_host {
+            steps.push(DeleteProgressPhase::DeletingRemoteHost);
+        }
+        steps.push(DeleteProgressPhase::DeletingRecord);
+        if has_sessions {
+            steps.push(DeleteProgressPhase::StoppingRuntime);
+        }
+        if has_worktree_cleanup {
+            steps.push(DeleteProgressPhase::CleaningWorktree);
+        }
+        steps.push(DeleteProgressPhase::CleaningStorage);
+        Self {
+            scope: DeleteProgressScope::Issue,
+            project_id,
+            issue_id: Some(issue_id),
+            session_id: None,
+            steps,
+        }
+    }
+
     pub(crate) fn emit(
         &self,
         sink: Option<&DeleteProgressSink<'_>>,

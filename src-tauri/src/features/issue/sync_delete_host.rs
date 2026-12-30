@@ -19,8 +19,24 @@ pub(crate) fn delete_host_issue(
     project_id: i64,
     issue_id: i64,
 ) -> Result<(), CommandError> {
+    let (program, number) = resolve_host_delete_target(connection, project_id, issue_id)?;
+    execute_host_delete(program, number, repo_path)
+}
+
+pub(crate) fn resolve_host_delete_target(
+    connection: &Connection,
+    project_id: i64,
+    issue_id: i64,
+) -> Result<(&'static str, i64), CommandError> {
     let identity = load_identity(connection, project_id, issue_id)?;
-    let (program, number) = host_target(&identity)?;
+    host_target(&identity)
+}
+
+pub(crate) fn execute_host_delete(
+    program: &str,
+    number: i64,
+    repo_path: &str,
+) -> Result<(), CommandError> {
     let args = delete_args(number);
     capture_forge_stdout(program, &args, Path::new(repo_path))
         .map(|_| ())

@@ -9,8 +9,7 @@ use super::github_issue_mirror::IssueBoardListResponse;
 use super::outbox_worker::emit_issue_detail_changed;
 use super::service::IssueService;
 use super::session_runtime_cleanup::{
-    cleanup_deleted_issue_runtime, emit_agent_session_list_changed_from_issue,
-    shutdown_closed_issue_sessions_in_data_dir,
+    emit_agent_session_list_changed_from_issue, shutdown_closed_issue_sessions_in_data_dir,
 };
 use super::stage_transition_sessions::advance_issue_status_with_runtime_cleanup_with_secrets_and_progress;
 #[cfg(test)]
@@ -667,24 +666,18 @@ pub async fn delete_issue(
     input: DeleteIssueInput,
 ) -> Result<DeleteIssueResult, CommandError> {
     let data_dir = prepare_issue_data_dir(&app, &state)?;
-    let project_id = input.project_id;
     let pty_sessions = state.pty_sessions.clone();
     let agent_sessions = state.agent_sessions.clone();
     let project_terminals = state.project_terminals.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let result = IssueService::delete_issue_in_data_dir(&data_dir, input)?;
-
-        cleanup_deleted_issue_runtime(
+        super::delete_issue_progress::run_delete_issue_command(
             &app,
             &data_dir,
-            project_id,
+            input,
             &pty_sessions,
             &agent_sessions,
             &project_terminals,
-            &result,
-        );
-
-        Ok(result)
+        )
     })
     .await
     .map_err(|e| issue_join_err("Failed to delete issue.", "deleteFailed", e))?

@@ -8,6 +8,7 @@ pub mod comment_commands;
 pub mod completion;
 mod completion_comment;
 mod cross_project_board;
+mod delete_issue_progress;
 mod delete_progress;
 pub(crate) mod delivery_sync;
 mod detail_read;
@@ -86,6 +87,8 @@ mod cross_project_board_tests;
 
 #[cfg(test)]
 mod delete_cleanup_tests;
+#[cfg(test)]
+mod delete_issue_progress_tests;
 #[cfg(test)]
 mod delete_progress_tests;
 

@@ -53,9 +53,7 @@ use crate::types::issue_completion::{
 };
 use crate::types::session_event::SessionEventType;
 
-use super::archive::{
-    cleanup_deleted_issue_disk_and_reclaim, infer_data_dir_from_connection, open_issue_database,
-};
+use super::archive::{infer_data_dir_from_connection, open_issue_database};
 use super::attachment::{
     analyze_attachment, cleanup_created_files, delete_attachment_files, infer_display_name,
     issue_io_error, parse_attachment_ids, persist_new_attachments, read_previewable_text_file,
@@ -784,28 +782,28 @@ impl<'connection> IssueService<'connection> {
     }
 
     pub fn delete_issue(&self, input: DeleteIssueInput) -> Result<DeleteIssueResult, CommandError> {
-        let project = self.require_project(input.project_id)?;
-        if input.sync_delete_host {
-            super::sync_delete_host::delete_host_issue(
-                self.issue_repository.connection(),
-                &project.repo_path,
-                input.project_id,
-                input.issue_id,
-            )?;
-        }
+        self.delete_issue_with_progress(input, None)
+    }
+
+    pub(super) fn delete_issue_local_tx(
+        &self,
+        repo_path: &str,
+        project_id: i64,
+        issue_id: i64,
+    ) -> Result<(DeleteIssueResult, Vec<String>), CommandError> {
         // 事务前读取 latest worktree session，避免在未提交事务上复用 connection。
         let latest_worktree_session =
             AgentSessionRepository::new(self.issue_repository.connection())
-                .find_latest_worktree_session_by_issue_id(input.issue_id)
+                .find_latest_worktree_session_by_issue_id(issue_id)
                 .map_err(issue_database_error)?;
 
         let transaction =
             crate::db::transaction::begin_immediate_transaction(self.issue_repository.connection())
                 .map_err(issue_database_error)?;
-        let issue = IssueRepository::find_by_id_in_transaction(&transaction, input.issue_id)
+        let issue = IssueRepository::find_by_id_in_transaction(&transaction, issue_id)
             .map_err(issue_database_error)?
-            .filter(|issue| issue.project_id == input.project_id)
-            .ok_or_else(|| issue_not_found(input.issue_id))?;
+            .filter(|issue| issue.project_id == project_id)
+            .ok_or_else(|| issue_not_found(issue_id))?;
         let deleted_at = current_epoch_millis()?;
 
         // soft-delete 前收集清理上下文（session log / worktree），事务外 best-effort 执行。
@@ -814,13 +812,13 @@ impl<'connection> IssueService<'connection> {
         let issue_session_refs =
             AgentSessionRepository::list_storage_refs_by_issue_id_in_transaction(
                 &transaction,
-                input.issue_id,
+                issue_id,
             )
             .map_err(issue_database_error)?;
         let active_sessions =
             AgentSessionMultiRepository::list_non_deleted_by_issue_id_in_transaction(
                 &transaction,
-                input.issue_id,
+                issue_id,
             )
             .map_err(issue_database_error)?;
 
@@ -829,8 +827,7 @@ impl<'connection> IssueService<'connection> {
                 linked_session_log_path = Some(session.log_path.clone());
             }
             if worktree_cleanup.is_none() {
-                worktree_cleanup =
-                    redwhisk_worktree_cleanup_from_session(&project.repo_path, &session);
+                worktree_cleanup = redwhisk_worktree_cleanup_from_session(repo_path, &session);
             }
 
             if session.status == AgentSessionStatus::Running {
@@ -880,8 +877,7 @@ impl<'connection> IssueService<'connection> {
 
         if worktree_cleanup.is_none() {
             if let Some(session) = latest_worktree_session.as_ref() {
-                worktree_cleanup =
-                    redwhisk_worktree_cleanup_from_session(&project.repo_path, session);
+                worktree_cleanup = redwhisk_worktree_cleanup_from_session(repo_path, session);
             }
         }
         if let Some(cleanup) = worktree_cleanup.as_ref() {
@@ -895,13 +891,13 @@ impl<'connection> IssueService<'connection> {
 
         let deleted = IssueRepository::soft_delete_in_transaction(
             &transaction,
-            input.project_id,
-            input.issue_id,
+            project_id,
+            issue_id,
             deleted_at,
         )
         .map_err(issue_database_error)?;
         if !deleted {
-            return Err(issue_not_found(input.issue_id));
+            return Err(issue_not_found(issue_id));
         }
 
         let payload_json = json!({
@@ -941,22 +937,17 @@ impl<'connection> IssueService<'connection> {
                 cleanup_session_ids.push(linked_id);
             }
         }
-        // 历史 runtime_log_path（replay/）与 agent-attachments/{session_id} 在 service 与 command 层均幂等清理；
-        // linked_session_log_path 仍交由 command 层在关停运行中 session 后再删除。
-        cleanup_deleted_issue_disk_and_reclaim(
-            self.issue_repository.connection(),
-            &cleanup_runtime_log_paths,
-            &cleanup_session_ids,
-        );
-
-        Ok(DeleteIssueResult {
-            issue_id: issue.id,
-            linked_session_id: issue.linked_session_id,
-            linked_session_log_path,
-            worktree_cleanup,
-            cleanup_session_ids,
-            cleanup_session_log_paths,
-        })
+        Ok((
+            DeleteIssueResult {
+                issue_id: issue.id,
+                linked_session_id: issue.linked_session_id,
+                linked_session_log_path,
+                worktree_cleanup,
+                cleanup_session_ids,
+                cleanup_session_log_paths,
+            },
+            cleanup_runtime_log_paths,
+        ))
     }
 
     #[cfg(test)]
@@ -2060,7 +2051,7 @@ fn production_grok_user_home(data_dir: &Path) -> Option<PathBuf> {
 }
 
 /// 仅当 session 为 RedWhisk 管理且具备完整 worktree 路径/分支信息时返回清理上下文。
-fn redwhisk_worktree_cleanup_from_session(
+pub(super) fn redwhisk_worktree_cleanup_from_session(
     repo_path: &str,
     session: &AgentSessionRecord,
 ) -> Option<DeleteIssueWorktreeCleanup> {
