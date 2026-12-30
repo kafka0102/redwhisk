@@ -3,6 +3,7 @@ import type { ReactElement, ReactNode } from "react";
 import { LoadingDialog } from "@/components/ui/loading-dialog";
 import type { useI18n } from "../../../shared/i18n/i18n";
 import { CompletionProgressDialog } from "../../../shared/issues/completion-progress-dialog";
+import { DeleteProgressDialog } from "../../../shared/issues/delete-progress-dialog";
 import { AgentMergePromptDialog } from "../agent-merge-prompt-dialog";
 import type { AgentSessionListItem } from "../agent-session-commands";
 import type { SessionLifecycleDialogProps } from "../use-session-lifecycle-actions";
@@ -47,6 +48,8 @@ export function SessionActionDialogs({
           dismissible={false}
           message={messages.agentsFeature.completionSubmitting}
         />
+      ) : lifecycleDialogs.deleteProgress.open ? (
+        <DeleteProgressDialog {...lifecycleDialogs.deleteProgress} />
       ) : (
         <CompletionProgressDialog {...activeCompletionProgress} />
       )}

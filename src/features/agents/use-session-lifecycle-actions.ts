@@ -13,6 +13,7 @@ import type { useConfirmDialog } from "@/components/ui/use-confirm-dialog";
 import type { useI18n } from "../../shared/i18n/i18n";
 import type { DirtyWorkspaceOption } from "../../shared/issues/completion-flow-shared";
 import type { CompletionProgressDialogProps } from "../../shared/issues/completion-progress-dialog";
+import type { DeleteProgressDialogProps } from "../../shared/issues/delete-progress-dialog";
 import { isTerminalIssueStatus } from "../../shared/issues/issue-stages";
 import type { AgentSessionListItem } from "./agent-session-commands";
 import { isSessionCompleted } from "./agent-session-completed";
@@ -36,6 +37,7 @@ export interface SessionLifecycleDialogProps {
   isCompletionLoadingDialogOpen: boolean;
   issueCompletionProgress: CompletionProgressDialogProps;
   standaloneCompletionProgress: CompletionProgressDialogProps;
+  deleteProgress: DeleteProgressDialogProps;
   onDismissCompletionLoadingDialog: () => void;
   isMergePromptOpen: boolean;
   isSubmittingMergePrompt: boolean;
@@ -65,6 +67,7 @@ export interface UseSessionLifecycleActionsOptions {
   showCommandErrorAlert: (error: unknown) => void;
   setIsTransitionMenuOpen: Dispatch<SetStateAction<boolean>>;
   isDeletingStandaloneSession: boolean;
+  standaloneDeleteProgress?: DeleteProgressDialogProps;
   reviewedIssueIdsRef: MutableRefObject<Set<number>>;
   completedIssueIdsRef: MutableRefObject<Set<number>>;
   closedSessionIdsRef: MutableRefObject<Set<number>>;
@@ -109,6 +112,7 @@ export function useSessionLifecycleActions({
   showCommandErrorAlert,
   setIsTransitionMenuOpen,
   isDeletingStandaloneSession,
+  standaloneDeleteProgress,
   reviewedIssueIdsRef,
   completedIssueIdsRef,
   closedSessionIdsRef,
@@ -311,11 +315,16 @@ export function useSessionLifecycleActions({
     standaloneCompletion.isCompletingStandalone ||
     linkedIssueDelete.isDeletingLinkedIssue;
 
+  const deleteProgress = standaloneDeleteProgress?.open
+    ? standaloneDeleteProgress
+    : linkedIssueDelete.deleteProgressDialogProps;
+
   const dialogProps: SessionLifecycleDialogProps = {
     isCompletionLoadingDialogOpen,
     issueCompletionProgress: issueCompletion.issueCompletionProgress,
     standaloneCompletionProgress:
       standaloneCompletion.standaloneCompletionProgress,
+    deleteProgress,
     onDismissCompletionLoadingDialog: dismissCompletionLoadingDialog,
     isMergePromptOpen,
     isSubmittingMergePrompt,

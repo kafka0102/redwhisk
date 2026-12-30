@@ -2513,6 +2513,25 @@
       "waitingAutoCommit": "You can dismiss to inspect session output"
     }
   },
+  "deleteProgress": {
+    "titles": {
+      "standaloneSession": "Deleting session",
+      "issue": "Deleting issue"
+    },
+    "steps": {
+      "deletingRemoteHost": "Deleting remote issue",
+      "stoppingSessionRuntime": "Stopping session runtime",
+      "stoppingIssueRuntime": "Stopping linked sessions",
+      "cleaningWorktree": "Cleaning up worktree and branch",
+      "deletingSessionRecord": "Deleting session record",
+      "deletingIssueRecord": "Deleting issue and session records",
+      "cleaningStorage": "Cleaning up logs and local data"
+    },
+    "fallback": {
+      "standaloneSession": "Deleting session…",
+      "issue": "Deleting issue…"
+    }
+  },
   "changesCheckout": {
     "selectBranchTitle": "Select a branch to check out",
     "localSection": "Local branches",

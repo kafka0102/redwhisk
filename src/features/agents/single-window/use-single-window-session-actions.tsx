@@ -349,6 +349,7 @@ export function useSingleWindowSessionActions({
     setDeleteTargetSession,
     handleDeleteSession,
     executeDeleteSession,
+    deleteProgressDialogProps,
   } = useStandaloneSessionDelete({
     selectedSession,
     currentSessionId,
@@ -370,6 +371,7 @@ export function useSingleWindowSessionActions({
     isDeletingSession,
     deleteTargetSession,
     setDeleteTargetSession,
+    deleteProgressDialogProps,
     isRenamingSessionTitle,
     handleRenameSessionTitle,
     handleDeleteSession,

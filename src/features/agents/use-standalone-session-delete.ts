@@ -1,11 +1,14 @@
 import {
   useCallback,
+  useMemo,
   useState,
   type Dispatch,
   type SetStateAction,
 } from "react";
 
-import type { useI18n } from "../../shared/i18n/i18n";
+import { useI18n } from "../../shared/i18n/i18n";
+import type { DeleteProgressDialogProps } from "../../shared/issues/delete-progress-dialog";
+import { useDeleteProgress } from "../../shared/issues/use-delete-progress";
 import {
   agentTuiTerminalViewKey,
   clearTerminalViewState,
@@ -62,9 +65,31 @@ export function useStandaloneSessionDelete({
   onSelectSession,
   resolveNextSelectedSessionId,
 }: UseStandaloneSessionDeleteOptions) {
+  const { t } = useI18n();
   const [isDeletingSession, setIsDeletingSession] = useState(false);
   const [deleteTargetSession, setDeleteTargetSession] =
     useState<AgentSessionListItem | null>(null);
+  const [progressTarget, setProgressTarget] = useState<{
+    projectId: number;
+    sessionId: number;
+  } | null>(null);
+
+  const {
+    title: deleteProgressTitle,
+    steps: deleteProgressSteps,
+    activeStepIndex: deleteProgressActiveStepIndex,
+    reset: resetDeleteProgress,
+  } = useDeleteProgress({
+    scope: "standalone_session",
+    projectId: progressTarget?.projectId ?? null,
+    sessionId: progressTarget?.sessionId ?? null,
+    active: progressTarget !== null,
+  });
+
+  const clearProgressTarget = useCallback(() => {
+    setProgressTarget(null);
+    resetDeleteProgress();
+  }, [resetDeleteProgress]);
 
   const handleDeleteSession = useCallback(() => {
     if (!selectedSession || selectedSession.issueId !== null) {
@@ -79,6 +104,10 @@ export function useStandaloneSessionDelete({
       const deletedProjectId = targetSession.projectId;
       setIsTransitionMenuOpen(false);
       setIsDeletingSession(true);
+      setProgressTarget({
+        projectId: deletedProjectId,
+        sessionId: deletedSessionId,
+      });
 
       try {
         await deleteAgentSession({
@@ -120,6 +149,7 @@ export function useStandaloneSessionDelete({
         }
         toast.success(messages.toast.deleteSuccess);
       } catch (error) {
+        clearProgressTarget();
         showCommandErrorAlert(error);
         try {
           await refreshSessions();
@@ -127,10 +157,12 @@ export function useStandaloneSessionDelete({
           // Keep the command failure visible; future session events can retry refresh.
         }
       } finally {
+        clearProgressTarget();
         setIsDeletingSession(false);
       }
     },
     [
+      clearProgressTarget,
       clearSubagentsForSession,
       clearToolTabsForSession,
       currentSessionId,
@@ -145,11 +177,29 @@ export function useStandaloneSessionDelete({
     ],
   );
 
+  const deleteProgressDialogProps: DeleteProgressDialogProps = useMemo(
+    () => ({
+      open: progressTarget !== null,
+      title: deleteProgressTitle ?? undefined,
+      steps: deleteProgressSteps,
+      activeStepIndex: deleteProgressActiveStepIndex,
+      fallbackMessage: t("deleteProgress.fallback.standaloneSession"),
+    }),
+    [
+      deleteProgressActiveStepIndex,
+      deleteProgressSteps,
+      deleteProgressTitle,
+      progressTarget,
+      t,
+    ],
+  );
+
   return {
     isDeletingSession,
     deleteTargetSession,
     setDeleteTargetSession,
     handleDeleteSession,
     executeDeleteSession,
+    deleteProgressDialogProps,
   };
 }

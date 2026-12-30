@@ -295,6 +295,7 @@ export const SingleWindowSessionsPane = memo(function SingleWindowSessionsPane(
     showCommandErrorAlert,
     setIsTransitionMenuOpen,
     isDeletingStandaloneSession: actions.isDeletingSession,
+    standaloneDeleteProgress: actions.deleteProgressDialogProps,
     reviewedIssueIdsRef,
     completedIssueIdsRef,
     closedSessionIdsRef,

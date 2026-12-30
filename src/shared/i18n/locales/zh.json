@@ -2513,6 +2513,25 @@
       "waitingAutoCommit": "可关闭遮罩查看会话输出"
     }
   },
+  "deleteProgress": {
+    "titles": {
+      "standaloneSession": "正在删除会话",
+      "issue": "正在删除 Issue"
+    },
+    "steps": {
+      "deletingRemoteHost": "同步删除远端 Issue",
+      "stoppingSessionRuntime": "停止会话运行态",
+      "stoppingIssueRuntime": "停止关联会话",
+      "cleaningWorktree": "清理托管工作区与分支",
+      "deletingSessionRecord": "删除会话记录",
+      "deletingIssueRecord": "删除 Issue 与会话记录",
+      "cleaningStorage": "清理日志与本地数据"
+    },
+    "fallback": {
+      "standaloneSession": "正在删除会话…",
+      "issue": "正在删除 Issue…"
+    }
+  },
   "changesCheckout": {
     "selectBranchTitle": "选择要签出的分支",
     "localSection": "本地分支",

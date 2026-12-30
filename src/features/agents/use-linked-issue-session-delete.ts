@@ -1,12 +1,15 @@
 import {
   useCallback,
+  useMemo,
   useState,
   type Dispatch,
   type SetStateAction,
 } from "react";
 
-import type { useI18n } from "../../shared/i18n/i18n";
+import { useI18n } from "../../shared/i18n/i18n";
+import type { DeleteProgressDialogProps } from "../../shared/issues/delete-progress-dialog";
 import { deleteIssue } from "../../shared/issues/issue-delete-command";
+import { useDeleteProgress } from "../../shared/issues/use-delete-progress";
 import { toast } from "../../shared/toast";
 import { invalidateWorktreeWorkspaceCaches } from "../../shared/workspace/workspace-cache-invalidation";
 import type { AgentSessionListItem } from "./agent-session-commands";
@@ -53,9 +56,31 @@ export function useLinkedIssueSessionDelete({
   resolveNextSelectedSessionId,
   onLinkedIssueDeleted,
 }: UseLinkedIssueSessionDeleteOptions) {
+  const { t } = useI18n();
   const [isDeletingLinkedIssue, setIsDeletingLinkedIssue] = useState(false);
   const [deleteTargetLinkedSession, setDeleteTargetLinkedSession] =
     useState<AgentSessionListItem | null>(null);
+  const [progressTarget, setProgressTarget] = useState<{
+    projectId: number;
+    issueId: number;
+  } | null>(null);
+
+  const {
+    title: deleteProgressTitle,
+    steps: deleteProgressSteps,
+    activeStepIndex: deleteProgressActiveStepIndex,
+    reset: resetDeleteProgress,
+  } = useDeleteProgress({
+    scope: "issue",
+    projectId: progressTarget?.projectId ?? null,
+    issueId: progressTarget?.issueId ?? null,
+    active: progressTarget !== null,
+  });
+
+  const clearProgressTarget = useCallback(() => {
+    setProgressTarget(null);
+    resetDeleteProgress();
+  }, [resetDeleteProgress]);
 
   const handleRequestDeleteLinkedIssue = useCallback(() => {
     if (!selectedSession || selectedSession.issueId == null) {
@@ -76,6 +101,10 @@ export function useLinkedIssueSessionDelete({
       const deletedProjectId = targetSession.projectId;
       setIsTransitionMenuOpen(false);
       setIsDeletingLinkedIssue(true);
+      setProgressTarget({
+        projectId: deletedProjectId,
+        issueId: deletedIssueId,
+      });
 
       try {
         const deleteResult = await deleteIssue({
@@ -123,6 +152,7 @@ export function useLinkedIssueSessionDelete({
 
         toast.success(messages.toast.deleteSuccess);
       } catch (error) {
+        clearProgressTarget();
         showCommandErrorAlert(error);
         try {
           await refreshSessions();
@@ -130,10 +160,12 @@ export function useLinkedIssueSessionDelete({
           // Keep the command failure visible; future session events can retry refresh.
         }
       } finally {
+        clearProgressTarget();
         setIsDeletingLinkedIssue(false);
       }
     },
     [
+      clearProgressTarget,
       clearSubagentsForSession,
       clearToolTabsForSession,
       currentSessionId,
@@ -149,11 +181,29 @@ export function useLinkedIssueSessionDelete({
     ],
   );
 
+  const deleteProgressDialogProps: DeleteProgressDialogProps = useMemo(
+    () => ({
+      open: progressTarget !== null,
+      title: deleteProgressTitle ?? undefined,
+      steps: deleteProgressSteps,
+      activeStepIndex: deleteProgressActiveStepIndex,
+      fallbackMessage: t("deleteProgress.fallback.issue"),
+    }),
+    [
+      deleteProgressActiveStepIndex,
+      deleteProgressSteps,
+      deleteProgressTitle,
+      progressTarget,
+      t,
+    ],
+  );
+
   return {
     isDeletingLinkedIssue,
     deleteTargetLinkedSession,
     setDeleteTargetLinkedSession,
     handleRequestDeleteLinkedIssue,
     executeDeleteLinkedIssue,
+    deleteProgressDialogProps,
   };
 }
