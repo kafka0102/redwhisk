@@ -392,3 +392,58 @@ fn guard_blocks_settle_when_preceding_transcript_step_is_running_background_task
     assert!(!AgentSessionHandle::is_idle_for_hibernation(&handle));
     handle.shutdown();
 }
+
+#[test]
+fn guard_blocks_settle_after_still_running_notice_and_manage_task_running() {
+    let dir = tempfile::tempdir().expect("temp");
+    let event_log = Arc::new(Mutex::new(Vec::<AgentStreamEvent>::new()));
+    let (handle, cli_dir, conn) = start_stalled_handle(dir.path(), &[], None, None, &event_log);
+    upsert_full_summary(
+        &conn,
+        "parent-bg-1",
+        "",
+        "",
+        "CASCADE_RUN_STATUS_IDLE",
+        1,
+        0,
+        0,
+        "01",
+    );
+    let logs_dir = cli_dir
+        .join("brain")
+        .join("parent-bg-1")
+        .join(".system_generated")
+        .join("logs");
+    std::fs::create_dir_all(&logs_dir).expect("mkdir logs");
+    let transcript = format!(
+        "{}\n{}\n{}\n{}\n",
+        json!({
+            "step_index": 267,
+            "source": "SYSTEM",
+            "type": "SYSTEM_MESSAGE",
+            "status": "DONE",
+            "content": "<SYSTEM_MESSAGE>\n[Message] timestamp=2026-12-30T01:47:49Z sender=parent-bg-1/task-265 priority=MESSAGE_PRIORITY_HIGH content=Background command is still running after 300s: node scripts/run-diff-mutations.mjs\n</SYSTEM_MESSAGE>"
+        }),
+        json!({
+            "step_index": 268,
+            "source": "MODEL",
+            "type": "PLANNER_RESPONSE",
+            "status": "DONE",
+            "tool_calls": [{"name": "manage_task"}]
+        }),
+        json!({
+            "step_index": 269,
+            "source": "MODEL",
+            "type": "GENERIC",
+            "status": "DONE",
+            "content": "Task: parent-bg-1/task-265\nStatus: RUNNING\nLog: file:///tmp/task-265.log\n"
+        }),
+        done_planner_line("mutation proof still running in background")
+    );
+    std::fs::write(logs_dir.join("transcript.jsonl"), transcript).expect("write transcript");
+
+    handle.send_message("leaked_bg_shell".into()).expect("send");
+    assert_never_settles(&event_log, 220, "manage_task status running");
+    assert!(handle.is_turn_active());
+    handle.shutdown();
+}

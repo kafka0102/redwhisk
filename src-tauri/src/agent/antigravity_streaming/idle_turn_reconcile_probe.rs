@@ -1,5 +1,6 @@
 //! `idle_turn_reconcile` 只读探测子模块：根状态与工作流子会话查询、`tasks/` 元数据签名与 `transcript.jsonl` 尾行校验。
 
+use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
@@ -224,18 +225,161 @@ pub(super) fn read_tail_lines(path: &Path, max_lines: usize) -> Option<Vec<Strin
     transcript_tail::read_tail_lines(path, max_lines)
 }
 
-/// 倒序检查紧邻当前 `PLANNER_RESPONSE` 的连续 `GENERIC` 工具批次中是否存在 `status == "RUNNING"`。
-/// 遇到非 `GENERIC` 步骤或无法解析的行即停止，避免被历史遗留后台任务永久拦截。
-pub(super) fn has_immediate_running_generic_step(preceding_lines: &[String]) -> bool {
+fn step_tool_calls(value: &Value) -> Option<&Value> {
+    value.get("tool_calls").or_else(|| value.get("toolCalls"))
+}
+
+enum SystemTaskEvent {
+    StillRunning(String),
+    Finished(String),
+}
+
+enum ManageTaskOutcome {
+    Cancelled(String),
+    Status { id: String, running: bool },
+}
+
+fn parse_system_task_event(content: &str) -> Option<SystemTaskEvent> {
+    let message_line = content
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("[Message] "))?;
+    let sender = message_line
+        .split_whitespace()
+        .find_map(|token| token.strip_prefix("sender="))
+        .map(str::trim)
+        .filter(|value| !value.is_empty())?;
+    let (_, body) = message_line.split_once("content=")?;
+    let body = body.trim();
+    if body.starts_with("Background command is still running") {
+        return Some(SystemTaskEvent::StillRunning(sender.to_string()));
+    }
+    let rest = body.strip_prefix("Task id \"")?;
+    let (task_id, tail) = rest.split_once('"')?;
+    if tail.starts_with(" finished with result:") {
+        return Some(SystemTaskEvent::Finished(task_id.to_string()));
+    }
+    None
+}
+
+fn parse_manage_task_outcome(content: &str) -> Option<ManageTaskOutcome> {
+    let mut task_id: Option<&str> = None;
+    let mut status: Option<&str> = None;
+    for raw_line in content.lines() {
+        let line = raw_line.trim();
+        if line == "Log output:" {
+            break;
+        }
+        if let Some(rest) = line.strip_prefix("Task \"") {
+            if let Some(id) = rest.strip_suffix("\" cancelled.") {
+                if !id.is_empty() {
+                    return Some(ManageTaskOutcome::Cancelled(id.to_string()));
+                }
+            }
+        }
+        if let Some(id) = line.strip_prefix("Task:") {
+            let trimmed = id.trim();
+            if !trimmed.is_empty() {
+                task_id = Some(trimmed);
+            }
+        } else if let Some(val) = line.strip_prefix("Status:") {
+            let trimmed = val.trim();
+            if !trimmed.is_empty() {
+                status = Some(trimmed);
+            }
+        }
+    }
+    let id = task_id?;
+    let status = status?;
+    Some(ManageTaskOutcome::Status {
+        id: id.to_string(),
+        running: status.eq_ignore_ascii_case("RUNNING"),
+    })
+}
+
+fn batch_invoked_manage_task(parsed: &[Value], idx: usize) -> bool {
+    let mut cursor = idx;
+    while cursor > 0 {
+        let prev = &parsed[cursor - 1];
+        let step_type = prev.get("type").and_then(Value::as_str);
+        if step_type == Some("GENERIC") {
+            cursor -= 1;
+            continue;
+        }
+        if step_type != Some("PLANNER_RESPONSE") {
+            return false;
+        }
+        return step_tool_calls(prev)
+            .and_then(Value::as_array)
+            .is_some_and(|calls| {
+                calls
+                    .iter()
+                    .any(|call| call.get("name").and_then(Value::as_str) == Some("manage_task"))
+            });
+    }
+    false
+}
+
+/// Checks whether the current turn tail still waits on an active background task.
+/// Stops at unparseable JSON lines or `USER_INPUT` boundaries, and ignores earlier
+/// non-adjacent `GENERIC status=RUNNING` steps to preserve #623 orphan settling.
+pub(super) fn has_active_background_task_wait(preceding_lines: &[String]) -> bool {
+    let mut parsed_rev: Vec<Value> = Vec::new();
     for line in preceding_lines.iter().rev() {
         let Ok(value) = serde_json::from_str::<Value>(line.trim()) else {
             break;
         };
+        if value.get("type").and_then(Value::as_str) == Some("USER_INPUT") {
+            break;
+        }
+        parsed_rev.push(value);
+    }
+    parsed_rev.reverse();
+
+    for value in parsed_rev.iter().rev() {
         if value.get("type").and_then(Value::as_str) != Some("GENERIC") {
             break;
         }
         if value.get("status").and_then(Value::as_str) == Some("RUNNING") {
             return true;
+        }
+    }
+
+    let mut resolved_tasks: HashSet<String> = HashSet::new();
+    for (idx, value) in parsed_rev.iter().enumerate().rev() {
+        let step_type = value.get("type").and_then(Value::as_str);
+        let Some(content) = value.get("content").and_then(Value::as_str) else {
+            continue;
+        };
+        match step_type {
+            Some("SYSTEM_MESSAGE") => match parse_system_task_event(content) {
+                Some(SystemTaskEvent::StillRunning(task_id)) => {
+                    if !resolved_tasks.contains(&task_id) {
+                        return true;
+                    }
+                }
+                Some(SystemTaskEvent::Finished(task_id)) => {
+                    resolved_tasks.insert(task_id);
+                }
+                None => {}
+            },
+            Some("GENERIC")
+                if value.get("status").and_then(Value::as_str) == Some("DONE")
+                    && batch_invoked_manage_task(&parsed_rev, idx) =>
+            {
+                match parse_manage_task_outcome(content) {
+                    Some(ManageTaskOutcome::Cancelled(task_id)) => {
+                        resolved_tasks.insert(task_id);
+                    }
+                    Some(ManageTaskOutcome::Status { id, running }) => {
+                        if running && !resolved_tasks.contains(&id) {
+                            return true;
+                        }
+                        resolved_tasks.insert(id);
+                    }
+                    None => {}
+                }
+            }
+            _ => {}
         }
     }
     false
@@ -257,7 +401,7 @@ pub(super) fn is_plain_final_planner_response(value: &Value) -> bool {
     if !source_ok {
         return false;
     }
-    let has_tool_calls = match value.get("tool_calls").or_else(|| value.get("toolCalls")) {
+    let has_tool_calls = match step_tool_calls(value) {
         None | Some(Value::Null) => false,
         Some(Value::Array(calls)) => !calls.is_empty(),
         Some(_) => true,
